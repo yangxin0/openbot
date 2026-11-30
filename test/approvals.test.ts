@@ -250,6 +250,89 @@ describe("browser toolset calls", () => {
   });
 });
 
+describe("computer toolset calls", () => {
+  /** "first": a batch of desktop actions; anything else: one screenshot. */
+  class Desktop implements ModelProvider {
+    readonly id = "desktop";
+    readonly label = "Desktop";
+    async listModels(): Promise<ModelOption[]> {
+      return [];
+    }
+    async turn(req: TurnRequest): Promise<TurnResult> {
+      const last = req.messages.at(-1)!;
+      if (last.content.some((b: any) => b.type === "tool_result"))
+        return { content: [{ type: "text", text: "done" }], stopReason: "end_turn" };
+      const text = last.content.map((b: any) => b.text ?? "").join("");
+      const use = (id: string, name: string, input: object) => ({ type: "tool_use", id, name, toolset_name: "computer", input });
+      return {
+        content: text.includes("first")
+          ? [
+              use("toolu_c1", "wait", { duration: 1 }),
+              use("toolu_c2", "screenshot", {}),
+              use("toolu_c3", "left_click", { coordinate: [10, 20] }),
+              use("toolu_c4", "type", { text: "fails" }),
+              use("toolu_c5", "key", { text: "Return" }),
+            ]
+          : [use("toolu_c6", "screenshot", {})],
+        stopReason: "tool_use",
+      };
+    }
+  }
+
+  const toolResults = async (botId: string) =>
+    ((await api("GET", `/api/bots/${botId}/messages`)).body.messages as MessageDTO[])
+      .flatMap((m) => m.content)
+      .filter((b: any) => b.type === "tool_result") as any[];
+
+  test("one approval covers the task, a failure halts the batch, and the next task asks again", async () => {
+    app.models.add(new Desktop());
+    app.store.setComputerCapabilities(computerId, {
+      tools: ["shell", "read_file", "write_file", "edit_file", "list_files"],
+      acp: [],
+      browser: null,
+      desktop: { driver: "xdotool", width: 1280, height: 800, scale: 1, screen: true, input: true },
+    });
+    const calls: any[] = [];
+    onCall = (msg) => {
+      calls.push(msg.input);
+      const { member } = msg.input as { member: string };
+      const content =
+        member === "screenshot"
+          ? [{ type: "image", mediaType: "image/png", data: "iVBORw0KGgo=" }]
+          : [{ type: "text", text: member === "type" ? "Error: no focus" : "OK" }];
+      ws.send(JSON.stringify({ t: "tool.result", id: msg.id, isError: member === "type", content }));
+    };
+    const bot = (await api("POST", "/api/bots", { name: "Desk", computerId, model: "desktop/x" })).body as BotDTO;
+    await api("POST", `/api/bots/${bot.id}/inbox`, { text: "first" });
+    const card = await waitFor(async () => (await pending()).find((a) => a.botId === bot.id));
+    expect(card).toMatchObject({ group: "desktop", tool: "computer", title: "control the desktop (screenshot)" });
+    expect(calls.map((c) => c.member)).toEqual(["wait"]);
+    await api("PATCH", `/api/approvals/${card.id}`, { decision: "run" });
+    await app.runner.idle(bot.id);
+
+    expect(calls.map((c) => c.member)).toEqual(["wait", "screenshot", "left_click", "type"]);
+    expect(calls[2]).toEqual({ member: "left_click", input: { coordinate: [10, 20] } });
+    const blocks = await toolResults(bot.id);
+    expect(blocks.map((b) => [b.tool_use_id, b.toolset_name, !!b.is_error])).toEqual([
+      ["toolu_c1", "computer", false],
+      ["toolu_c2", "computer", false],
+      ["toolu_c3", "computer", false],
+      ["toolu_c4", "computer", true],
+      ["toolu_c5", "computer", true],
+    ]);
+    expect(blocks[1].content[0]).toMatchObject({ type: "image", source: { type: "base64", media_type: "image/png" } });
+    expect(blocks[4].content[0].text).toBe("Not executed: an earlier computer action in this turn failed.");
+
+    // The grant ended with the task.
+    await api("POST", `/api/bots/${bot.id}/inbox`, { text: "look again" });
+    const again = await waitFor(async () => (await pending()).find((a) => a.botId === bot.id));
+    await api("PATCH", `/api/approvals/${again.id}`, { decision: "deny" });
+    await app.runner.idle(bot.id);
+    expect(calls).toHaveLength(4);
+    expect((await toolResults(bot.id)).at(-1)).toMatchObject({ tool_use_id: "toolu_c6", toolset_name: "computer", is_error: true });
+  });
+});
+
 describe("site grants", () => {
   test("allowed sites are listed and can be removed", async () => {
     const bot = (await api("POST", "/api/bots", { name: "Browser" })).body as BotDTO;

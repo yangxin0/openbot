@@ -73,7 +73,4 @@ export const COMPUTER_MEMBERS = [
   "wait",
 ] as const;
 
-/** Computer members that only look; the rest control the desktop. */
-export const COMPUTER_READ_MEMBERS: ReadonlySet<string> = new Set(["screenshot", "zoom", "cursor_position", "wait"]);
-
 export const COMPUTER_HALT_TEXT = "Not executed: an earlier computer action in this turn failed.";

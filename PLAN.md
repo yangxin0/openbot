@@ -207,7 +207,7 @@ only the tools its current computer supports.
     providers, per-site approvals, the web app; tests.
 30. [x] Computer use on the computer: screenshots and coordinate scaling, input drivers for
     macOS, Linux and Windows, permission checks, batch halts; tests with a fake input driver.
-31. [ ] Computer use for the model: the Anthropic computer toolset, a function tool for other
+31. [x] Computer use for the model: the Anthropic computer toolset, a function tool for other
     providers, the per-run desktop approval, the web app; README and AGENTS.md.
 
 ## Version 0.4: templates and sharing, the vault, shared group chats

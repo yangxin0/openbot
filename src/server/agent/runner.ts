@@ -447,7 +447,8 @@ export class Runner {
     const group = permissionFor(def, input);
     const site = group === "browser" ? siteOf(this.browserUrls.get(bot.id)) : null;
     if (group && needsApproval(bot, def, this.grantsOf(run, bot), site, input)) {
-      const outcome = await this.askApproval(run, bot, toolUse.id, def.name, input, group, { site });
+      const title = group === "desktop" ? `control the desktop (${String(input.action ?? "").replace(/_/g, " ")})` : undefined;
+      const outcome = await this.askApproval(run, bot, toolUse.id, def.name, input, group, { site, title });
       const refused = refusal(outcome);
       if (refused) return result(errorResult(refused));
       // The user may have rebound the bot while the card was open.

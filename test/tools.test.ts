@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { needsApproval, TOOL_BY_NAME, TOOLS, toolSpecs } from "../src/server/agent/tools.ts";
 import type { BotRow } from "../src/server/db.ts";
 
-const bot = (perm: Partial<Pick<BotRow, "perm_shell" | "perm_write">> = {}): BotRow => ({
+const bot = (perm: Partial<Pick<BotRow, "perm_shell" | "perm_write" | "perm_browser" | "perm_desktop">> = {}): BotRow => ({
   id: "bot_x",
   user_id: "usr_x",
   name: "Test",
@@ -48,6 +48,19 @@ describe("tool specs", () => {
 });
 
 describe("approvals", () => {
+  test("desktop actions follow the desktop permission, except waiting", () => {
+    const computer = TOOL_BY_NAME.get("computer")!;
+    expect(needsApproval(bot(), computer, undefined, null, { action: "screenshot" })).toBe(true);
+    expect(needsApproval(bot(), computer, undefined, null, { action: "wait", duration: 1 })).toBe(false);
+    expect(needsApproval(bot({ perm_desktop: "allow" }), computer, undefined, null, { action: "left_click" })).toBe(false);
+  });
+
+  test("browser reads never ask; clicks follow the browser permission", () => {
+    const browser = TOOL_BY_NAME.get("browser")!;
+    expect(needsApproval(bot(), browser, undefined, "a.example", { action: "read_page" })).toBe(false);
+    expect(needsApproval(bot(), browser, undefined, "a.example", { action: "left_click" })).toBe(true);
+  });
+
   test("reads never ask", () => {
     expect(needsApproval(bot(), TOOL_BY_NAME.get("read_file")!)).toBe(false);
     expect(needsApproval(bot(), TOOL_BY_NAME.get("list_files")!)).toBe(false);

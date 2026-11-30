@@ -1,6 +1,5 @@
 // Linux (X11): input through xdotool, screenshots through ImageMagick or scrot.
-// Pointer moves use --sync: XTest events are queued, so without it a click or
-// a position query can run before the pointer has arrived.
+// Pointer moves use --sync, so the next command starts once the pointer is there.
 
 import type { Button, InputDriver, Point } from "../desktop.ts";
 import { readAndRemove, remove, run, tempPng } from "./common.ts";

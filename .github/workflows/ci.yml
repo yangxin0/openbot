@@ -30,7 +30,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq xvfb xdotool imagemagick
-          OPENBOT_TEST_X11=1 xvfb-run -a -s "-screen 0 1280x800x24" bun test test/desktop-x11.test.ts
+          OPENBOT_TEST_X11=1 xvfb-run -a -s "-screen 0 1280x800x24 -noreset" bun test test/desktop-x11.test.ts
 
   commits:
     name: Commit messages

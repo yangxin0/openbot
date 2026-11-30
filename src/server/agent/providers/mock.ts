@@ -9,6 +9,7 @@
 //   /ask <bot> <message>     ask another bot (ask_bot)
 //   /code <agent> <prompt>   hand a task to a coding agent (code_agent)
 //   /browse <action> <json>  use the browser, e.g. /browse navigate {"url":"https://example.com"}
+//   /desktop <action> <json> control the desktop, e.g. /desktop left_click {"coordinate":[10,20]}
 //   /bots                    list the other bots
 //   /say <text>              reply with exactly this text (for group chats)
 //   anything else            echoed back
@@ -78,6 +79,12 @@ const COMMANDS: Record<string, (arg: string) => { name: string; input: Record<st
     const action = space < 0 ? arg : arg.slice(0, space);
     const json = space < 0 ? "{}" : arg.slice(space + 1);
     return { name: "browser", input: { action, ...JSON.parse(json) } };
+  },
+  "/desktop": (arg) => {
+    const space = arg.indexOf(" ");
+    const action = space < 0 ? arg : arg.slice(0, space);
+    const json = space < 0 ? "{}" : arg.slice(space + 1);
+    return { name: "computer", input: { action, ...JSON.parse(json) } };
   },
   "/code": (arg) => {
     const [agent, ...rest] = arg.split(" ");

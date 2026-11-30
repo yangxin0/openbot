@@ -376,9 +376,24 @@ function browserTitle(action: string, input: any): string {
   return `Browser: ${action.replace(/_/g, " ")}${detail ? ` ${detail}` : ""}`;
 }
 
+function desktopTitle(action: string, input: any): string {
+  const at = (c: unknown) => (Array.isArray(c) ? `(${c.join(", ")})` : "");
+  const detail =
+    action === "left_click_drag"
+      ? `${at(input?.start_coordinate)} to ${at(input?.coordinate)}`
+      : action === "type" || action === "key" || action === "hold_key"
+        ? JSON.stringify(String(input?.text ?? ""))
+        : action === "scroll"
+          ? `${input?.scroll_direction ?? "down"} ${at(input?.coordinate)}`.trim()
+          : at(input?.coordinate);
+  return `Desktop: ${action.replace(/_/g, " ")}${detail ? ` ${detail}` : ""}`;
+}
+
 export function toolTitle(name: string, input: any, toolset?: string): string {
   if (toolset === "browser") return browserTitle(name, input);
+  if (toolset === "computer") return desktopTitle(name, input);
   if (name === "browser") return browserTitle(String(input?.action ?? ""), input);
+  if (name === "computer") return desktopTitle(String(input?.action ?? ""), input);
   switch (name) {
     case "shell":
       return `$ ${input?.command ?? ""}`;
@@ -490,7 +505,24 @@ export function ApprovalBar({ approval }: { approval: ApprovalDTO }) {
       <span className="approval-text">
         {approval.title ? `Allow: ${approval.title}?` : approval.site ? `Allow on ${approval.site}?` : "Allow this?"}
       </span>
-      <button type="button" className="primary small" disabled={busy} onClick={() => decide("allow")}>
+      {approval.group === "desktop" ? (
+        // Desktop control takes many small steps; asking for each one would be useless.
+        <button
+          type="button"
+          className="primary small"
+          disabled={busy}
+          onClick={() => decide("run")}
+          title="Until the bot finishes this task"
+        >
+          Allow for this task
+        </button>
+      ) : null}
+      <button
+        type="button"
+        className={approval.group === "desktop" ? "small" : "primary small"}
+        disabled={busy}
+        onClick={() => decide("allow")}
+      >
         Allow once
       </button>
       {approval.group === "browser" && approval.site ? (
@@ -498,9 +530,11 @@ export function ApprovalBar({ approval }: { approval: ApprovalDTO }) {
           Always on {approval.site}
         </button>
       ) : null}
-      <button type="button" className="small" disabled={busy} onClick={() => decide("run")} title="Until the bot finishes this task">
-        For this task
-      </button>
+      {approval.group === "desktop" ? null : (
+        <button type="button" className="small" disabled={busy} onClick={() => decide("run")} title="Until the bot finishes this task">
+          For this task
+        </button>
+      )}
       <button type="button" className="small" disabled={busy} onClick={() => decide("always")}>
         Always allow {GROUP_LABEL[approval.group]}
       </button>

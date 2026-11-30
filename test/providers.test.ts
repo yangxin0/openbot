@@ -276,6 +276,7 @@ describe("Anthropic toolsets", () => {
   const tools = [
     { name: "shell", description: "Run a command", input_schema: { type: "object" } },
     { name: "browser", description: "Use the browser", input_schema: { type: "object" }, toolset: "browser" as const },
+    { name: "computer", description: "Use the desktop", input_schema: { type: "object" }, toolset: "computer" as const },
   ];
   const req = (model: string) => provider.buildRequest({ model, system: "s", messages: [user("hi")], tools, effort: "high" });
 
@@ -285,6 +286,15 @@ describe("Anthropic toolsets", () => {
     expect(types).toContain("browser_toolset_20260801");
     expect(types).not.toContain("browser");
     expect(types).toContain("shell");
+  });
+
+  test("the computer toolset only goes to the models that take it", () => {
+    const names = (model: string) => req(model).tools!.map((t: any) => t.type ?? t.name);
+    expect(names("claude-sonnet-5-5")).toEqual(expect.arrayContaining(["computer_toolset_20260801", "browser_toolset_20260801"]));
+    expect(names("claude-sonnet-5-5")).not.toContain("computer");
+    expect(names("claude-opus-5")).toContain("browser_toolset_20260801");
+    expect(names("claude-opus-5")).toContain("computer");
+    expect(names("claude-opus-5")).not.toContain("computer_toolset_20260801");
   });
 
   test("other models get the function tool", () => {

@@ -5,6 +5,10 @@ something new. Newest first.
 
 ## Tests
 
+- **Xvfb resets when its last client disconnects.** Each `xdotool` call is a new client, so
+  under a bare `xvfb-run` the pointer jumped back to the screen center after every command
+  and the X11 test failed while the driver was fine. CI starts Xvfb with `-noreset`. A real
+  desktop always has other clients, so this only affects tests.
 - **Keep server state on the app, not in module variables.** The sign-in and enrollment rate
   limiter was a module-level map, so every test server in one `bun test` process shared it and
   the suite failed once enough tests enrolled computers. It now lives per app.

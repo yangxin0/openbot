@@ -28,8 +28,10 @@ ops bot on a VPS, and your research bot on a cloud VM, all in one place.
 - **Run routines** on a cron schedule in your time zone, or when a secret webhook URL is called
   (for example from GitHub). Bots can create their own routines.
 - **Search and read the web** (with Claude models).
-- **Ask before acting.** Per bot, commands and file changes are either "Ask" or "Allow". With
-  "Ask", the bot shows an approval card in the chat: allow once, always allow, or deny.
+- **Use a browser and the desktop** of its computer (see below).
+- **Ask before acting.** Per bot, commands, file changes, browser actions and desktop control
+  are each "Ask" or "Allow". With "Ask", the bot shows an approval card in the chat: allow
+  once, for the task, always, or deny.
 - **Take new instructions mid-task.** A message sent while the bot works reaches it right after
   the current tool calls finish.
 - **Work with other bots**, in group chats and by asking each other for help (see below).
@@ -58,6 +60,31 @@ client.
   ```json
   { "acp": { "gemini": { "name": "Gemini", "command": ["gemini", "--experimental-acp"] }, "codex": { "disabled": true } } }
   ```
+
+## Browser and computer use
+
+A bot whose computer has Chrome, Edge or Chromium gets a **browser** with its own profile, so
+logins stay between tasks. It reads pages as an accessibility tree with element references,
+clicks, types, fills forms and manages tabs. Reading and navigating need no approval; clicks
+and typing follow the bot's browser permission, asked per site ("Always on github.com").
+
+A bot whose computer has a desktop it may control gets **computer use**: screenshots, the
+mouse and the keyboard. Every desktop action except waiting follows the bot's desktop
+permission; one approval covers the rest of the task. Bots on one computer take turns with
+the mouse and keyboard.
+
+- With Claude models that support them, bots use Anthropic's browser and computer toolsets
+  (`browser_toolset_20260801`, `computer_toolset_20260801`); other models get `browser` and
+  `computer` function tools that reach the same code on the computer.
+- **macOS:** allow the agent under System Settings > Privacy & Security > Screen Recording
+  and Accessibility. Mouse and keyboard go through a small helper built on first use, which
+  needs the Xcode Command Line Tools (`xcode-select --install`).
+- **Linux:** an X11 session with `xdotool` and ImageMagick (Wayland is not supported).
+- **Windows:** the helper is built with the .NET Framework's `csc.exe`, present on Windows 10
+  and 11.
+- Screenshots are scaled to at most 1568 pixels on the long side; coordinates are scaled back,
+  so a Retina screen works without changes.
+- `openbot-computer doctor` shows what was found and which permissions are missing.
 
 Each computer reports what it offers (coding agents, a browser, a desktop) when it connects;
 the computers page shows it, and bots get only the tools their computer supports.
@@ -224,6 +251,9 @@ bun src/server/main.ts user list
   instructions. That lowers the risk of prompt injection but does not remove it, which is
   another reason to keep approvals on.
 - Webhook URLs are secrets: anyone who has one can start the routine.
+- **Desktop control sees and does everything on that screen**, including other apps and
+  notifications. Prefer a separate user account or VM for it, and keep the desktop
+  permission on "Ask". The browser uses its own profile, not your everyday one.
 
 ## HTTP API
 
@@ -270,8 +300,8 @@ and Windows, and the server image at `ghcr.io/yangxin0/openbot`.
 
 ## Not yet
 
-Slack, Telegram and email channels, phone apps, a live screen view, shareable bot templates, a
-password vault, and group chats shared between several accounts.
+Slack, Telegram and email channels, phone apps, a live screen view, Wayland desktops,
+shareable bot templates, a password vault, and group chats shared between several accounts.
 
 ## License
 

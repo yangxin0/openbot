@@ -20,12 +20,16 @@ const ADAPTIVE = /^claude-(opus-(5-5|5|4-[678])|sonnet-(5-5|5|4-6)|haiku-5-5|fab
 const COMPACTION = ADAPTIVE;
 // Server-side refusal fallbacks ("default" routing).
 const FALLBACKS = /^claude-(fable-5-[12]|mythos-5-[12]|opus-5-5|opus-5|sonnet-5-5)\b/;
-// Anthropic's client toolsets for browser use and computer use.
-const TOOLSETS = /^claude-(fable-5(-[12])?|mythos-5(-[12])?|opus-(5-5|5|4-8)|sonnet-(5-5|5)|haiku-5-5)\b/;
+// Anthropic's client toolsets for browser use and computer use, and the models
+// that take them; the others get our function tool instead.
+const TOOLSET_MODELS = {
+  browser: /^claude-(fable-5(-[12])?|mythos-5(-[12])?|opus-(5-5|5|4-8)|sonnet-(5-5|5)|haiku-5-5)\b/,
+  computer: /^claude-(fable-5-2|mythos-5-2|opus-5-5|sonnet-5-5|haiku-5-5)\b/,
+} as const;
 const TOOLSET_TYPES = { browser: "browser_toolset_20260801", computer: "computer_toolset_20260801" } as const;
 
-export function usesToolsets(model: string): boolean {
-  return TOOLSETS.test(model);
+export function usesToolset(model: string, toolset: "browser" | "computer"): boolean {
+  return TOOLSET_MODELS[toolset].test(model);
 }
 
 // Web search / fetch with dynamic filtering.
@@ -78,7 +82,7 @@ export class AnthropicProvider implements ModelProvider {
       tools: [
         ...req.tools.map(
           (t): Anthropic.Beta.BetaToolUnion =>
-            t.toolset && usesToolsets(model)
+            t.toolset && usesToolset(model, t.toolset)
               ? ({ type: TOOLSET_TYPES[t.toolset] } as Anthropic.Beta.BetaToolUnion)
               : {
                   name: t.name,
