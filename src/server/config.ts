@@ -42,6 +42,8 @@ export interface Config {
   distDir: string;
   /** The Telegram Bot API (or a self-hosted Bot API server). */
   telegramApiBase: string;
+  /** The Slack Web API. */
+  slackApiBase: string;
 }
 
 const PROVIDER_TYPES: ProviderType[] = ["anthropic", "openai-responses", "openai-chat"];
@@ -66,6 +68,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     mockModel: env.OPENBOT_MOCK_MODEL === "1",
     distDir: resolve(env.OPENBOT_DIST ?? "./dist"),
     telegramApiBase: env.OPENBOT_TELEGRAM_API ?? "https://api.telegram.org",
+    slackApiBase: env.OPENBOT_SLACK_API ?? "https://slack.com/api",
   };
 }
 

@@ -8,6 +8,7 @@ import { Runner } from "./agent/runner.ts";
 import { bearerToken, sameOrigin, sessionUser } from "./auth.ts";
 import { fakeFactory } from "./channels/fake.ts";
 import { type AdapterFactory, Channels } from "./channels/manager.ts";
+import { slackFactory } from "./channels/slack.ts";
 import { telegramFactory } from "./channels/telegram.ts";
 import type { Config } from "./config.ts";
 import { Store } from "./db.ts";
@@ -62,7 +63,11 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
   runner.addThreadHandler(groups);
   runner.vault = vault;
   // The test channel exists only with the mock model (tests and demos).
-  const factories: AdapterFactory[] = [telegramFactory(config.telegramApiBase), ...(config.mockModel ? [fakeFactory] : [])];
+  const factories: AdapterFactory[] = [
+    telegramFactory(config.telegramApiBase),
+    slackFactory(config.slackApiBase),
+    ...(config.mockModel ? [fakeFactory] : []),
+  ];
   const channels = new Channels(store, runner, events, vault, factories, () => config.publicUrl || "the web app");
   runner.addThreadHandler(channels);
 

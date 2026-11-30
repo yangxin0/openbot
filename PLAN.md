@@ -349,7 +349,7 @@ IMAP), so it works behind NAT, like the computers do.
     fake channel for tests.
 40. [x] Telegram: long polling, text and photos in, replies out (split, escaped), inline approval
     buttons, `/start` linking; tests against a fake Bot API server.
-41. [ ] Slack: Socket Mode, DMs and mentions (one thread per Slack thread), approval buttons,
+41. [x] Slack: Socket Mode, DMs and mentions (one thread per Slack thread), approval buttons,
     linking; tests against a fake Slack API and socket.
 42. [ ] Email: IMAP IDLE with a polling fallback, SMTP, threading by Message-ID, sender
     authentication, quoted text trimmed; tests with fake IMAP and SMTP servers.
