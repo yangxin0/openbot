@@ -12,6 +12,8 @@ import { BrowserManager } from "./browser.ts";
 import { describeCapabilities, detectCapabilities } from "./capabilities.ts";
 import { agentHome, configPath, loadComputerConfig, saveComputerConfig } from "./config.ts";
 import { Connection } from "./connection.ts";
+import { Desktop } from "./desktop.ts";
+import { driverFor } from "./drivers/index.ts";
 
 const HELP = `OpenBot computer agent ${VERSION}
 
@@ -115,6 +117,7 @@ async function run(home: string) {
   });
   conn.acp = new AcpManager(config, log);
   conn.browser = new BrowserManager(capabilities.browser, home, { headless: config.browser?.headless });
+  conn.desktop = new Desktop(capabilities.desktop, driverFor(capabilities.desktop, home));
   conn.start();
   log(`OpenBot computer agent ${VERSION} starting (${config.server}).`);
   for (const line of describeCapabilities(capabilities, process.platform)) log(line);
@@ -122,7 +125,14 @@ async function run(home: string) {
   setInterval(
     () => {
       detectCapabilities(config)
-        .then((c) => conn.updateCapabilities(c))
+        .then((c) => {
+          // A granted permission or a new screen size takes effect for the next action.
+          if (JSON.stringify(c.desktop) !== JSON.stringify(capabilities.desktop)) {
+            conn.desktop = new Desktop(c.desktop, driverFor(c.desktop, home));
+            capabilities.desktop = c.desktop;
+          }
+          conn.updateCapabilities(c);
+        })
         .catch(() => {});
     },
     10 * 60 * 1000,

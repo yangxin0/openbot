@@ -8,6 +8,7 @@ import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import type { ApprovalGroup, ComputerToolName, ToolCallContext, ToolResultContent } from "../shared/protocol.ts";
 import type { AcpManager } from "./acp.ts";
 import type { BrowserManager } from "./browser.ts";
+import type { Desktop } from "./desktop.ts";
 
 export interface ToolRun {
   tool: ComputerToolName;
@@ -25,6 +26,7 @@ export interface ToolRun {
   }) => Promise<{ allow: boolean; scope: "once" | "run" | "always" }>;
   acp?: AcpManager;
   browser?: BrowserManager;
+  desktop?: Desktop;
 }
 
 export interface ToolOutcome {
@@ -68,6 +70,10 @@ export async function runTool(run: ToolRun): Promise<ToolOutcome> {
           (run.input.input as Record<string, any>) ?? {},
           run.signal,
         );
+      }
+      case "computer": {
+        if (!run.desktop) return fail("This computer has no desktop that bots can control.");
+        return await run.desktop.exec(String(run.input.member), (run.input.input as Record<string, any>) ?? {}, run.signal);
       }
       case "code_agent": {
         if (!run.acp) return fail("Coding agents are not available on this computer.");

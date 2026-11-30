@@ -14,7 +14,16 @@ export const HEARTBEAT_INTERVAL_SECONDS = 15;
 /** A side that hears nothing for this long treats the connection as dead. */
 export const HEARTBEAT_TIMEOUT_SECONDS = 45;
 
-export type ComputerToolName = "shell" | "read_file" | "write_file" | "edit_file" | "list_files" | "screenshot" | "code_agent" | "browser";
+export type ComputerToolName =
+  | "shell"
+  | "read_file"
+  | "write_file"
+  | "edit_file"
+  | "list_files"
+  | "screenshot"
+  | "code_agent"
+  | "browser"
+  | "computer";
 
 export interface ComputerInfo {
   hostname: string;

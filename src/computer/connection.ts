@@ -14,6 +14,7 @@ import {
 import type { AcpManager } from "./acp.ts";
 import type { BrowserManager } from "./browser.ts";
 import type { ComputerConfig } from "./config.ts";
+import type { Desktop } from "./desktop.ts";
 import { runTool } from "./tools.ts";
 
 export type Log = (line: string) => void;
@@ -35,6 +36,7 @@ export class Connection {
   private approvalSeq = 0;
   acp: AcpManager | undefined;
   browser: BrowserManager | undefined;
+  desktop: Desktop | undefined;
   private onFatal: (reason: string) => void;
 
   constructor(
@@ -148,6 +150,7 @@ export class Connection {
           requestApproval: (req) => this.requestApproval(msg.id, req, abort.signal),
           acp: this.acp,
           browser: this.browser,
+          desktop: this.desktop,
         }).then((result) => {
           this.running.delete(msg.id);
           this.send({ t: "tool.result", id: msg.id, isError: result.isError, content: result.content, meta: result.meta });

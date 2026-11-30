@@ -155,7 +155,8 @@ export async function detectDesktop(env: DetectEnv): Promise<DesktopCapability |
     const r = await env.run(["xdotool", "getdisplaygeometry"]);
     const [w, h] = r.stdout.trim().split(/\s+/).map(Number);
     if (r.code !== 0 || !w || !h) return null;
-    return { driver: "xdotool", width: w, height: h, scale: 1, screen: linuxScreenshotTool(env) !== null, input: true };
+    const screen = (env.which("import") || env.which("scrot")) !== null && (env.which("magick") || env.which("convert")) !== null;
+    return { driver: "xdotool", width: w, height: h, scale: 1, screen, input: true };
   }
   if (env.platform === "win32") {
     const script =
@@ -220,6 +221,9 @@ export function describeCapabilities(caps: ComputerCapabilities, platform: NodeJ
     if (platform === "darwin" && (!d.screen || !d.input)) {
       lines.push("  On macOS, allow this program in System Settings > Privacy & Security > Screen Recording and > Accessibility.");
     }
+    if (platform === "darwin")
+      lines.push("  Mouse and keyboard use a small helper built on first use; it needs the Xcode Command Line Tools.");
+    if (platform === "linux" && !d.screen) lines.push("  Screen capture needs ImageMagick (import and convert) or scrot with ImageMagick.");
   } else {
     lines.push(platform === "linux" ? "Desktop: none (needs an X11 session with DISPLAY set and xdotool installed)." : "Desktop: none.");
   }

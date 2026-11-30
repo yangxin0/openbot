@@ -205,7 +205,7 @@ only the tools its current computer supports.
     tests with headless Chromium against a local page.
 29. [x] Browser use for the model: the Anthropic browser toolset, function tools for other
     providers, per-site approvals, the web app; tests.
-30. [ ] Computer use on the computer: screenshots and coordinate scaling, input drivers for
+30. [x] Computer use on the computer: screenshots and coordinate scaling, input drivers for
     macOS, Linux and Windows, permission checks, batch halts; tests with a fake input driver.
 31. [ ] Computer use for the model: the Anthropic computer toolset, a function tool for other
     providers, the per-run desktop approval, the web app; README and AGENTS.md.

@@ -116,7 +116,7 @@ describe.skipIf(!hasBrowser)("browser end to end", () => {
     expect(await step(bot, `/browse navigate {"url":"${url}"}`)).toContain(`Navigated to ${url}`);
     const page = await step(bot, "/browse read_page {}");
     const ref = /button "Add one" \[(ref_\d+)\]/.exec(page)?.[1];
-    expect(ref).toBeTruthy();
+    expect({ ref: Boolean(ref), page }).toMatchObject({ ref: true });
 
     const host = `127.0.0.1:${site.port}`;
     const clicked = await step(bot, `/browse left_click {"target":{"type":"ref","ref":"${ref}"}}`, async (card) => {

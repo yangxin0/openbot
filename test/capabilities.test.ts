@@ -72,7 +72,11 @@ describe("browser", () => {
 describe("desktop", () => {
   test("Linux needs X11 and xdotool", async () => {
     const run = async (cmd: string[]) => (cmd[0] === "xdotool" ? { code: 0, stdout: "1920 1080\n" } : { code: 1, stdout: "" });
-    const x11 = fakeEnv({ env: { DISPLAY: ":0" }, bins: { xdotool: "/usr/bin/xdotool", scrot: "/usr/bin/scrot" }, run });
+    const x11 = fakeEnv({
+      env: { DISPLAY: ":0" },
+      bins: { xdotool: "/usr/bin/xdotool", scrot: "/usr/bin/scrot", convert: "/usr/bin/convert" },
+      run,
+    });
     const caps = await detectCapabilities(null, x11);
     expect(caps.desktop).toEqual({ driver: "xdotool", width: 1920, height: 1080, scale: 1, screen: true, input: true });
     expect(caps.tools).toContain("screenshot");
