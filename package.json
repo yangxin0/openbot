@@ -23,7 +23,10 @@
     "@agentclientprotocol/sdk": "2.12.0",
     "@anthropic-ai/sdk": "^1.14.0",
     "croner": "^11.0.1",
+    "imapflow": "^2.12.2",
+    "nodemailer": "^10.6.2",
     "playwright-core": "1.65.1",
+    "postal-mime": "^4.2.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "zod": "^4.6.7"
@@ -31,6 +34,7 @@
   "devDependencies": {
     "@biomejs/biome": "2.6.9",
     "@types/bun": "^1.4.5",
+    "@types/nodemailer": "^8.0.2",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "typescript": "^7.0.2"

@@ -44,6 +44,8 @@ export interface AdapterContext {
   answer(approvalId: string, decision: Decision, sender: Sender): boolean;
   status(state: "connected" | "error", detail?: string): void;
   log(line: string): void;
+  /** A little state the adapter keeps across restarts (email: the last message handled). */
+  state: { get(): Record<string, unknown>; set(patch: Record<string, unknown>): void };
 }
 
 export interface ChannelAdapter {

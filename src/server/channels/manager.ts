@@ -42,8 +42,8 @@ export class Channels implements ThreadHandler {
     private events: Events,
     private vault: Vault,
     factories: AdapterFactory[],
-    /** Where people answer approvals that the service cannot show as buttons. */
-    private appUrl: () => string,
+    /** Where people answer approvals that the service cannot show as buttons (null: unknown). */
+    private appUrl: () => string | null,
   ) {
     for (const f of factories) this.factories.set(f.kind, f);
   }
@@ -90,6 +90,18 @@ export class Channels implements ThreadHandler {
       answer: (approvalId, decision, sender) => this.answer(ch.id, approvalId, decision, sender),
       status: (state, detail) => this.setStatus(ch.id, state, detail),
       log: (line) => console.log(`[channel ${ch.name}] ${line}`),
+      // Kept in the settings under "_state", which the API never shows.
+      state: {
+        get: () => (JSON.parse(this.store.channel(ch.id)?.settings_json ?? "{}")._state ?? {}) as Record<string, unknown>,
+        set: (patch) => {
+          const current = this.store.channel(ch.id);
+          if (!current) return;
+          const settings = JSON.parse(current.settings_json);
+          this.store.updateChannel(ch.id, {
+            settings_json: JSON.stringify({ ...settings, _state: { ...(settings._state ?? {}), ...patch } }),
+          });
+        },
+      },
     };
     try {
       await adapter.start(ctx);
@@ -233,7 +245,7 @@ export class Channels implements ThreadHandler {
     const decisions: Decision[] = approval.group === "vault" ? ["allow", "run", "deny"] : ["allow", "run", "always", "deny"];
     const send = adapter.sendApproval
       ? adapter.sendApproval(ref, { id: approval.id, title, decisions })
-      : adapter.send(ref, `Waiting for approval: ${title}. Answer in OpenBot: ${this.appUrl()}`);
+      : adapter.send(ref, `Waiting for approval: ${title}. Answer it in OpenBot${this.appUrl() ? `: ${this.appUrl()}` : "."}`);
     void send.catch(() => {});
   }
 

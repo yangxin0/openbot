@@ -1032,7 +1032,8 @@ function channelDTO(app: App, ch: ChannelRow): ChannelDTO {
     enabled: ch.enabled === 1,
     status: ch.enabled === 1 ? ch.status : "stopped",
     statusDetail: ch.enabled === 1 ? ch.status_detail : null,
-    settings: JSON.parse(ch.settings_json),
+    // Keys starting with "_" are the adapter's own state.
+    settings: Object.fromEntries(Object.entries(JSON.parse(ch.settings_json)).filter(([k]) => !k.startsWith("_"))),
     senders: app.store.channelSenders(ch.id).map((s) => ({ externalId: s.external_id, label: s.label, isOwner: s.is_owner === 1 })),
     createdAt: ch.created_at,
     updatedAt: ch.updated_at,

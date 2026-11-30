@@ -351,7 +351,7 @@ IMAP), so it works behind NAT, like the computers do.
     buttons, `/start` linking; tests against a fake Bot API server.
 41. [x] Slack: Socket Mode, DMs and mentions (one thread per Slack thread), approval buttons,
     linking; tests against a fake Slack API and socket.
-42. [ ] Email: IMAP IDLE with a polling fallback, SMTP, threading by Message-ID, sender
+42. [x] Email: IMAP IDLE with a polling fallback, SMTP, threading by Message-ID, sender
     authentication, quoted text trimmed; tests with fake IMAP and SMTP servers.
 43. [ ] Web app (channels on the bot page, a setup guide per service, linking, senders,
     status), README and AGENTS.md.

@@ -6,6 +6,7 @@ import { Groups } from "./agent/groups.ts";
 import { Models } from "./agent/providers/index.ts";
 import { Runner } from "./agent/runner.ts";
 import { bearerToken, sameOrigin, sessionUser } from "./auth.ts";
+import { emailFactory } from "./channels/email.ts";
 import { fakeFactory } from "./channels/fake.ts";
 import { type AdapterFactory, Channels } from "./channels/manager.ts";
 import { slackFactory } from "./channels/slack.ts";
@@ -66,9 +67,10 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
   const factories: AdapterFactory[] = [
     telegramFactory(config.telegramApiBase),
     slackFactory(config.slackApiBase),
+    emailFactory,
     ...(config.mockModel ? [fakeFactory] : []),
   ];
-  const channels = new Channels(store, runner, events, vault, factories, () => config.publicUrl || "the web app");
+  const channels = new Channels(store, runner, events, vault, factories, () => config.publicUrl || null);
   runner.addThreadHandler(channels);
 
   const app = { config, store, events, hub, models, runner, routines, calls, groups, vault, channels } as App;
