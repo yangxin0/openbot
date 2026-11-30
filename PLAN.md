@@ -54,7 +54,7 @@ Each step is one commit, and every commit passes `bun run check` (lint, type che
     with pairing, bot settings (computer binding, model, permissions), memory, routines.
 14. [x] Model providers, part 2: OpenAI Responses API and OpenAI Chat Completions next to
     Anthropic, and any number of providers from configuration (`OPENBOT_PROVIDERS`).
-15. [ ] Tests: end-to-end test with the real computer agent (two computers, two bots bound to
+15. [x] Tests: end-to-end test with the real computer agent (two computers, two bots bound to
     different computers, rebinding, approval, offline computer).
 16. [ ] Build script for computer binaries, install script served by the server, Dockerfile;
     the release workflow publishes the binaries and a server Docker image; README.

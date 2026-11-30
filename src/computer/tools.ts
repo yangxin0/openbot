@@ -80,6 +80,7 @@ function shellCommand(command: string): [string, string[]] {
 }
 
 async function shell(run: ToolRun, workspace: string): Promise<ToolOutcome> {
+  if (run.signal.aborted) return fail("Cancelled before it started.");
   const cwd = run.input.cwd ? resolvePath(workspace, run.input.cwd) : workspace;
   const [file, args] = shellCommand(String(run.input.command));
   const out = new OutputBuffer();
@@ -115,6 +116,7 @@ async function shell(run: ToolRun, workspace: string): Promise<ToolOutcome> {
   const timer = setTimeout(() => kill(`timed out after ${run.timeoutSeconds} s`), run.timeoutSeconds * 1000);
   const onAbort = () => kill("cancelled");
   run.signal.addEventListener("abort", onAbort, { once: true });
+  if (run.signal.aborted) onAbort(); // cancelled while the process was starting
 
   const code = await new Promise<number | null>((resolveExit, reject) => {
     child.once("error", reject);

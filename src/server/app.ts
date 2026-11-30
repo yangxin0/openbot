@@ -100,7 +100,9 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
     routines.stop();
     runner.stopAll();
     hub.stop();
-    await server.stop(true);
+    // Bun 1.3: server.stop(true) never resolves once the server itself has
+    // closed a WebSocket (a removed computer, a heartbeat timeout). Do not wait forever.
+    await Promise.race([server.stop(true), Bun.sleep(1000)]);
     store.close();
   };
   return app;

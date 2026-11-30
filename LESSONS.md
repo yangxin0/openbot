@@ -31,6 +31,10 @@ something new. Newest first.
 
 ## Bun
 
+- **`server.stop(true)` hangs after a server-side WebSocket close (Bun 1.3.11).** Once the
+  server has called `ws.close()` (kicking a removed computer, a heartbeat timeout), the promise
+  from `server.stop(true)` never resolves. `app.stop()` races it with a 1 s timer. Reproduce:
+  start the app, connect a computer socket, `hub.kick()` it, then `server.stop(true)`.
 - **Handle SIGTERM yourself.** A compiled Bun 1.3.x program with an open WebSocket can stay
   alive after SIGTERM until systemd kills it. Both the server and the computer agent close
   their sockets and call `process.exit` on SIGTERM and SIGINT.
