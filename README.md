@@ -36,6 +36,32 @@ ops bot on a VPS, and your research bot on a cloud VM, all in one place.
 
 ![An approval card for a command on a VPS](docs/approval.png)
 
+## Coding agents on your computers (ACP)
+
+A bot can hand programming work to a coding agent installed on its computer with the
+`code_agent` tool: **Claude** (through `@agentclientprotocol/claude-agent-acp`, built on the
+Claude Agent SDK) or **Codex** (through `@agentclientprotocol/codex-acp`). They speak the
+[Agent Client Protocol](https://agentclientprotocol.com); the OpenBot computer agent is the
+client.
+
+- The coding agent works in the bot's folder, keeps its session for follow-ups, and streams
+  its plan and actions into the chat. The bot gets its final message and a list of what it did.
+- When the coding agent wants to edit a file or run a command, you get the usual approval card
+  (allow once, for the task, or always), following the bot's permissions.
+- The agents use the computer's own logins: run `claude` once to log in (or set
+  `ANTHROPIC_API_KEY`), and `codex login` (or set `OPENAI_API_KEY`).
+- The computer agent starts them with `npx` at pinned versions (Node.js 22 or later), or uses
+  `claude-agent-acp` / `codex-acp` from your PATH. `openbot-computer doctor --check-agents`
+  starts each one and opens a session without sending a prompt.
+- Any other ACP agent can be added in `~/.openbot/computer.json`:
+
+  ```json
+  { "acp": { "gemini": { "name": "Gemini", "command": ["gemini", "--experimental-acp"] }, "codex": { "disabled": true } } }
+  ```
+
+Each computer reports what it offers (coding agents, a browser, a desktop) when it connects;
+the computers page shows it, and bots get only the tools their computer supports.
+
 ## Group chats and bots helping each other
 
 **Group chats** hold 2 to 6 bots and you. A message goes to the bots you @mention, or to the

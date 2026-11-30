@@ -198,7 +198,7 @@ only the tools its current computer supports.
 26. [x] ACP client on the computer: start agents, sessions per bot and agent, streamed
     progress, permission requests through approvals, file access in the working folder,
     cancel, idle shutdown; the `code_agent` tool; tests with a fake ACP agent.
-27. [ ] Claude and Codex over ACP: default commands at pinned versions, detection, setup
+27. [x] Claude and Codex over ACP: default commands at pinned versions, detection, setup
     notes, and a check with the real adapters.
 28. [ ] Browser use on the computer: Playwright with a profile per bot, element refs from the
     accessibility tree, URL checks, screenshot sizing, tabs and `browser_state`, batch halts;

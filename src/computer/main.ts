@@ -19,7 +19,9 @@ Usage:
       Connect this computer to your OpenBot account, then start the agent.
   openbot-computer run              Start the agent (keeps one connection to the server).
   openbot-computer status           Show the saved connection settings.
-  openbot-computer doctor           Show what bots can do on this computer and how to enable more.
+  openbot-computer doctor [--check-agents]
+      Show what bots can do on this computer and how to enable more. --check-agents also starts
+      each coding agent and opens a session (no prompt is sent).
   openbot-computer install-service  Start the agent at login (launchd on macOS, systemd on Linux).
   openbot-computer uninstall-service
   openbot-computer leave            Forget the saved settings on this computer.
@@ -45,7 +47,7 @@ async function main(argv: string[]) {
     case "status":
       return status(home);
     case "doctor":
-      return doctor(home);
+      return doctor(home, rest.includes("--check-agents"));
     case "install-service":
       return installService(home);
     case "uninstall-service":
@@ -148,11 +150,21 @@ function computerInfo(): ComputerInfo {
   };
 }
 
-async function doctor(home: string) {
+async function doctor(home: string, checkAgents: boolean) {
   const config = loadComputerConfig(home);
   const caps = await detectCapabilities(config);
   console.log(`OpenBot computer agent ${VERSION} on ${platform()} ${arch()}`);
   for (const line of describeCapabilities(caps, process.platform)) console.log(line);
+  if (checkAgents && caps.acp.length) {
+    console.log("\nChecking the coding agents (the first run may download them)...");
+    const manager = new AcpManager(config);
+    const workspace = join(home, "doctor-workspace");
+    for (const a of caps.acp) {
+      const r = await manager.check(a.id, workspace);
+      console.log(`${a.name}: ${r.ok ? "OK, " : "FAILED: "}${r.text}`);
+    }
+    manager.closeAll();
+  }
   if (!config) console.log("\nNot joined yet: openbot-computer join <server-url> <code>");
 }
 

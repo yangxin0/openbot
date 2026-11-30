@@ -109,6 +109,11 @@ describe("ACP client", () => {
     expect(again.text).toStartWith("Turn 1:");
   });
 
+  test("check starts the agent and opens a session without a prompt", async () => {
+    expect(await manager.check("fake", join(dir, "check"))).toEqual({ ok: true, text: "started an ACP agent and opened a session" });
+    expect((await manager.check("nope", join(dir, "check"))).ok).toBe(false);
+  });
+
   test("an unknown agent is refused", async () => {
     const r = await manager.prompt({
       botId: "b6",

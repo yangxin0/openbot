@@ -42,6 +42,7 @@ interface Running {
   /** Hooks of the prompt in progress, used by the permission and file handlers. */
   hooks: AcpHooks | null;
   stderr: string[];
+  agentInfo: { name: string; version?: string | null } | null;
 }
 
 interface ToolCallInfo {
@@ -154,6 +155,23 @@ export class AcpManager {
     }
   }
 
+  /**
+   * Starts an agent, does the ACP handshake and opens a session, then stops it.
+   * Sends no prompt, so it costs no model tokens. For `doctor --check-agents`.
+   */
+  async check(agentId: string, workspace: string): Promise<{ ok: boolean; text: string }> {
+    const key = `check:${agentId}:${Date.now()}`;
+    try {
+      const r = await this.start(key, agentId, workspace);
+      const info = r.agentInfo ? `${r.agentInfo.name}${r.agentInfo.version ? ` ${r.agentInfo.version}` : ""}` : "an ACP agent";
+      this.close(key);
+      return { ok: true, text: `started ${info} and opened a session` };
+    } catch (err) {
+      this.close(key);
+      return { ok: false, text: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
   closeAll() {
     clearInterval(this.sweeper);
     for (const key of [...this.running.keys()]) this.close(key);
@@ -240,7 +258,18 @@ export class AcpManager {
         }
         throw err;
       }
-      const r: Running = { key, proc, conn, session, workspace, lastUsed: Date.now(), busy: false, hooks: null, stderr };
+      const r: Running = {
+        key,
+        proc,
+        conn,
+        session,
+        workspace,
+        lastUsed: Date.now(),
+        busy: false,
+        hooks: null,
+        stderr,
+        agentInfo: init.agentInfo ? { name: init.agentInfo.name, version: init.agentInfo.version } : null,
+      };
       holder.r = r;
       this.running.set(key, r);
       return r;
