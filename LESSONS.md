@@ -48,6 +48,11 @@ something new. Newest first.
 
 ## Bun
 
+- **EBADF when writing to a new subprocess's stdin (Bun 1.3.11, Linux).** Once in CI, the
+  fake ACP agent could not start: the first write to its stdin pipe failed with "EBADF: bad
+  file descriptor", right after the browser tests. Most likely an earlier subprocess's file
+  descriptor was closed twice and the new pipe had reused its number. It did not reproduce on
+  macOS. `AcpManager` retries a start that fails with EBADF once.
 - **`server.stop(true)` hangs after a server-side WebSocket close (Bun 1.3.11).** Once the
   server has called `ws.close()` (kicking a removed computer, a heartbeat timeout), the promise
   from `server.stop(true)` never resolves. `app.stop()` races it with a 1 s timer. Reproduce:

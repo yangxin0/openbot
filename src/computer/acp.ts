@@ -84,7 +84,7 @@ export class AcpManager {
     if (r?.busy) return { isError: true, text: `${opts.agentId} is already working on a task for this bot. Wait for it to finish.` };
     if (!r) {
       try {
-        r = await this.start(key, opts.agentId, opts.workspace);
+        r = await this.startOnce(key, opts.agentId, opts.workspace);
       } catch (err) {
         return { isError: true, text: err instanceof Error ? err.message : String(err) };
       }
@@ -162,7 +162,7 @@ export class AcpManager {
   async check(agentId: string, workspace: string): Promise<{ ok: boolean; text: string }> {
     const key = `check:${agentId}:${Date.now()}`;
     try {
-      const r = await this.start(key, agentId, workspace);
+      const r = await this.startOnce(key, agentId, workspace);
       const info = r.agentInfo ? `${r.agentInfo.name}${r.agentInfo.version ? ` ${r.agentInfo.version}` : ""}` : "an ACP agent";
       this.close(key);
       return { ok: true, text: `started ${info} and opened a session` };
@@ -190,7 +190,22 @@ export class AcpManager {
     r.proc.kill();
   }
 
-  private async start(key: string, agentId: string, workspace: string): Promise<Running> {
+  /**
+   * Starts an agent, trying a second time after EBADF on its stdin: on Linux,
+   * Bun 1.3.11 can close a file descriptor of an earlier subprocess twice, and
+   * the new pipe may have reused that number (seen in CI after browser tests).
+   */
+  private async startOnce(key: string, agentId: string, workspace: string): Promise<Running> {
+    try {
+      return await this.start(key, agentId, workspace);
+    } catch (err) {
+      if (!(err instanceof Error && err.message.includes("EBADF"))) throw err;
+      this.log(`Starting the ${agentId} coding agent failed (${err.message}); trying again.`);
+      return this.start(key, agentId, workspace);
+    }
+  }
+
+  protected async start(key: string, agentId: string, workspace: string): Promise<Running> {
     const cmd = acpCommand(agentId, this.config, this.env);
     if (!cmd) throw new Error(`This computer cannot start the "${agentId}" coding agent.`);
     await mkdir(workspace, { recursive: true });
