@@ -48,6 +48,12 @@ export interface Config {
   pushContact: string;
   /** Accept push endpoints on any host (tests); normally only the browsers' push services. */
   pushAnyEndpoint: boolean;
+  /** Chats across OpenBot servers: "off", "allowlist" (the admin allows each server) or "open". */
+  federation: "off" | "allowlist" | "open";
+  /** Allow other servers on plain HTTP (tests only). */
+  federationInsecure: boolean;
+  /** This server's name for other servers. */
+  serverName: string;
 }
 
 const PROVIDER_TYPES: ProviderType[] = ["anthropic", "openai-responses", "openai-chat"];
@@ -76,6 +82,9 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     pushContact:
       env.OPENBOT_PUSH_CONTACT ?? (env.OPENBOT_PUBLIC_URL?.startsWith("https://") ? env.OPENBOT_PUBLIC_URL : "mailto:openbot@localhost"),
     pushAnyEndpoint: env.OPENBOT_PUSH_ANY_ENDPOINT === "1",
+    federation: env.OPENBOT_FEDERATION === "open" ? "open" : env.OPENBOT_FEDERATION === "allowlist" ? "allowlist" : "off",
+    federationInsecure: env.OPENBOT_FEDERATION_INSECURE === "1",
+    serverName: env.OPENBOT_SERVER_NAME ?? "",
   };
 }
 

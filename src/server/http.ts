@@ -38,6 +38,7 @@ import {
   type ChannelRow,
   type ChatInvitationRow,
   type ChatRow,
+  type FederatedServerRow,
   MAIN_THREAD,
   newId,
   newSecret,
@@ -61,6 +62,7 @@ import {
   userDTO,
   vaultRequestDTO,
 } from "./dto.ts";
+import { FederationError } from "./federation/peers.ts";
 import { allowedEndpoint } from "./push.ts";
 import { RoutineError } from "./routines.ts";
 import {
@@ -142,6 +144,7 @@ export async function handleHttp(app: App, req: Request, url: URL, ip: string): 
       if (err instanceof RoutineError || err instanceof TemplateError) return fail(400, err.message);
       if (err instanceof VaultError) return fail(500, err.message);
       if (err instanceof ChannelError) return fail(400, err.message);
+      if (err instanceof FederationError) return fail(err.status, err.message);
       console.error(`[http] ${req.method} ${url.pathname}:`, err);
       return fail(500, "Internal error.");
     }
@@ -1472,6 +1475,65 @@ route("DELETE", "/api/sessions/:sessionId", (ctx) => {
   if (!mine || !ctx.app.store.deleteSessionById(ctx.user.id, mine.id)) throw new HttpError(404, "No such device.");
   return noContent(token && mine.token_hash === sha256(token) ? { "set-cookie": clearedSessionCookie() } : {});
 });
+
+// ---------- other OpenBot servers (federation) ----------
+
+route("GET", "/.well-known/openbot", (ctx) => json(ctx.app.peers.wellKnown(), 200, { "access-control-allow-origin": "*" }), {
+  auth: false,
+});
+
+function admin(ctx: Ctx) {
+  if (ctx.user.is_admin !== 1) throw new HttpError(403, "Only the server's admin can do that.");
+}
+
+const serverDTO = (s: FederatedServerRow) => ({
+  url: s.url,
+  name: s.name,
+  publicKey: s.public_key,
+  status: s.status,
+  firstSeenAt: s.first_seen_at,
+  lastSeenAt: s.last_seen_at,
+});
+
+// The admin's list of servers: who may connect (and who is waiting or blocked).
+route("GET", "/api/servers", (ctx) => {
+  admin(ctx);
+  return json({ self: ctx.app.peers.wellKnown(), servers: ctx.app.store.federatedServers().map(serverDTO) });
+});
+
+route("POST", "/api/servers", async (ctx) => {
+  admin(ctx);
+  const { url } = await body(ctx.req, z.object({ url: z.string().trim().min(1).max(300) }));
+  const s = await ctx.app.peers.add(url);
+  return created(serverDTO(s), `/api/servers/${encodeURIComponent(s.url)}`);
+});
+
+route("PATCH", "/api/servers/:serverUrl", async (ctx) => {
+  admin(ctx);
+  const url = decodeURIComponent(ctx.params.serverUrl);
+  if (!ctx.app.store.federatedServer(url)) throw new HttpError(404, "No such server.");
+  const { status } = await body(ctx.req, z.object({ status: z.enum(["allowed", "blocked"]) }));
+  ctx.app.store.setFederatedServerStatus(url, status);
+  return json(serverDTO(ctx.app.store.federatedServer(url)!));
+});
+
+// Forgetting a server also forgets its pinned key.
+route("DELETE", "/api/servers/:serverUrl", (ctx) => {
+  admin(ctx);
+  if (!ctx.app.store.deleteFederatedServer(decodeURIComponent(ctx.params.serverUrl))) throw new HttpError(404, "No such server.");
+  return noContent();
+});
+
+// A signed request from another server, to check that the two can talk.
+route(
+  "GET",
+  "/federation/ping",
+  async (ctx) => {
+    const peer = await ctx.app.peers.verify(ctx.req, "/federation/ping", "");
+    return json({ ok: true, server: ctx.app.peers.wellKnown().url, you: peer.url });
+  },
+  { auth: false },
+);
 
 // ---------- push notifications ----------
 

@@ -115,6 +115,17 @@ export interface VaultUseRow {
   created_at: number;
 }
 
+/** Another OpenBot server: its pinned key and what the admin decided. */
+export interface FederatedServerRow {
+  url: string;
+  name: string;
+  public_key: string;
+  /** "allowed", "blocked", or "pending" (waiting for the admin in allowlist mode). */
+  status: "allowed" | "blocked" | "pending";
+  first_seen_at: number;
+  last_seen_at: number | null;
+}
+
 /** A browser or installed app that receives Web Push notifications. */
 export interface PushSubscriptionRow {
   id: string;
@@ -612,6 +623,19 @@ export const MIGRATIONS: { version: number; sql: string }[] = [
       CREATE UNIQUE INDEX sessions_id ON sessions(id);
     `,
   },
+  {
+    version: 15,
+    sql: `
+      CREATE TABLE federated_servers (
+        url TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        public_key TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending',
+        first_seen_at INTEGER NOT NULL,
+        last_seen_at INTEGER
+      );
+    `,
+  },
 ];
 
 export interface BotCallRow {
@@ -1032,6 +1056,39 @@ export class Store {
       this.db.query("UPDATE bots SET template_id = NULL WHERE template_id = ?").run(id);
       this.db.query("DELETE FROM templates WHERE id = ?").run(id);
     })();
+  }
+
+  // ---------- other OpenBot servers ----------
+
+  federatedServers(): FederatedServerRow[] {
+    return this.db.query("SELECT * FROM federated_servers ORDER BY status, url").all() as FederatedServerRow[];
+  }
+
+  federatedServer(url: string): FederatedServerRow | null {
+    return (this.db.query("SELECT * FROM federated_servers WHERE url = ?").get(url) as FederatedServerRow | null) ?? null;
+  }
+
+  /** Adds a server, or updates its name and status (never its pinned key). */
+  saveFederatedServer(row: Pick<FederatedServerRow, "url" | "name" | "public_key" | "status">): FederatedServerRow {
+    this.db
+      .query(
+        `INSERT INTO federated_servers (url, name, public_key, status, first_seen_at) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT (url) DO UPDATE SET name = excluded.name, status = excluded.status`,
+      )
+      .run(row.url, row.name, row.public_key, row.status, now());
+    return this.federatedServer(row.url)!;
+  }
+
+  setFederatedServerStatus(url: string, status: FederatedServerRow["status"]) {
+    this.db.query("UPDATE federated_servers SET status = ? WHERE url = ?").run(status, url);
+  }
+
+  touchFederatedServer(url: string) {
+    this.db.query("UPDATE federated_servers SET last_seen_at = ? WHERE url = ?").run(now(), url);
+  }
+
+  deleteFederatedServer(url: string): boolean {
+    return this.db.query("DELETE FROM federated_servers WHERE url = ?").run(url).changes > 0;
   }
 
   // ---------- push subscriptions ----------

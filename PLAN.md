@@ -433,7 +433,7 @@ People on different OpenBot servers in one group chat, each with their own bots 
 
 ### Steps
 
-50. [ ] Server identity and discovery: key pair, `/.well-known/openbot`, signed requests, the
+50. [x] Server identity and discovery: key pair, `/.well-known/openbot`, signed requests, the
     admin's server list (allow, block); tests.
 51. [ ] The federation socket: guest servers dial out, authentication, heartbeat, reconnect,
     catch-up; tests with two servers in one process.

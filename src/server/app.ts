@@ -14,6 +14,8 @@ import { telegramFactory } from "./channels/telegram.ts";
 import type { Config } from "./config.ts";
 import { Store } from "./db.ts";
 import { type BrowserSocketData, Events, topicFor } from "./events.ts";
+import { loadIdentity } from "./federation/identity.ts";
+import { Peers } from "./federation/peers.ts";
 import { handleHttp } from "./http.ts";
 import { type ComputerSocketData, Hub } from "./hub.ts";
 import { Notifier } from "./notifier.ts";
@@ -38,6 +40,7 @@ export interface App {
   channels: Channels;
   push: Push;
   views: Views;
+  peers: Peers;
   server: Server<SocketData>;
   /** Base URL the server listens on, for example http://127.0.0.1:8080. */
   url: string;
@@ -80,9 +83,16 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
   const push = new Push(store, loadVapid(config), config.pushContact);
   const views = new Views(store, hub);
   runner.views = views;
+  // Chats across servers need a public address; without one they stay off.
+  const peers = new Peers(store, loadIdentity(config), {
+    mode: config.federation,
+    insecure: config.federationInsecure,
+    ownUrl: () => config.publicUrl,
+    name: () => config.serverName || (config.publicUrl ? new URL(config.publicUrl).host : "OpenBot"),
+  });
   new Notifier(store, events, push);
 
-  const app = { config, store, events, hub, models, runner, routines, calls, groups, vault, channels, push, views } as App;
+  const app = { config, store, events, hub, models, runner, routines, calls, groups, vault, channels, push, views, peers } as App;
 
   const server = Bun.serve<SocketData>({
     hostname: config.host,
