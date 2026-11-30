@@ -269,6 +269,27 @@ export interface InvitationDTO {
   server: string | null;
 }
 
+/** Another OpenBot server, as the admin sees it. */
+export interface FederatedServerDTO {
+  url: string;
+  name: string;
+  publicKey: string;
+  /** "pending": it asked to connect and waits for the admin (allowlist mode). */
+  status: "allowed" | "blocked" | "pending";
+  firstSeenAt: number;
+  lastSeenAt: number | null;
+  /** Connected now: as a guest of ours, or we to it. */
+  connected: boolean;
+  /** Why our last connection to it failed. */
+  error: string | null;
+}
+
+export interface ServersDTO {
+  /** This server's own public document (`/.well-known/openbot`). */
+  self: { name: string; url: string; publicKey: string; protocol: number; federation: "off" | "allowlist" | "open" };
+  servers: FederatedServerDTO[];
+}
+
 /** An invitation to a person on another server: the link they open on their own server. */
 export interface RemoteInvitationDTO {
   id: string;

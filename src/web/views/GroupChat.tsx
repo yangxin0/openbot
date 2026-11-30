@@ -1,5 +1,5 @@
 import { type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { BotDTO, ChatBotDTO, ChatDTO, ChatMessageDTO, ComputerDTO } from "../../shared/api.ts";
+import type { BotDTO, ChatBotDTO, ChatDTO, ChatMessageDTO, ComputerDTO, InvitationDTO, RemoteInvitationDTO } from "../../shared/api.ts";
 import { api, errorText } from "../api.ts";
 import { Markdown } from "../markdown.tsx";
 import { loadChatMessages, loadOlderChat, refreshChats, tkey, toast, useStore } from "../store.ts";
@@ -45,7 +45,14 @@ export function GroupChat({ chatId }: { chatId: string }) {
       <section className="chat-main" aria-label={`Group chat ${chat.title}`}>
         <header className="chat-head">
           <div className="chat-title">
-            <h1>{chat.title}</h1>
+            <h1>
+              {chat.title}
+              {chat.home ? (
+                <span className="server-tag" title={`This chat lives on ${chat.home}; this server keeps a copy`}>
+                  on {chat.home}
+                </span>
+              ) : null}
+            </h1>
             <ul className="member-chips" aria-label="Members">
               {members.map((m) => {
                 const c = computerOf(m);
@@ -432,6 +439,8 @@ function GroupSettings({ chat, members, meId, onClose }: { chat: ChatDTO; member
   const [title, setTitle] = useState(chat.title);
   const [adding, setAdding] = useState("");
   const [invitee, setInvitee] = useState("");
+  /** The link for someone on another server, shown once after inviting them. */
+  const [joinLink, setJoinLink] = useState<RemoteInvitationDTO | null>(null);
   const owner = chat.myRole === "owner";
   const mineToAdd = bots.filter((b) => !chat.memberIds.includes(b.id));
   const shared = chat.people.length > 1;
@@ -439,9 +448,10 @@ function GroupSettings({ chat, members, meId, onClose }: { chat: ChatDTO; member
 
   const invite = async () => {
     try {
-      await api.post(`/api/chats/${chat.id}/people`, { username: invitee.trim() });
+      const res = await api.post<InvitationDTO | RemoteInvitationDTO>(`/api/chats/${chat.id}/people`, { username: invitee.trim() });
       setInvitee("");
-      toast(`Invited ${invitee.trim()}. They answer in their own OpenBot.`, "info");
+      if ("joinUrl" in res) setJoinLink(res);
+      else toast(`Invited ${invitee.trim()}. They answer in their own OpenBot.`, "info");
     } catch (err) {
       toast(errorText(err));
     }
@@ -476,12 +486,14 @@ function GroupSettings({ chat, members, meId, onClose }: { chat: ChatDTO; member
             disabled={!owner}
             onChange={(e) => act(api.patch(`/api/chats/${chat.id}`, { leadBotId: e.target.value }))}
           >
-            {members.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name}
-                {b.mine ? "" : ` (${b.ownerName})`}
-              </option>
-            ))}
+            {members
+              .filter((b) => !b.server)
+              .map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                  {b.mine ? "" : ` (${b.ownerName})`}
+                </option>
+              ))}
           </select>
         </Field>
       </section>
@@ -495,6 +507,7 @@ function GroupSettings({ chat, members, meId, onClose }: { chat: ChatDTO; member
                 {p.username}
                 {p.userId === meId ? " (you)" : ""}
                 {p.role === "owner" ? <span className="lead-tag">owner</span> : null}
+                {p.server ? <span className="server-tag">other server</span> : null}
               </span>
               {owner && p.role !== "owner" ? (
                 <button
@@ -503,7 +516,7 @@ function GroupSettings({ chat, members, meId, onClose }: { chat: ChatDTO; member
                   aria-label={`Remove ${p.username}`}
                   onClick={() =>
                     confirm(`Remove ${p.username} and their bots from this chat?`) &&
-                    act(api.del(`/api/chats/${chat.id}/people/${p.userId}`))
+                    act(api.del(`/api/chats/${chat.id}/people/${encodeURIComponent(p.userId)}`))
                   }
                 >
                   ×
@@ -536,8 +549,8 @@ function GroupSettings({ chat, members, meId, onClose }: { chat: ChatDTO; member
             <input
               value={invitee}
               onChange={(e) => setInvitee(e.target.value)}
-              placeholder="Exact username"
-              aria-label="Username to invite"
+              placeholder="Username, or name@server"
+              aria-label="Username to invite, or the address of someone on another OpenBot server"
             />
             <button type="submit" className="small" disabled={!invitee.trim()}>
               Invite
@@ -548,6 +561,29 @@ function GroupSettings({ chat, members, meId, onClose }: { chat: ChatDTO; member
             Leave chat
           </button>
         )}
+        {joinLink ? (
+          <div className="join-link" role="status">
+            <p>
+              Send this link to <strong>{joinLink.address}</strong>. They open it on their own OpenBot server to join. It works once and is
+              shown only now.
+            </p>
+            <div className="inline-form">
+              <input readOnly value={joinLink.joinUrl} aria-label="Invitation link" onFocus={(e) => e.target.select()} />
+              <button
+                type="button"
+                className="small"
+                onClick={() =>
+                  navigator.clipboard
+                    .writeText(joinLink.joinUrl)
+                    .then(() => toast("Link copied.", "info"))
+                    .catch(() => toast("Copy the link from the box."))
+                }
+              >
+                Copy
+              </button>
+            </div>
+          </div>
+        ) : null}
         <p className="field-hint">
           People see the replies, never your bots' tool work. Your bots act only for you: when someone else asks one, you approve each step.
         </p>
@@ -581,7 +617,7 @@ function GroupSettings({ chat, members, meId, onClose }: { chat: ChatDTO; member
                   className="icon"
                   aria-label={`Remove ${b.name}`}
                   disabled={members.length <= 2}
-                  onClick={() => act(api.del(`/api/chats/${chat.id}/members/${b.id}`))}
+                  onClick={() => act(api.del(`/api/chats/${chat.id}/members/${encodeURIComponent(b.id)}`))}
                 >
                   ×
                 </button>

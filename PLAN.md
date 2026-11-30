@@ -439,7 +439,7 @@ People on different OpenBot servers in one group chat, each with their own bots 
     catch-up; tests with two servers in one process.
 52. [x] Chats across servers: invitations by address, remote people and bots as members, message
     relay, membership changes, authority across servers; tests.
-53. [ ] Web app (addresses, remote members marked with their server, the admin's server page),
+53. [x] Web app (addresses, remote members marked with their server, the admin's server page),
     an end-to-end test with two servers each with a computer, README and AGENTS.md.
 
 ## Version 0.9: apps for macOS, Windows, Linux, iOS and Android

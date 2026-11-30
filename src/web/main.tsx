@@ -5,6 +5,7 @@ import { loadSession, toast, useStore } from "./store.ts";
 import { Chat } from "./views/Chat.tsx";
 import { Computers } from "./views/Computers.tsx";
 import { GroupChat, NewGroup } from "./views/GroupChat.tsx";
+import { JoinChat } from "./views/JoinChat.tsx";
 import { Login } from "./views/Login.tsx";
 import { NewBot } from "./views/NewBot.tsx";
 import { Settings } from "./views/Settings.tsx";
@@ -82,6 +83,7 @@ function App() {
     const threadId = botMatch[2] ? decodeURIComponent(botMatch[2]) : "main";
     main = <Chat key={`${botMatch[1]}|${threadId}`} botId={botMatch[1]} threadId={threadId} />;
   } else if (chatMatch) main = <GroupChat key={chatMatch[1]} chatId={chatMatch[1]} />;
+  else if (route.startsWith("join?")) main = <JoinChat key={route} link={route} />;
   else if (sharedMatch) main = <SharedTemplate key={sharedMatch[1]} token={sharedMatch[1]} />;
   else if (route === "templates") main = <Templates />;
   else if (route === "vault") main = <VaultPage />;

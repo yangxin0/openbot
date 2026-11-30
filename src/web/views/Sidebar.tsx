@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import type { BotDTO, ComputerDTO } from "../../shared/api.ts";
+import type { BotDTO, ComputerDTO, InvitationDTO } from "../../shared/api.ts";
 import { api, errorText } from "../api.ts";
 import { toast, useStore } from "../store.ts";
 import { BotMark, Led, osLabel } from "../ui.tsx";
@@ -55,6 +55,7 @@ export function Sidebar({ route, onNewBot, onNewGroup }: { route: string; onNewB
                 <li key={i.id}>
                   <span>
                     <strong>{i.invitedBy}</strong> invites you to “{i.chatTitle}”
+                    {i.server ? <span className="server-tag">{i.server}</span> : null}
                   </span>
                   <span className="row-buttons">
                     <button
@@ -62,9 +63,10 @@ export function Sidebar({ route, onNewBot, onNewGroup }: { route: string; onNewB
                       className="primary small"
                       onClick={() =>
                         api
-                          .patch(`/api/invitations/${i.id}`, { status: "accepted" })
-                          .then(() => {
-                            location.hash = `#/chats/${i.chatId}`;
+                          .patch<InvitationDTO>(`/api/invitations/${i.id}`, { status: "accepted" })
+                          .then((res) => {
+                            // A chat on another server gets its id here when you join.
+                            location.hash = `#/chats/${res.chatId || i.chatId}`;
                           })
                           .catch((err) => toast(errorText(err)))
                       }

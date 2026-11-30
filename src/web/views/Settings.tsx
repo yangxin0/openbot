@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useState } from "react";
-import type { PushDeviceDTO, SessionDTO } from "../../shared/api.ts";
+import type { FederatedServerDTO, PushDeviceDTO, ServersDTO, SessionDTO } from "../../shared/api.ts";
 import { api, errorText } from "../api.ts";
 import { disconnectLive, setState, toast, useStore } from "../store.ts";
 import { Field, timeAgo } from "../ui.tsx";
@@ -80,6 +80,7 @@ export function Settings() {
       <Devices />
       <Notifications />
       <InstallApp />
+      {user?.isAdmin ? <OtherServers /> : null}
 
       <section className="panel">
         <h2>This server</h2>
@@ -340,6 +341,128 @@ function Devices() {
           </button>
         </div>
       ) : null}
+    </section>
+  );
+}
+
+const STATUS_TEXT: Record<FederatedServerDTO["status"], string> = {
+  allowed: "Allowed",
+  blocked: "Blocked",
+  pending: "Asks to connect",
+};
+
+/** The admin decides which other OpenBot servers may take part in chats with this one. */
+function OtherServers() {
+  const [data, setData] = useState<ServersDTO | null>(null);
+  const [address, setAddress] = useState("");
+  const load = () =>
+    api
+      .get<ServersDTO>("/api/servers")
+      .then(setData)
+      .catch((err) => toast(errorText(err)));
+  // biome-ignore lint/correctness/useExhaustiveDependencies: load once
+  useEffect(() => {
+    void load();
+  }, []);
+  const act = (p: Promise<unknown>) => p.then(load).catch((err) => toast(errorText(err)));
+  if (!data) return null;
+  const { self, servers } = data;
+
+  return (
+    <section className="panel">
+      <h2>Other OpenBot servers</h2>
+      {self.federation === "off" ? (
+        <p className="field-hint">
+          Chats with people on other OpenBot servers are off. Set <code>OPENBOT_PUBLIC_URL</code> and <code>OPENBOT_FEDERATION</code> (
+          <code>allowlist</code> or <code>open</code>) to turn them on.
+        </p>
+      ) : (
+        <>
+          <p className="field-hint">
+            {self.federation === "open"
+              ? "Any OpenBot server may connect. Block the ones you do not want."
+              : "Only servers you allow may connect. Servers that ask wait here for you."}{" "}
+            People here are addressed as <code>name@{new URL(self.url).host}</code>.
+          </p>
+          <dl className="facts">
+            <dt>This server</dt>
+            <dd>
+              {self.name} <code>{self.url}</code>
+            </dd>
+            <dt>Key</dt>
+            <dd>
+              <code className="key-print" title={self.publicKey}>
+                {self.publicKey.slice(0, 16)}…
+              </code>
+            </dd>
+          </dl>
+          {servers.length ? (
+            <ul className="memory-list server-list">
+              {servers.map((s) => (
+                <li key={s.url}>
+                  <span className="member-row">
+                    <span className={s.connected ? "led on" : "led"} aria-hidden="true" />
+                    <strong>{s.name}</strong> <code>{s.url}</code>
+                    <span className={`server-status ${s.status}`}>{STATUS_TEXT[s.status]}</span>
+                    {s.error ? <span className="muted small-text">{s.error}</span> : null}
+                  </span>
+                  <span className="row-buttons">
+                    {s.status !== "allowed" ? (
+                      <button
+                        type="button"
+                        className="small"
+                        onClick={() => act(api.patch(`/api/servers/${encodeURIComponent(s.url)}`, { status: "allowed" }))}
+                      >
+                        Allow
+                      </button>
+                    ) : null}
+                    {s.status !== "blocked" ? (
+                      <button
+                        type="button"
+                        className="small danger-outline"
+                        onClick={() =>
+                          confirm(`Block ${s.name}? Its people and bots leave every chat here.`) &&
+                          act(api.patch(`/api/servers/${encodeURIComponent(s.url)}`, { status: "blocked" }))
+                        }
+                      >
+                        Block
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      className="icon"
+                      aria-label={`Forget ${s.name}`}
+                      title="Forget this server and its key"
+                      onClick={() => act(api.del(`/api/servers/${encodeURIComponent(s.url)}`))}
+                    >
+                      ×
+                    </button>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="muted small-text">No other server has connected yet.</p>
+          )}
+          <form
+            className="inline-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (address.trim()) act(api.post("/api/servers", { url: address.trim() }).then(() => setAddress("")));
+            }}
+          >
+            <input
+              value={address}
+              onChange={(e) => setAddress(e.target.value)}
+              placeholder="bots.example.com"
+              aria-label="Address of a server to allow"
+            />
+            <button type="submit" className="small" disabled={!address.trim()}>
+              Allow server
+            </button>
+          </form>
+        </>
+      )}
     </section>
   );
 }

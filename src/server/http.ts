@@ -11,8 +11,10 @@ import type {
   ChannelDTO,
   ChatDTO,
   ConfigDTO,
+  FederatedServerDTO,
   InvitationDTO,
   RemoteInvitationDTO,
+  ServersDTO,
   TemplateContent,
   ThreadDTO,
   VaultItemDTO,
@@ -1572,7 +1574,7 @@ function admin(ctx: Ctx) {
   if (ctx.user.is_admin !== 1) throw new HttpError(403, "Only the server's admin can do that.");
 }
 
-const serverDTO = (s: FederatedServerRow) => ({
+const serverDTO = (s: FederatedServerRow): Omit<FederatedServerDTO, "connected" | "error"> => ({
   url: s.url,
   name: s.name,
   publicKey: s.public_key,
@@ -1585,7 +1587,7 @@ const serverDTO = (s: FederatedServerRow) => ({
 route("GET", "/api/servers", (ctx) => {
   admin(ctx);
   const links = new Map(ctx.app.federation.links.status().map((l) => [l.url, l]));
-  return json({
+  const dto: ServersDTO = {
     self: ctx.app.peers.wellKnown(),
     servers: ctx.app.store.federatedServers().map((s) => ({
       ...serverDTO(s),
@@ -1593,7 +1595,8 @@ route("GET", "/api/servers", (ctx) => {
       connected: ctx.app.federation.hub.connected(s.url) || (links.get(s.url)?.connected ?? false),
       error: links.get(s.url)?.error ?? null,
     })),
-  });
+  };
+  return json(dto);
 });
 
 route("POST", "/api/servers", async (ctx) => {

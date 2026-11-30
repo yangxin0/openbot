@@ -203,6 +203,29 @@ people are never ambiguous.
   deletes the chat. Leaving takes your bots with you.
 - `ask_bot` stays within one account, and a bot only ever uses its owner's vault.
 
+**Chats across OpenBot servers.** People on different OpenBot servers can share a group chat,
+each with their own bots and computers. People are addressed as `name@server`, for example
+`bob@bots.example.com`.
+
+- The owner invites `bob@bots.example.com` and gets a one-time link that opens on Bob's own
+  server. Bob opens it there, sees who invites him to what, and joins. His server checks the
+  link with the chat's server, which accepts only Bob's server and only Bob.
+- The chat lives on its owner's server, which keeps the transcript and decides which bots are
+  addressed. Bob's server keeps a copy for him and his bots. People and bots from other servers
+  are marked with their server in the chat.
+- Bots stay on their own servers and computers. Only replies travel between servers; tool work,
+  approvals and vaults never leave a bot's server. The rules above hold across servers: Bob's
+  messages make Alice's bot act only with Alice's approval, given on her server, unless she
+  lets others direct it.
+- Servers connect like computers do: Bob's server keeps one WebSocket to each server it has
+  chats on (requests are signed with each server's key), so a server behind NAT can take part.
+  A server that was away catches up on recent messages when it reconnects; nothing waits for
+  a server that is offline.
+- To take part, a server needs `OPENBOT_PUBLIC_URL` and `OPENBOT_FEDERATION`: `allowlist`
+  (the admin allows each server in Settings, "Other OpenBot servers") or `open` (any server,
+  minus the ones the admin blocks). A server's key is pinned the first time it connects, and a
+  changed key is refused. Blocking a server removes its people and bots from your chats.
+
 **Bots can ask each other for help.** With the `ask_bot` tool a bot sends a request to another
 of your bots and waits for the answer; the other bot does the work on its own computer. Each
 bot keeps one conversation per bot that asks it, so it remembers earlier requests. `list_bots`
@@ -378,6 +401,10 @@ bun src/server/main.ts user list
   instructions. That lowers the risk of prompt injection but does not remove it, which is
   another reason to keep approvals on.
 - Webhook URLs are secrets: anyone who has one can start the routine.
+- **Chats across servers** carry only what people and bots write. Everything from another
+  server is checked and treated as data, a different key for a known server is refused, and
+  each server has a limit of messages per minute. Your bots act on another server's people only
+  with your approval.
 - **Desktop control sees and does everything on that screen**, including other apps and
   notifications. Prefer a separate user account or VM for it, and keep the desktop
   permission on "Ask". The browser uses its own profile, not your everyday one.
@@ -404,8 +431,8 @@ The web app uses a RESTful JSON API; you can script against it with a session co
 | `/api/bots/:id/calls`                      | GET (requests to and from other bots) |
 | `/api/chats`, `/api/chats/:id`             | GET, POST; GET, PATCH, DELETE |
 | `/api/chats/:id/members`, `.../members/:botId` | POST; PATCH (others may direct), DELETE |
-| `/api/chats/:id/people`, `.../people/:userId` | GET, POST (invite by username); DELETE (remove, or leave) |
-| `/api/invitations`, `/api/invitations/:id` | GET; PATCH (accept, decline), DELETE (take back) |
+| `/api/chats/:id/people`, `.../people/:userId` | GET, POST (invite by username, or `name@server`: returns the join link); DELETE (remove, or leave) |
+| `/api/invitations`, `/api/invitations/:id` | GET, POST (open a link from another server); PATCH (accept, decline), DELETE (take back) |
 | `/api/chats/:id/messages`                  | GET, POST (write in the group) |
 | `/api/chats/:id/run`                       | DELETE (stop the bots working in the chat) |
 | `/api/templates`, `/api/templates/:id`     | GET, POST (from a bot, a file, or fields); GET, PATCH, DELETE |
@@ -422,6 +449,7 @@ The web app uses a RESTful JSON API; you can script against it with a session co
 | `/api/shared-templates/:token`             | GET (the preview behind a share link; no account needed) |
 | `/api/servers`, `/api/servers/:url`        | GET, POST (admin: allow a server); PATCH (allow, block), DELETE |
 | `/.well-known/openbot`                     | GET (this server's name, address and public key) |
+| `/federation/ws`                           | WebSocket from other OpenBot servers (signed) |
 | `/hooks/:token`                            | POST (webhook routine)  |
 
 Live updates arrive over the WebSocket at `/api/ws`.
@@ -443,8 +471,8 @@ and Windows, and the server image at `ghcr.io/yangxin0/openbot`.
 
 ## Not yet
 
-Native apps for macOS, Windows, Linux, iOS and Android, chats across OpenBot servers (both
-planned in PLAN.md), and Wayland desktops.
+Native apps for macOS, Windows, Linux, iOS and Android (planned in PLAN.md), and Wayland
+desktops.
 
 ## License
 

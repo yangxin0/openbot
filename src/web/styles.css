@@ -2351,3 +2351,82 @@ a.button.small {
 .modal.wide:has(.live-view) {
   width: min(1100px, calc(100vw - 32px));
 }
+
+/* ---------- chats across servers ---------- */
+
+.server-tag {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 7px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--ink-2);
+  vertical-align: 2px;
+  white-space: nowrap;
+}
+
+h1 .server-tag {
+  font-size: 12px;
+  vertical-align: 4px;
+}
+
+.join-link {
+  margin: 10px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--cobalt);
+  border-radius: var(--radius-s);
+  background: var(--cobalt-tint);
+}
+
+.join-link p {
+  margin: 0 0 8px;
+  font-size: 13px;
+}
+
+.join-link input {
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.join-card .join-what {
+  font-size: 16px;
+  margin: 0 0 8px;
+}
+
+.server-list li {
+  align-items: flex-start;
+}
+
+.server-list .member-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.server-status {
+  font-size: 11.5px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--sunk);
+  color: var(--ink-2);
+}
+
+.server-status.pending {
+  background: var(--amber-tint, var(--sunk));
+  color: var(--ink);
+}
+
+.server-status.blocked {
+  color: var(--red);
+}
+
+.key-print {
+  font-size: 12px;
+}
+
+.inline-form button {
+  white-space: nowrap;
+}
