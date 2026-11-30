@@ -38,7 +38,7 @@ Each step is one commit, and every commit passes `bun run check` (lint, type che
    bots, memories, messages, inbox, routines, approvals).
 4. [x] Live events to browsers (one WebSocket per tab, per-user topics) and the API shapes the
    web UI receives.
-5. [ ] Hub: registry of connected computers, tool-call dispatch, heartbeat sweep.
+5. [x] Hub: registry of connected computers, tool-call dispatch, heartbeat sweep.
 6. [ ] Auth: password hashing, sessions, sign-up policy (first user, then admin-created users).
 7. [ ] Model providers: Anthropic (streaming, adaptive thinking, server-side compaction,
    refusal fallbacks), OpenAI-compatible (xAI Grok, OpenAI, Ollama), mock (tests and demo).

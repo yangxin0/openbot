@@ -1,0 +1,218 @@
+// The hub keeps the one live WebSocket of every connected computer and sends
+// tool calls down it. A call to an offline computer fails at once: the server
+// never waits for a computer to come back.
+
+import type { ServerWebSocket } from "bun";
+import {
+  type ComputerToolName,
+  type ComputerToServer,
+  HEARTBEAT_TIMEOUT_SECONDS,
+  PROTOCOL_VERSION,
+  parseJson,
+  type ServerToComputer,
+  type ToolCallContext,
+  type ToolResultContent,
+} from "../shared/protocol.ts";
+import { newId, type Store } from "./db.ts";
+import type { Events } from "./events.ts";
+
+export interface ComputerSocketData {
+  kind: "computer";
+  computerId: string;
+  userId: string;
+}
+
+export interface ToolResult {
+  isError: boolean;
+  content: ToolResultContent[];
+}
+
+interface Connection {
+  ws: ServerWebSocket<ComputerSocketData>;
+  lastHeard: number;
+  ready: boolean;
+}
+
+interface PendingCall {
+  computerId: string;
+  resolve: (r: ToolResult) => void;
+  onOutput?: (chunk: string) => void;
+  timer: ReturnType<typeof setTimeout>;
+}
+
+export class Hub {
+  private conns = new Map<string, Connection>();
+  private pending = new Map<string, PendingCall>();
+  private sweeper: ReturnType<typeof setInterval>;
+
+  constructor(
+    private store: Store,
+    private events: Events,
+  ) {
+    this.sweeper = setInterval(() => this.sweep(), 5_000);
+  }
+
+  stop() {
+    clearInterval(this.sweeper);
+    for (const c of this.conns.values()) c.ws.close(1001, "server stopping");
+  }
+
+  isOnline(computerId: string): boolean {
+    return this.conns.get(computerId)?.ready ?? false;
+  }
+
+  lastSeen(computerId: string): number | null {
+    const c = this.conns.get(computerId);
+    if (c) return c.lastHeard;
+    return this.store.computer(computerId)?.last_seen_at ?? null;
+  }
+
+  // ---------- socket lifecycle ----------
+
+  open(ws: ServerWebSocket<ComputerSocketData>) {
+    const { computerId } = ws.data;
+    const old = this.conns.get(computerId);
+    if (old) old.ws.close(4000, "replaced by a newer connection");
+    this.conns.set(computerId, { ws, lastHeard: Date.now(), ready: false });
+  }
+
+  message(ws: ServerWebSocket<ComputerSocketData>, raw: string | Buffer) {
+    const conn = this.conns.get(ws.data.computerId);
+    if (!conn || conn.ws !== ws) return;
+    conn.lastHeard = Date.now();
+    const msg = parseJson<ComputerToServer>(raw);
+    if (!msg || typeof msg !== "object") return;
+
+    switch (msg.t) {
+      case "hello": {
+        if (msg.protocol !== PROTOCOL_VERSION) {
+          ws.close(4002, `protocol ${msg.protocol} is not supported (server speaks ${PROTOCOL_VERSION})`);
+          return;
+        }
+        this.store.updateComputerInfo(ws.data.computerId, msg.info);
+        conn.ready = true;
+        const row = this.store.computer(ws.data.computerId);
+        this.send(ws, { t: "welcome", computerId: ws.data.computerId, name: row?.name ?? "" });
+        this.events.toUser(ws.data.userId, {
+          type: "computer.status",
+          computerId: ws.data.computerId,
+          online: true,
+          lastSeen: conn.lastHeard,
+        });
+        this.events.toUser(ws.data.userId, { type: "computers.changed" });
+        return;
+      }
+      case "ping":
+        this.send(ws, { t: "pong" });
+        return;
+      case "tool.output": {
+        const p = this.pending.get(msg.id);
+        if (p && p.computerId === ws.data.computerId) p.onOutput?.(String(msg.chunk));
+        return;
+      }
+      case "tool.result": {
+        const p = this.pending.get(msg.id);
+        if (!p || p.computerId !== ws.data.computerId) return;
+        this.finish(msg.id, { isError: Boolean(msg.isError), content: Array.isArray(msg.content) ? msg.content : [] });
+        return;
+      }
+    }
+  }
+
+  close(ws: ServerWebSocket<ComputerSocketData>) {
+    const { computerId, userId } = ws.data;
+    const conn = this.conns.get(computerId);
+    if (!conn || conn.ws !== ws) return; // an older, replaced socket
+    this.conns.delete(computerId);
+    this.store.touchComputer(computerId, conn.lastHeard);
+    for (const [id, p] of this.pending) {
+      if (p.computerId === computerId) {
+        this.finish(id, errorResult("The computer disconnected before the tool finished. It may have restarted or lost its network."));
+      }
+    }
+    this.events.toUser(userId, { type: "computer.status", computerId, online: false, lastSeen: conn.lastHeard });
+  }
+
+  /** Disconnects a computer, for example after its owner removed it. */
+  kick(computerId: string, reason: string) {
+    this.conns.get(computerId)?.ws.close(4001, reason);
+  }
+
+  // ---------- tool calls ----------
+
+  call(opts: {
+    computerId: string;
+    tool: ComputerToolName;
+    input: Record<string, unknown>;
+    context: ToolCallContext;
+    timeoutSeconds: number;
+    onOutput?: (chunk: string) => void;
+    signal?: AbortSignal;
+  }): Promise<ToolResult> {
+    const conn = this.conns.get(opts.computerId);
+    if (!conn?.ready) {
+      const row = this.store.computer(opts.computerId);
+      const seen = row?.last_seen_at ? `last seen ${new Date(row.last_seen_at).toISOString()}` : "never connected";
+      return Promise.resolve(
+        errorResult(
+          `The computer "${row?.name ?? opts.computerId}" is offline (${seen}). ` +
+            "Tell the user; they need to start the OpenBot computer agent on it, or bind this bot to another computer.",
+        ),
+      );
+    }
+    if (opts.signal?.aborted) return Promise.resolve(errorResult("Cancelled by the user."));
+
+    const id = newId("call", 12);
+    return new Promise<ToolResult>((resolve) => {
+      // The computer enforces the timeout itself; this is the backstop.
+      const timer = setTimeout(
+        () => {
+          this.send(conn.ws, { t: "tool.cancel", id });
+          this.finish(id, errorResult(`The tool did not finish within ${opts.timeoutSeconds} seconds.`));
+        },
+        (opts.timeoutSeconds + 15) * 1000,
+      );
+      this.pending.set(id, { computerId: opts.computerId, resolve, onOutput: opts.onOutput, timer });
+      opts.signal?.addEventListener(
+        "abort",
+        () => {
+          this.send(conn.ws, { t: "tool.cancel", id });
+          this.finish(id, errorResult("Cancelled by the user."));
+        },
+        { once: true },
+      );
+      this.send(conn.ws, {
+        t: "tool.call",
+        id,
+        tool: opts.tool,
+        input: opts.input,
+        context: opts.context,
+        timeoutSeconds: opts.timeoutSeconds,
+      });
+    });
+  }
+
+  private finish(id: string, result: ToolResult) {
+    const p = this.pending.get(id);
+    if (!p) return;
+    this.pending.delete(id);
+    clearTimeout(p.timer);
+    p.resolve(result);
+  }
+
+  private send(ws: ServerWebSocket<ComputerSocketData>, msg: ServerToComputer) {
+    ws.send(JSON.stringify(msg));
+  }
+
+  /** Drops connections that have gone quiet, so their state shows as offline. */
+  private sweep() {
+    const limit = Date.now() - HEARTBEAT_TIMEOUT_SECONDS * 1000;
+    for (const conn of this.conns.values()) {
+      if (conn.lastHeard < limit) conn.ws.close(4003, "heartbeat timeout");
+    }
+  }
+}
+
+export function errorResult(text: string): ToolResult {
+  return { isError: true, content: [{ type: "text", text }] };
+}
