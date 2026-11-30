@@ -10,7 +10,7 @@ export interface ComputerConfig {
   /** Optional: how to start ACP coding agents, by id ("claude", "codex", or your own). */
   acp?: Record<string, { command?: string[]; name?: string; disabled?: boolean }>;
   /** Optional: the browser to drive. */
-  browser?: { executable?: string; engine?: "chrome" | "msedge" | "chromium" };
+  browser?: { executable?: string; engine?: "chrome" | "msedge" | "chromium"; headless?: boolean };
 }
 
 /** The agent's folder: --home, OPENBOT_COMPUTER_HOME, or ~/.openbot. */

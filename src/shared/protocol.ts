@@ -14,7 +14,7 @@ export const HEARTBEAT_INTERVAL_SECONDS = 15;
 /** A side that hears nothing for this long treats the connection as dead. */
 export const HEARTBEAT_TIMEOUT_SECONDS = 45;
 
-export type ComputerToolName = "shell" | "read_file" | "write_file" | "edit_file" | "list_files" | "screenshot" | "code_agent";
+export type ComputerToolName = "shell" | "read_file" | "write_file" | "edit_file" | "list_files" | "screenshot" | "code_agent" | "browser";
 
 export interface ComputerInfo {
   hostname: string;
@@ -77,9 +77,17 @@ export interface ToolCallContext {
   workspace: string;
 }
 
+/** The browser's tab inventory after a browser action (Anthropic's browser toolset format). */
+export interface BrowserStateBlock {
+  type: "browser_state";
+  tabs: { tab_id: string; title: string; url: string; active?: boolean }[];
+  state_changes?: { type: "tab_opened"; tab_id: string }[];
+}
+
 export type ToolResultContent =
   | { type: "text"; text: string }
-  | { type: "image"; mediaType: "image/png" | "image/jpeg" | "image/gif" | "image/webp"; data: string };
+  | { type: "image"; mediaType: "image/png" | "image/jpeg" | "image/gif" | "image/webp"; data: string }
+  | BrowserStateBlock;
 
 // ---------- computer -> server ----------
 

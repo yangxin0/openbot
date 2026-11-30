@@ -12,6 +12,7 @@ import {
   type ServerToComputer,
 } from "../shared/protocol.ts";
 import type { AcpManager } from "./acp.ts";
+import type { BrowserManager } from "./browser.ts";
 import type { ComputerConfig } from "./config.ts";
 import { runTool } from "./tools.ts";
 
@@ -33,6 +34,7 @@ export class Connection {
   private approvals = new Map<string, (r: { allow: boolean; scope: "once" | "run" | "always" }) => void>();
   private approvalSeq = 0;
   acp: AcpManager | undefined;
+  browser: BrowserManager | undefined;
   private onFatal: (reason: string) => void;
 
   constructor(
@@ -145,9 +147,10 @@ export class Connection {
           onOutput: (chunk) => this.send({ t: "tool.output", id: msg.id, chunk }),
           requestApproval: (req) => this.requestApproval(msg.id, req, abort.signal),
           acp: this.acp,
+          browser: this.browser,
         }).then((result) => {
           this.running.delete(msg.id);
-          this.send({ t: "tool.result", id: msg.id, isError: result.isError, content: result.content });
+          this.send({ t: "tool.result", id: msg.id, isError: result.isError, content: result.content, meta: result.meta });
         });
         return;
       }

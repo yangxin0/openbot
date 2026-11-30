@@ -200,7 +200,7 @@ only the tools its current computer supports.
     cancel, idle shutdown; the `code_agent` tool; tests with a fake ACP agent.
 27. [x] Claude and Codex over ACP: default commands at pinned versions, detection, setup
     notes, and a check with the real adapters.
-28. [ ] Browser use on the computer: Playwright with a profile per bot, element refs from the
+28. [x] Browser use on the computer: Playwright with a profile per bot, element refs from the
     accessibility tree, URL checks, screenshot sizing, tabs and `browser_state`, batch halts;
     tests with headless Chromium against a local page.
 29. [ ] Browser use for the model: the Anthropic browser toolset, function tools for other

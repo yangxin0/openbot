@@ -646,16 +646,29 @@ export function siteOf(url: string | undefined): string | null {
 const NO_COMPUTER =
   "No computer is bound to you, so this tool cannot run. Tell the user they can bind one of their computers in your settings.";
 
-export function toolResultBlock(toolUseId: string, result: ToolResult) {
-  const content = result.content
-    .map((c) =>
-      c.type === "text"
-        ? { type: "text", text: c.text || "(no output)" }
-        : { type: "image", source: { type: "base64", media_type: c.mediaType, data: c.data } },
-    )
-    .filter(Boolean);
-  if (content.length === 0) content.push({ type: "text", text: "(no output)" });
-  return { type: "tool_result", tool_use_id: toolUseId, ...(result.isError ? { is_error: true } : {}), content };
+/**
+ * A stored tool_result block. Members of an Anthropic client toolset (browser,
+ * computer) echo its toolset_name. browser_state blocks are kept as they are:
+ * the Anthropic API renders them, and the OpenAI providers turn them into text.
+ */
+export function toolResultBlock(toolUseId: string, result: ToolResult, toolsetName?: string) {
+  const content: Record<string, unknown>[] = result.content.map((c) =>
+    c.type === "text"
+      ? { type: "text", text: c.text || "(no output)" }
+      : c.type === "image"
+        ? { type: "image", source: { type: "base64", media_type: c.mediaType, data: c.data } }
+        : { ...c },
+  );
+  // An error result never carries browser_state.
+  const kept = result.isError ? content.filter((c) => c.type !== "browser_state") : content;
+  if (kept.length === 0) kept.push({ type: "text", text: "(no output)" });
+  return {
+    type: "tool_result",
+    tool_use_id: toolUseId,
+    ...(toolsetName ? { toolset_name: toolsetName } : {}),
+    ...(result.isError ? { is_error: true } : {}),
+    content: kept,
+  };
 }
 
 function describeSources(metas: InputMeta[]): string {

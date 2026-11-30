@@ -1,0 +1,549 @@
+// Browser use: runs the members of Anthropic's browser toolset
+// (browser_toolset_20260801) against a real browser through Playwright.
+// Each bot gets its own persistent profile, so its logins survive restarts.
+//
+// Element references: read_page and find return tags such as [ref_5]; they map
+// to Playwright's AI snapshot refs (aria-ref=e5), which stay stable for an
+// element until the page navigates.
+
+import { join } from "node:path";
+import { type BrowserContext, chromium, type Page } from "playwright-core";
+import type { BrowserCapability, BrowserStateBlock, ToolResultContent } from "../shared/protocol.ts";
+
+export const VIEWPORT = { width: 1280, height: 800 };
+const MAX_TEXT = 50_000;
+const IDLE_MS = 30 * 60 * 1000;
+export const BROWSER_HALT_TEXT = "Not executed: an earlier action in this turn failed.";
+
+/** Members that read and never change the page. */
+export const BROWSER_READ_MEMBERS = new Set([
+  "navigate",
+  "screenshot",
+  "zoom",
+  "read_page",
+  "find",
+  "get_page_text",
+  "wait",
+  "list_tabs",
+  "switch_tab",
+  "new_tab",
+  "close_tab",
+  "scroll",
+  "scroll_to",
+  "mouse_move",
+  "hover",
+]);
+const DISABLED_MEMBERS = new Set(["javascript_exec", "file_upload", "read_console", "read_network"]);
+
+const INTERACTIVE_ROLES = new Set([
+  "button",
+  "link",
+  "textbox",
+  "searchbox",
+  "checkbox",
+  "radio",
+  "combobox",
+  "listbox",
+  "option",
+  "menuitem",
+  "menuitemcheckbox",
+  "menuitemradio",
+  "tab",
+  "slider",
+  "spinbutton",
+  "switch",
+  "treeitem",
+]);
+
+export interface BrowserOutcome {
+  isError: boolean;
+  content: ToolResultContent[];
+  meta?: { url?: string; title?: string };
+}
+
+interface Session {
+  context: BrowserContext;
+  tabs: Map<string, Page>;
+  ids: Map<Page, string>;
+  active: string | null;
+  nextTab: number;
+  /** Tabs opened since the last result (reported as tab_opened). */
+  opened: string[];
+  lastUsed: number;
+}
+
+type Target = { type: "coordinate"; x: number; y: number } | { type: "ref"; ref: string };
+
+export class BrowserManager {
+  private sessions = new Map<string, Session>();
+  private starting = new Map<string, Promise<Session>>();
+  private sweeper: ReturnType<typeof setInterval>;
+
+  constructor(
+    private cap: BrowserCapability | null,
+    private home: string,
+    private opts: { headless?: boolean } = {},
+  ) {
+    this.sweeper = setInterval(() => this.closeIdle(), 60_000);
+    this.sweeper.unref?.();
+  }
+
+  async exec(botId: string, member: string, args: Record<string, any>, signal?: AbortSignal): Promise<BrowserOutcome> {
+    if (!this.cap) return fail("This computer has no browser. Install Google Chrome, Microsoft Edge or Chromium.");
+    if (DISABLED_MEMBERS.has(member)) return fail(`${member} is turned off on this computer.`);
+    if (signal?.aborted) return fail("Cancelled.");
+    let s: Session;
+    try {
+      s = await this.session(botId);
+    } catch (err) {
+      return fail(`Could not start the browser: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    s.lastUsed = Date.now();
+    try {
+      return await this.run(s, member, args);
+    } catch (err) {
+      const message = err instanceof Error ? err.message.split("\n")[0] : String(err);
+      return fail(`Error: ${message}`);
+    }
+  }
+
+  async closeAll() {
+    clearInterval(this.sweeper);
+    await Promise.all([...this.sessions.values()].map((s) => s.context.close().catch(() => {})));
+    this.sessions.clear();
+  }
+
+  private closeIdle() {
+    const limit = Date.now() - IDLE_MS;
+    for (const [botId, s] of this.sessions) {
+      if (s.lastUsed < limit) {
+        this.sessions.delete(botId);
+        void s.context.close().catch(() => {});
+      }
+    }
+  }
+
+  private session(botId: string): Promise<Session> {
+    const existing = this.sessions.get(botId);
+    if (existing) return Promise.resolve(existing);
+    const pending = this.starting.get(botId);
+    if (pending) return pending;
+    const p = (async () => {
+      const headless = this.opts.headless ?? !this.cap!.headed;
+      const context = await chromium.launchPersistentContext(join(this.home, "browser", botId.replace(/[^\w-]/g, "_")), {
+        executablePath: this.cap!.executable,
+        headless,
+        viewport: VIEWPORT,
+        deviceScaleFactor: 1,
+        args: ["--no-first-run", "--no-default-browser-check"],
+      });
+      const s: Session = { context, tabs: new Map(), ids: new Map(), active: null, nextTab: 1, opened: [], lastUsed: Date.now() };
+      for (const page of context.pages()) this.register(s, page, false);
+      context.on("page", (page) => this.register(s, page, true));
+      context.on("close", () => this.sessions.delete(botId));
+      if (s.tabs.size === 0) this.register(s, await context.newPage(), false);
+      this.sessions.set(botId, s);
+      return s;
+    })().finally(() => this.starting.delete(botId));
+    this.starting.set(botId, p);
+    return p;
+  }
+
+  private register(s: Session, page: Page, opened: boolean) {
+    if (s.ids.has(page)) return;
+    const id = `tab-${s.nextTab++}`;
+    s.tabs.set(id, page);
+    s.ids.set(page, id);
+    if (opened) s.opened.push(id);
+    if (!s.active) s.active = id;
+    page.on("close", () => {
+      s.tabs.delete(id);
+      s.ids.delete(page);
+      if (s.active === id) s.active = [...s.tabs.keys()].at(-1) ?? null;
+    });
+  }
+
+  private page(s: Session, tabId?: string): Page {
+    const id = tabId ?? s.active;
+    const page = id ? s.tabs.get(id) : undefined;
+    if (!page) throw new Error(tabId ? `There is no tab ${tabId}. Use list_tabs.` : "There is no open tab. Use new_tab.");
+    return page;
+  }
+
+  private async state(s: Session, withOpened = true): Promise<BrowserStateBlock> {
+    const tabs = await Promise.all(
+      [...s.tabs.entries()].map(async ([tab_id, page]) => ({
+        tab_id,
+        title: clean(await page.title().catch(() => "")),
+        url: clean(page.url()),
+        ...(tab_id === s.active ? { active: true } : {}),
+      })),
+    );
+    const block: BrowserStateBlock = { type: "browser_state", tabs };
+    const opened = withOpened ? s.opened.splice(0).filter((id) => s.tabs.has(id)) : [];
+    if (opened.length) block.state_changes = opened.map((tab_id) => ({ type: "tab_opened", tab_id }));
+    return block;
+  }
+
+  private meta(s: Session): BrowserOutcome["meta"] {
+    const page = s.active ? s.tabs.get(s.active) : undefined;
+    return page ? { url: page.url() } : undefined;
+  }
+
+  /** A text acknowledgment plus the tab state. */
+  private async done(s: Session, text: string): Promise<BrowserOutcome> {
+    return { isError: false, content: [{ type: "text", text }, await this.state(s)], meta: this.meta(s) };
+  }
+
+  private async run(s: Session, member: string, a: Record<string, any>): Promise<BrowserOutcome> {
+    switch (member) {
+      case "navigate": {
+        const page = this.page(s, a.tab_id);
+        const url = String(a.url ?? "").trim();
+        if (url === "back") await page.goBack({ timeout: 30_000 });
+        else if (url === "forward") await page.goForward({ timeout: 30_000 });
+        else if (url === "reload") await page.reload({ timeout: 30_000 });
+        else {
+          const target = checkUrl(url);
+          await page.goto(target, { waitUntil: "domcontentloaded", timeout: 30_000 });
+          // A redirect could lead to a scheme we refuse.
+          if (!/^(https?:|about:blank)/.test(page.url())) {
+            await page.goto("about:blank");
+            return fail("The page redirected to a URL scheme that is not allowed.");
+          }
+        }
+        return this.done(s, `Navigated to ${clean(page.url())}`);
+      }
+      case "screenshot": {
+        const page = this.page(s, a.tab_id);
+        const data = (await page.screenshot({ type: "png" })).toString("base64");
+        return {
+          isError: false,
+          content: [
+            { type: "text", text: `Screenshot of ${s.ids.get(page)}` },
+            { type: "image", mediaType: "image/png", data },
+            await this.state(s),
+          ],
+          meta: this.meta(s),
+        };
+      }
+      case "zoom": {
+        const page = this.page(s, a.tab_id);
+        const [x0, y0, x1, y1] = (a.region ?? []).map(Number);
+        const width = Math.max(1, x1 - x0);
+        const height = Math.max(1, y1 - y0);
+        const scale = Math.min(4, VIEWPORT.width / width, VIEWPORT.height / height);
+        const cdp = await s.context.newCDPSession(page);
+        try {
+          const shot = (await cdp.send("Page.captureScreenshot", { format: "png", clip: { x: x0, y: y0, width, height, scale } })) as {
+            data: string;
+          };
+          return { isError: false, content: [{ type: "image", mediaType: "image/png", data: shot.data }], meta: this.meta(s) };
+        } finally {
+          await cdp.detach().catch(() => {});
+        }
+      }
+      case "left_click":
+      case "right_click":
+      case "middle_click":
+      case "double_click":
+      case "triple_click": {
+        const page = this.page(s, a.tab_id);
+        const button = member === "right_click" ? "right" : member === "middle_click" ? "middle" : "left";
+        const clickCount = member === "double_click" ? 2 : member === "triple_click" ? 3 : 1;
+        const modifiers = parseModifiers(a.modifiers);
+        const t = a.target as Target;
+        if (t?.type === "ref") await this.locate(page, t.ref).click({ button, clickCount, modifiers, timeout: 10_000 });
+        else {
+          await withModifiers(page, modifiers, () => page.mouse.click(num(t?.x), num(t?.y), { button, clickCount }));
+        }
+        await settle(page);
+        return this.done(s, t?.type === "ref" ? `Clicked element ${t.ref}.` : `Clicked at (${num(t?.x)}, ${num(t?.y)}).`);
+      }
+      case "hover": {
+        const page = this.page(s, a.tab_id);
+        const t = a.target as Target;
+        if (t?.type === "ref") await this.locate(page, t.ref).hover({ timeout: 10_000 });
+        else await page.mouse.move(num(t?.x), num(t?.y));
+        return this.done(s, "Hovered.");
+      }
+      case "mouse_move": {
+        const page = this.page(s, a.tab_id);
+        await page.mouse.move(num(a.target?.x), num(a.target?.y));
+        return this.done(s, "Moved the pointer.");
+      }
+      case "left_mouse_down":
+      case "left_mouse_up": {
+        const page = this.page(s, a.tab_id);
+        await page.mouse.move(num(a.target?.x), num(a.target?.y));
+        if (member === "left_mouse_down") await page.mouse.down();
+        else await page.mouse.up();
+        return this.done(s, member === "left_mouse_down" ? "Pressed the left button." : "Released the left button.");
+      }
+      case "left_click_drag": {
+        const page = this.page(s, a.tab_id);
+        await page.mouse.move(num(a.from?.x), num(a.from?.y));
+        await page.mouse.down();
+        await page.mouse.move(num(a.target?.x), num(a.target?.y), { steps: 12 });
+        await page.mouse.up();
+        return this.done(s, "Dragged.");
+      }
+      case "scroll": {
+        const page = this.page(s, a.tab_id);
+        const notches = Math.max(1, Math.min(10, Number(a.scroll_amount ?? 3)));
+        const d = notches * 100;
+        const [dx, dy] = { up: [0, -d], down: [0, d], left: [-d, 0], right: [d, 0] }[String(a.scroll_direction)] ?? [0, d];
+        await page.mouse.move(num(a.target?.x ?? VIEWPORT.width / 2), num(a.target?.y ?? VIEWPORT.height / 2));
+        await page.mouse.wheel(dx, dy);
+        await page.waitForTimeout(150);
+        return this.done(s, `Scrolled ${a.scroll_direction ?? "down"}.`);
+      }
+      case "scroll_to": {
+        const page = this.page(s, a.tab_id);
+        await this.locate(page, a.target?.ref).scrollIntoViewIfNeeded({ timeout: 10_000 });
+        return this.done(s, `Scrolled ${a.target?.ref} into view.`);
+      }
+      case "type": {
+        const page = this.page(s, a.tab_id);
+        await page.keyboard.type(String(a.text ?? ""));
+        return this.done(s, "Typed the text.");
+      }
+      case "key": {
+        const page = this.page(s, a.tab_id);
+        const repeat = Math.max(1, Math.min(100, Number(a.repeat ?? 1)));
+        const sequence = String(a.text ?? "")
+          .split(/\s+/)
+          .filter(Boolean);
+        for (let i = 0; i < repeat; i++) for (const k of sequence) await page.keyboard.press(playwrightKey(k));
+        await settle(page);
+        return this.done(s, `Pressed ${a.text}.`);
+      }
+      case "hold_key": {
+        const page = this.page(s, a.tab_id);
+        const keys = String(a.text ?? "")
+          .split("+")
+          .map((k) => playwrightKey(k));
+        for (const k of keys) await page.keyboard.down(k);
+        await page.waitForTimeout(Math.max(0, Math.min(30, Number(a.duration ?? 1))) * 1000);
+        for (const k of keys.reverse()) await page.keyboard.up(k);
+        return this.done(s, `Held ${a.text}.`);
+      }
+      case "wait": {
+        await new Promise((r) => setTimeout(r, Math.max(0, Math.min(30, Number(a.duration ?? 1))) * 1000));
+        return this.done(s, "Waited.");
+      }
+      case "read_page": {
+        const page = this.page(s, a.tab_id);
+        const depth = a.depth == null ? 15 : Math.max(1, Number(a.depth));
+        const raw = a.ref
+          ? await this.locate(page, a.ref).ariaSnapshot({ mode: "ai", depth })
+          : await page.ariaSnapshot({ mode: "ai", depth });
+        let text = renderSnapshot(raw, a.filter === "interactive");
+        if (text.length > MAX_TEXT)
+          text = `${text.slice(0, MAX_TEXT)}\n[Cut at ${MAX_TEXT} characters. Read a part with a smaller depth or a ref.]`;
+        return this.done(s, text || "(The page has no accessible content.)");
+      }
+      case "find": {
+        const page = this.page(s, a.tab_id);
+        const lines = renderSnapshot(await page.ariaSnapshot({ mode: "ai" }), false)
+          .split("\n")
+          .map((l) => l.trim())
+          .filter((l) => /\[ref_[\w]+\]/.test(l));
+        const words = String(a.query ?? "")
+          .toLowerCase()
+          .split(/\W+/)
+          .filter((w) => w.length > 1);
+        const scored = lines
+          .map((l) => ({
+            l,
+            score:
+              words.reduce((n, w) => n + (l.toLowerCase().includes(w) ? 1 : 0), 0) + (INTERACTIVE_ROLES.has(l.split(" ")[0]) ? 0.5 : 0),
+          }))
+          .filter((x) => x.score >= 1)
+          .sort((x, y) => y.score - x.score)
+          .slice(0, 20);
+        return this.done(s, scored.length ? scored.map((x) => x.l).join("\n") : `No elements match "${a.query}". Try read_page.`);
+      }
+      case "get_page_text": {
+        const page = this.page(s, a.tab_id);
+        let text: string = await page.evaluate(() => {
+          const main = document.querySelector("main, article, [role=main]") as HTMLElement | null;
+          // innerText, not textContent: only text the page renders, so hidden text never reaches the model.
+          // biome-ignore lint/performance/useDomNodeTextContent: rendered text is the point
+          return (main ?? document.body)?.innerText ?? "";
+        });
+        if (text.length > MAX_TEXT) text = `${text.slice(0, MAX_TEXT)}\n[Cut at ${MAX_TEXT} characters.]`;
+        return this.done(s, text.trim() || "(The page has no visible text.)");
+      }
+      case "form_input": {
+        const page = this.page(s, a.tab_id);
+        const el = this.locate(page, a.target?.ref);
+        const value = a.value;
+        const info = await el.evaluate((n: Element) => ({
+          tag: n.tagName.toLowerCase(),
+          type: (n as HTMLInputElement).type,
+          role: n.getAttribute("role"),
+        }));
+        if (info.tag === "select")
+          await el
+            .selectOption(String(value), { timeout: 10_000 })
+            .catch(() => el.selectOption({ label: String(value) }, { timeout: 10_000 }));
+        else if (
+          typeof value === "boolean" ||
+          info.type === "checkbox" ||
+          info.type === "radio" ||
+          info.role === "checkbox" ||
+          info.role === "switch"
+        ) {
+          await el.setChecked(value === true || value === "true", { timeout: 10_000 });
+        } else await el.fill(String(value ?? ""), { timeout: 10_000 });
+        return this.done(s, `Set ${a.target?.ref} to ${JSON.stringify(value)}.`);
+      }
+      case "new_tab": {
+        const page = await s.context.newPage();
+        this.register(s, page, false);
+        const id = s.ids.get(page)!;
+        s.active = id;
+        s.opened = s.opened.filter((x) => x !== id);
+        const block = await this.state(s);
+        block.state_changes = [...(block.state_changes ?? []), { type: "tab_opened", tab_id: id }];
+        return { isError: false, content: [block], meta: this.meta(s) };
+      }
+      case "list_tabs":
+        return { isError: false, content: [await this.state(s)], meta: this.meta(s) };
+      case "switch_tab": {
+        const page = this.page(s, String(a.tab_id));
+        s.active = String(a.tab_id);
+        await page.bringToFront().catch(() => {});
+        return { isError: false, content: [await this.state(s)], meta: this.meta(s) };
+      }
+      case "close_tab": {
+        const page = this.page(s, String(a.tab_id));
+        await page.close();
+        return { isError: false, content: [await this.state(s)], meta: this.meta(s) };
+      }
+      default:
+        return fail(`Unknown browser action "${member}".`);
+    }
+  }
+
+  private locate(page: Page, ref: unknown) {
+    const m = /^ref_([a-z]*\d+|e\d+)$/.exec(String(ref ?? ""));
+    if (!m) throw new Error(`${String(ref)} is not an element reference. Use one from read_page or find.`);
+    const aria = /^\d+$/.test(m[1]) ? `e${m[1]}` : m[1];
+    return page.locator(`aria-ref=${aria}`).describe(String(ref));
+  }
+}
+
+/** Playwright's AI snapshot with refs written as [ref_5]; noise removed. */
+export function renderSnapshot(raw: string, interactiveOnly: boolean): string {
+  const lines = raw.split("\n").map((l) =>
+    l
+      .replace(/\[ref=e(\d+)\]/g, "[ref_$1]")
+      .replace(/\[ref=([a-z]+\d+e\d+)\]/g, "[ref_$1]")
+      .replace(/ \[cursor=pointer\]/g, ""),
+  );
+  if (!interactiveOnly) return lines.join("\n");
+  return lines
+    .map((l) => l.replace(/^\s*-\s*/, ""))
+    .filter((l) => INTERACTIVE_ROLES.has(l.split(/[\s:]/)[0]) && /\[ref_/.test(l))
+    .join("\n");
+}
+
+/** Only http and https; a bare host means https. */
+export function checkUrl(input: string): string {
+  if (!input) throw new Error("navigate needs a URL.");
+  const withScheme = /^[a-z][a-z0-9+.-]*:/i.test(input) ? input : `https://${input}`;
+  let url: URL;
+  try {
+    url = new URL(withScheme);
+  } catch {
+    throw new Error(`"${input}" is not a valid URL.`);
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:")
+    throw new Error(`The ${url.protocol} scheme is not allowed; use http or https.`);
+  return url.toString();
+}
+
+const KEY_NAMES: Record<string, string> = {
+  return: "Enter",
+  enter: "Enter",
+  ctrl: "Control",
+  control: "Control",
+  cmd: "Meta",
+  command: "Meta",
+  super: "Meta",
+  meta: "Meta",
+  win: "Meta",
+  alt: "Alt",
+  option: "Alt",
+  shift: "Shift",
+  esc: "Escape",
+  escape: "Escape",
+  del: "Delete",
+  delete: "Delete",
+  backspace: "Backspace",
+  tab: "Tab",
+  space: " ",
+  up: "ArrowUp",
+  down: "ArrowDown",
+  left: "ArrowLeft",
+  right: "ArrowRight",
+  pageup: "PageUp",
+  page_up: "PageUp",
+  pagedown: "PageDown",
+  page_down: "PageDown",
+  home: "Home",
+  end: "End",
+  insert: "Insert",
+};
+
+/** "ctrl+s" -> "Control+s", "Return" -> "Enter". */
+export function playwrightKey(chord: string): string {
+  return chord
+    .split("+")
+    .map((k) => KEY_NAMES[k.toLowerCase()] ?? (/^f\d{1,2}$/i.test(k) ? k.toUpperCase() : k))
+    .join("+");
+}
+
+function parseModifiers(mods: unknown): ("Shift" | "Control" | "Alt" | "Meta")[] {
+  if (!mods) return [];
+  return String(mods)
+    .split("+")
+    .map((m) => KEY_NAMES[m.toLowerCase().trim()])
+    .filter((m): m is "Shift" | "Control" | "Alt" | "Meta" => m === "Shift" || m === "Control" || m === "Alt" || m === "Meta");
+}
+
+async function withModifiers(page: Page, mods: string[], fn: () => Promise<void>) {
+  for (const m of mods) await page.keyboard.down(m);
+  try {
+    await fn();
+  } finally {
+    for (const m of [...mods].reverse()) await page.keyboard.up(m);
+  }
+}
+
+/** Gives a click or key press a moment to start a navigation. */
+async function settle(page: Page) {
+  await page.waitForLoadState("domcontentloaded", { timeout: 5000 }).catch(() => {});
+  await page.waitForTimeout(100);
+}
+
+/** Tab titles and URLs come from pages: no control characters, bounded length. */
+function clean(s: string): string {
+  let out = "";
+  for (const ch of s.slice(0, 4096)) {
+    const c = ch.codePointAt(0) ?? 0;
+    out += c < 32 || c === 127 || c === 0x2028 || c === 0x2029 ? " " : ch;
+  }
+  return out;
+}
+
+function num(v: unknown): number {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function fail(text: string): BrowserOutcome {
+  return { isError: true, content: [{ type: "text", text }] };
+}

@@ -7,6 +7,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import type { ApprovalGroup, ComputerToolName, ToolCallContext, ToolResultContent } from "../shared/protocol.ts";
 import type { AcpManager } from "./acp.ts";
+import type { BrowserManager } from "./browser.ts";
 
 export interface ToolRun {
   tool: ComputerToolName;
@@ -23,11 +24,13 @@ export interface ToolRun {
     site?: string;
   }) => Promise<{ allow: boolean; scope: "once" | "run" | "always" }>;
   acp?: AcpManager;
+  browser?: BrowserManager;
 }
 
 export interface ToolOutcome {
   isError: boolean;
   content: ToolResultContent[];
+  meta?: { url?: string; title?: string };
 }
 
 const MAX_OUTPUT_CHARS = 30_000;
@@ -57,6 +60,15 @@ export async function runTool(run: ToolRun): Promise<ToolOutcome> {
         return await listFiles(resolvePath(workspace, run.input.path ?? "."), run.input.depth ?? 2);
       case "screenshot":
         return await screenshot(run.signal);
+      case "browser": {
+        if (!run.browser) return fail("This computer has no browser.");
+        return await run.browser.exec(
+          run.context.botId,
+          String(run.input.member),
+          (run.input.input as Record<string, any>) ?? {},
+          run.signal,
+        );
+      }
       case "code_agent": {
         if (!run.acp) return fail("Coding agents are not available on this computer.");
         const r = await run.acp.prompt({
