@@ -444,47 +444,54 @@ People on different OpenBot servers in one group chat, each with their own bots 
 
 ## Version 0.9: apps for macOS, Windows, Linux, iOS and Android
 
-Native apps for the five platforms, from one code base: a Tauri 2 shell around the web app. It
-loads the web app from the user's own server, so the app always matches the server's version
-and works with any OpenBot server.
+Apps the way Grok Bot ships them: one Electron desktop app for macOS, Windows and Linux that is
+also a computer the bots can use, and separate native apps for iPhone and Android. Every app
+loads the web app from the user's own server, so it always matches the server's version and
+works with any OpenBot server. The apps live in `apps/desktop` (Electron, its own
+package.json), `apps/ios` (Swift) and `apps/android` (Kotlin).
 
 ### The apps
 
 - **Every app**: choose a server (its URL, remembered per profile), sign in once, deep links
   (`openbot://` and share links), native notifications for approvals, vault requests,
   invitations and replies, and the system's dark mode and text size.
-- **Desktop (macOS, Windows, Linux)**: a menu bar or tray icon that shows bots waiting for
-  approval, a global shortcut to open the chat, and starting at login.
-- **The desktop app can be the computer agent**: "Let bots use this computer" creates a
-  pairing code through the API, joins, and runs the computer agent inside the app. On macOS
-  the Screen Recording and Accessibility permissions then belong to the app (a clear prompt
-  instead of a terminal), and the tray shows the agent's status.
-- **Phones (iOS, Android)**: the phone layouts of version 0.6, sharing text, links and photos
-  from other apps into a bot, and unlocking the app with Face ID, Touch ID or a fingerprint.
+- **Desktop (Electron)**: the web app in a window with a small preload bridge (notifications,
+  badge, tray state), a menu bar or tray icon that shows bots waiting for approval, a global
+  shortcut to open the chat, and starting at login.
+- **The desktop app is a computer**: "Let bots use this computer" pairs through the API and
+  runs the computer agent, built as one binary (`bun build --compile`), as a child process of
+  the app; switching it off stops the agent. On macOS the Screen Recording and Accessibility
+  permissions then belong to the app (a clear prompt instead of a terminal), and the tray shows
+  the agent's status. Each bot's permissions still decide what it may do there.
+- **Notifications go where you are**: while the desktop app is in use, notifications show
+  there and pushes to phones wait; anything still unanswered after 3 minutes reaches the phone.
+- **Phones (Swift on iOS, Kotlin on Android)**: native apps around the web app's phone layout
+  (version 0.6): sharing text, links and photos from other apps into a bot, unlocking with Face
+  ID, Touch ID or a fingerprint, and "Ask <bot>" from Siri Shortcuts and Android app shortcuts.
   Push notifications use the server's own APNs or FCM credentials when the admin sets them;
   without them, notifications arrive while the app is open, and the web app's Web Push still
   works.
 - **Releases**: the release workflow builds every app. Desktop builds update themselves from
-  GitHub releases (signed updates). Signing needs the maintainer's certificates (Apple Developer
-  ID and notarization, a Windows code-signing certificate, the Android keystore, App Store
-  Connect), kept as CI secrets; without them the workflow builds unsigned apps, and the README
-  explains how to build and sign your own.
+  GitHub releases (signed updates, electron-updater). Signing needs the maintainer's
+  certificates (Apple Developer ID and notarization, a Windows code-signing certificate, the
+  Android keystore, App Store Connect), kept as CI secrets; without them the workflow builds
+  unsigned apps, and the README explains how to build and sign your own.
 
 ### Steps
 
-54. [ ] The shell: Tauri 2 project, server picker, loading the server's web app, sign-in kept per
-    profile, deep links, native notifications from live events; CI builds for macOS, Windows and
-    Linux.
-55. [ ] Desktop: tray or menu bar with waiting approvals, global shortcut, start at login, signed
-    self-updates.
-56. [ ] The computer agent inside the desktop app: pairing from the app, running and stopping
-    the agent, permissions owned by the app on macOS, status in the tray; tests.
-57. [ ] iOS and Android: mobile builds, share into a bot, biometric unlock, push through APNs and
-    FCM when configured (`/api/push-devices`); CI builds an Android APK and an iOS simulator
-    build.
-58. [ ] Releases and docs: release workflow for all five apps (signed when the secrets exist,
-    unsigned otherwise), a smoke test of the desktop shell against a test server under Xvfb,
-    README per platform, AGENTS.md.
+54. [ ] The desktop app: Electron project, server picker, the server's web app with a preload
+    bridge, sign-in kept per profile, deep links, native notifications from live events, tray or
+    menu bar with waiting approvals, global shortcut, start at login; electron-builder builds for
+    macOS, Windows and Linux in CI; a smoke test with Playwright's Electron support under Xvfb.
+55. [ ] The computer agent inside the desktop app: the agent as one binary, pairing from the app,
+    running and stopping it, permissions owned by the app on macOS, status in the tray; tests.
+56. [ ] Notifications go where you are (desktop in use holds phone pushes for 3 minutes), signed
+    self-updates of the desktop app; tests.
+57. [ ] iOS and Android: native apps around the phone layout, server picker and sign-in, share into
+    a bot, biometric unlock, app shortcuts, push through APNs and FCM when configured
+    (`/api/push-devices`); CI builds an iOS simulator build and an Android APK.
+58. [ ] Releases and docs: release workflow for all apps (signed when the secrets exist, unsigned
+    otherwise), README per platform, AGENTS.md.
 
 ## Not planned yet
 
