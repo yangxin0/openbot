@@ -43,7 +43,8 @@ export interface BotDTO {
 /** Content blocks are stored in the Anthropic Messages format. */
 export interface MessageDTO {
   id: number;
-  role: "user" | "assistant";
+  /** "notice" messages are status lines (errors, "Stopped.") that the model never sees. */
+  role: "user" | "assistant" | "notice";
   content: any[];
   meta: Record<string, unknown> | null;
   createdAt: number;

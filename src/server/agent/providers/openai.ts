@@ -124,9 +124,12 @@ export function toChatMessages(messages: ConversationMessage[]): ChatMessage[] {
   const out: ChatMessage[] = [];
   for (const m of messages) {
     if (m.role === "assistant") {
+      // A Claude compaction summary becomes plain text, so switching a bot
+      // from Claude to another provider keeps the earlier context.
       const text = m.content
-        .filter((b) => b.type === "text")
-        .map((b) => b.text)
+        .map((b) =>
+          b.type === "text" ? b.text : b.type === "compaction" && b.content ? `Summary of the earlier conversation:\n${b.content}\n\n` : "",
+        )
         .join("");
       const toolCalls: ToolCall[] = m.content
         .filter((b) => b.type === "tool_use")

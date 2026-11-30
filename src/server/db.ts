@@ -11,6 +11,7 @@ export interface UserRow {
   username: string;
   password_hash: string;
   is_admin: number;
+  timezone: string | null;
   created_at: number;
 }
 
@@ -54,10 +55,13 @@ export interface MemoryRow {
   created_at: number;
 }
 
+/** "notice" rows are shown in the chat but never sent to the model. */
+export type MessageRole = "user" | "assistant" | "notice";
+
 export interface MessageRow {
   id: number;
   bot_id: string;
-  role: "user" | "assistant";
+  role: MessageRole;
   content_json: string;
   meta_json: string | null;
   created_at: number;
@@ -103,6 +107,7 @@ CREATE TABLE IF NOT EXISTS users (
   username TEXT NOT NULL UNIQUE COLLATE NOCASE,
   password_hash TEXT NOT NULL,
   is_admin INTEGER NOT NULL DEFAULT 0,
+  timezone TEXT,
   created_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS sessions (
@@ -235,11 +240,12 @@ export class Store {
       username,
       password_hash: passwordHash,
       is_admin: isAdmin ? 1 : 0,
+      timezone: null,
       created_at: now(),
     };
     this.db
       .query(
-        "INSERT INTO users (id, username, password_hash, is_admin, created_at) VALUES ($id, $username, $password_hash, $is_admin, $created_at)",
+        "INSERT INTO users (id, username, password_hash, is_admin, timezone, created_at) VALUES ($id, $username, $password_hash, $is_admin, $timezone, $created_at)",
       )
       .run({ ...row });
     return row;
@@ -251,6 +257,10 @@ export class Store {
 
   userById(id: string): UserRow | null {
     return this.db.query("SELECT * FROM users WHERE id = ?").get(id) as UserRow | null;
+  }
+
+  setUserTimezone(userId: string, timezone: string) {
+    this.db.query("UPDATE users SET timezone = ? WHERE id = ? AND (timezone IS NULL OR timezone != ?)").run(timezone, userId, timezone);
   }
 
   setPassword(userId: string, passwordHash: string) {
@@ -398,7 +408,7 @@ export class Store {
 
   // ---------- messages ----------
 
-  addMessage(botId: string, role: "user" | "assistant", content: unknown, meta?: Record<string, unknown>): MessageRow {
+  addMessage(botId: string, role: MessageRole, content: unknown, meta?: Record<string, unknown>): MessageRow {
     const created_at = now();
     const content_json = JSON.stringify(content);
     const meta_json = meta ? JSON.stringify(meta) : null;
@@ -425,8 +435,27 @@ export class Store {
     return rows.reverse();
   }
 
-  lastMessage(botId: string): MessageRow | null {
-    return this.db.query("SELECT * FROM messages WHERE bot_id = ? ORDER BY id DESC LIMIT 1").get(botId) as MessageRow | null;
+  /** The last message the model sees (notices excluded). */
+  lastConversationMessage(botId: string): MessageRow | null {
+    return this.db
+      .query("SELECT * FROM messages WHERE bot_id = ? AND role != 'notice' ORDER BY id DESC LIMIT 1")
+      .get(botId) as MessageRow | null;
+  }
+
+  /**
+   * The messages sent to the model: everything from the latest server-side
+   * compaction block on (the API ignores what came before it).
+   */
+  conversation(botId: string): MessageRow[] {
+    const from = this.db
+      .query(
+        `SELECT MAX(id) AS id FROM messages WHERE bot_id = ? AND role = 'assistant'
+         AND content_json LIKE '%"type":"compaction"%'`,
+      )
+      .get(botId) as { id: number | null };
+    return this.db
+      .query("SELECT * FROM messages WHERE bot_id = ? AND role != 'notice' AND id >= ? ORDER BY id")
+      .all(botId, from.id ?? 0) as MessageRow[];
   }
 
   clearMessages(botId: string) {

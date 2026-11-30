@@ -44,7 +44,7 @@ Each step is one commit, and every commit passes `bun run check` (lint, type che
    refusal fallbacks), OpenAI-compatible (xAI Grok, OpenAI, Ollama), mock (tests and demo).
 8. [x] Tools and approvals: computer tools (shell, read/write/edit/list files, screenshot),
    server tools (memory, routines), per-bot "ask / allow" permissions.
-9. [ ] Agent runner: one run at a time per bot, inbox for messages that arrive mid-run,
+9. [x] Agent runner: one run at a time per bot, inbox for messages that arrive mid-run,
    stop button, history repair after a crash.
 10. [ ] Routines: cron schedules with time zones, webhook triggers.
 11. [ ] HTTP API, WebSocket endpoints, server CLI (`serve`, `user add`, `user passwd`).

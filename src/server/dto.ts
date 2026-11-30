@@ -1,0 +1,58 @@
+import type { ApprovalDTO, BotDTO, ComputerDTO, InboxDTO, MemoryDTO, MessageDTO, RunState, UserDTO } from "../shared/api.ts";
+import type { ApprovalRow, BotRow, ComputerRow, InboxRow, MemoryRow, MessageRow, UserRow } from "./db.ts";
+
+const parse = (json: string | null) => (json ? JSON.parse(json) : null);
+
+export const userDTO = (u: UserRow): UserDTO => ({ id: u.id, username: u.username, isAdmin: u.is_admin === 1 });
+
+export const botDTO = (b: BotRow, state: RunState): BotDTO => ({
+  id: b.id,
+  name: b.name,
+  color: b.color,
+  instructions: b.instructions,
+  model: b.model,
+  effort: b.effort,
+  computerId: b.computer_id,
+  workspace: b.workspace,
+  permissions: { shell: b.perm_shell, write: b.perm_write },
+  state,
+  createdAt: b.created_at,
+});
+
+export const computerDTO = (c: ComputerRow, online: boolean, lastSeen: number | null, botIds: string[]): ComputerDTO => ({
+  id: c.id,
+  name: c.name,
+  online,
+  lastSeen,
+  hostname: c.hostname,
+  platform: c.platform,
+  arch: c.arch,
+  release: c.release,
+  username: c.username,
+  homedir: c.homedir,
+  agentVersion: c.agent_version,
+  createdAt: c.created_at,
+  botIds,
+});
+
+export const messageDTO = (m: MessageRow): MessageDTO => ({
+  id: m.id,
+  role: m.role,
+  content: JSON.parse(m.content_json),
+  meta: parse(m.meta_json),
+  createdAt: m.created_at,
+});
+
+export const inboxDTO = (i: InboxRow): InboxDTO => ({ id: i.id, text: i.text, meta: parse(i.meta_json), createdAt: i.created_at });
+
+export const approvalDTO = (a: ApprovalRow): ApprovalDTO => ({
+  id: a.id,
+  botId: a.bot_id,
+  toolUseId: a.tool_use_id,
+  tool: a.tool,
+  input: JSON.parse(a.input_json),
+  createdAt: a.created_at,
+  expiresAt: a.expires_at,
+});
+
+export const memoryDTO = (m: MemoryRow): MemoryDTO => ({ id: m.id, text: m.text, createdAt: m.created_at });

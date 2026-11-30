@@ -129,7 +129,7 @@ export class AnthropicProvider implements ModelProvider {
 
 /** Replays the conversation from the latest compaction block on. */
 export function replayable(messages: ConversationMessage[]): ConversationMessage[] {
-  for (let i = messages.length - 1; i > 0; i--) {
+  for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i];
     if (m.role === "assistant" && m.content.some((b) => b?.type === "compaction")) {
       // The API ignores everything before the compaction block, but the
