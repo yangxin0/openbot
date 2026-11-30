@@ -184,14 +184,43 @@ export interface ChatDTO {
   title: string;
   leadBotId: string | null;
   memberIds: string[];
+  /** The account that made the chat; it invites people and can remove anyone. */
+  ownerId: string;
+  myRole: "owner" | "member";
+  people: { userId: string; username: string; role: "owner" | "member" }[];
+  /** Every bot in the chat, also other people's (whose details stay private). */
+  bots: ChatBotDTO[];
+  /** Pending invitations; only the owner sees them. */
+  invitations: { id: string; userId: string; username: string; createdAt: number }[];
   createdAt: number;
   updatedAt: number;
+}
+
+export interface ChatBotDTO {
+  id: string;
+  name: string;
+  color: string;
+  ownerId: string;
+  ownerName: string;
+  mine: boolean;
+  /** People other than its owner (and their bots) may make it act without asking the owner. */
+  othersMayDirect: boolean;
+}
+
+/** An invitation to someone else's group chat. */
+export interface InvitationDTO {
+  id: string;
+  chatId: string;
+  chatTitle: string;
+  invitedBy: string;
+  createdAt: number;
 }
 
 export interface ChatMessageDTO {
   id: number;
   chatId: string;
-  author: { kind: "user" | "bot" | "notice"; botId: string | null; name: string };
+  /** kind "user" is a person (userId says who). */
+  author: { kind: "user" | "bot" | "notice"; botId: string | null; userId: string | null; name: string };
   text: string;
   /** Ids of the bots the message addresses. */
   mentions: string[];
@@ -261,5 +290,6 @@ export type ServerEvent =
   | { type: "memories.changed"; botId: string }
   | { type: "routines.changed"; botId: string }
   | { type: "chats.changed" }
+  | { type: "invitations.changed" }
   | { type: "chat.message"; chatId: string; message: ChatMessageDTO }
   | { type: "error"; botId: string; message: string };

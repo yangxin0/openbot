@@ -74,8 +74,8 @@ describe("mentions", () => {
 });
 
 describe("group chats", () => {
-  test("a chat has 2 to 6 of the user's own bots and a lead among them", () => {
-    const bots = ["A", "B", "C", "D", "E", "F", "G"].map((n) => makeBot(n));
+  test("a chat has 2 to 8 of the user's own bots and a lead among them", () => {
+    const bots = ["A", "B", "C", "D", "E", "F", "G", "H", "I"].map((n) => makeBot(n));
     expect(() => groups.create(userId, "x", [bots[0].id])).toThrow(GroupError);
     expect(() =>
       groups.create(
@@ -83,7 +83,7 @@ describe("group chats", () => {
         "x",
         bots.map((b) => b.id),
       ),
-    ).toThrow("2 to 6");
+    ).toThrow("2 to 8");
     expect(() => groups.create(userId, "x", [bots[0].id, bots[1].id], bots[2].id)).toThrow("lead must be a member");
     const other = store.createUser("eve", "x", false);
     const foreign = store.createBot({ ...store.bot(bots[0].id)!, user_id: other.id });
@@ -96,20 +96,20 @@ describe("group chats", () => {
     const lead = makeBot("Lead");
     const ops = makeBot("Ops");
     const chat = groups.create(userId, "Launch", [lead.id, ops.id]);
-    groups.post(chat, "hello team");
+    groups.post(chat, "hello team", userId);
     await settle();
     expect(transcript(chat)).toEqual(["alex: hello team", "Lead: Echo: hello team"]);
     expect(store.messages(ops.id, { threadId: `chat:${chat.id}` })).toHaveLength(0);
     // The lead's own thread shows what it was given.
     const input = JSON.parse(store.messages(lead.id, { threadId: `chat:${chat.id}` })[0].content_json);
-    expect(input[1].text).toBe('[Group chat "Launch"]\nalex (user): hello team');
+    expect(input[1].text).toBe('[Group chat "Launch"]\nalex (your user): hello team');
   });
 
   test("a mentioned bot answers instead of the lead", async () => {
     const lead = makeBot("Lead");
     const ops = makeBot("Ops");
     const chat = groups.create(userId, "Launch", [lead.id, ops.id]);
-    groups.post(chat, "@Ops status?");
+    groups.post(chat, "@Ops status?", userId);
     await settle();
     expect(transcript(chat)).toEqual(["alex: @Ops status?", "Ops: Echo: @Ops status?"]);
   });
@@ -129,7 +129,7 @@ describe("group chats", () => {
     const lead = makeBot("Lead", "handoff/x");
     const ops = makeBot("Ops");
     const chat = groups.create(userId, "Launch", [lead.id, ops.id]);
-    groups.post(chat, "please plan the release");
+    groups.post(chat, "please plan the release", userId);
     await settle();
     expect(store.memories(ops.id).map((m) => m.text)).toEqual(["the release is on Friday"]);
     const lines = transcript(chat);
@@ -139,17 +139,17 @@ describe("group chats", () => {
     // Ops saw the user's message and the lead's handoff in one input.
     const thread = `chat:${chat.id}`;
     const first = JSON.parse(store.messages(ops.id, { threadId: thread })[0].content_json)[1].text;
-    expect(first).toBe('[Group chat "Launch"]\nalex (user): please plan the release\nLead: @Ops /remember the release is on Friday');
+    expect(first).toBe('[Group chat "Launch"]\nalex (your user): please plan the release\nLead: @Ops /remember the release is on Friday');
 
     // Next time Ops gets only what is new.
-    groups.post(chat, "@Ops thanks");
+    groups.post(chat, "@Ops thanks", userId);
     await settle();
     const inputs = store
       .messages(ops.id, { threadId: thread })
       .filter((m) => m.role === "user")
       .map((m) => JSON.parse(m.content_json))
       .filter((c) => c[0].type === "text");
-    expect(inputs.at(-1)![1].text).toBe('[Group chat "Launch"]\nalex (user): @Ops thanks');
+    expect(inputs.at(-1)![1].text).toBe('[Group chat "Launch"]\nalex (your user): @Ops thanks');
   });
 
   test("a new member sees only what is said after it joins", async () => {
@@ -157,13 +157,13 @@ describe("group chats", () => {
     const ops = makeBot("Ops");
     const late = makeBot("Late");
     const chat = groups.create(userId, "Launch", [lead.id, ops.id]);
-    groups.post(chat, "secret plans");
+    groups.post(chat, "secret plans", userId);
     await settle();
-    groups.addMember(chat, late.id);
-    groups.post(chat, "@Late welcome");
+    groups.addMember(chat, late.id, userId);
+    groups.post(chat, "@Late welcome", userId);
     await settle();
     const input = JSON.parse(store.messages(late.id, { threadId: `chat:${chat.id}` })[0].content_json)[1].text;
-    expect(input).toBe('[Group chat "Launch"]\nalex (user): @Late welcome');
+    expect(input).toBe('[Group chat "Launch"]\nalex (your user): @Late welcome');
   });
 
   test("bots that keep mentioning each other pause after the reply limit", async () => {
@@ -182,7 +182,7 @@ describe("group chats", () => {
     const ping = makeBot("Ping", "pingpong/x");
     const pong = makeBot("Pong", "pingpong/x");
     const chat = groups.create(userId, "Loop", [ping.id, pong.id]);
-    groups.post(chat, "start");
+    groups.post(chat, "start", userId);
     await settle();
     const msgs = store.chatMessages(chat.id);
     expect(msgs.filter((m) => m.author_kind === "bot")).toHaveLength(MAX_ROUND_REPLIES);
@@ -190,7 +190,7 @@ describe("group chats", () => {
     expect(msgs.at(-1)!.text).toContain("paused");
 
     // A new user message starts a new round.
-    groups.post(chat, "again");
+    groups.post(chat, "again", userId);
     await settle();
     expect(store.chatMessages(chat.id).filter((m) => m.author_kind === "bot")).toHaveLength(MAX_ROUND_REPLIES * 2);
   });
@@ -221,31 +221,31 @@ describe("group chats", () => {
     const broken = makeBot("Broken", "fails/x");
     const slow = makeBot("Slow", "hangs/x");
     const chat = groups.create(userId, "Trouble", [broken.id, slow.id]);
-    groups.post(chat, "hi");
+    groups.post(chat, "hi", userId);
     await settle();
     expect(transcript(chat).at(-1)).toBe("-: Broken could not answer: model overloaded.");
 
-    groups.post(chat, "@Slow take your time");
+    groups.post(chat, "@Slow take your time", userId);
     await Bun.sleep(20);
-    expect(groups.stop(chat)).toBe(true);
+    expect(groups.stop(chat, userId)).toBe(true);
     await settle();
     expect(transcript(chat).at(-1)).toBe("-: Slow stopped.");
-    expect(groups.stop(chat)).toBe(false);
+    expect(groups.stop(chat, userId)).toBe(false);
   });
 
   test("members can leave, but a chat keeps at least two; the lead passes on", () => {
     const [a, b, c] = ["A", "B", "C"].map((n) => makeBot(n));
     const chat = groups.create(userId, "Trio", [a.id, b.id, c.id], a.id);
-    groups.removeMember(chat, a.id);
+    groups.removeMember(chat, a.id, userId);
     expect(groups.lead(store.chat(chat.id)!)?.id).toBe(b.id);
-    expect(() => groups.removeMember(store.chat(chat.id)!, b.id)).toThrow("at least 2");
+    expect(() => groups.removeMember(store.chat(chat.id)!, b.id, userId)).toThrow("at least 2");
   });
 
   test("deleting a chat removes the members' threads for it", async () => {
     const lead = makeBot("Lead");
     const ops = makeBot("Ops");
     const chat = groups.create(userId, "Gone", [lead.id, ops.id]);
-    groups.post(chat, "hello");
+    groups.post(chat, "hello", userId);
     await settle();
     groups.delete(chat);
     expect(store.chat(chat.id)).toBeNull();

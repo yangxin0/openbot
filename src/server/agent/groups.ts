@@ -1,22 +1,35 @@
-// Group chats: one shared transcript, 2 to 6 member bots (one is the lead).
+// Group chats: one shared transcript, the people in it (the creator owns it;
+// others join by invitation), and 2 to 8 member bots (one is the lead). Each
+// person brings their own bots, and each bot works on its owner's computer.
 //
 // - A message goes to the bots it @mentions; with no mention, to the lead.
 // - Each member keeps its own "chat:<id>" thread. When it is addressed, its
 //   new input holds the group messages it has not seen yet, so it follows the
 //   whole conversation without a model call per message.
 // - A bot's final reply is posted to the group; bots it @mentions are next.
-// - At most MAX_ROUND_REPLIES bot replies follow one user message.
+// - At most MAX_ROUND_REPLIES bot replies follow one person's message.
+// - Names are unique in a chat (people by username, bots by name), so
+//   @mentions are never ambiguous.
 
 import type { ChatMessageDTO } from "../../shared/api.ts";
-import type { BotRow, ChatMessageRow, ChatRow, Store } from "../db.ts";
+import type { BotRow, ChatInvitationRow, ChatMessageRow, ChatRow, Store } from "../db.ts";
 import type { Events } from "../events.ts";
 import type { Runner, ThreadHandler } from "./runner.ts";
 
 export const MIN_MEMBERS = 2;
-export const MAX_MEMBERS = 6;
+export const MAX_MEMBERS = 8;
+export const MAX_PEOPLE = 8;
 export const MAX_ROUND_REPLIES = 12;
 
-export class GroupError extends Error {}
+export class GroupError extends Error {
+  constructor(
+    message: string,
+    /** The HTTP status this maps to: 400 by default, 403 not allowed, 404 not found, 409 conflict. */
+    readonly status: 400 | 403 | 404 | 409 = 400,
+  ) {
+    super(message);
+  }
+}
 
 export class Groups implements ThreadHandler {
   readonly prefix = "chat:";
@@ -34,7 +47,13 @@ export class Groups implements ThreadHandler {
     if (ids.length < MIN_MEMBERS || ids.length > MAX_MEMBERS) {
       throw new GroupError(`A group chat has ${MIN_MEMBERS} to ${MAX_MEMBERS} bots.`);
     }
-    for (const id of ids) this.ownBot(userId, id);
+    const bots = ids.map((id) => this.ownBot(userId, id));
+    const names = bots.map((b) => b.name.toLowerCase());
+    if (new Set(names).size !== names.length) throw new GroupError("Two of these bots have the same name; rename one first.", 409);
+    const user = this.store.userById(userId);
+    if (user && names.includes(user.username.toLowerCase())) {
+      throw new GroupError(`A bot named like you (${user.username}) would make @mentions ambiguous; rename it first.`, 409);
+    }
     const lead = leadBotId ?? ids[0];
     if (!ids.includes(lead)) throw new GroupError("The lead must be a member.");
     const chat = this.store.createChat(userId, title.trim() || "Group chat", ids, lead);
@@ -55,41 +74,118 @@ export class Groups implements ThreadHandler {
     return members.find((b) => b.id === chat.lead_bot_id) ?? members[0] ?? null;
   }
 
-  addMember(chat: ChatRow, botId: string) {
-    this.ownBot(chat.user_id, botId);
-    if (this.members(chat).length >= MAX_MEMBERS) throw new GroupError(`A group chat has at most ${MAX_MEMBERS} bots.`);
-    this.store.addChatMember(chat.id, botId);
-    this.events.toUser(chat.user_id, { type: "chats.changed" });
+  isOwner(chat: ChatRow, userId: string): boolean {
+    return this.store.chatPerson(chat.id, userId)?.role === "owner";
   }
 
-  removeMember(chat: ChatRow, botId: string) {
+  /** A person adds one of their own bots. */
+  addMember(chat: ChatRow, botId: string, byUserId: string) {
+    const bot = this.ownBot(byUserId, botId);
+    if (this.members(chat).some((b) => b.id === botId)) throw new GroupError(`${bot.name} is in this chat already.`, 409);
+    if (this.members(chat).length >= MAX_MEMBERS) throw new GroupError(`A group chat has at most ${MAX_MEMBERS} bots.`);
+    this.checkName(chat, bot.name);
+    this.store.addChatMember(chat.id, botId);
+    this.changed(chat);
+  }
+
+  /** A bot's owner takes it out, or the chat's owner removes any bot. */
+  removeMember(chat: ChatRow, botId: string, byUserId: string) {
     const members = this.members(chat);
-    if (!members.some((b) => b.id === botId)) throw new GroupError("That bot is not in this chat.");
+    const bot = members.find((b) => b.id === botId);
+    if (!bot) throw new GroupError("That bot is not in this chat.", 404);
+    if (bot.user_id !== byUserId && !this.isOwner(chat, byUserId))
+      throw new GroupError("Only the bot's owner or the chat's owner can remove it.", 403);
     if (members.length <= MIN_MEMBERS) throw new GroupError(`A group chat needs at least ${MIN_MEMBERS} bots.`);
-    this.store.removeChatMember(chat.id, botId);
-    if (chat.lead_bot_id === botId) this.store.updateChat(chat.id, { lead_bot_id: members.find((b) => b.id !== botId)!.id });
-    this.events.toUser(chat.user_id, { type: "chats.changed" });
+    this.dropBot(chat, bot, members);
+    this.changed(chat);
   }
 
   delete(chat: ChatRow) {
-    for (const bot of this.members(chat)) this.store.clearMessages(bot.id, this.threadOf(chat));
+    const people = this.store.chatPeople(chat.id).map((p) => p.user_id);
+    for (const bot of this.members(chat)) {
+      if (this.runner.activeThread(bot.id) === this.threadOf(chat)) this.runner.stop(bot.id);
+      this.store.clearMessages(bot.id, this.threadOf(chat));
+    }
     this.store.deleteChat(chat.id);
-    this.events.toUser(chat.user_id, { type: "chats.changed" });
+    for (const userId of people) this.events.toUser(userId, { type: "chats.changed" });
   }
 
-  /** The user writes in the group. Returns the stored message. */
-  post(chat: ChatRow, text: string): ChatMessageRow {
+  // ---------- people ----------
+
+  /** The owner invites someone by exact username. */
+  invite(chat: ChatRow, byUserId: string, username: string): ChatInvitationRow {
+    if (!this.isOwner(chat, byUserId)) throw new GroupError("Only the chat's owner can invite people.", 403);
+    const user = this.store.userByName(username.trim());
+    if (!user) throw new GroupError(`No account is named "${username.trim()}".`, 404);
+    if (this.store.chatPerson(chat.id, user.id)) throw new GroupError(`${user.username} is in this chat already.`, 409);
+    if (this.store.pendingInvitation(chat.id, user.id)) throw new GroupError(`${user.username} is invited already.`, 409);
+    if (this.store.chatPeople(chat.id).length + this.store.pendingInvitations({ chatId: chat.id }).length >= MAX_PEOPLE) {
+      throw new GroupError(`A group chat has at most ${MAX_PEOPLE} people.`);
+    }
+    this.checkName(chat, user.username);
+    const inv = this.store.createChatInvitation(chat.id, user.id, byUserId);
+    this.events.toUser(user.id, { type: "invitations.changed" });
+    this.changed(chat);
+    return inv;
+  }
+
+  /** The invited person accepts or declines. */
+  answer(inv: ChatInvitationRow, accept: boolean) {
+    const chat = this.store.chat(inv.chat_id);
+    if (!chat || inv.status !== "pending") throw new GroupError("This invitation is no longer open.", 409);
+    if (accept) {
+      const user = this.store.userById(inv.user_id)!;
+      if (this.store.chatPeople(chat.id).length >= MAX_PEOPLE) throw new GroupError(`A group chat has at most ${MAX_PEOPLE} people.`);
+      this.checkName(chat, user.username);
+      this.store.addChatPerson(chat.id, user.id);
+      this.notice(chat, `${user.username} joined.`);
+    }
+    this.store.setInvitationStatus(inv.id, accept ? "accepted" : "declined");
+    this.events.toUser(inv.user_id, { type: "invitations.changed" });
+    this.events.toUser(inv.user_id, { type: "chats.changed" });
+    this.changed(chat);
+  }
+
+  cancelInvitation(inv: ChatInvitationRow, byUserId: string) {
+    const chat = this.store.chat(inv.chat_id);
+    if (!chat || !this.isOwner(chat, byUserId)) throw new GroupError("No such invitation.", 404);
+    this.store.deleteChatInvitation(inv.id);
+    this.events.toUser(inv.user_id, { type: "invitations.changed" });
+    this.changed(chat);
+  }
+
+  /** The owner removes a person, or a person leaves. Their bots go with them. */
+  removePerson(chat: ChatRow, byUserId: string, userId: string) {
+    const person = this.store.chatPerson(chat.id, userId);
+    if (!person) throw new GroupError("That person is not in this chat.", 404);
+    if (userId !== byUserId && !this.isOwner(chat, byUserId)) throw new GroupError("Only the chat's owner can remove people.", 403);
+    if (person.role === "owner") throw new GroupError("The owner cannot leave; delete the chat instead.", 409);
+    const leaving = this.members(chat).filter((b) => b.user_id === userId);
+    for (const bot of leaving) this.dropBot(chat, bot, this.members(chat));
+    this.store.removeChatPerson(chat.id, userId);
+    const name = this.store.userById(userId)?.username ?? "someone";
+    this.notice(chat, userId === byUserId ? `${name} left.` : `${name} was removed.`);
+    this.events.toUser(userId, { type: "chats.changed" });
+    this.changed(chat);
+  }
+
+  // ---------- messages ----------
+
+  /** A person writes in the group. Returns the stored message. */
+  post(chat: ChatRow, text: string, byUserId: string): ChatMessageRow {
+    if (!this.store.chatPerson(chat.id, byUserId)) throw new GroupError("No such group chat.", 404);
     const members = this.members(chat);
     const mentions = findMentions(text, members);
     const msg = this.store.addChatMessage({
       chat_id: chat.id,
       author_kind: "user",
       author_bot_id: null,
+      author_user_id: byUserId,
       text,
       mentions_json: JSON.stringify(mentions),
       round_id: 0,
     });
-    // A user message starts a new round of bot replies.
+    // A person's message starts a new round of bot replies.
     this.store.updateChat(chat.id, { round_id: msg.id });
     this.emit(chat, msg);
     const lead = this.lead(chat);
@@ -98,10 +194,12 @@ export class Groups implements ThreadHandler {
     return msg;
   }
 
-  /** Stops the members that are working in this chat. False if none was. */
-  stop(chat: ChatRow): boolean {
+  /** Stops the bots working in this chat: your own, or all of them for the owner. False if none was. */
+  stop(chat: ChatRow, byUserId: string): boolean {
+    const owner = this.isOwner(chat, byUserId);
     let stopped = false;
     for (const bot of this.members(chat)) {
+      if (!owner && bot.user_id !== byUserId) continue;
       if (this.runner.activeThread(bot.id) === this.threadOf(chat)) stopped = this.runner.stop(bot.id) || stopped;
     }
     return stopped;
@@ -109,17 +207,16 @@ export class Groups implements ThreadHandler {
 
   dto(m: ChatMessageRow): ChatMessageDTO {
     const bot = m.author_bot_id ? this.store.bot(m.author_bot_id) : null;
-    const chat = this.store.chat(m.chat_id);
     const name =
       m.author_kind === "user"
-        ? (this.store.userById(chat?.user_id ?? "")?.username ?? "you")
+        ? (this.store.userById(m.author_user_id ?? "")?.username ?? "(removed account)")
         : m.author_kind === "bot"
           ? (bot?.name ?? "(deleted bot)")
           : "";
     return {
       id: m.id,
       chatId: m.chat_id,
-      author: { kind: m.author_kind, botId: m.author_bot_id, name },
+      author: { kind: m.author_kind, botId: m.author_bot_id, userId: m.author_user_id, name },
       text: m.text,
       mentions: JSON.parse(m.mentions_json),
       createdAt: m.created_at,
@@ -139,17 +236,27 @@ export class Groups implements ThreadHandler {
   systemNote(bot: BotRow, threadId: string): string {
     const chat = this.store.chat(threadId.slice(this.prefix.length));
     if (!chat) return "";
-    const user = this.store.userById(chat.user_id)?.username ?? "your user";
+    const owner = this.store.userById(bot.user_id)?.username ?? "your user";
+    const people = this.store.chatPeople(chat.id);
     const lead = this.lead(chat);
     const lines = this.members(chat).map((b) => {
-      const computer = b.computer_id ? this.store.computer(b.computer_id) : null;
-      const where = computer ? `works on "${computer.name}"` : "has no computer";
-      const role = b.instructions.trim().split("\n")[0]?.slice(0, 120);
+      const mine = b.user_id === bot.user_id;
+      const computer = mine && b.computer_id ? this.store.computer(b.computer_id) : null;
+      const where = mine
+        ? computer
+          ? `works on "${computer.name}"`
+          : "has no computer"
+        : `belongs to ${this.store.userById(b.user_id)?.username ?? "someone"}`;
+      const role = mine ? b.instructions.trim().split("\n")[0]?.slice(0, 120) : "";
       return `- ${b.name}${b.id === bot.id ? " (you)" : ""}${b.id === lead?.id ? " (lead)" : ""}: ${where}${role ? `. Role: ${role}` : ""}`;
     });
+    const intro =
+      people.length > 1
+        ? `This is the group chat "${chat.title}". People: ${people.map((p) => `${p.username}${p.user_id === bot.user_id ? " (your user)" : ""}`).join(", ")}. Bots:`
+        : `This is the group chat "${chat.title}" with your user ${owner} and these bots:`;
     return [
       "# This conversation",
-      `This is the group chat "${chat.title}" with your user ${user} and these bots:`,
+      intro,
       ...lines,
       "Each message you get here starts with the group messages you have not seen yet; the last ones are why you are asked now.",
       "Your final reply is posted to the group. To hand work to another bot, mention it as @Name in your reply; it is asked next. " +
@@ -168,6 +275,7 @@ export class Groups implements ThreadHandler {
       chat_id: chat.id,
       author_kind: "bot",
       author_bot_id: bot.id,
+      author_user_id: null,
       text,
       mentions_json: JSON.stringify(mentions),
       round_id: chat.round_id,
@@ -192,7 +300,6 @@ export class Groups implements ThreadHandler {
 
   /** Gives each target the messages it has not seen and asks it to respond. */
   private deliver(chat: ChatRow, botIds: string[]) {
-    const user = this.store.userById(chat.user_id)?.username ?? "user";
     for (const botId of botIds) {
       const bot = this.store.bot(botId);
       const member = this.store.chatMembers(chat.id).find((m) => m.bot_id === botId);
@@ -201,8 +308,11 @@ export class Groups implements ThreadHandler {
       if (unseen.length === 0) continue;
       const lines = unseen.map((m) => {
         if (m.author_kind === "notice") return `(${m.text})`;
-        const name = m.author_kind === "user" ? `${user} (user)` : (this.store.bot(m.author_bot_id ?? "")?.name ?? "a removed bot");
-        return `${name}: ${m.text}`;
+        if (m.author_kind === "user") {
+          const name = this.store.userById(m.author_user_id ?? "")?.username ?? "a removed account";
+          return `${name} (${m.author_user_id === bot.user_id ? "your user" : "person"}): ${m.text}`;
+        }
+        return `${this.store.bot(m.author_bot_id ?? "")?.name ?? "a removed bot"}: ${m.text}`;
       });
       this.store.setLastSeen(chat.id, botId, unseen[unseen.length - 1].id);
       this.runner.submit(
@@ -214,11 +324,28 @@ export class Groups implements ThreadHandler {
     }
   }
 
+  /** Takes a bot out: stops its work here and passes the lead on. */
+  private dropBot(chat: ChatRow, bot: BotRow, members: BotRow[]) {
+    if (this.runner.activeThread(bot.id) === this.threadOf(chat)) this.runner.stop(bot.id);
+    this.store.removeChatMember(chat.id, bot.id);
+    const fresh = this.store.chat(chat.id);
+    if (fresh?.lead_bot_id === bot.id) this.store.updateChat(chat.id, { lead_bot_id: members.find((b) => b.id !== bot.id)?.id ?? null });
+  }
+
+  /** Names are unique across the chat's people and bots. */
+  checkName(chat: ChatRow, name: string, except?: { botId?: string; userId?: string }) {
+    const lower = name.toLowerCase();
+    const bot = this.members(chat).find((b) => b.id !== except?.botId && b.name.toLowerCase() === lower);
+    const person = this.store.chatPeople(chat.id).find((p) => p.user_id !== except?.userId && p.username.toLowerCase() === lower);
+    if (bot || person) throw new GroupError(`"${name}" is already a name in this chat; names must be unique so @mentions work.`, 409);
+  }
+
   private notice(chat: ChatRow, text: string) {
     const msg = this.store.addChatMessage({
       chat_id: chat.id,
       author_kind: "notice",
       author_bot_id: null,
+      author_user_id: null,
       text,
       mentions_json: "[]",
       round_id: chat.round_id,
@@ -226,13 +353,22 @@ export class Groups implements ThreadHandler {
     this.emit(chat, msg);
   }
 
+  /** Live events go to every person in the chat. */
+  private toPeople(chat: ChatRow, event: Parameters<Events["toUser"]>[1]) {
+    for (const p of this.store.chatPeople(chat.id)) this.events.toUser(p.user_id, event);
+  }
+
+  private changed(chat: ChatRow) {
+    this.toPeople(chat, { type: "chats.changed" });
+  }
+
   private emit(chat: ChatRow, msg: ChatMessageRow) {
-    this.events.toUser(chat.user_id, { type: "chat.message", chatId: chat.id, message: this.dto(msg) });
+    this.toPeople(chat, { type: "chat.message", chatId: chat.id, message: this.dto(msg) });
   }
 
   private ownBot(userId: string, botId: string): BotRow {
     const bot = this.store.bot(botId);
-    if (!bot || bot.user_id !== userId) throw new GroupError("No such bot.");
+    if (!bot || bot.user_id !== userId) throw new GroupError("No such bot.", 404);
     return bot;
   }
 }

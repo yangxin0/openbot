@@ -462,6 +462,32 @@ export const MIGRATIONS: { version: number; sql: string }[] = [
       );
     `,
   },
+  {
+    version: 11,
+    sql: `
+      CREATE TABLE chat_people (
+        chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        role TEXT NOT NULL DEFAULT 'member',
+        last_read_id INTEGER NOT NULL DEFAULT 0,
+        joined_at INTEGER NOT NULL,
+        PRIMARY KEY (chat_id, user_id)
+      );
+      INSERT INTO chat_people (chat_id, user_id, role, joined_at) SELECT id, user_id, 'owner', created_at FROM chats;
+      CREATE INDEX chat_people_user ON chat_people(user_id);
+      CREATE TABLE chat_invitations (
+        id TEXT PRIMARY KEY,
+        chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        invited_by TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        status TEXT NOT NULL DEFAULT 'pending',
+        created_at INTEGER NOT NULL
+      );
+      ALTER TABLE chat_messages ADD COLUMN author_user_id TEXT;
+      UPDATE chat_messages SET author_user_id = (SELECT user_id FROM chats WHERE chats.id = chat_messages.chat_id) WHERE author_kind = 'user';
+      ALTER TABLE chat_members ADD COLUMN others_may_direct INTEGER NOT NULL DEFAULT 0;
+    `,
+  },
 ];
 
 export interface BotCallRow {
@@ -496,6 +522,26 @@ export interface ChatMemberRow {
   added_at: number;
   /** The last chat message this bot has been shown. */
   last_seen_id: number;
+  /** 1: people other than the bot's owner (and their bots) may make it act without asking the owner. */
+  others_may_direct: number;
+}
+
+/** A person in a group chat. The creator is the owner. */
+export interface ChatPersonRow {
+  chat_id: string;
+  user_id: string;
+  role: "owner" | "member";
+  last_read_id: number;
+  joined_at: number;
+}
+
+export interface ChatInvitationRow {
+  id: string;
+  chat_id: string;
+  user_id: string;
+  invited_by: string;
+  status: "pending" | "accepted" | "declined";
+  created_at: number;
 }
 
 export interface ChatMessageRow {
@@ -503,6 +549,8 @@ export interface ChatMessageRow {
   chat_id: string;
   author_kind: "user" | "bot" | "notice";
   author_bot_id: string | null;
+  /** The person who wrote a "user" message. */
+  author_user_id: string | null;
   text: string;
   mentions_json: string;
   round_id: number;
@@ -1177,17 +1225,105 @@ export class Store {
            VALUES ($id, $user_id, $title, $lead_bot_id, $round_id, $created_at, $updated_at)`,
         )
         .run({ ...row });
+      this.addChatPerson(row.id, userId, "owner");
       for (const botId of botIds) this.addChatMember(row.id, botId);
     })();
     return row;
+  }
+
+  // ---------- people in group chats ----------
+
+  chatPeople(chatId: string): (ChatPersonRow & { username: string })[] {
+    return this.db
+      .query(
+        `SELECT p.*, u.username FROM chat_people p JOIN users u ON u.id = p.user_id
+         WHERE p.chat_id = ? ORDER BY p.role = 'owner' DESC, p.joined_at, u.username`,
+      )
+      .all(chatId) as (ChatPersonRow & { username: string })[];
+  }
+
+  chatPerson(chatId: string, userId: string): ChatPersonRow | null {
+    return (
+      (this.db.query("SELECT * FROM chat_people WHERE chat_id = ? AND user_id = ?").get(chatId, userId) as ChatPersonRow | null) ?? null
+    );
+  }
+
+  addChatPerson(chatId: string, userId: string, role: ChatPersonRow["role"] = "member") {
+    this.db
+      .query("INSERT OR IGNORE INTO chat_people (chat_id, user_id, role, joined_at) VALUES (?, ?, ?, ?)")
+      .run(chatId, userId, role, now());
+  }
+
+  removeChatPerson(chatId: string, userId: string) {
+    this.db.query("DELETE FROM chat_people WHERE chat_id = ? AND user_id = ?").run(chatId, userId);
+  }
+
+  createChatInvitation(chatId: string, userId: string, invitedBy: string): ChatInvitationRow {
+    const row: ChatInvitationRow = {
+      id: newId("inv"),
+      chat_id: chatId,
+      user_id: userId,
+      invited_by: invitedBy,
+      status: "pending",
+      created_at: now(),
+    };
+    this.db
+      .query(
+        "INSERT INTO chat_invitations (id, chat_id, user_id, invited_by, status, created_at) VALUES ($id, $chat_id, $user_id, $invited_by, $status, $created_at)",
+      )
+      .run({ ...row });
+    return row;
+  }
+
+  chatInvitation(id: string): ChatInvitationRow | null {
+    return (this.db.query("SELECT * FROM chat_invitations WHERE id = ?").get(id) as ChatInvitationRow | null) ?? null;
+  }
+
+  pendingInvitation(chatId: string, userId: string): ChatInvitationRow | null {
+    return (
+      (this.db
+        .query("SELECT * FROM chat_invitations WHERE chat_id = ? AND user_id = ? AND status = 'pending'")
+        .get(chatId, userId) as ChatInvitationRow | null) ?? null
+    );
+  }
+
+  /** Invitations waiting for an answer: to a person, or in a chat. */
+  pendingInvitations(by: { userId: string } | { chatId: string }): ChatInvitationRow[] {
+    return "userId" in by
+      ? (this.db
+          .query("SELECT * FROM chat_invitations WHERE user_id = ? AND status = 'pending' ORDER BY created_at")
+          .all(by.userId) as ChatInvitationRow[])
+      : (this.db
+          .query("SELECT * FROM chat_invitations WHERE chat_id = ? AND status = 'pending' ORDER BY created_at")
+          .all(by.chatId) as ChatInvitationRow[]);
+  }
+
+  setInvitationStatus(id: string, status: ChatInvitationRow["status"]) {
+    this.db.query("UPDATE chat_invitations SET status = ? WHERE id = ?").run(status, id);
+  }
+
+  deleteChatInvitation(id: string) {
+    this.db.query("DELETE FROM chat_invitations WHERE id = ?").run(id);
+  }
+
+  setOthersMayDirect(chatId: string, botId: string, allowed: boolean) {
+    this.db.query("UPDATE chat_members SET others_may_direct = ? WHERE chat_id = ? AND bot_id = ?").run(allowed ? 1 : 0, chatId, botId);
   }
 
   chat(id: string): ChatRow | null {
     return this.db.query("SELECT * FROM chats WHERE id = ?").get(id) as ChatRow | null;
   }
 
+  /** The chats a bot is a member of. */
+  chatsWithBot(botId: string): ChatRow[] {
+    return this.db.query("SELECT c.* FROM chats c JOIN chat_members m ON m.chat_id = c.id WHERE m.bot_id = ?").all(botId) as ChatRow[];
+  }
+
+  /** The chats a person is in (theirs and shared with them). */
   chatsOf(userId: string): ChatRow[] {
-    return this.db.query("SELECT * FROM chats WHERE user_id = ? ORDER BY updated_at DESC").all(userId) as ChatRow[];
+    return this.db
+      .query("SELECT c.* FROM chats c JOIN chat_people p ON p.chat_id = c.id WHERE p.user_id = ? ORDER BY c.updated_at DESC")
+      .all(userId) as ChatRow[];
   }
 
   updateChat(id: string, patch: Partial<Pick<ChatRow, "title" | "lead_bot_id" | "round_id">>) {
@@ -1231,8 +1367,8 @@ export class Store {
     const created_at = now();
     const res = this.db
       .query(
-        `INSERT INTO chat_messages (chat_id, author_kind, author_bot_id, text, mentions_json, round_id, created_at)
-         VALUES ($chat_id, $author_kind, $author_bot_id, $text, $mentions_json, $round_id, $created_at)`,
+        `INSERT INTO chat_messages (chat_id, author_kind, author_bot_id, author_user_id, text, mentions_json, round_id, created_at)
+         VALUES ($chat_id, $author_kind, $author_bot_id, $author_user_id, $text, $mentions_json, $round_id, $created_at)`,
       )
       .run({ ...fields, created_at });
     this.db.query("UPDATE chats SET updated_at = ? WHERE id = ?").run(created_at, fields.chat_id);

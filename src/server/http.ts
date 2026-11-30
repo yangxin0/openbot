@@ -7,7 +7,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import type { ChatDTO, ConfigDTO, TemplateContent, ThreadDTO, VaultItemDTO, VaultUseDTO } from "../shared/api.ts";
+import type { ChatDTO, ConfigDTO, InvitationDTO, TemplateContent, ThreadDTO, VaultItemDTO, VaultUseDTO } from "../shared/api.ts";
 import { VERSION } from "../shared/version.ts";
 import { GroupError } from "./agent/groups.ts";
 import type { App } from "./app.ts";
@@ -25,6 +25,7 @@ import {
 } from "./auth.ts";
 import {
   type BotRow,
+  type ChatInvitationRow,
   type ChatRow,
   MAIN_THREAD,
   newId,
@@ -124,7 +125,8 @@ export async function handleHttp(app: App, req: Request, url: URL, ip: string): 
       return await r.handler({ app, req, url, ip, params, user: user as UserRow });
     } catch (err) {
       if (err instanceof HttpError) return fail(err.status, err.message);
-      if (err instanceof RoutineError || err instanceof GroupError || err instanceof TemplateError) return fail(400, err.message);
+      if (err instanceof GroupError) return fail(err.status, err.message);
+      if (err instanceof RoutineError || err instanceof TemplateError) return fail(400, err.message);
       if (err instanceof VaultError) return fail(500, err.message);
       console.error(`[http] ${req.method} ${url.pathname}:`, err);
       return fail(500, "Internal error.");
@@ -507,6 +509,10 @@ route("GET", "/api/bots/:id", (ctx) => {
 route("PATCH", "/api/bots/:id", async (ctx) => {
   const bot = ownBot(ctx);
   const input = await body(ctx.req, botFields.partial());
+  // A new name must stay unique in every group chat the bot is in.
+  if (input.name && input.name.toLowerCase() !== bot.name.toLowerCase()) {
+    for (const chat of ctx.app.store.chatsWithBot(bot.id)) ctx.app.groups.checkName(chat, input.name, { botId: bot.id });
+  }
   checkBinding(ctx, input.computerId);
   checkModel(ctx.app, input.model);
   ctx.app.store.updateBot(bot.id, {
@@ -1065,24 +1071,57 @@ route(
 
 // ---------- group chats ----------
 
-function chatDTO(app: App, c: ChatRow): ChatDTO {
+function chatDTO(app: App, c: ChatRow, viewerId: string): ChatDTO {
+  const people = app.store.chatPeople(c.id);
+  const members = new Map(app.store.chatMembers(c.id).map((m) => [m.bot_id, m]));
+  const myRole = people.find((p) => p.user_id === viewerId)?.role ?? "member";
+  const bots = app.groups.members(c);
   return {
     id: c.id,
     title: c.title,
     leadBotId: app.groups.lead(c)?.id ?? null,
-    memberIds: app.groups.members(c).map((b) => b.id),
+    memberIds: bots.map((b) => b.id),
+    ownerId: c.user_id,
+    myRole,
+    people: people.map((p) => ({ userId: p.user_id, username: p.username, role: p.role })),
+    bots: bots.map((b) => ({
+      id: b.id,
+      name: b.name,
+      color: b.color,
+      ownerId: b.user_id,
+      ownerName: app.store.userById(b.user_id)?.username ?? "",
+      mine: b.user_id === viewerId,
+      othersMayDirect: members.get(b.id)?.others_may_direct === 1,
+    })),
+    invitations:
+      myRole === "owner"
+        ? app.store.pendingInvitations({ chatId: c.id }).map((i) => ({
+            id: i.id,
+            userId: i.user_id,
+            username: app.store.userById(i.user_id)?.username ?? "",
+            createdAt: i.created_at,
+          }))
+        : [],
     createdAt: c.created_at,
     updatedAt: c.updated_at,
   };
 }
 
-function ownChat(ctx: Ctx): ChatRow {
+/** A chat the signed-in person is in; others get 404. */
+function myChat(ctx: Ctx): ChatRow {
   const chat = ctx.app.store.chat(ctx.params.chatId);
-  if (!chat || chat.user_id !== ctx.user.id) throw new HttpError(404, "No such group chat.");
+  if (!chat || !ctx.app.store.chatPerson(chat.id, ctx.user.id)) throw new HttpError(404, "No such group chat.");
   return chat;
 }
 
-route("GET", "/api/chats", (ctx) => json(ctx.app.store.chatsOf(ctx.user.id).map((c) => chatDTO(ctx.app, c))));
+/** Changes only the chat's owner may make (title, lead, deleting it). */
+function ownedChat(ctx: Ctx): ChatRow {
+  const chat = myChat(ctx);
+  if (!ctx.app.groups.isOwner(chat, ctx.user.id)) throw new HttpError(403, "Only the chat's owner can do that.");
+  return chat;
+}
+
+route("GET", "/api/chats", (ctx) => json(ctx.app.store.chatsOf(ctx.user.id).map((c) => chatDTO(ctx.app, c, ctx.user.id))));
 
 route("POST", "/api/chats", async (ctx) => {
   const input = await body(
@@ -1090,43 +1129,43 @@ route("POST", "/api/chats", async (ctx) => {
     z.object({ title: z.string().max(100).default(""), botIds: z.array(z.string()).min(1).max(10), leadBotId: z.string().optional() }),
   );
   const chat = ctx.app.groups.create(ctx.user.id, input.title, input.botIds, input.leadBotId);
-  return created(chatDTO(ctx.app, chat), `/api/chats/${chat.id}`);
+  return created(chatDTO(ctx.app, chat, ctx.user.id), `/api/chats/${chat.id}`);
 });
 
-route("GET", "/api/chats/:chatId", (ctx) => json(chatDTO(ctx.app, ownChat(ctx))));
+route("GET", "/api/chats/:chatId", (ctx) => json(chatDTO(ctx.app, myChat(ctx), ctx.user.id)));
 
 route("PATCH", "/api/chats/:chatId", async (ctx) => {
-  const chat = ownChat(ctx);
+  const chat = ownedChat(ctx);
   const input = await body(ctx.req, z.object({ title: z.string().trim().min(1).max(100).optional(), leadBotId: z.string().optional() }));
   if (input.leadBotId && !ctx.app.groups.members(chat).some((b) => b.id === input.leadBotId)) {
     throw new HttpError(400, "The lead must be a member.");
   }
   ctx.app.store.updateChat(chat.id, { title: input.title, lead_bot_id: input.leadBotId });
-  ctx.app.events.toUser(ctx.user.id, { type: "chats.changed" });
-  return json(chatDTO(ctx.app, ctx.app.store.chat(chat.id)!));
+  for (const p of ctx.app.store.chatPeople(chat.id)) ctx.app.events.toUser(p.user_id, { type: "chats.changed" });
+  return json(chatDTO(ctx.app, ctx.app.store.chat(chat.id)!, ctx.user.id));
 });
 
 route("DELETE", "/api/chats/:chatId", (ctx) => {
-  const chat = ownChat(ctx);
-  ctx.app.groups.stop(chat);
-  ctx.app.groups.delete(chat);
+  ctx.app.groups.delete(ownedChat(ctx));
   return noContent();
 });
 
+// Everyone adds their own bots.
 route("POST", "/api/chats/:chatId/members", async (ctx) => {
-  const chat = ownChat(ctx);
+  const chat = myChat(ctx);
   const { botId } = await body(ctx.req, z.object({ botId: z.string() }));
-  ctx.app.groups.addMember(chat, botId);
-  return created(chatDTO(ctx.app, chat), `/api/chats/${chat.id}/members/${botId}`);
+  ctx.app.groups.addMember(chat, botId, ctx.user.id);
+  return created(chatDTO(ctx.app, chat, ctx.user.id), `/api/chats/${chat.id}/members/${botId}`);
 });
 
+// The bot's owner takes it out, or the chat's owner removes it.
 route("DELETE", "/api/chats/:chatId/members/:botId", (ctx) => {
-  ctx.app.groups.removeMember(ownChat(ctx), ctx.params.botId);
+  ctx.app.groups.removeMember(myChat(ctx), ctx.params.botId, ctx.user.id);
   return noContent();
 });
 
 route("GET", "/api/chats/:chatId/messages", (ctx) => {
-  const chat = ownChat(ctx);
+  const chat = myChat(ctx);
   const limitN = Math.min(Number(ctx.url.searchParams.get("limit") ?? 100) || 100, 500);
   const before = Number(ctx.url.searchParams.get("before") ?? 0);
   const rows = ctx.app.store.chatMessages(chat.id, before > 0 ? { beforeId: before, limit: limitN } : { limit: limitN });
@@ -1135,15 +1174,61 @@ route("GET", "/api/chats/:chatId/messages", (ctx) => {
 
 // Writing in the group: the addressed bots answer later, so 202.
 route("POST", "/api/chats/:chatId/messages", async (ctx) => {
-  const chat = ownChat(ctx);
+  const chat = myChat(ctx);
   const { text } = await body(ctx.req, z.object({ text: z.string().trim().min(1).max(100_000) }));
-  const msg = ctx.app.groups.post(chat, text);
+  const msg = ctx.app.groups.post(chat, text, ctx.user.id);
   return json(ctx.app.groups.dto(msg), 202, { location: `/api/chats/${chat.id}/messages/${msg.id}` });
 });
 
-// Stop the bots working in this chat.
+// Stop the bots working in this chat: your own, or every bot for the owner.
 route("DELETE", "/api/chats/:chatId/run", (ctx) => {
-  if (!ctx.app.groups.stop(ownChat(ctx))) throw new HttpError(404, "No bot is working in this chat.");
+  if (!ctx.app.groups.stop(myChat(ctx), ctx.user.id)) throw new HttpError(404, "None of the bots you can stop is working in this chat.");
+  return noContent();
+});
+
+// People: the owner invites by exact username (an invitation the person answers).
+route("GET", "/api/chats/:chatId/people", (ctx) => json(chatDTO(ctx.app, myChat(ctx), ctx.user.id).people));
+
+route("POST", "/api/chats/:chatId/people", async (ctx) => {
+  const chat = myChat(ctx);
+  const { username } = await body(ctx.req, z.object({ username: z.string().trim().min(1).max(64) }));
+  const inv = ctx.app.groups.invite(chat, ctx.user.id, username);
+  return created(invitationDTO(ctx.app, inv), `/api/invitations/${inv.id}`);
+});
+
+// The owner removes someone, or you leave (your own user id). Your bots leave with you.
+route("DELETE", "/api/chats/:chatId/people/:userId", (ctx) => {
+  ctx.app.groups.removePerson(myChat(ctx), ctx.user.id, ctx.params.userId);
+  return noContent();
+});
+
+function invitationDTO(app: App, inv: ChatInvitationRow): InvitationDTO {
+  return {
+    id: inv.id,
+    chatId: inv.chat_id,
+    chatTitle: app.store.chat(inv.chat_id)?.title ?? "",
+    invitedBy: app.store.userById(inv.invited_by)?.username ?? "",
+    createdAt: inv.created_at,
+  };
+}
+
+route("GET", "/api/invitations", (ctx) =>
+  json(ctx.app.store.pendingInvitations({ userId: ctx.user.id }).map((i) => invitationDTO(ctx.app, i))),
+);
+
+route("PATCH", "/api/invitations/:invitationId", async (ctx) => {
+  const inv = ctx.app.store.chatInvitation(ctx.params.invitationId);
+  if (!inv || inv.user_id !== ctx.user.id) throw new HttpError(404, "No such invitation.");
+  const { status } = await body(ctx.req, z.object({ status: z.enum(["accepted", "declined"]) }));
+  ctx.app.groups.answer(inv, status === "accepted");
+  return json({ ...invitationDTO(ctx.app, inv), status });
+});
+
+// The owner takes an invitation back.
+route("DELETE", "/api/invitations/:invitationId", (ctx) => {
+  const inv = ctx.app.store.chatInvitation(ctx.params.invitationId);
+  if (inv?.status !== "pending") throw new HttpError(404, "No such invitation.");
+  ctx.app.groups.cancelInvitation(inv, ctx.user.id);
   return noContent();
 });
 

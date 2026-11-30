@@ -297,7 +297,7 @@ each bot on its owner's computer.
 35. [x] Vault in tools: `vault_list`, placeholders resolved after approval, scrubbing of tool
     output, live output and agent logs, `vault_request` with a masked card; tests, including
     an end-to-end test that the model never sees a value.
-36. [ ] Shared group chats, people: owners, invitations, membership and naming rules, events
+36. [x] Shared group chats, people: owners, invitations, membership and naming rules, events
     to every participant; REST; tests.
 37. [ ] Shared group chats, authority: actions asked for by anyone other than a bot's owner
     need the owner's approval unless the owner allows it; approvals go to the owner; private
