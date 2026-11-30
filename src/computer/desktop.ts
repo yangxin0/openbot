@@ -22,8 +22,8 @@ export type Button = "left" | "right" | "middle";
 export interface InputDriver {
   /** A full-resolution PNG of the main display; returns its path. */
   capture(): Promise<string>;
-  /** The PNG at `path` resized to exactly w x h. */
-  resize(path: string, w: number, h: number): Promise<Buffer>;
+  /** The PNG at `path` resized to exactly w x h (as JPEG for live-view frames). */
+  resize(path: string, w: number, h: number, format?: "png" | "jpeg"): Promise<Buffer>;
   /** A region of the PNG at `path` (in its own pixels), resized to w x h. */
   crop(path: string, region: { x: number; y: number; w: number; h: number }, w: number, h: number): Promise<Buffer>;
   cleanup(path: string): Promise<void>;
@@ -97,6 +97,30 @@ export class Desktop {
 
   get screenshotSize() {
     return { width: this.imageW, height: this.imageH };
+  }
+
+  /** Whether the live view can show this screen. */
+  get canView(): boolean {
+    return !!this.cap?.screen && !!this.driver;
+  }
+
+  /**
+   * One live-view frame: a JPEG at most maxWidth wide. width/height are the
+   * logical screen size, the coordinates that input in the view uses.
+   * Runs beside bot actions (not in their queue): it only looks.
+   */
+  async frame(maxWidth: number): Promise<{ mime: "image/jpeg"; data: string; width: number; height: number }> {
+    if (!this.cap || !this.driver) throw new Error("This computer has no desktop.");
+    const w = this.cap.width || 1280;
+    const h = this.cap.height || 800;
+    const k = Math.min(1, maxWidth / w);
+    const path = await this.driver.capture();
+    try {
+      const jpeg = await this.driver.resize(path, Math.round(w * k), Math.round(h * k), "jpeg");
+      return { mime: "image/jpeg", data: jpeg.toString("base64"), width: w, height: h };
+    } finally {
+      await this.driver.cleanup(path);
+    }
   }
 
   exec(member: string, a: Record<string, any>, signal?: AbortSignal): Promise<DesktopOutcome> {

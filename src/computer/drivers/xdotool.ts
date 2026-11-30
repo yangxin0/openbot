@@ -42,9 +42,9 @@ export class XdotoolDriver implements InputDriver {
     else await run(["scrot", "-o", path]);
     return path;
   }
-  async resize(path: string, w: number, h: number) {
-    const out = tempPng("resized");
-    await run([...this.magick, path, "-resize", `${w}x${h}!`, out]);
+  async resize(path: string, w: number, h: number, format: "png" | "jpeg" = "png") {
+    const out = tempPng("resized").replace(/\.png$/, format === "jpeg" ? ".jpg" : ".png");
+    await run([...this.magick, path, "-resize", `${w}x${h}!`, ...(format === "jpeg" ? ["-quality", "60"] : []), out]);
     return readAndRemove(out);
   }
   async crop(path: string, r: { x: number; y: number; w: number; h: number }, w: number, h: number) {

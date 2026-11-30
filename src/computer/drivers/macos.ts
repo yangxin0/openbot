@@ -230,9 +230,10 @@ export class MacDriver implements InputDriver {
     await run(["screencapture", "-x", "-t", "png", path]);
     return path;
   }
-  async resize(path: string, w: number, h: number) {
-    const out = tempPng("resized");
-    await run(["sips", "-z", String(h), String(w), path, "--out", out]);
+  async resize(path: string, w: number, h: number, format: "png" | "jpeg" = "png") {
+    const out = tempPng("resized").replace(/\.png$/, format === "jpeg" ? ".jpg" : ".png");
+    const fmt = format === "jpeg" ? ["-s", "format", "jpeg", "-s", "formatOptions", "60"] : [];
+    await run(["sips", ...fmt, "-z", String(h), String(w), path, "--out", out]);
     return readAndRemove(out);
   }
   async crop(path: string, r: { x: number; y: number; w: number; h: number }, w: number, h: number) {

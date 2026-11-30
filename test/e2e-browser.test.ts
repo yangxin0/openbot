@@ -129,5 +129,16 @@ describe.skipIf(!hasBrowser)("browser end to end", () => {
     // The site is allowed now: the next click needs no card.
     await step(bot, `/browse left_click {"target":{"type":"ref","ref":"${ref}"}}`);
     expect(await step(bot, "/browse get_page_text {}")).toMatch(/Counter\s+2\s+Add one/);
+
+    // The owner watches the bot's browser: real frames from the agent's Chrome.
+    const got: any[] = [];
+    const view = new WebSocket(`${app.url.replace("http", "ws")}/api/bots/${bot.id}/view?source=browser`, {
+      headers: { cookie, origin: app.url },
+    } as any);
+    view.onmessage = (ev) => got.push(JSON.parse(String(ev.data)));
+    const frame = await waitFor("a live-view frame", async () => got.find((m) => m.type === "frame"));
+    expect(frame).toMatchObject({ mime: "image/jpeg", width: 1280, height: 800 });
+    expect(frame.data.startsWith("/9j/")).toBe(true);
+    view.close();
   }, 90_000);
 });

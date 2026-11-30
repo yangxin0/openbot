@@ -191,6 +191,7 @@ export async function detectCapabilities(config: ComputerConfig | null, env: Det
     acp: detectAcp(config, env),
     browser: detectBrowser(config, env, desktop !== null),
     desktop,
+    view: config?.view !== false,
   };
 }
 

@@ -69,6 +69,14 @@ describe("browser", () => {
   });
 });
 
+describe("live view", () => {
+  test("offered unless computer.json turns it off", async () => {
+    const base = { server: "https://x", computerId: "c", name: "n", token: "t" };
+    expect((await detectCapabilities(base, fakeEnv())).view).toBe(true);
+    expect((await detectCapabilities({ ...base, view: false }, fakeEnv())).view).toBe(false);
+  });
+});
+
 describe("desktop", () => {
   test("Linux needs X11 and xdotool", async () => {
     const run = async (cmd: string[]) => (cmd[0] === "xdotool" ? { code: 0, stdout: "1920 1080\n" } : { code: 1, stdout: "" });

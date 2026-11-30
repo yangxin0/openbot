@@ -11,6 +11,8 @@ export interface ComputerConfig {
   acp?: Record<string, { command?: string[]; name?: string; disabled?: boolean }>;
   /** Optional: the browser to drive. */
   browser?: { executable?: string; engine?: "chrome" | "msedge" | "chromium"; headless?: boolean };
+  /** false: the bot's owner cannot watch this computer's browser or desktop (live view). */
+  view?: boolean;
 }
 
 /** The agent's folder: --home, OPENBOT_COMPUTER_HOME, or ~/.openbot. */

@@ -396,7 +396,7 @@ IMAP), so it works behind NAT, like the computers do.
 
 47. [x] Protocol and relay: `view.start`, `view.frame`, `view.stop`, with backpressure and frame
     dropping; the viewer's socket on the server; tests with a fake computer.
-48. [ ] Frames on the computer: browser screencast and desktop capture, scaling, frame rate,
+48. [x] Frames on the computer: browser screencast and desktop capture, scaling, frame rate,
     the opt-out; tests.
 49. [ ] Web app: the live view in the chat, take over (mouse and keyboard to the browser or the
     desktop, the bot paused meanwhile), README.

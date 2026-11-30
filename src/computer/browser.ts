@@ -88,6 +88,14 @@ export class BrowserManager {
     }
   }
 
+  /** The tab a bot looks at now, or null when its browser is not open (live view). */
+  activePage(botId: string): Page | null {
+    const s = this.sessions.get(botId);
+    const page = s?.active ? s.tabs.get(s.active) : undefined;
+    if (s) s.lastUsed = Date.now(); // someone watching keeps it open
+    return page ?? null;
+  }
+
   async closeAll() {
     clearInterval(this.sweeper);
     await Promise.all([...this.sessions.values()].map((s) => s.context.close().catch(() => {})));

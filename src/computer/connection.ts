@@ -17,6 +17,7 @@ import type { BrowserManager } from "./browser.ts";
 import type { ComputerConfig } from "./config.ts";
 import type { Desktop } from "./desktop.ts";
 import { runTool, type ToolOutcome } from "./tools.ts";
+import { ViewManager } from "./view.ts";
 
 export type Log = (line: string) => void;
 
@@ -38,6 +39,13 @@ export class Connection {
   acp: AcpManager | undefined;
   browser: BrowserManager | undefined;
   desktop: Desktop | undefined;
+  /** Live views of the browser or desktop, while the server asks for them. */
+  readonly views = new ViewManager(
+    (msg) => this.send(msg),
+    () => this.browser,
+    () => this.desktop,
+    (line) => this.log(line),
+  );
   private onFatal: (reason: string) => void;
 
   constructor(
@@ -64,6 +72,7 @@ export class Connection {
 
   stop() {
     this.stopped = true;
+    this.views.stopAll();
     for (const c of this.running.values()) c.abort();
     this.clearHeartbeat();
     this.ws?.close(1000, "agent stopping");
@@ -97,6 +106,8 @@ export class Connection {
     };
 
     ws.onclose = (ev) => {
+      // Nobody can watch without the server.
+      this.views.stopAll();
       if (this.ws !== ws) return;
       this.clearHeartbeat();
       // Running tools keep going only while their result can be delivered.
@@ -130,6 +141,15 @@ export class Connection {
         return;
       case "tool.cancel":
         this.running.get(msg.id)?.abort();
+        return;
+      case "view.start":
+        this.views.start(msg);
+        return;
+      case "view.stop":
+        this.views.stop(msg.id);
+        return;
+      case "view.ack":
+        this.views.ack(msg.id, Number(msg.seq) || 0);
         return;
       case "approval.response": {
         const resolve = this.approvals.get(msg.id);

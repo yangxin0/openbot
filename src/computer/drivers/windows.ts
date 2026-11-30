@@ -84,12 +84,12 @@ static class OpenBotInput {
     foreach (var k in list.Split(',')) Key((ushort)int.Parse(k), up);
   }
 
-  static void Resize(Image src, Rectangle from, int w, int h, string output) {
+  static void Resize(Image src, Rectangle from, int w, int h, string output, bool jpeg = false) {
     using (var dst = new Bitmap(w, h))
     using (var g = Graphics.FromImage(dst)) {
       g.InterpolationMode = InterpolationMode.HighQualityBicubic;
       g.DrawImage(src, new Rectangle(0, 0, w, h), from, GraphicsUnit.Pixel);
-      dst.Save(output, ImageFormat.Png);
+      dst.Save(output, jpeg ? ImageFormat.Jpeg : ImageFormat.Png);
     }
   }
 
@@ -128,7 +128,7 @@ static class OpenBotInput {
         using (var g = Graphics.FromImage(bmp)) { g.CopyFromScreen(b.Location, Point.Empty, b.Size); bmp.Save(a[1], ImageFormat.Png); }
         break;
       }
-      case "resize": using (var img = Image.FromFile(a[1])) Resize(img, new Rectangle(0, 0, img.Width, img.Height), int.Parse(a[2]), int.Parse(a[3]), a[4]); break;
+      case "resize": using (var img = Image.FromFile(a[1])) Resize(img, new Rectangle(0, 0, img.Width, img.Height), int.Parse(a[2]), int.Parse(a[3]), a[4], a.Length > 5 && a[5] == "jpeg"); break;
       case "crop": using (var img = Image.FromFile(a[1])) Resize(img, new Rectangle(int.Parse(a[2]), int.Parse(a[3]), int.Parse(a[4]), int.Parse(a[5])), int.Parse(a[6]), int.Parse(a[7]), a[8]); break;
       default: Console.Error.WriteLine("unknown command"); return 2;
     }
@@ -153,7 +153,8 @@ export class WindowsDriver implements InputDriver {
 
   helper(): Promise<string> {
     this.ready ??= (async () => {
-      const bin = join(this.home, "bin", "openbot-input.exe");
+      // The version in the name rebuilds the helper when its source changes.
+      const bin = join(this.home, "bin", "openbot-input-2.exe");
       if (existsSync(bin)) return bin;
       const csc = compiler();
       if (!csc) throw new Error("csc.exe from the .NET Framework 4 was not found");
@@ -184,9 +185,9 @@ export class WindowsDriver implements InputDriver {
     await this.h("capture", path);
     return path;
   }
-  async resize(path: string, w: number, h: number) {
-    const out = tempPng("resized");
-    await this.h("resize", path, w, h, out);
+  async resize(path: string, w: number, h: number, format: "png" | "jpeg" = "png") {
+    const out = tempPng("resized").replace(/\.png$/, format === "jpeg" ? ".jpg" : ".png");
+    await this.h("resize", path, w, h, out, format);
     return readAndRemove(out);
   }
   async crop(path: string, r: { x: number; y: number; w: number; h: number }, w: number, h: number) {
