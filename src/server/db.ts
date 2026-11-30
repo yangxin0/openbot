@@ -602,6 +602,16 @@ export const MIGRATIONS: { version: number; sql: string }[] = [
       );
     `,
   },
+  {
+    version: 14,
+    sql: `
+      ALTER TABLE sessions ADD COLUMN id TEXT;
+      ALTER TABLE sessions ADD COLUMN label TEXT NOT NULL DEFAULT 'A browser';
+      ALTER TABLE sessions ADD COLUMN last_seen_at INTEGER;
+      UPDATE sessions SET id = 'ses_' || lower(hex(randomblob(8))), last_seen_at = created_at;
+      CREATE UNIQUE INDEX sessions_id ON sessions(id);
+    `,
+  },
 ];
 
 export interface BotCallRow {
@@ -759,18 +769,44 @@ export class Store {
     this.db.query("UPDATE users SET password_hash = ? WHERE id = ?").run(passwordHash, userId);
   }
 
-  createSession(userId: string, ttlMs: number): string {
+  /** A signed-in device. `label` names it in the list of devices ("Safari on iPhone"). */
+  createSession(userId: string, ttlMs: number, label = "A browser"): string {
     const token = newSecret();
     this.db
-      .query("INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)")
-      .run(sha256(token), userId, now(), now() + ttlMs);
+      .query("INSERT INTO sessions (token_hash, id, user_id, label, created_at, last_seen_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .run(sha256(token), newId("ses"), userId, label, now(), now(), now() + ttlMs);
     return token;
   }
 
-  userBySession(token: string): UserRow | null {
+  /** The signed-in devices of a user. */
+  sessionsOf(userId: string): { id: string; token_hash: string; label: string; created_at: number; last_seen_at: number | null }[] {
     return this.db
+      .query(
+        "SELECT id, token_hash, label, created_at, last_seen_at FROM sessions WHERE user_id = ? AND expires_at > ? ORDER BY last_seen_at DESC",
+      )
+      .all(userId, now()) as { id: string; token_hash: string; label: string; created_at: number; last_seen_at: number | null }[];
+  }
+
+  deleteSessionById(userId: string, id: string): boolean {
+    return this.db.query("DELETE FROM sessions WHERE user_id = ? AND id = ?").run(userId, id).changes > 0;
+  }
+
+  /** Signs out every other device of the user. */
+  deleteOtherSessions(userId: string, keepToken: string): number {
+    return this.db.query("DELETE FROM sessions WHERE user_id = ? AND token_hash != ?").run(userId, sha256(keepToken)).changes;
+  }
+
+  userBySession(token: string): UserRow | null {
+    const hash = sha256(token);
+    const user = this.db
       .query("SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?")
-      .get(sha256(token), now()) as UserRow | null;
+      .get(hash, now()) as UserRow | null;
+    // When it was last used, at most once a minute.
+    if (user)
+      this.db
+        .query("UPDATE sessions SET last_seen_at = ? WHERE token_hash = ? AND (last_seen_at IS NULL OR last_seen_at < ?)")
+        .run(now(), hash, now() - 60_000);
+    return user;
   }
 
   deleteSession(token: string) {

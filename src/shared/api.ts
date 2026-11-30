@@ -153,6 +153,15 @@ export interface ChannelDTO {
   updatedAt: number;
 }
 
+/** A signed-in device (a session). */
+export interface SessionDTO {
+  id: string;
+  label: string;
+  thisDevice: boolean;
+  createdAt: number;
+  lastSeenAt: number | null;
+}
+
 /** A device that gets push notifications. */
 export interface PushDeviceDTO {
   id: string;

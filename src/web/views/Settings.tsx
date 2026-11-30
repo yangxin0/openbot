@@ -1,8 +1,8 @@
 import { type FormEvent, useEffect, useState } from "react";
-import type { PushDeviceDTO } from "../../shared/api.ts";
+import type { PushDeviceDTO, SessionDTO } from "../../shared/api.ts";
 import { api, errorText } from "../api.ts";
 import { disconnectLive, setState, toast, useStore } from "../store.ts";
-import { Field } from "../ui.tsx";
+import { Field, timeAgo } from "../ui.tsx";
 
 export function Settings() {
   const user = useStore((s) => s.user);
@@ -77,6 +77,7 @@ export function Settings() {
         </form>
       </section>
 
+      <Devices />
       <Notifications />
       <InstallApp />
 
@@ -273,6 +274,71 @@ function Notifications() {
             </li>
           ))}
         </ul>
+      ) : null}
+    </section>
+  );
+}
+
+function Devices() {
+  const [sessions, setSessions] = useState<SessionDTO[] | null>(null);
+  const load = () =>
+    api
+      .get<SessionDTO[]>("/api/sessions")
+      .then(setSessions)
+      .catch((err) => toast(errorText(err)));
+  // biome-ignore lint/correctness/useExhaustiveDependencies: load once
+  useEffect(() => {
+    void load();
+  }, []);
+  const others = (sessions ?? []).filter((s) => !s.thisDevice);
+  return (
+    <section className="panel">
+      <h2>Devices</h2>
+      <p className="muted">Where you are signed in. Signing a device out also stops its notifications.</p>
+      <ul className="memory-list">
+        {(sessions ?? []).map((s) => (
+          <li key={s.id}>
+            <span>
+              {s.label}
+              {s.thisDevice ? (
+                <span className="lead-tag"> this device</span>
+              ) : (
+                <span className="muted small-text"> last used {timeAgo(s.lastSeenAt ?? s.createdAt)}</span>
+              )}
+            </span>
+            {s.thisDevice ? null : (
+              <button
+                type="button"
+                className="small"
+                onClick={() =>
+                  api
+                    .del(`/api/sessions/${s.id}`)
+                    .then(load)
+                    .catch((err) => toast(errorText(err)))
+                }
+              >
+                Sign out
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {others.length ? (
+        <div>
+          <button
+            type="button"
+            className="danger-outline small"
+            onClick={() =>
+              confirm("Sign out every other device?") &&
+              api
+                .del("/api/sessions")
+                .then(load)
+                .catch((err) => toast(errorText(err)))
+            }
+          >
+            Sign out everywhere else
+          </button>
+        </div>
       ) : null}
     </section>
   );

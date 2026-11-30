@@ -376,7 +376,7 @@ IMAP), so it works behind NAT, like the computers do.
 45. [x] Web Push: VAPID keys, subscriptions per session (`/api/push-subscriptions`),
     notifications for approvals, vault requests, invitations and replies, notification
     actions, settings; tests with a fake push service.
-46. [ ] Devices: sessions per device, listed and revocable; README for installing on iOS and
+46. [x] Devices: sessions per device, listed and revocable; README for installing on iOS and
     Android.
 
 ## Version 0.7: live screen view

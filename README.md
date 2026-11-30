@@ -89,6 +89,24 @@ the mouse and keyboard.
 Each computer reports what it offers (coding agents, a browser, a desktop) when it connects;
 the computers page shows it, and bots get only the tools their computer supports.
 
+## On your phone
+
+The web app installs like an app and works on phones (it needs HTTPS):
+
+- **iPhone and iPad** (iOS 16.4 or later): open your OpenBot in Safari, tap Share, then Add to
+  Home Screen. Open it from the Home Screen, then turn on notifications in Settings.
+- **Android**: open it in Chrome, open the menu and tap Install app. Turn on notifications in
+  Settings.
+- **Computers**: Chrome and Edge show an install icon in the address bar; Safari on a Mac has
+  File, then Add to Dock.
+
+Notifications tell you when a bot needs your approval (allow or deny right from the
+notification), asks for a vault item, when you are invited to a group chat, and when a bot
+replies while OpenBot is closed. You choose the kinds per device. They are end-to-end
+encrypted for your browser with this server's own key, and never contain secrets, tool output
+or the text of replies. Settings also lists your signed-in devices; signing one out stops its
+notifications.
+
 ## Channels: Telegram, Slack and email
 
 Talk to a bot from Telegram, Slack or email as well as in the web app. Add a channel in the
@@ -388,6 +406,7 @@ The web app uses a RESTful JSON API; you can script against it with a session co
 | `/api/channel-kinds`, `/api/bots/:id/channels`, `/api/channels/:id` | GET; GET, POST; GET, PATCH, DELETE (credentials are write-only) |
 | `/api/channels/:id/senders`, `.../senders/:externalId` | GET, POST; DELETE |
 | `/api/channels/:id/link-codes`             | POST (a one-time code to link an account) |
+| `/api/sessions`, `/api/sessions/:id`       | GET (your devices); DELETE (sign out all others, or one) |
 | `/api/push-subscriptions`, `.../:id`       | GET, POST (this device); PATCH (which kinds), DELETE |
 | `/api/push-subscriptions/:id/test-notifications` | POST (send a test) |
 | `/api/vault`, `/api/vault/:id`             | GET, POST; GET, PATCH (replace a value), DELETE; values are never returned |
@@ -414,8 +433,8 @@ and Windows, and the server image at `ghcr.io/yangxin0/openbot`.
 
 ## Not yet
 
-Phone and desktop apps, a live screen view, chats across OpenBot servers (all planned in
-PLAN.md), and Wayland desktops.
+Native apps for macOS, Windows, Linux, iOS and Android, a live screen view, chats across
+OpenBot servers (all planned in PLAN.md), and Wayland desktops.
 
 ## License
 

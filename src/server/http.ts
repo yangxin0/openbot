@@ -269,7 +269,7 @@ route(
     const { username, password } = await body(ctx.req, credentials);
     const user = await checkPassword(ctx.app.store, username, password);
     if (!user) throw new HttpError(401, "Wrong username or password.");
-    const token = ctx.app.store.createSession(user.id, SESSION_TTL_MS);
+    const token = ctx.app.store.createSession(user.id, SESSION_TTL_MS, deviceLabel(ctx.req.headers.get("user-agent")));
     return created({ user: userDTO(user) }, "/api/session", { "set-cookie": sessionCookie(token, baseUrl(ctx).startsWith("https:")) });
   },
   { auth: false },
@@ -299,7 +299,7 @@ route(
     if (problem) throw new HttpError(400, problem);
     if (ctx.app.store.userByName(username)) throw new HttpError(409, "That username is taken.");
     const user = ctx.app.store.createUser(username, await hashPassword(password), ctx.app.store.countUsers() === 0);
-    const token = ctx.app.store.createSession(user.id, SESSION_TTL_MS);
+    const token = ctx.app.store.createSession(user.id, SESSION_TTL_MS, deviceLabel(ctx.req.headers.get("user-agent")));
     return created({ user: userDTO(user) }, "/api/users/me", { "set-cookie": sessionCookie(token, baseUrl(ctx).startsWith("https:")) });
   },
   { auth: false },
@@ -1411,6 +1411,66 @@ route("PATCH", "/api/approvals/:approvalId", async (ctx) => {
   }
   const row = ctx.app.store.approval(ctx.params.approvalId)!;
   return json({ ...approvalDTO(row), status: row.status });
+});
+
+// ---------- devices (signed-in sessions) ----------
+
+/** "Safari on iPhone", from a User-Agent header. */
+function deviceLabel(ua: string | null): string {
+  if (!ua) return "A browser";
+  const os = /iPhone|iPad/.test(ua)
+    ? "iPhone or iPad"
+    : /Android/.test(ua)
+      ? "Android"
+      : /Mac OS X|Macintosh/.test(ua)
+        ? "Mac"
+        : /Windows/.test(ua)
+          ? "Windows"
+          : /Linux/.test(ua)
+            ? "Linux"
+            : "";
+  const browser = /Edg\//.test(ua)
+    ? "Edge"
+    : /Firefox\//.test(ua)
+      ? "Firefox"
+      : /Chrome\//.test(ua)
+        ? "Chrome"
+        : /Safari\//.test(ua)
+          ? "Safari"
+          : /OpenBot/.test(ua)
+            ? "OpenBot app"
+            : "A browser";
+  return os ? `${browser} on ${os}` : browser;
+}
+
+route("GET", "/api/sessions", (ctx) => {
+  const token = readCookie(ctx.req, SESSION_COOKIE);
+  const current = token ? sha256(token) : "";
+  return json(
+    ctx.app.store.sessionsOf(ctx.user.id).map((s) => ({
+      id: s.id,
+      label: s.label,
+      thisDevice: s.token_hash === current,
+      createdAt: s.created_at,
+      lastSeenAt: s.last_seen_at,
+    })),
+  );
+});
+
+// Sign out every other device.
+route("DELETE", "/api/sessions", (ctx) => {
+  const token = readCookie(ctx.req, SESSION_COOKIE);
+  if (!token) throw new HttpError(401, "Sign in first.");
+  ctx.app.store.deleteOtherSessions(ctx.user.id, token);
+  return noContent();
+});
+
+// Sign out one device (signing out this one also clears its cookie).
+route("DELETE", "/api/sessions/:sessionId", (ctx) => {
+  const token = readCookie(ctx.req, SESSION_COOKIE);
+  const mine = ctx.app.store.sessionsOf(ctx.user.id).find((s) => s.id === ctx.params.sessionId);
+  if (!mine || !ctx.app.store.deleteSessionById(ctx.user.id, mine.id)) throw new HttpError(404, "No such device.");
+  return noContent(token && mine.token_hash === sha256(token) ? { "set-cookie": clearedSessionCookie() } : {});
 });
 
 // ---------- push notifications ----------
