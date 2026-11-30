@@ -60,7 +60,69 @@ Each step is one commit, and every commit passes `bun run check` (lint, type che
     the release workflow publishes the binaries and a server Docker image; README.
 17. [x] Create the public GitHub repository `openbot`, push, and check that CI passes.
 
-## Not in the first version
+## Version 0.2: group chats and bot-to-bot calls
 
-Group chats, bot-to-bot calls, Slack/Telegram/email channels, phone apps, live screen view,
-templates/sharing, vault for passwords.
+Grok Bot has group chats (2 to 6 bots plus the user, bots can message each other) and
+bot-to-bot calls. In OpenBot these become the way bots on **different computers** work
+together: a bot on your Mac can ask the bot on your VPS to check the server, and a group chat
+can hold bots spread over three machines.
+
+### Concepts
+
+- **Thread**: one conversation of one bot, stored in the Anthropic format as today. A bot has
+  its main thread (the 1:1 chat), one thread per group chat it belongs to, and one thread per
+  bot that calls it (`call:<caller>`), so it remembers earlier requests from the same caller.
+  Memory and the computer binding stay per bot, shared by all its threads.
+- **One run at a time per bot.** A bot works on one thread at a time; input for its other
+  threads waits in the inbox (each inbox item names its thread). Tool calls still go to the
+  bot's own bound computer.
+- **Group chat**: a shared transcript (the user's messages and the bots' replies) plus 2 to 6
+  member bots, one of them the lead.
+  - A message goes to the bots it @mentions; a message with no mention goes to the lead.
+  - When a bot is addressed, its turn starts with the group messages it has not seen yet, so
+    it knows the whole conversation without spending model calls on every message.
+  - A bot's final reply is posted to the group. If it @mentions other members, they are
+    addressed next. At most 12 bot replies follow one user message; then the chat pauses with
+    a notice until the user writes again.
+  - Tool activity stays in the bot's own thread. The user sees it folded under the bot's reply
+    (with approval cards); other bots see only replies, which keeps their context small.
+- **Bot-to-bot call**: tools `list_bots` (names, roles, computers, online state) and
+  `ask_bot {bot, message}`. The callee runs in its `call:<caller>` thread on its own computer;
+  its final reply becomes the caller's tool result. Calls can nest at most 3 deep, a bot
+  already in the call chain cannot be called again (no cycles), and a call gives up after
+  30 minutes. Approvals inside a call go to the user as usual.
+
+### Data and API
+
+- Schema versioning with `PRAGMA user_version` and ordered migrations, from now on.
+- `messages`, `inbox` and `approvals` get `thread_id` (`main` for existing rows).
+- New tables: `chats`, `chat_members` (with lead), `chat_messages` (shared transcript, with
+  the author bot and the mentions), `bot_calls` (caller, callee, request, reply, status, depth).
+- REST resources:
+  - `/api/chats`, `/api/chats/:id` (GET, POST; GET, PATCH, DELETE)
+  - `/api/chats/:id/members`, `/api/chats/:id/members/:botId` (POST; PATCH lead, DELETE)
+  - `/api/chats/:id/messages` (GET the transcript; POST a user message, 202)
+  - `/api/bots/:id/threads`, `/api/bots/:id/threads/:threadId/messages` (GET)
+  - `/api/bots/:id/calls` (GET recent calls to and from the bot)
+- Live events for chat messages, per-thread deltas and bot states.
+
+### Steps
+
+18. [ ] Schema migrations and threads: `user_version` migrations; `thread_id` on messages,
+    inbox and approvals; the 1:1 chat becomes thread `main`. No behavior change; tests.
+19. [ ] Runner per thread: one run per bot, picking the thread with the oldest input; history,
+    context block and system prompt per thread; thread REST resources; tests.
+20. [ ] Bot-to-bot calls: `list_bots` and `ask_bot`, call threads, `bot_calls`, depth, cycle
+    and time limits, mock-model commands for tests; unit and API tests.
+21. [ ] Group chats on the server: tables, REST resources, mention routing and the lead,
+    unseen-message catch-up, posting replies, the 12-reply limit, live events; tests.
+22. [ ] Web UI: group chats in the sidebar, the group chat view (shared transcript, members with
+    their computers, folded tool activity and approvals, @mention completion), new-group
+    dialog, and a thread switcher on the bot page (main, groups, calls).
+23. [ ] End-to-end test with real agents on two computers (a group chat where the lead hands
+    work to a bot on the other computer, and a cross-computer `ask_bot`), README and AGENTS.md.
+
+## Not planned yet
+
+Slack/Telegram/email channels, phone apps, live screen view, templates/sharing, vault for
+passwords, group chats shared between several user accounts.
