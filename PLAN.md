@@ -394,7 +394,7 @@ IMAP), so it works behind NAT, like the computers do.
 
 ### Steps
 
-47. [ ] Protocol and relay: `view.start`, `view.frame`, `view.stop`, with backpressure and frame
+47. [x] Protocol and relay: `view.start`, `view.frame`, `view.stop`, with backpressure and frame
     dropping; the viewer's socket on the server; tests with a fake computer.
 48. [ ] Frames on the computer: browser screencast and desktop capture, scaling, frame rate,
     the opt-out; tests.

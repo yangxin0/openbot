@@ -68,6 +68,8 @@ export interface ComputerCapabilities {
   acp: AcpAgentInfo[];
   browser: BrowserCapability | null;
   desktop: DesktopCapability | null;
+  /** The agent can stream its browser or desktop to the bot's owner (live view). */
+  view?: boolean;
 }
 
 /** What a computer that speaks protocol 1 can do. */
@@ -159,13 +161,34 @@ export interface ApprovalResponseMessage {
   scope: "once" | "run" | "always";
 }
 
+/** One frame of a live view. */
+export interface ViewFrameMessage {
+  t: "view.frame";
+  id: string;
+  seq: number;
+  mime: "image/jpeg" | "image/png";
+  /** base64 */
+  data: string;
+  width: number;
+  height: number;
+}
+
+/** The computer ended a live view (the browser closed, capture failed). */
+export interface ViewEndMessage {
+  t: "view.end";
+  id: string;
+  reason: string;
+}
+
 export type ComputerToServer =
   | HelloMessage
   | CapabilitiesMessage
   | PingMessage
   | ToolOutputMessage
   | ToolResultMessage
-  | ApprovalRequestMessage;
+  | ApprovalRequestMessage
+  | ViewFrameMessage
+  | ViewEndMessage;
 
 // ---------- server -> computer ----------
 
@@ -199,7 +222,49 @@ export interface ToolCancelMessage {
   id: string;
 }
 
-export type ServerToComputer = WelcomeMessage | PongMessage | ToolCallMessage | ToolCancelMessage | ApprovalResponseMessage;
+/** Start sending frames of a bot's browser or the desktop; at most `fps` a second, no wider than maxWidth. */
+export interface ViewStartMessage {
+  t: "view.start";
+  id: string;
+  botId: string;
+  source: "browser" | "desktop";
+  maxWidth: number;
+  fps: number;
+}
+
+export interface ViewStopMessage {
+  t: "view.stop";
+  id: string;
+}
+
+/** The server passed frame `seq` on; the computer keeps at most two frames unacknowledged. */
+export interface ViewAckMessage {
+  t: "view.ack";
+  id: string;
+  seq: number;
+}
+
+/** The owner's mouse or keyboard in the view (take over). */
+export interface ViewInputMessage {
+  t: "view.input";
+  id: string;
+  input:
+    | { kind: "click"; x: number; y: number; button?: "left" | "right" }
+    | { kind: "scroll"; x: number; y: number; dx: number; dy: number }
+    | { kind: "type"; text: string }
+    | { kind: "key"; key: string };
+}
+
+export type ServerToComputer =
+  | WelcomeMessage
+  | PongMessage
+  | ToolCallMessage
+  | ToolCancelMessage
+  | ApprovalResponseMessage
+  | ViewStartMessage
+  | ViewStopMessage
+  | ViewAckMessage
+  | ViewInputMessage;
 
 export function parseJson<T>(raw: string | Buffer | ArrayBuffer | Uint8Array): T | null {
   try {

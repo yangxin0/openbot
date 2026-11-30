@@ -20,8 +20,9 @@ import { Notifier } from "./notifier.ts";
 import { loadVapid, Push } from "./push.ts";
 import { Routines } from "./routines.ts";
 import { loadVaultKeys, Vault } from "./vault.ts";
+import { type ViewerSocketData, Views } from "./views.ts";
 
-type SocketData = ComputerSocketData | BrowserSocketData;
+type SocketData = ComputerSocketData | BrowserSocketData | ViewerSocketData;
 
 export interface App {
   config: Config;
@@ -36,6 +37,7 @@ export interface App {
   vault: Vault;
   channels: Channels;
   push: Push;
+  views: Views;
   server: Server<SocketData>;
   /** Base URL the server listens on, for example http://127.0.0.1:8080. */
   url: string;
@@ -76,9 +78,10 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
   const channels = new Channels(store, runner, events, vault, factories, () => config.publicUrl || null);
   runner.addThreadHandler(channels);
   const push = new Push(store, loadVapid(config), config.pushContact);
+  const views = new Views(store, hub);
   new Notifier(store, events, push);
 
-  const app = { config, store, events, hub, models, runner, routines, calls, groups, vault, channels, push } as App;
+  const app = { config, store, events, hub, models, runner, routines, calls, groups, vault, channels, push, views } as App;
 
   const server = Bun.serve<SocketData>({
     hostname: config.host,
@@ -105,12 +108,25 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
         return new Response("WebSocket upgrade expected", { status: 426 });
       }
 
+      // A live view of a bot's browser or desktop: only for the bot's owner.
+      const view = /^\/api\/bots\/([\w-]+)\/view$/.exec(url.pathname);
+      if (view) {
+        const user = sessionUser(store, req);
+        const bot = store.bot(view[1]);
+        if (!user || !sameOrigin(req)) return new Response("Sign in first", { status: 401 });
+        if (!bot || bot.user_id !== user.id) return new Response("No such bot", { status: 404 });
+        const source = url.searchParams.get("source") === "desktop" ? "desktop" : "browser";
+        if (srv.upgrade(req, { data: { kind: "viewer", userId: user.id, botId: bot.id, source } })) return undefined;
+        return new Response("WebSocket upgrade expected", { status: 426 });
+      }
+
       return handleHttp(app, req, url, srv.requestIP(req)?.address ?? "unknown");
     },
     websocket: {
       idleTimeout: 120,
       open(ws: ServerWebSocket<SocketData>) {
         if (ws.data.kind === "computer") hub.open(ws as ServerWebSocket<ComputerSocketData>);
+        else if (ws.data.kind === "viewer") views.open(ws as ServerWebSocket<ViewerSocketData>);
         else ws.subscribe(topicFor(ws.data.userId));
       },
       message(ws: ServerWebSocket<SocketData>, message) {
@@ -119,6 +135,7 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
       },
       close(ws: ServerWebSocket<SocketData>) {
         if (ws.data.kind === "computer") hub.close(ws as ServerWebSocket<ComputerSocketData>);
+        else if (ws.data.kind === "viewer") views.close(ws as ServerWebSocket<ViewerSocketData>);
       },
     },
   });

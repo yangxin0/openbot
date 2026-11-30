@@ -19,6 +19,7 @@ import {
 } from "../shared/protocol.ts";
 import { newId, type Store } from "./db.ts";
 import type { Events } from "./events.ts";
+import type { Views } from "./views.ts";
 
 export interface ComputerSocketData {
   kind: "computer";
@@ -50,6 +51,8 @@ interface PendingCall {
 
 export class Hub {
   private conns = new Map<string, Connection>();
+  /** The live view relay (set by Views). */
+  views: Views | null = null;
   private pending = new Map<string, PendingCall>();
   private sweeper: ReturnType<typeof setInterval>;
 
@@ -133,6 +136,12 @@ export class Hub {
         this.finish(msg.id, { isError: Boolean(msg.isError), content: Array.isArray(msg.content) ? msg.content : [], meta });
         return;
       }
+      case "view.frame":
+        this.views?.frame(ws.data.computerId, msg);
+        return;
+      case "view.end":
+        this.views?.ended(ws.data.computerId, msg);
+        return;
       case "approval.request": {
         const p = this.pending.get(msg.callId);
         const answer = (allow: boolean, scope: ApprovalResponseMessage["scope"] = "once") =>
@@ -162,7 +171,16 @@ export class Hub {
         this.finish(id, errorResult("The computer disconnected before the tool finished. It may have restarted or lost its network."));
       }
     }
+    this.views?.computerGone(computerId);
     this.events.toUser(userId, { type: "computer.status", computerId, online: false, lastSeen: conn.lastHeard });
+  }
+
+  /** Sends a message to a connected computer; false when it is offline. */
+  sendTo(computerId: string, msg: ServerToComputer): boolean {
+    const conn = this.conns.get(computerId);
+    if (!conn?.ready) return false;
+    this.send(conn.ws, msg);
+    return true;
   }
 
   /** Disconnects a computer, for example after its owner removed it. */
@@ -279,6 +297,7 @@ export function sanitizeCapabilities(raw: unknown): ComputerCapabilities {
             input: Boolean(r.desktop.input),
           }
         : null,
+    view: r.view === true,
   };
 }
 
