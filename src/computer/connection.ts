@@ -11,6 +11,7 @@ import {
   parseJson,
   type ServerToComputer,
 } from "../shared/protocol.ts";
+import type { AcpManager } from "./acp.ts";
 import type { ComputerConfig } from "./config.ts";
 import { runTool } from "./tools.ts";
 
@@ -29,6 +30,9 @@ export class Connection {
   private attempt = 0;
   private stopped = false;
   private running = new Map<string, AbortController>();
+  private approvals = new Map<string, (r: { allow: boolean; scope: "once" | "run" | "always" }) => void>();
+  private approvalSeq = 0;
+  acp: AcpManager | undefined;
   private onFatal: (reason: string) => void;
 
   constructor(
@@ -122,6 +126,12 @@ export class Connection {
       case "tool.cancel":
         this.running.get(msg.id)?.abort();
         return;
+      case "approval.response": {
+        const resolve = this.approvals.get(msg.id);
+        this.approvals.delete(msg.id);
+        resolve?.({ allow: Boolean(msg.allow), scope: msg.scope ?? "once" });
+        return;
+      }
       case "tool.call": {
         const abort = new AbortController();
         this.running.set(msg.id, abort);
@@ -133,6 +143,8 @@ export class Connection {
           timeoutSeconds: msg.timeoutSeconds,
           signal: abort.signal,
           onOutput: (chunk) => this.send({ t: "tool.output", id: msg.id, chunk }),
+          requestApproval: (req) => this.requestApproval(msg.id, req, abort.signal),
+          acp: this.acp,
         }).then((result) => {
           this.running.delete(msg.id);
           this.send({ t: "tool.result", id: msg.id, isError: result.isError, content: result.content });
@@ -140,6 +152,27 @@ export class Connection {
         return;
       }
     }
+  }
+
+  /** Asks the server to show an approval card for a running tool call; denies if the call ends first. */
+  private requestApproval(
+    callId: string,
+    req: { group: import("../shared/protocol.ts").ApprovalGroup; title: string; detail?: string; site?: string },
+    signal: AbortSignal,
+  ): Promise<{ allow: boolean; scope: "once" | "run" | "always" }> {
+    const id = `apr${++this.approvalSeq}`;
+    return new Promise((resolve) => {
+      if (signal.aborted) return resolve({ allow: false, scope: "once" });
+      this.approvals.set(id, resolve);
+      signal.addEventListener(
+        "abort",
+        () => {
+          if (this.approvals.delete(id)) resolve({ allow: false, scope: "once" });
+        },
+        { once: true },
+      );
+      this.send({ t: "approval.request", id, callId, ...req });
+    });
   }
 
   private send(msg: ComputerToServer) {

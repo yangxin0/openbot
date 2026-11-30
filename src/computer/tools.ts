@@ -5,7 +5,8 @@ import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
-import type { ComputerToolName, ToolCallContext, ToolResultContent } from "../shared/protocol.ts";
+import type { ApprovalGroup, ComputerToolName, ToolCallContext, ToolResultContent } from "../shared/protocol.ts";
+import type { AcpManager } from "./acp.ts";
 
 export interface ToolRun {
   tool: ComputerToolName;
@@ -14,6 +15,14 @@ export interface ToolRun {
   timeoutSeconds: number;
   signal: AbortSignal;
   onOutput: (chunk: string) => void;
+  /** Ask the user, through the server, to allow something a tool wants to do. */
+  requestApproval?: (req: {
+    group: ApprovalGroup;
+    title: string;
+    detail?: string;
+    site?: string;
+  }) => Promise<{ allow: boolean; scope: "once" | "run" | "always" }>;
+  acp?: AcpManager;
 }
 
 export interface ToolOutcome {
@@ -48,6 +57,22 @@ export async function runTool(run: ToolRun): Promise<ToolOutcome> {
         return await listFiles(resolvePath(workspace, run.input.path ?? "."), run.input.depth ?? 2);
       case "screenshot":
         return await screenshot(run.signal);
+      case "code_agent": {
+        if (!run.acp) return fail("Coding agents are not available on this computer.");
+        const r = await run.acp.prompt({
+          botId: run.context.botId,
+          agentId: String(run.input.agent),
+          workspace,
+          prompt: String(run.input.prompt),
+          newSession: Boolean(run.input.new_session),
+          hooks: {
+            onOutput: run.onOutput,
+            requestApproval: run.requestApproval ?? (async () => ({ allow: false, scope: "once" as const })),
+            signal: run.signal,
+          },
+        });
+        return r.isError ? fail(r.text) : ok(r.text);
+      }
       default:
         return fail(`This computer does not know the tool "${run.tool}". Update the OpenBot computer agent.`);
     }

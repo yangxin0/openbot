@@ -395,6 +395,8 @@ export function toolTitle(name: string, input: any): string {
       return `Delete routine ${input?.id ?? ""}`;
     case "list_bots":
       return "List the other bots";
+    case "code_agent":
+      return `${input?.agent ?? "Coding agent"}: ${input?.prompt ?? ""}`;
     case "ask_bot":
       return `Ask ${input?.bot ?? "a bot"}: ${input?.message ?? ""}`;
     default:

@@ -5,6 +5,7 @@
 // is online) go into an <openbot-context> block at the top of each new user
 // message, so the conversation stays append-only.
 
+import type { ComputerCapabilities } from "../../shared/protocol.ts";
 import type { BotRow, ComputerRow, MemoryRow } from "../db.ts";
 
 const CONTEXT_RE = /<openbot-context>[\s\S]*?<\/openbot-context>\n?/g;
@@ -73,6 +74,10 @@ export function contextNote(opts: {
       `computer: "${computer.name}" (${os}${computer.hostname ? `, host ${computer.hostname}` : ""}) - ${online ? "online" : "OFFLINE"}`,
       `working folder: ${bot.workspace}`,
     );
+    const caps = computer.capabilities_json ? (JSON.parse(computer.capabilities_json) as ComputerCapabilities) : null;
+    if (caps?.acp.length) lines.push(`coding agents (code_agent): ${caps.acp.map((a) => `${a.id} (${a.name})`).join(", ")}`);
+    if (caps?.browser) lines.push(`browser: ${caps.browser.engine}${caps.browser.headed ? "" : " (headless)"}`);
+    if (caps?.desktop) lines.push(`desktop: ${caps.desktop.width}x${caps.desktop.height}`);
   }
   lines.push(`source: ${opts.source}`);
   return `<openbot-context>\n${lines.join("\n")}\n</openbot-context>\n`;

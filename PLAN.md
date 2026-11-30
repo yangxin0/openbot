@@ -195,7 +195,7 @@ only the tools its current computer supports.
     storage per computer, tools offered by capability, badges in the web app; tests.
 25. [x] Approvals with scopes (once, this run, this site, always), new permission groups, and
     approval requests sent by the computer; tests.
-26. [ ] ACP client on the computer: start agents, sessions per bot and agent, streamed
+26. [x] ACP client on the computer: start agents, sessions per bot and agent, streamed
     progress, permission requests through approvals, file access in the working folder,
     cancel, idle shutdown; the `code_agent` tool; tests with a fake ACP agent.
 27. [ ] Claude and Codex over ACP: default commands at pinned versions, detection, setup

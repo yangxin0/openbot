@@ -7,6 +7,7 @@ import { arch, homedir, hostname, platform, release, userInfo } from "node:os";
 import { join } from "node:path";
 import type { ComputerInfo } from "../shared/protocol.ts";
 import { VERSION } from "../shared/version.ts";
+import { AcpManager } from "./acp.ts";
 import { describeCapabilities, detectCapabilities } from "./capabilities.ts";
 import { agentHome, configPath, loadComputerConfig, saveComputerConfig } from "./config.ts";
 import { Connection } from "./connection.ts";
@@ -109,6 +110,7 @@ async function run(home: string) {
     console.error(reason);
     process.exit(3);
   });
+  conn.acp = new AcpManager(config, log);
   conn.start();
   log(`OpenBot computer agent ${VERSION} starting (${config.server}).`);
   for (const line of describeCapabilities(capabilities, process.platform)) log(line);
@@ -124,6 +126,7 @@ async function run(home: string) {
 
   const shutdown = (signal: string) => {
     log(`${signal}: stopping`);
+    conn.acp?.closeAll();
     conn.stop();
     // Exit even if a socket lingers.
     setTimeout(() => process.exit(0), 300);
