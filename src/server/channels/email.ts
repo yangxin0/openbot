@@ -93,6 +93,11 @@ export class EmailAdapter implements ChannelAdapter {
       doSTARTTLS: this.s.imapSecurity === "starttls" ? true : this.s.imapSecurity === "none" ? false : undefined,
       auth: { user: this.s.username ?? this.s.address, pass: this.password },
       logger: false,
+      // We start IDLE ourselves as soon as the connection is free (imapflow's own IDLE waits 15 s,
+      // and the two together could queue an IDLE between a fetch and its flag change).
+      disableAutoIdle: true,
+      // Servers may drop an IDLE after about 29 minutes; restart it before that.
+      maxIdleTime: 25 * 60_000,
     });
     imap.on("exists", () => this.check(ctx));
     imap.on("error", (err: Error) => ctx.log(`IMAP: ${err.message}`));
@@ -128,13 +133,17 @@ export class EmailAdapter implements ChannelAdapter {
     });
   }
 
-  /** Stays in IDLE; a fetch interrupts it, and it starts again afterwards. */
+  /**
+   * Stays in IDLE whenever the connection is free; a fetch breaks it, and it
+   * starts again once the fetch is done. Ends when this connection closes.
+   */
   private async idle(imap: ImapFlow) {
-    while (!this.stopped && this.imap === imap) {
+    while (!this.stopped && this.imap === imap && imap.usable) {
       try {
-        await imap.idle();
+        await imap.idle({ whenFree: true });
       } catch {
-        return;
+        if (!imap.usable) return;
+        await Bun.sleep(1000);
       }
       await Bun.sleep(50);
     }

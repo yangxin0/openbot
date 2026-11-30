@@ -133,7 +133,7 @@ describe("email", () => {
       })
     ).body;
     await waitFor(async () => (await api("GET", `/api/channels/${channel.id}`)).body.status === "connected");
-    expect(imap.commands.some((c) => / IDLE$/.test(c))).toBe(true);
+    await waitFor(() => imap.commands.some((c) => / IDLE$/.test(c)));
     expect((await api("GET", `/api/channels/${channel.id}`)).body.settings._state).toBeUndefined();
   });
 

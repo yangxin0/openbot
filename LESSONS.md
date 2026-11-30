@@ -61,6 +61,14 @@ something new. Newest first.
 - **`bun test` fails when there are no test files.** The `test` script passes
   `--pass-with-no-tests`.
 
+## Libraries
+
+- **imapflow 2.x IDLEs on its own.** Auto-IDLE starts 15 s after the connection goes quiet, and
+  a plain `idle()` call does not wait for the connection to be free. The email adapter called
+  `idle()` in a loop next to auto-IDLE; about one full test run in five, its mail check hung
+  and every later email test timed out. Set `disableAutoIdle: true` and call
+  `idle({ whenFree: true })`.
+
 ## Bun
 
 - **EBADF when writing to a new subprocess's stdin (Bun 1.3.11, Linux).** Once in CI, the
