@@ -7,7 +7,7 @@ import { type App, startApp } from "../src/server/app.ts";
 import { loadConfig } from "../src/server/config.ts";
 import { Store } from "../src/server/db.ts";
 import type { Hub } from "../src/server/hub.ts";
-import { Views } from "../src/server/views.ts";
+import { cleanInput, Views } from "../src/server/views.ts";
 import type { BotDTO } from "../src/shared/api.ts";
 import { PROTOCOL_VERSION, type ServerToComputer } from "../src/shared/protocol.ts";
 
@@ -171,6 +171,68 @@ describe("live view", () => {
     const old = await viewer();
     await waitFor(() => old.closed);
     expect(old.got.at(-1).reason).toContain("does not offer the live view");
+  });
+});
+
+describe("taking over", () => {
+  test("one viewer at a time controls; only their input reaches the computer; leaving gives control back", async () => {
+    await connectComputer({ view: true });
+    const a = await viewer();
+    const b = await viewer();
+    await waitFor(() => a.got.some((m) => m.type === "started") && b.got.some((m) => m.type === "started"));
+    const start = starts().at(-1)!;
+    const inputs = () => toComputer.filter((m) => m.t === "view.input");
+
+    b.ws.send(JSON.stringify({ type: "input", input: { kind: "click", x: 5, y: 5 } }));
+    a.ws.send(JSON.stringify({ type: "control", take: true }));
+    await waitFor(() => a.got.find((m) => m.type === "control" && m.you));
+    expect(b.got.find((m) => m.type === "control")).toEqual({ type: "control", you: false, held: true });
+    expect(app.views.controlled(bot.id, "browser")).toBe(true);
+
+    b.ws.send(JSON.stringify({ type: "control", take: true }));
+    b.ws.send(JSON.stringify({ type: "input", input: { kind: "type", text: "not mine" } }));
+    a.ws.send(JSON.stringify({ type: "input", input: { kind: "click", x: 100, y: 200, button: "right" } }));
+    a.ws.send(JSON.stringify({ type: "input", input: { kind: "key", key: "Enter" } }));
+    await waitFor(() => inputs().length >= 2);
+    expect(inputs()).toEqual([
+      { t: "view.input", id: start.id, input: { kind: "click", x: 100, y: 200, button: "right" } },
+      { t: "view.input", id: start.id, input: { kind: "key", key: "Enter" } },
+    ]);
+
+    a.ws.close();
+    await waitFor(() => b.got.filter((m) => m.type === "control").at(-1)?.held === false);
+    expect(app.views.controlled(bot.id, "browser")).toBe(false);
+    b.ws.close();
+  });
+
+  test("the bot's browser actions wait while the owner is in control", async () => {
+    const v = await viewer();
+    await waitFor(() => v.got.some((m) => m.type === "started"));
+    v.ws.send(JSON.stringify({ type: "control", take: true }));
+    await waitFor(() => app.views.controlled(bot.id, "browser"));
+    const before = toComputer.filter((m) => m.t === "tool.call").length;
+    await api("POST", `/api/bots/${bot.id}/inbox`, { text: '/browse navigate {"url":"https://example.com"}' });
+    await Bun.sleep(500);
+    expect(toComputer.filter((m) => m.t === "tool.call").length).toBe(before);
+    expect((await api("GET", `/api/bots/${bot.id}`)).body.state).toBe("waiting_approval");
+    v.ws.send(JSON.stringify({ type: "control", take: false }));
+    const call = await waitFor(() => toComputer.filter((m) => m.t === "tool.call")[before]);
+    expect(call).toMatchObject({ tool: "browser" });
+    computer.send(
+      JSON.stringify({ t: "tool.result", id: (call as { id: string }).id, isError: false, content: [{ type: "text", text: "ok" }] }),
+    );
+    await app.runner.idle(bot.id);
+    v.ws.close();
+  });
+
+  test("input is checked", () => {
+    expect(cleanInput({ kind: "click", x: 1, y: 2 })).toEqual({ kind: "click", x: 1, y: 2, button: "left" });
+    expect(cleanInput({ kind: "click", x: -1, y: 2 })).toBeNull();
+    expect(cleanInput({ kind: "scroll", x: 1, y: 1, dx: 0, dy: 1e9 })).toBeNull();
+    expect(cleanInput({ kind: "type", text: "" })).toBeNull();
+    expect(cleanInput({ kind: "key", key: "Control+a" })).toEqual({ kind: "key", key: "Control+a" });
+    expect(cleanInput({ kind: "key", key: "rm -rf /;" })).toBeNull();
+    expect(cleanInput({ kind: "eval", js: "x" })).toBeNull();
   });
 });
 

@@ -117,6 +117,8 @@ export class Runner {
   routines: RoutineService | null = null;
   calls: Calls | null = null;
   vault: Vault | null = null;
+  /** Live views: while the owner controls the browser or desktop, the bot's actions there wait. */
+  views: { controlled(botId: string, source: "browser" | "desktop"): boolean } | null = null;
 
   constructor(
     private store: Store,
@@ -515,6 +517,13 @@ export class Runner {
       if (!bot?.computer_id) return result(errorResult(NO_COMPUTER));
     }
 
+    // The owner took over this screen in the live view: wait until they give it back.
+    const screen = def.name === "browser" ? "browser" : def.name === "computer" ? "desktop" : null;
+    if (screen && this.views?.controlled(bot.id, screen)) {
+      const waited = await this.waitForScreen(run, bot.id, screen);
+      if (waited) return result(errorResult(waited));
+    }
+
     // Vault placeholders are filled in after approval, in a copy for the computer only.
     const refs = findPlaceholders(input);
     if (refs.length === 0) return result(await this.callComputer(run, bot, toolUse.id, def, input));
@@ -608,6 +617,22 @@ export class Runner {
       out.push(block);
     }
     return out;
+  }
+
+  /** Waits while the owner controls a screen; returns an error text if it gives up. */
+  private async waitForScreen(run: ActiveRun, botId: string, screen: "browser" | "desktop"): Promise<string | null> {
+    const end = Date.now() + 30 * 60_000;
+    this.setState(run, "waiting_approval");
+    try {
+      while (this.views?.controlled(botId, screen)) {
+        if (run.abort.signal.aborted) return "Cancelled by the user.";
+        if (Date.now() > end) return `The user kept control of the ${screen} for 30 minutes; try again later.`;
+        await Bun.sleep(300);
+      }
+      return null;
+    } finally {
+      if (!run.abort.signal.aborted && run.approvals.size === 0 && run.vaultRequests.size === 0) this.setState(run, "running");
+    }
   }
 
   /** Every secret value in a user's vault, with its placeholder as the label. */

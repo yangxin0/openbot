@@ -29,6 +29,8 @@ interface Stream {
   computerId: string;
   source: ViewSource;
   viewers: Set<ServerWebSocket<ViewerSocketData>>;
+  /** The viewer who took over the mouse and keyboard; the bot waits meanwhile. */
+  controller: ServerWebSocket<ViewerSocketData> | null;
   sent: number;
   dropped: number;
 }
@@ -60,7 +62,7 @@ export class Views {
 
     let stream = [...this.streams.values()].find((s) => s.botId === botId && s.source === source && s.computerId === bot.computer_id);
     if (!stream) {
-      stream = { id: newId("view"), botId, computerId: bot.computer_id, source, viewers: new Set(), sent: 0, dropped: 0 };
+      stream = { id: newId("view"), botId, computerId: bot.computer_id, source, viewers: new Set(), controller: null, sent: 0, dropped: 0 };
       this.streams.set(stream.id, stream);
       this.hub.sendTo(bot.computer_id, { t: "view.start", id: stream.id, botId, source, maxWidth: 1280, fps: 2 });
     }
@@ -70,7 +72,10 @@ export class Views {
 
   close(ws: ServerWebSocket<ViewerSocketData>) {
     for (const s of this.streams.values()) {
-      if (!s.viewers.delete(ws) || s.viewers.size > 0) continue;
+      if (!s.viewers.delete(ws)) continue;
+      // Leaving gives control back.
+      if (s.controller === ws) this.setController(s, null);
+      if (s.viewers.size > 0) continue;
       // The last viewer left: the computer stops capturing.
       this.streams.delete(s.id);
       this.hub.sendTo(s.computerId, { t: "view.stop", id: s.id });
@@ -118,6 +123,39 @@ export class Views {
     for (const s of [...this.streams.values()]) if (s.computerId === computerId) this.endStream(s, "The computer disconnected.");
   }
 
+  /**
+   * A message from a viewer: take or give back control, or input while in
+   * control (clicks, scrolling, typing, keys in the frame's coordinates).
+   */
+  message(ws: ServerWebSocket<ViewerSocketData>, raw: string | Buffer) {
+    const s = [...this.streams.values()].find((x) => x.viewers.has(ws));
+    let msg: any;
+    try {
+      msg = JSON.parse(String(raw));
+    } catch {
+      return;
+    }
+    if (!s || !msg || typeof msg !== "object") return;
+    if (msg.type === "control") {
+      if (msg.take === true && (!s.controller || s.controller === ws)) this.setController(s, ws);
+      else if (msg.take === false && s.controller === ws) this.setController(s, null);
+      return;
+    }
+    if (msg.type !== "input" || s.controller !== ws) return;
+    const input = cleanInput(msg.input);
+    if (input) this.hub.sendTo(s.computerId, { t: "view.input", id: s.id, input });
+  }
+
+  /** Whether someone controls this bot's browser or desktop right now. */
+  controlled(botId: string, source: ViewSource): boolean {
+    return [...this.streams.values()].some((s) => s.botId === botId && s.source === source && s.controller !== null);
+  }
+
+  private setController(s: Stream, ws: ServerWebSocket<ViewerSocketData> | null) {
+    s.controller = ws;
+    for (const v of s.viewers) v.send(JSON.stringify({ type: "control", you: v === ws, held: ws !== null }));
+  }
+
   /** How many frames went out and how many viewers missed (tests and logs). */
   stats(botId: string): { sent: number; dropped: number } | null {
     const s = [...this.streams.values()].find((x) => x.botId === botId);
@@ -125,10 +163,38 @@ export class Views {
   }
 
   private endStream(s: Stream, reason: string) {
+    s.controller = null;
     this.streams.delete(s.id);
     for (const v of s.viewers) {
       v.send(JSON.stringify({ type: "end", reason }));
       v.close(1000, "view ended");
     }
+  }
+}
+
+type ViewInput = import("../shared/protocol.ts").ViewInputMessage["input"];
+
+/** Checks a viewer's input before it reaches the computer. */
+export function cleanInput(raw: any): ViewInput | null {
+  const n = (v: unknown, max = 20_000) => (typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= max ? v : null);
+  if (!raw || typeof raw !== "object") return null;
+  switch (raw.kind) {
+    case "click": {
+      const x = n(raw.x);
+      const y = n(raw.y);
+      if (x === null || y === null || x < 0 || y < 0) return null;
+      return { kind: "click", x, y, button: raw.button === "right" ? "right" : "left" };
+    }
+    case "scroll": {
+      const [x, y, dx, dy] = [n(raw.x), n(raw.y), n(raw.dx, 5000), n(raw.dy, 5000)];
+      if (x === null || y === null || dx === null || dy === null) return null;
+      return { kind: "scroll", x, y, dx, dy };
+    }
+    case "type":
+      return typeof raw.text === "string" && raw.text.length > 0 && raw.text.length <= 2000 ? { kind: "type", text: raw.text } : null;
+    case "key":
+      return typeof raw.key === "string" && /^[\w+ -]{1,40}$/.test(raw.key) ? { kind: "key", key: raw.key } : null;
+    default:
+      return null;
   }
 }

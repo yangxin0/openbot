@@ -5,6 +5,7 @@ import { Markdown } from "../markdown.tsx";
 import { loadOlder, loadThread, loadThreads, MAIN, type Streaming, tkey, toast, useStore } from "../store.ts";
 import { BotMark, Field, Led } from "../ui.tsx";
 import { BotSettings } from "./BotSettings.tsx";
+import { LiveView, viewSources } from "./LiveView.tsx";
 
 const CONTEXT_PREFIX = "<openbot-context>";
 const MIDRUN_PREFIX = "[The user sent this while you were working]\n";
@@ -22,6 +23,7 @@ export function Chat({ botId, threadId = MAIN }: { botId: string; threadId?: str
   const streaming = useStore((s) => s.streaming[k]);
   const allApprovals = useStore((s) => s.approvals);
   const threads = useStore((s) => s.threads[botId]);
+  const [watching, setWatching] = useState(false);
   // On narrow screens the panel covers the chat, so it starts closed there.
   const [showSettings, setShowSettings] = useState(
     () => window.matchMedia("(min-width: 961px)").matches && localStorage.getItem("openbot.settings") !== "closed",
@@ -68,6 +70,11 @@ export function Chat({ botId, threadId = MAIN }: { botId: string; threadId?: str
             </p>
           </div>
           <div className="chat-actions">
+            {viewSources(computer).length ? (
+              <button type="button" className="ghost" onClick={() => setWatching(true)} title={`See ${bot.name}'s browser or desktop live`}>
+                Watch
+              </button>
+            ) : null}
             {bot.state !== "idle" ? (
               <button
                 type="button"
@@ -83,6 +90,7 @@ export function Chat({ botId, threadId = MAIN }: { botId: string; threadId?: str
           </div>
         </header>
 
+        {watching ? <LiveView bot={bot} sources={viewSources(computer)} onClose={() => setWatching(false)} /> : null}
         {threads && threads.length > 1 ? <ThreadTabs bot={bot} threads={threads} current={threadId} /> : null}
         <Transcript
           bot={bot}

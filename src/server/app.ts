@@ -79,6 +79,7 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
   runner.addThreadHandler(channels);
   const push = new Push(store, loadVapid(config), config.pushContact);
   const views = new Views(store, hub);
+  runner.views = views;
   new Notifier(store, events, push);
 
   const app = { config, store, events, hub, models, runner, routines, calls, groups, vault, channels, push, views } as App;
@@ -131,7 +132,8 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
       },
       message(ws: ServerWebSocket<SocketData>, message) {
         if (ws.data.kind === "computer") hub.message(ws as ServerWebSocket<ComputerSocketData>, message);
-        // Browsers only listen.
+        else if (ws.data.kind === "viewer") views.message(ws as ServerWebSocket<ViewerSocketData>, message);
+        // Event sockets only listen.
       },
       close(ws: ServerWebSocket<SocketData>) {
         if (ws.data.kind === "computer") hub.close(ws as ServerWebSocket<ComputerSocketData>);

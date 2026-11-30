@@ -104,6 +104,19 @@ export class Desktop {
     return !!this.cap?.screen && !!this.driver;
   }
 
+  /** Input from the owner in the live view, in logical screen coordinates. */
+  async control(input: import("../shared/protocol.ts").ViewInputMessage["input"]) {
+    if (!this.cap?.input || !this.driver) return;
+    const d = this.driver;
+    if (input.kind === "click") await d.click({ x: input.x, y: input.y }, input.button ?? "left", 1, []);
+    else if (input.kind === "scroll") {
+      // Browser wheel deltas are pixels; the drivers scroll in lines.
+      const lines = (v: number) => (v === 0 ? 0 : Math.sign(v) * Math.max(1, Math.round(Math.abs(v) / 100)));
+      await d.scroll({ x: input.x, y: input.y }, lines(input.dx), lines(input.dy), []);
+    } else if (input.kind === "type") await d.type(input.text);
+    else await d.key(parseChord(input.key), "press");
+  }
+
   /**
    * One live-view frame: a JPEG at most maxWidth wide. width/height are the
    * logical screen size, the coordinates that input in the view uses.

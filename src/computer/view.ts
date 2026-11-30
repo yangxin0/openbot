@@ -5,7 +5,7 @@
 // view never lags behind and nothing piles up.
 
 import type { CDPSession, Page } from "playwright-core";
-import type { ComputerToServer, ViewStartMessage } from "../shared/protocol.ts";
+import type { ComputerToServer, ViewInputMessage, ViewStartMessage } from "../shared/protocol.ts";
 import type { BrowserManager } from "./browser.ts";
 import type { Desktop } from "./desktop.ts";
 
@@ -66,6 +66,28 @@ export class ViewManager {
 
   stopAll() {
     for (const id of [...this.streams.keys()]) this.stop(id);
+  }
+
+  /** The owner took over: their input goes to the bot's tab or the desktop. */
+  async input(id: string, input: ViewInputMessage["input"]) {
+    const st = this.streams.get(id);
+    if (!st) return;
+    try {
+      if (st.msg.source === "browser") {
+        const page = this.browser()?.activePage(st.msg.botId);
+        if (!page) return;
+        if (input.kind === "click") await page.mouse.click(input.x, input.y, { button: input.button ?? "left" });
+        else if (input.kind === "scroll") {
+          await page.mouse.move(input.x, input.y);
+          await page.mouse.wheel(input.dx, input.dy);
+        } else if (input.kind === "type") await page.keyboard.type(input.text);
+        else await page.keyboard.press(input.key);
+      } else {
+        await this.desktop()?.control(input);
+      }
+    } catch (err) {
+      this.log(`live view input: ${err instanceof Error ? err.message : err}`);
+    }
   }
 
   // ---------- sources ----------

@@ -86,6 +86,12 @@ the mouse and keyboard.
   so a Retina screen works without changes.
 - `openbot-computer doctor` shows what was found and which permissions are missing.
 
+**Watch it live.** "Watch" in a bot's chat shows its browser or its desktop as it works (only
+to the bot's owner). Press "Take over" to click and type yourself, for example for a login or
+an MFA code; the bot's browser or desktop actions wait until you give it back. Frames travel
+over the computer's existing connection only while you watch, a few per second, and the server
+keeps none. Set `"view": false` in a computer's `computer.json` to turn this off.
+
 Each computer reports what it offers (coding agents, a browser, a desktop) when it connects;
 the computers page shows it, and bots get only the tools their computer supports.
 
@@ -433,8 +439,8 @@ and Windows, and the server image at `ghcr.io/yangxin0/openbot`.
 
 ## Not yet
 
-Native apps for macOS, Windows, Linux, iOS and Android, a live screen view, chats across
-OpenBot servers (all planned in PLAN.md), and Wayland desktops.
+Native apps for macOS, Windows, Linux, iOS and Android, chats across OpenBot servers (both
+planned in PLAN.md), and Wayland desktops.
 
 ## License
 

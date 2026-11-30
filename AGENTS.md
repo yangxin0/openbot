@@ -100,6 +100,10 @@ Use the Bun version in `.bun-version`.
   shared-chat authority rules apply. Credentials are sealed with the vault key; email trusts a
   From address only with passing Authentication-Results. Tests use fake service servers,
   never the real services.
+- Live view (`views.ts` on the server, `view.ts` on the computer): frames only while an owner
+  watches, over the computer's one socket; at most two unacknowledged, newest wins, slow
+  viewers miss frames; the server keeps none. One viewer at a time may take over; the bot's
+  browser or computer tool calls wait until control is given back.
 - Vault values never reach a model. Placeholders (`{{vault:name}}`) are filled in only after
   approval, in the copy of the input sent to the computer (never `code_agent`); the stored
   tool_use keeps the placeholder. The computer hides the call's values in its log and output;

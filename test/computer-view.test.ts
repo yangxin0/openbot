@@ -91,6 +91,14 @@ describe.skipIf(!chrome)("browser view", () => {
     // A settled frame has the page's viewport as its size (the coordinates input uses).
     expect(frames().at(-1)).toMatchObject({ width: 1280, height: 800 });
 
+    // The owner takes over: a click at the button's place in the picture presses it.
+    await bm.exec("b1", "switch_tab", { tab_id: "tab-1" });
+    const page = bm.activePage("b1")!;
+    const box = (await page.locator("button").boundingBox())!;
+    await views.input("v1", { kind: "click", x: box.x + box.width / 2, y: box.y + box.height / 2 });
+    await waitFor(async () => (await page.locator("#n").textContent()) !== "0" || null);
+    expect(Number(await page.locator("#n").textContent())).toBeGreaterThan(0);
+
     views.stop("v1");
     const after = frames().length;
     await bm.exec("b1", "navigate", { url: `http://127.0.0.1:${site.port}/` });
@@ -120,9 +128,9 @@ describe("desktop view", () => {
     async click(_p: Point, _b: Button) {}
     async button() {}
     async drag() {}
-    async scroll() {}
-    async type() {}
-    async key() {}
+    async scroll(_p: Point, _dx: number, _dy: number, _m: string[]) {}
+    async type(_t: string) {}
+    async key(_k: string[], _d: boolean | "press") {}
   }
 
   test("captures as JPEG at the view's width, with the screen size for input", async () => {
@@ -142,6 +150,36 @@ describe("desktop view", () => {
     await Bun.sleep(1600);
     expect(sent.filter((m) => m.t === "view.frame").length).toBe(2);
     views.stopAll();
+  });
+
+  test("taking over the desktop: clicks, scrolling in lines, keys by name", async () => {
+    const log: string[] = [];
+    const driver = new Driver();
+    driver.click = async (p: Point, b: Button) => {
+      log.push(`click ${b} ${p.x},${p.y}`);
+    };
+    driver.scroll = async (p: Point, dx: number, dy: number) => {
+      log.push(`scroll ${dx},${dy} at ${p.x},${p.y}`);
+    };
+    driver.key = async (keys: string[]) => {
+      log.push(`key ${keys.join("+")}`);
+    };
+    driver.type = async (t: string) => {
+      log.push(`type ${t}`);
+    };
+    const desktop = new Desktop({ driver: "macos", width: 1512, height: 982, scale: 2, screen: true, input: true }, driver);
+    const views = new ViewManager(
+      () => {},
+      () => undefined,
+      () => desktop,
+    );
+    views.start({ t: "view.start", id: "d3", botId: "b", source: "desktop", maxWidth: 800, fps: 1 });
+    await views.input("d3", { kind: "click", x: 700, y: 400, button: "right" });
+    await views.input("d3", { kind: "scroll", x: 10, y: 10, dx: 0, dy: 250 });
+    await views.input("d3", { kind: "key", key: "Control+a" });
+    await views.input("d3", { kind: "type", text: "hi" });
+    views.stopAll();
+    expect(log).toEqual(["click right 700,400", "scroll 0,3 at 10,10", "key ctrl+a", "type hi"]);
   });
 
   test("a screen the agent may not see ends the view", async () => {
