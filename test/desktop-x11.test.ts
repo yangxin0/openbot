@@ -34,7 +34,7 @@ describe.skipIf(!enabled)("xdotool driver", () => {
     expect(pngSize((zoom.content[0] as { data: string }).data)).toEqual([1280, 800]);
 
     expect((await d.exec("mouse_move", { coordinate: [300, 200] })).isError).toBe(false);
-    expect((await d.exec("cursor_position", {})).content[0]).toEqual({ type: "text", text: "(300, 200)" });
+    expect((await d.exec("cursor_position", {})).content[0]).toEqual({ type: "text", text: "X=300, Y=200" });
     for (const [member, input] of [
       ["left_click", { coordinate: [100, 100], text: "shift" }],
       ["double_click", {}],
@@ -47,6 +47,6 @@ describe.skipIf(!enabled)("xdotool driver", () => {
       const r = await d.exec(member, input);
       expect({ member, ...r }).toEqual({ member, isError: false, content: [{ type: "text", text: "OK" }] });
     }
-    expect((await d.exec("cursor_position", {})).content[0]).toEqual({ type: "text", text: "(200, 200)" });
+    expect((await d.exec("cursor_position", {})).content[0]).toEqual({ type: "text", text: "X=200, Y=200" });
   }, 30_000);
 });

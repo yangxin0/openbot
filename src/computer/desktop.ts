@@ -86,7 +86,13 @@ export class Desktop {
   toScreen(c: unknown): Point {
     const [x, y] = Array.isArray(c) ? c.map(Number) : [Number.NaN, Number.NaN];
     if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error("A coordinate must be [x, y].");
-    return { x: Math.round((x / this.factor) * 10) / 10, y: Math.round((y / this.factor) * 10) / 10 };
+    if (x < 0 || y < 0 || x > this.imageW || y > this.imageH) {
+      throw new Error(`[${x}, ${y}] is outside the screenshot (${this.imageW}x${this.imageH}).`);
+    }
+    const w = this.cap?.width || 1280;
+    const h = this.cap?.height || 800;
+    const point = (v: number, max: number) => Math.min(max - 1, Math.round((v / this.factor) * 10) / 10);
+    return { x: point(x, w), y: point(y, h) };
   }
 
   get screenshotSize() {
@@ -141,7 +147,7 @@ export class Desktop {
         }
         case "cursor_position": {
           const p = await d.position();
-          return ok(`(${Math.round(p.x * this.factor)}, ${Math.round(p.y * this.factor)})`);
+          return ok(`X=${Math.round(p.x * this.factor)}, Y=${Math.round(p.y * this.factor)}`);
         }
         case "left_click":
         case "right_click":

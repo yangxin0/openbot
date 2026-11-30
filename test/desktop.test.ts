@@ -74,10 +74,9 @@ describe("scaling", () => {
     const driver = new FakeDriver();
     const d = new Desktop(RETINA, driver);
     const { width, height } = d.screenshotSize;
-    // The bottom-right pixel of the screenshot is the bottom-right of the screen.
-    const p = d.toScreen([width, height]);
-    expect(p.x).toBeCloseTo(1512, 0);
-    expect(p.y).toBeCloseTo(982, 0);
+    // The bottom-right of the screenshot is the bottom-right of the screen.
+    expect(d.toScreen([width, height])).toEqual({ x: 1511, y: 981 });
+    expect(() => d.toScreen([width + 5, 10])).toThrow("is outside the screenshot");
     await d.exec("left_click", { coordinate: [width / 2, height / 2] });
     const [x, y] = /click left x1 ([\d.]+),([\d.]+)/
       .exec(driver.log.at(-1) ?? "")!
@@ -103,7 +102,7 @@ describe("scaling", () => {
     const driver = new FakeDriver();
     driver.cursor = { x: 640, y: 400 };
     const r = await new Desktop(SMALL, driver).exec("cursor_position", {});
-    expect(r.content).toEqual([{ type: "text", text: "(640, 400)" }]);
+    expect(r.content).toEqual([{ type: "text", text: "X=640, Y=400" }]);
   });
 });
 

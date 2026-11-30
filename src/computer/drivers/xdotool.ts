@@ -1,4 +1,6 @@
 // Linux (X11): input through xdotool, screenshots through ImageMagick or scrot.
+// Pointer moves use --sync: XTest events are queued, so without it a click or
+// a position query can run before the pointer has arrived.
 
 import type { Button, InputDriver, Point } from "../desktop.ts";
 import { readAndRemove, remove, run, tempPng } from "./common.ts";
@@ -58,22 +60,30 @@ export class XdotoolDriver implements InputDriver {
     return { x: Number(/X=(\d+)/.exec(out)?.[1] ?? 0), y: Number(/Y=(\d+)/.exec(out)?.[1] ?? 0) };
   }
   async move(p: Point) {
-    await run(["xdotool", "mousemove", String(Math.round(p.x)), String(Math.round(p.y))]);
+    await run(["xdotool", "mousemove", "--sync", String(Math.round(p.x)), String(Math.round(p.y))]);
   }
   async click(p: Point, button: Button, count: number, modifiers: string[]) {
     const mods = modifiers.map(xdotoolKey);
-    const cmd = ["xdotool", "mousemove", String(Math.round(p.x)), String(Math.round(p.y))];
+    const cmd = ["xdotool", "mousemove", "--sync", String(Math.round(p.x)), String(Math.round(p.y))];
     if (mods.length) cmd.push("keydown", mods.join("+"));
     cmd.push("click", "--repeat", String(count), "--delay", "80", BUTTONS[button]);
     if (mods.length) cmd.push("keyup", mods.join("+"));
     await run(cmd);
   }
   async button(p: Point, button: Button, down: boolean) {
-    await run(["xdotool", "mousemove", String(Math.round(p.x)), String(Math.round(p.y)), down ? "mousedown" : "mouseup", BUTTONS[button]]);
+    await run([
+      "xdotool",
+      "mousemove",
+      "--sync",
+      String(Math.round(p.x)),
+      String(Math.round(p.y)),
+      down ? "mousedown" : "mouseup",
+      BUTTONS[button],
+    ]);
   }
   async drag(from: Point, to: Point, modifiers: string[]) {
     const mods = modifiers.map(xdotoolKey);
-    const cmd = ["xdotool", "mousemove", String(Math.round(from.x)), String(Math.round(from.y))];
+    const cmd = ["xdotool", "mousemove", "--sync", String(Math.round(from.x)), String(Math.round(from.y))];
     if (mods.length) cmd.push("keydown", mods.join("+"));
     cmd.push("mousedown", "1", "mousemove", "--sync", String(Math.round(to.x)), String(Math.round(to.y)), "mouseup", "1");
     if (mods.length) cmd.push("keyup", mods.join("+"));
@@ -81,7 +91,7 @@ export class XdotoolDriver implements InputDriver {
   }
   async scroll(p: Point, dx: number, dy: number, modifiers: string[]) {
     const mods = modifiers.map(xdotoolKey);
-    const cmd = ["xdotool", "mousemove", String(Math.round(p.x)), String(Math.round(p.y))];
+    const cmd = ["xdotool", "mousemove", "--sync", String(Math.round(p.x)), String(Math.round(p.y))];
     if (mods.length) cmd.push("keydown", mods.join("+"));
     if (dy) cmd.push("click", "--repeat", String(Math.abs(dy)), dy < 0 ? "4" : "5");
     if (dx) cmd.push("click", "--repeat", String(Math.abs(dx)), dx < 0 ? "6" : "7");
