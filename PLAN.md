@@ -122,7 +122,103 @@ can hold bots spread over three machines.
 23. [x] End-to-end test with real agents on two computers (a group chat where the lead hands
     work to a bot on the other computer, and a cross-computer `ask_bot`), README and AGENTS.md.
 
+## Version 0.3: templates and sharing, the vault, shared group chats
+
+### Templates and sharing
+
+A **template** is a bot blueprint: name, role and instructions, suggested model and effort,
+the memories and routines you pick, and a working-folder name. It never contains the
+conversation, the computer binding, other memories, webhook URLs, approvals or vault items.
+
+- Make one from a bot ("Save as template", choosing which memories and routines go in), or
+  write and edit one directly.
+- **Share** it three ways: as a file (`openbot-template` JSON, version 1, works on any OpenBot
+  server), as a revocable link on this server (`/t/<token>`, a read-only preview anyone can
+  open; adding needs an account), or in this server's gallery for every account.
+- **Create a bot from a template**: you pick the computer. Because a template is instructions
+  someone else wrote, a new bot from it always starts with "Ask" for commands and file changes,
+  its routines start paused, and the preview shows everything (instructions, memories,
+  routines) before you add it. The bot records which template it came from.
+
+### Vault
+
+Logins and secrets that bots can **use without the model ever seeing them**.
+
+- Items: a login (URL, username, password), a secret (one value), or a note. Values are
+  encrypted at rest with AES-256-GCM under a server key (`OPENBOT_VAULT_KEY`, or a key file
+  created in the data folder with mode 600). Bots work unattended, so the server must be able
+  to decrypt: whoever controls the server can read the vault, and the README says so.
+  `openbot-server vault rotate-key` re-encrypts every item.
+- Each item lists the bots that may use it and a policy: "Ask" (default: every use needs your
+  approval) or "Allow". Every use is logged (item, bot, thread, tool, time).
+- Bots refer to items by placeholder, `{{vault:github-token}}` or `{{vault:bank.password}}`,
+  in any computer-tool input (best as an environment variable of a shell command). The server
+  swaps in the value only when it sends the call to the computer, after approval. The model,
+  the stored conversation and the web app only ever see the placeholder.
+- Values are scrubbed from tool output, live output and the agent's own log (the call tells
+  the agent which strings to hide; the server also scrubs results before storing them).
+- Tools: `vault_list` (names, kinds, URLs and usernames, never values) and `vault_request`
+  (the bot asks you for a missing secret; you type it into a masked card that saves straight
+  to the vault, never into the chat).
+- Values are write-only in the web app: you can replace them, not read them back.
+
+### Group chats shared between accounts
+
+Several people on the same OpenBot server in one group chat, each bringing their own bots,
+each bot on its owner's computer.
+
+- **People**: the creator is the owner and invites others by exact username (no user
+  directory); invitations are accepted or declined. A chat has up to 8 people and 8 bots.
+  Everyone may add and remove their own bots; the owner can remove anyone. Leaving takes your
+  bots with you. Names must be unique in a chat, so @mentions stay unambiguous (people are
+  mentioned by username, bots by name).
+- **Who may make a bot act.** A bot works on its owner's computer, so only its owner directs it
+  by default. When a person other than the owner, or another owner's bot, addresses it, the
+  bot may reply, but any action (computer tools, vault, memory, routines) needs **its owner's
+  approval**, whatever its usual permissions. The owner can allow everyone in that chat to
+  direct the bot. Approval cards go to the owner only; others see "waiting for Alice".
+- **Privacy**: everyone reads the shared transcript (the bots' replies). A bot's tool calls
+  and output ("Show work") stay visible to its owner only. The bot's system note says that
+  other people read its replies and that only its owner may ask it to act. `ask_bot` stays
+  within one account, and a bot only ever uses its owner's vault.
+- Live events go to every person in the chat.
+
+### Data and API
+
+- Migrations: `templates`, `template_shares`; `vault_items` (ciphertext, nonce, key version),
+  `vault_access`, `vault_uses`, `vault_requests`; `chat_people` (role, last read),
+  `chat_invitations`, an author user on `chat_messages`, and per-bot `others_may_direct` on
+  `chat_members`.
+- REST resources:
+  - `/api/templates`, `/api/templates/:id`, `/api/templates/:id/file` (download),
+    `/api/templates/:id/shares`, `/api/shared-templates/:token` (public preview);
+    `POST /api/bots` accepts a template.
+  - `/api/vault`, `/api/vault/:id`, `/api/vault/:id/uses`, `/api/vault-requests/:id`
+  - `/api/chats/:id/people`, `/api/chats/:id/people/:userId`, `/api/invitations`,
+    `/api/invitations/:id`; `PATCH /api/chats/:id/members/:botId` for "others may direct".
+
+### Steps
+
+24. [ ] Templates: tables, REST, create from a bot or write one, file export and import, create
+    a bot from a template (permissions "Ask", routines paused, provenance); tests.
+25. [ ] Sharing templates: revocable share links with a public preview, the server gallery,
+    and the web app (templates page, "Save as template", new bot from a template, import);
+    tests.
+26. [ ] Vault storage: encryption and key file, `vault rotate-key`, items with per-bot access
+    and policy, use log, REST, the vault page (write-only values); tests.
+27. [ ] Vault in tools: `vault_list`, placeholders resolved after approval, scrubbing of tool
+    output, live output and agent logs, `vault_request` with a masked card; tests, including
+    an end-to-end test that the model never sees a value.
+28. [ ] Shared group chats, people: owners, invitations, membership and naming rules, events
+    to every participant; REST; tests.
+29. [ ] Shared group chats, authority: actions asked for by anyone other than a bot's owner
+    need the owner's approval unless the owner allows it; approvals go to the owner; private
+    "Show work"; system notes; tests.
+30. [ ] Web app for shared chats (invitations, people, the per-bot "others may direct" switch,
+    "waiting for <owner>"), an end-to-end test with two accounts on two computers, README and
+    AGENTS.md.
+
 ## Not planned yet
 
-Slack/Telegram/email channels, phone apps, live screen view, templates/sharing, vault for
-passwords, group chats shared between several user accounts.
+Slack/Telegram/email channels, phone apps, live screen view, chats across different OpenBot
+servers.
