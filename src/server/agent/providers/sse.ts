@@ -24,8 +24,9 @@ export async function* sseData(body: ReadableStream<Uint8Array>): AsyncGenerator
 }
 
 /** OpenAI reasoning models take `reasoning` / `reasoning_effort`; others reject it. */
+/** OpenAI reasoning models, also behind a router that prefixes the vendor ("openai/gpt-5"). */
 export function isOpenAIReasoningModel(model: string): boolean {
-  return /^(o\d|gpt-5|codex)/i.test(model);
+  return /^(openai\/)?(o\d|gpt-5|codex)/i.test(model);
 }
 
 export function openAIEffort(effort: string): "low" | "medium" | "high" {

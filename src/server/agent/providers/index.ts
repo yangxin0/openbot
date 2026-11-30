@@ -12,9 +12,19 @@ export function createProvider(p: ProviderConfig): ModelProvider {
     case "anthropic":
       return new AnthropicProvider({ id: p.id, label, apiKey: p.apiKey, baseURL: p.baseUrl, models: p.models });
     case "openai-responses":
-      return new OpenAIResponsesProvider({ id: p.id, label, baseUrl: p.baseUrl!, apiKey: p.apiKey, models: p.models });
-    case "openai-chat":
-      return new OpenAIChatProvider({ id: p.id, label, baseUrl: p.baseUrl!, apiKey: p.apiKey, models: p.models });
+    case "openai-chat": {
+      const opts = {
+        id: p.id,
+        label,
+        baseUrl: p.baseUrl!,
+        apiKey: p.apiKey,
+        models: p.models,
+        headers: p.headers,
+        apiKeyHeader: p.apiKeyHeader,
+        images: p.images,
+      };
+      return p.type === "openai-chat" ? new OpenAIChatProvider(opts) : new OpenAIResponsesProvider(opts);
+    }
   }
 }
 

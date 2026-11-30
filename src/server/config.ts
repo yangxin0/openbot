@@ -15,6 +15,12 @@ export interface ProviderConfig {
   apiKeyEnv?: string;
   /** Models to offer when the endpoint cannot list them. */
   models?: string[];
+  /** OpenAI-compatible endpoints: extra request headers (for example OpenRouter's HTTP-Referer). */
+  headers?: Record<string, string>;
+  /** Send the key in this header instead of "Authorization: Bearer" (Azure: "api-key"). */
+  apiKeyHeader?: string;
+  /** false for models without vision: images become a short text note. */
+  images?: boolean;
 }
 
 export interface Config {
@@ -110,6 +116,15 @@ export function loadProviders(env: Record<string, string | undefined>): Provider
         throw new Error(`OPENBOT_PROVIDERS: provider "${raw.id}" needs "type": one of ${PROVIDER_TYPES.join(", ")}.`);
       }
       if (raw.type !== "anthropic" && !raw.baseUrl) throw new Error(`OPENBOT_PROVIDERS: provider "${raw.id}" needs "baseUrl".`);
+      if (raw.headers !== undefined && (typeof raw.headers !== "object" || Object.values(raw.headers).some((v) => typeof v !== "string"))) {
+        throw new Error(`OPENBOT_PROVIDERS: "headers" of provider "${raw.id}" must map header names to strings.`);
+      }
+      if (raw.apiKeyHeader !== undefined && !/^[A-Za-z0-9-]+$/.test(String(raw.apiKeyHeader))) {
+        throw new Error(`OPENBOT_PROVIDERS: "apiKeyHeader" of provider "${raw.id}" must be a header name.`);
+      }
+      if (raw.images !== undefined && typeof raw.images !== "boolean") {
+        throw new Error(`OPENBOT_PROVIDERS: "images" of provider "${raw.id}" must be true or false.`);
+      }
       const p: ProviderConfig = { ...raw, apiKey: raw.apiKey ?? (raw.apiKeyEnv ? env[raw.apiKeyEnv] : undefined) };
       const at = list.findIndex((x) => x.id === p.id);
       if (at >= 0) list[at] = p;

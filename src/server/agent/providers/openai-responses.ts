@@ -2,7 +2,7 @@
 // the server keeps no conversation state; reasoning items come back encrypted
 // and are replayed to the same provider on the next turn.
 
-import { compactionText, OpenAIBase, parseArguments, toolResultImages, toolResultText } from "./openai-common.ts";
+import { compactionText, NO_IMAGE_NOTE, OpenAIBase, parseArguments, toolResultImages, toolResultText } from "./openai-common.ts";
 import { isOpenAIReasoningModel, openAIEffort, sseData } from "./sse.ts";
 import {
   type ConversationMessage,
@@ -22,7 +22,7 @@ export class OpenAIResponsesProvider extends OpenAIBase implements ModelProvider
     const body: Record<string, unknown> = {
       model: req.model,
       instructions: req.system,
-      input: toResponsesInput(req.messages, this.id),
+      input: toResponsesInput(req.messages, this.id, { images: this.images }),
       tools: req.tools.map((t) => ({
         type: "function",
         name: t.name,
@@ -103,7 +103,8 @@ export function fromResponsesOutput(response: any, providerId: string): TurnResu
   return { content, stopReason };
 }
 
-export function toResponsesInput(messages: ConversationMessage[], providerId: string): any[] {
+export function toResponsesInput(messages: ConversationMessage[], providerId: string, opts: { images?: boolean } = {}): any[] {
+  const withImages = opts.images !== false;
   const items: any[] = [];
   for (const m of messages) {
     if (m.role === "assistant") {
@@ -130,12 +131,21 @@ export function toResponsesInput(messages: ConversationMessage[], providerId: st
     const images: string[] = [];
     for (const b of m.content) {
       if (b.type === "tool_result") {
-        items.push({ type: "function_call_output", call_id: b.tool_use_id, output: toolResultText(b) });
-        images.push(...toolResultImages(b));
+        const text = toolResultText(b);
+        items.push({
+          type: "function_call_output",
+          call_id: b.tool_use_id,
+          output: withImages ? text : text.replace("[image attached below]", NO_IMAGE_NOTE),
+        });
+        if (withImages) images.push(...toolResultImages(b));
       } else if (b.type === "text") {
         parts.push({ type: "input_text", text: b.text });
       } else if (b.type === "image" && b.source?.type === "base64") {
-        parts.push({ type: "input_image", image_url: `data:${b.source.media_type};base64,${b.source.data}` });
+        parts.push(
+          withImages
+            ? { type: "input_image", image_url: `data:${b.source.media_type};base64,${b.source.data}` }
+            : { type: "input_text", text: NO_IMAGE_NOTE },
+        );
       }
     }
     if (images.length) {

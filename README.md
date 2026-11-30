@@ -255,16 +255,34 @@ Model ids look like `<provider>/<model>`, for example `anthropic/claude-opus-5-5
 | `openai-responses` | OpenAI Responses API                | `OPENAI_API_KEY`, `OPENAI_BASE_URL` (default for OpenAI)       |
 | `openai-chat`      | OpenAI Chat Completions API         | `OPENAI_API=chat`, or `XAI_API_KEY` for xAI Grok               |
 
-Add any number of other endpoints with `OPENBOT_PROVIDERS`, a JSON array. Keys can come from
-other environment variables:
+**Any OpenAI-compatible API works** (Ollama, vLLM, LM Studio, llama.cpp, OpenRouter, Groq,
+Together, DeepSeek, Mistral, Azure OpenAI, LiteLLM and others). For one endpoint, point the
+`openai` shortcut at it: `OPENAI_BASE_URL=http://localhost:11434/v1 OPENAI_API=chat`
+(`OPENAI_API_KEY` only if it needs one). For several, use `OPENBOT_PROVIDERS`, a JSON array;
+keys can come from other environment variables:
 
 ```sh
 OPENBOT_PROVIDERS='[
   {"id": "ollama", "type": "openai-chat", "baseUrl": "http://localhost:11434/v1", "models": ["qwen3"]},
-  {"id": "openrouter", "type": "openai-chat", "baseUrl": "https://openrouter.ai/api/v1", "apiKeyEnv": "OPENROUTER_API_KEY"},
-  {"id": "azure", "type": "openai-responses", "baseUrl": "https://my-resource.openai.azure.com/openai/v1", "apiKeyEnv": "AZURE_KEY"}
+  {"id": "openrouter", "type": "openai-chat", "baseUrl": "https://openrouter.ai/api/v1", "apiKeyEnv": "OPENROUTER_API_KEY",
+   "headers": {"X-Title": "OpenBot"}},
+  {"id": "azure", "type": "openai-responses", "baseUrl": "https://my-resource.openai.azure.com/openai/v1",
+   "apiKeyEnv": "AZURE_KEY", "apiKeyHeader": "api-key"},
+  {"id": "deepseek", "type": "openai-chat", "baseUrl": "https://api.deepseek.com/v1", "apiKeyEnv": "DEEPSEEK_API_KEY", "images": false}
 ]'
 ```
+
+| Field          | Meaning                                                                       |
+| -------------- | ----------------------------------------------------------------------------- |
+| `id`, `type`   | Model ids become `<id>/<model>`; `type` is `openai-chat`, `openai-responses` or `anthropic` |
+| `baseUrl`      | The API's base URL, usually ending in `/v1`                                   |
+| `apiKey`, `apiKeyEnv` | The key, or the environment variable that holds it                     |
+| `apiKeyHeader` | Send the key in this header instead of `Authorization: Bearer` (Azure: `api-key`) |
+| `headers`      | Extra request headers                                                          |
+| `models`       | Models to offer when the endpoint cannot list them at `/models`               |
+| `images`       | `false` for models without vision: screenshots become a short text note        |
+
+Bots use tools through function calling, so pick models that support it.
 
 With Claude models, OpenBot turns on adaptive thinking, server-side compaction, the web search
 and web fetch tools (billed per use by Anthropic), and server-side refusal fallbacks

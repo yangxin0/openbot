@@ -2,7 +2,7 @@
 // OpenAI-compatible servers speak: OpenAI, xAI Grok, Ollama, OpenRouter, vLLM.
 // The conversation is stored in Anthropic format and translated every turn.
 
-import { compactionText, OpenAIBase, parseArguments, toolResultImages, toolResultText } from "./openai-common.ts";
+import { compactionText, NO_IMAGE_NOTE, OpenAIBase, parseArguments, toolResultImages, toolResultText } from "./openai-common.ts";
 import { isOpenAIReasoningModel, openAIEffort, sseData } from "./sse.ts";
 import {
   type ConversationMessage,
@@ -29,7 +29,7 @@ export class OpenAIChatProvider extends OpenAIBase implements ModelProvider {
     const body: Record<string, unknown> = {
       model: req.model,
       stream: true,
-      messages: [{ role: "system", content: req.system } as ChatMessage, ...toChatMessages(req.messages)],
+      messages: [{ role: "system", content: req.system } as ChatMessage, ...toChatMessages(req.messages, { images: this.images })],
     };
     if (req.tools.length) {
       body.tools = req.tools.map((t) => ({
@@ -66,7 +66,8 @@ export class OpenAIChatProvider extends OpenAIBase implements ModelProvider {
         const i = typeof tc.index === "number" ? tc.index : calls.length;
         calls[i] ??= { id: "", name: "", args: "" };
         if (tc.id) calls[i].id = tc.id;
-        if (tc.function?.name) calls[i].name += tc.function.name;
+        // OpenAI sends the name once; some compatible servers repeat it in every chunk.
+        if (tc.function?.name && !calls[i].name) calls[i].name = tc.function.name;
         if (tc.function?.arguments) calls[i].args += tc.function.arguments;
       }
       if (choice.finish_reason) finish = choice.finish_reason;
@@ -88,7 +89,8 @@ export class OpenAIChatProvider extends OpenAIBase implements ModelProvider {
   }
 }
 
-export function toChatMessages(messages: ConversationMessage[]): ChatMessage[] {
+export function toChatMessages(messages: ConversationMessage[], opts: { images?: boolean } = {}): ChatMessage[] {
+  const images = opts.images !== false;
   const out: ChatMessage[] = [];
   for (const m of messages) {
     if (m.role === "assistant") {
@@ -102,22 +104,31 @@ export function toChatMessages(messages: ConversationMessage[]): ChatMessage[] {
     }
     // Tool results become `tool` messages; the rest stays a user message.
     const parts: any[] = [];
-    const images: string[] = [];
+    const toolImages: string[] = [];
     for (const b of m.content) {
       if (b.type === "tool_result") {
-        out.push({ role: "tool", tool_call_id: b.tool_use_id, content: toolResultText(b) });
-        images.push(...toolResultImages(b));
+        const text = toolResultText(b);
+        out.push({
+          role: "tool",
+          tool_call_id: b.tool_use_id,
+          content: images ? text : text.replace("[image attached below]", NO_IMAGE_NOTE),
+        });
+        if (images) toolImages.push(...toolResultImages(b));
       } else if (b.type === "text") {
         parts.push({ type: "text", text: b.text });
       } else if (b.type === "image" && b.source?.type === "base64") {
-        parts.push({ type: "image_url", image_url: { url: `data:${b.source.media_type};base64,${b.source.data}` } });
+        parts.push(
+          images
+            ? { type: "image_url", image_url: { url: `data:${b.source.media_type};base64,${b.source.data}` } }
+            : { type: "text", text: NO_IMAGE_NOTE },
+        );
       }
     }
     // Tool messages cannot carry images, so screenshots follow as a user message.
-    if (images.length) {
+    if (toolImages.length) {
       parts.unshift(
         { type: "text", text: "Images returned by the tool calls above:" },
-        ...images.map((url) => ({ type: "image_url", image_url: { url } })),
+        ...toolImages.map((url) => ({ type: "image_url", image_url: { url } })),
       );
     }
     if (parts.length) {

@@ -8,7 +8,15 @@ export interface OpenAIProviderOptions {
   apiKey?: string;
   /** Shown when the endpoint cannot list its models. */
   models?: string[];
+  headers?: Record<string, string>;
+  /** Send the key in this header instead of "Authorization: Bearer". */
+  apiKeyHeader?: string;
+  /** false: the models take no images; they get a text note instead. */
+  images?: boolean;
 }
+
+/** What a text-only model gets in place of an image. */
+export const NO_IMAGE_NOTE = "[An image was returned here, but this model cannot see images.]";
 
 /** Shared parts of the two OpenAI API styles (Chat Completions and Responses). */
 export abstract class OpenAIBase {
@@ -16,7 +24,10 @@ export abstract class OpenAIBase {
   readonly label: string;
   protected baseUrl: string;
   protected apiKey: string | undefined;
+  protected images: boolean;
   private fallbackModels: string[];
+  private extraHeaders: Record<string, string>;
+  private apiKeyHeader: string | undefined;
 
   constructor(opts: OpenAIProviderOptions) {
     this.id = opts.id;
@@ -24,6 +35,9 @@ export abstract class OpenAIBase {
     this.baseUrl = opts.baseUrl.replace(/\/+$/, "");
     this.apiKey = opts.apiKey;
     this.fallbackModels = opts.models ?? [];
+    this.extraHeaders = opts.headers ?? {};
+    this.apiKeyHeader = opts.apiKeyHeader;
+    this.images = opts.images !== false;
   }
 
   async listModels(): Promise<ModelOption[]> {
@@ -43,7 +57,8 @@ export abstract class OpenAIBase {
   }
 
   protected headers(): Record<string, string> {
-    return this.apiKey ? { authorization: `Bearer ${this.apiKey}` } : {};
+    const auth = !this.apiKey ? {} : this.apiKeyHeader ? { [this.apiKeyHeader]: this.apiKey } : { authorization: `Bearer ${this.apiKey}` };
+    return { ...this.extraHeaders, ...auth };
   }
 
   protected async post(path: string, body: unknown, signal: AbortSignal): Promise<ReadableStream<Uint8Array>> {
