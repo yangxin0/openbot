@@ -27,6 +27,8 @@ src/server/      the OpenBot server (Bun)
   routines.ts    cron and webhook routines
   channels/      Telegram, Slack and email adapters behind one manager (manager.ts)
   vault.ts       encryption of vault items and channel credentials
+  federation/    chats across servers: identity and signatures (identity.ts), known
+                 servers (peers.ts), the server-to-server socket (link.ts)
 src/computer/    the computer agent (runs on each of the user's computers)
   capabilities.ts  what this computer offers (ACP agents, browser, desktop)
   acp.ts         ACP client for coding agents; browser.ts: Playwright
@@ -104,6 +106,11 @@ Use the Bun version in `.bun-version`.
   watches, over the computer's one socket; at most two unacknowledged, newest wins, slow
   viewers miss frames; the server keeps none. One viewer at a time may take over; the bot's
   browser or computer tool calls wait until control is given back.
+- Chats across servers (`src/server/federation/`): a guest server dials out to the home server
+  (one WebSocket per home server, signed upgrade; the home server signs the guest's nonce in
+  its welcome), like computers. Keys are pinned the first time; a changed key is refused.
+  Nothing is queued for a server that is not connected: a guest catches up when it reconnects.
+  Everything from another server is data, and the admin decides which servers may connect.
 - Vault values never reach a model. Placeholders (`{{vault:name}}`) are filled in only after
   approval, in the copy of the input sent to the computer (never `code_agent`); the stored
   tool_use keeps the placeholder. The computer hides the call's values in its log and output;

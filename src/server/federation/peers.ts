@@ -74,6 +74,33 @@ export class Peers {
   }
 
   /**
+   * A server this one wants to talk to (to join a chat there): known, or
+   * looked up and pinned now. Allowed only if the admin's rules allow it.
+   */
+  async pin(raw: string): Promise<FederatedServerRow> {
+    const url = serverUrl(raw);
+    if (!url) throw new FederationError("That is not a server address.", 400);
+    let row = this.store.federatedServer(url);
+    if (!row) {
+      const doc = await this.discover(url);
+      row = this.store.saveFederatedServer({
+        url,
+        name: String(doc.name ?? url).slice(0, 100),
+        public_key: doc.publicKey,
+        status: this.mode === "open" ? "allowed" : "pending",
+      });
+    }
+    if (row.status === "blocked") throw new FederationError(`${url} is blocked here.`, 403);
+    if (row.status === "pending") throw new FederationError(`${url} is waiting for the admin's approval here.`, 403);
+    return row;
+  }
+
+  /** The pinned key of a known server. */
+  publicKeyOf(url: string): string | null {
+    return this.store.federatedServer(url)?.public_key ?? null;
+  }
+
+  /**
    * Checks who sent a request. Unknown servers are looked up (their key is
    * then pinned) and allowed in open mode, or kept waiting for the admin in
    * allowlist mode. Blocked servers and changed keys are refused.
@@ -85,7 +112,12 @@ export class Peers {
     let peer = this.store.federatedServer(from);
     if (peer?.status === "blocked") throw new FederationError("This server is blocked here.", 403);
     if (!peer) {
-      const doc = await this.discover(from);
+      // A guest behind NAT cannot be looked up; then the key it presents is pinned.
+      const doc = await this.discover(from).catch((err) => {
+        const presented = req.headers.get("x-openbot-key");
+        if (presented && /^[\w-]{43}$/.test(presented)) return { name: from, publicKey: presented };
+        throw err;
+      });
       peer = this.store.saveFederatedServer({
         url: from,
         name: String(doc.name ?? from).slice(0, 100),

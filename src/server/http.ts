@@ -1498,7 +1498,16 @@ const serverDTO = (s: FederatedServerRow) => ({
 // The admin's list of servers: who may connect (and who is waiting or blocked).
 route("GET", "/api/servers", (ctx) => {
   admin(ctx);
-  return json({ self: ctx.app.peers.wellKnown(), servers: ctx.app.store.federatedServers().map(serverDTO) });
+  const links = new Map(ctx.app.federation.links.status().map((l) => [l.url, l]));
+  return json({
+    self: ctx.app.peers.wellKnown(),
+    servers: ctx.app.store.federatedServers().map((s) => ({
+      ...serverDTO(s),
+      // Connected to us as a guest, or we to it as our home server.
+      connected: ctx.app.federation.hub.connected(s.url) || (links.get(s.url)?.connected ?? false),
+      error: links.get(s.url)?.error ?? null,
+    })),
+  });
 });
 
 route("POST", "/api/servers", async (ctx) => {
@@ -1514,13 +1523,17 @@ route("PATCH", "/api/servers/:serverUrl", async (ctx) => {
   if (!ctx.app.store.federatedServer(url)) throw new HttpError(404, "No such server.");
   const { status } = await body(ctx.req, z.object({ status: z.enum(["allowed", "blocked"]) }));
   ctx.app.store.setFederatedServerStatus(url, status);
+  if (status === "blocked") ctx.app.federation.hub.kick(url, "blocked by the admin");
   return json(serverDTO(ctx.app.store.federatedServer(url)!));
 });
 
 // Forgetting a server also forgets its pinned key.
 route("DELETE", "/api/servers/:serverUrl", (ctx) => {
   admin(ctx);
-  if (!ctx.app.store.deleteFederatedServer(decodeURIComponent(ctx.params.serverUrl))) throw new HttpError(404, "No such server.");
+  const url = decodeURIComponent(ctx.params.serverUrl);
+  if (!ctx.app.store.deleteFederatedServer(url)) throw new HttpError(404, "No such server.");
+  ctx.app.federation.hub.kick(url, "removed by the admin");
+  ctx.app.federation.links.drop(url);
   return noContent();
 });
 

@@ -79,6 +79,22 @@ export function signRequest(id: Identity, from: string, method: string, path: st
   return { "x-openbot-server": from, "x-openbot-ts": ts, "x-openbot-nonce": nonce, "x-openbot-signature": b64(sig) };
 }
 
+/** Signs a short text (the home server's welcome). */
+export function signText(id: Identity, text: string): string {
+  return b64(sign(null, Buffer.from(text), id.privateKey));
+}
+
+export function verifyText(publicKey: string, text: string, sig: string): boolean {
+  try {
+    return verify(null, Buffer.from(text), publicKeyFrom(publicKey), Buffer.from(sig, "base64url"));
+  } catch {
+    return false;
+  }
+}
+
+/** What the home server signs to prove who it is to a guest that just connected. */
+export const welcomeText = (home: string, guest: string, nonce: string) => `openbot-welcome\n${home}\n${guest}\n${nonce}`;
+
 function publicKeyFrom(raw: string): KeyObject {
   // An Ed25519 SPKI is a fixed 12-byte prefix and the 32-byte key.
   const prefix = Buffer.from("302a300506032b6570032100", "hex");

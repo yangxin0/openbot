@@ -15,7 +15,8 @@ import type { Config } from "./config.ts";
 import { Store } from "./db.ts";
 import { type BrowserSocketData, Events, topicFor } from "./events.ts";
 import { loadIdentity } from "./federation/identity.ts";
-import { Peers } from "./federation/peers.ts";
+import { FederationHub, FederationLinks, type FederationSocketData, type HubTiming, type LinkTiming } from "./federation/link.ts";
+import { FederationError, Peers } from "./federation/peers.ts";
 import { handleHttp } from "./http.ts";
 import { type ComputerSocketData, Hub } from "./hub.ts";
 import { Notifier } from "./notifier.ts";
@@ -24,7 +25,7 @@ import { Routines } from "./routines.ts";
 import { loadVaultKeys, Vault } from "./vault.ts";
 import { type ViewerSocketData, Views } from "./views.ts";
 
-type SocketData = ComputerSocketData | BrowserSocketData | ViewerSocketData;
+type SocketData = ComputerSocketData | BrowserSocketData | ViewerSocketData | FederationSocketData;
 
 export interface App {
   config: Config;
@@ -41,6 +42,8 @@ export interface App {
   push: Push;
   views: Views;
   peers: Peers;
+  /** Home side: guest servers connected here. Guest side: our links to home servers. */
+  federation: { hub: FederationHub; links: FederationLinks };
   server: Server<SocketData>;
   /** Base URL the server listens on, for example http://127.0.0.1:8080. */
   url: string;
@@ -52,6 +55,8 @@ export interface StartOptions {
   routes?: Record<string, any>;
   /** Replace the configured model providers (tests). */
   models?: Models;
+  /** Shorter heartbeats and retries for chats across servers (tests). */
+  federationTiming?: { hub?: Partial<HubTiming>; links?: Partial<LinkTiming> };
   development?: boolean;
 }
 
@@ -90,9 +95,29 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
     ownUrl: () => config.publicUrl,
     name: () => config.serverName || (config.publicUrl ? new URL(config.publicUrl).host : "OpenBot"),
   });
+  const federation = {
+    hub: new FederationHub(peers, opts.federationTiming?.hub),
+    links: new FederationLinks(peers, opts.federationTiming?.links),
+  };
   new Notifier(store, events, push);
 
-  const app = { config, store, events, hub, models, runner, routines, calls, groups, vault, channels, push, views, peers } as App;
+  const app = {
+    config,
+    store,
+    events,
+    hub,
+    models,
+    runner,
+    routines,
+    calls,
+    groups,
+    vault,
+    channels,
+    push,
+    views,
+    peers,
+    federation,
+  } as App;
 
   const server = Bun.serve<SocketData>({
     hostname: config.host,
@@ -119,6 +144,19 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
         return new Response("WebSocket upgrade expected", { status: 426 });
       }
 
+      // Another OpenBot server dials in for chats across servers.
+      if (url.pathname === "/federation/ws") {
+        try {
+          const peer = await peers.verify(req, "/federation/ws", "");
+          const nonce = req.headers.get("x-openbot-nonce") ?? "";
+          if (srv.upgrade(req, { data: { kind: "federation", peer: peer.url, nonce } })) return undefined;
+          return new Response("WebSocket upgrade expected", { status: 426 });
+        } catch (err) {
+          const status = err instanceof FederationError ? err.status : 500;
+          return Response.json({ error: err instanceof Error ? err.message : "error" }, { status });
+        }
+      }
+
       // A live view of a bot's browser or desktop: only for the bot's owner.
       const view = /^\/api\/bots\/([\w-]+)\/view$/.exec(url.pathname);
       if (view) {
@@ -138,16 +176,19 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
       open(ws: ServerWebSocket<SocketData>) {
         if (ws.data.kind === "computer") hub.open(ws as ServerWebSocket<ComputerSocketData>);
         else if (ws.data.kind === "viewer") views.open(ws as ServerWebSocket<ViewerSocketData>);
+        else if (ws.data.kind === "federation") federation.hub.open(ws as ServerWebSocket<FederationSocketData>);
         else ws.subscribe(topicFor(ws.data.userId));
       },
       message(ws: ServerWebSocket<SocketData>, message) {
         if (ws.data.kind === "computer") hub.message(ws as ServerWebSocket<ComputerSocketData>, message);
         else if (ws.data.kind === "viewer") views.message(ws as ServerWebSocket<ViewerSocketData>, message);
+        else if (ws.data.kind === "federation") federation.hub.message(ws as ServerWebSocket<FederationSocketData>, message);
         // Event sockets only listen.
       },
       close(ws: ServerWebSocket<SocketData>) {
         if (ws.data.kind === "computer") hub.close(ws as ServerWebSocket<ComputerSocketData>);
         else if (ws.data.kind === "viewer") views.close(ws as ServerWebSocket<ViewerSocketData>);
+        else if (ws.data.kind === "federation") federation.hub.close(ws as ServerWebSocket<FederationSocketData>);
       },
     },
   });
@@ -162,6 +203,8 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
   app.server = server;
   app.url = `${config.tlsCert ? "https" : "http"}://${config.host === "0.0.0.0" ? "127.0.0.1" : config.host}:${server.port}`;
   app.stop = async () => {
+    federation.links.stopAll();
+    federation.hub.stop();
     await channels.stopAll();
     routines.stop();
     runner.stopAll();
