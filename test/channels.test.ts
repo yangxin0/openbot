@@ -60,8 +60,8 @@ afterAll(() => app.stop());
 
 describe("channels", () => {
   test("a channel is created with write-only credentials and connects", async () => {
-    expect((await api("GET", "/api/channel-kinds")).body).toEqual([{ kind: "fake", label: "Test channel" }]);
-    expect((await api("POST", `/api/bots/${bot.id}/channels`, { kind: "telegram", name: "x", credentials: {} })).status).toBe(400);
+    expect((await api("GET", "/api/channel-kinds")).body).toContainEqual({ kind: "fake", label: "Test channel" });
+    expect((await api("POST", `/api/bots/${bot.id}/channels`, { kind: "carrier-pigeon", name: "x", credentials: {} })).status).toBe(400);
     const res = await api("POST", `/api/bots/${bot.id}/channels`, {
       kind: "fake",
       name: "Phone",

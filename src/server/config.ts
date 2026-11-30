@@ -40,6 +40,8 @@ export interface Config {
   mockModel: boolean;
   /** Folder with built computer-agent binaries, served at /download. */
   distDir: string;
+  /** The Telegram Bot API (or a self-hosted Bot API server). */
+  telegramApiBase: string;
 }
 
 const PROVIDER_TYPES: ProviderType[] = ["anthropic", "openai-responses", "openai-chat"];
@@ -63,6 +65,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       .filter(Boolean),
     mockModel: env.OPENBOT_MOCK_MODEL === "1",
     distDir: resolve(env.OPENBOT_DIST ?? "./dist"),
+    telegramApiBase: env.OPENBOT_TELEGRAM_API ?? "https://api.telegram.org",
   };
 }
 

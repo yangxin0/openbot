@@ -347,7 +347,7 @@ IMAP), so it works behind NAT, like the computers do.
 39. [x] Channel framework: tables, encrypted credentials, the `ext:` thread handler (replies,
     failures, approvals sent to the channel), sender allowlist and owner linking, status, a
     fake channel for tests.
-40. [ ] Telegram: long polling, text and photos in, replies out (split, escaped), inline approval
+40. [x] Telegram: long polling, text and photos in, replies out (split, escaped), inline approval
     buttons, `/start` linking; tests against a fake Bot API server.
 41. [ ] Slack: Socket Mode, DMs and mentions (one thread per Slack thread), approval buttons,
     linking; tests against a fake Slack API and socket.
