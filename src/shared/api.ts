@@ -357,6 +357,8 @@ export interface ConfigDTO {
   installer: boolean;
   /** This server's Web Push (VAPID) public key, for PushManager.subscribe. */
   pushPublicKey: string;
+  /** Whether the admin set up push to the iOS app (APNs) and the Android app (FCM). */
+  nativePush: { ios: boolean; android: boolean };
 }
 
 export type ServerEvent =

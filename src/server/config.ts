@@ -48,6 +48,10 @@ export interface Config {
   pushContact: string;
   /** Accept push endpoints on any host (tests); normally only the browsers' push services. */
   pushAnyEndpoint: boolean;
+  /** Push to the iOS app: the .p8 key from Apple, its id, the team id and the app's bundle id. */
+  apns: { keyFile: string; keyId: string; teamId: string; topic: string; host: string } | null;
+  /** Push to the Android app: a Firebase service account file. */
+  fcm: { serviceAccountFile: string; api: string } | null;
   /** Chats across OpenBot servers: "off", "allowlist" (the admin allows each server) or "open". */
   federation: "off" | "allowlist" | "open";
   /** Allow other servers on plain HTTP (tests only). */
@@ -82,6 +86,21 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     pushContact:
       env.OPENBOT_PUSH_CONTACT ?? (env.OPENBOT_PUBLIC_URL?.startsWith("https://") ? env.OPENBOT_PUBLIC_URL : "mailto:openbot@localhost"),
     pushAnyEndpoint: env.OPENBOT_PUSH_ANY_ENDPOINT === "1",
+    apns:
+      env.OPENBOT_APNS_KEY_FILE && env.OPENBOT_APNS_KEY_ID && env.OPENBOT_APNS_TEAM_ID && env.OPENBOT_APNS_TOPIC
+        ? {
+            keyFile: env.OPENBOT_APNS_KEY_FILE,
+            keyId: env.OPENBOT_APNS_KEY_ID,
+            teamId: env.OPENBOT_APNS_TEAM_ID,
+            topic: env.OPENBOT_APNS_TOPIC,
+            host:
+              env.OPENBOT_APNS_HOST ??
+              (env.OPENBOT_APNS_SANDBOX === "1" ? "https://api.sandbox.push.apple.com" : "https://api.push.apple.com"),
+          }
+        : null,
+    fcm: env.OPENBOT_FCM_SERVICE_ACCOUNT
+      ? { serviceAccountFile: env.OPENBOT_FCM_SERVICE_ACCOUNT, api: env.OPENBOT_FCM_API ?? "https://fcm.googleapis.com" }
+      : null,
     federation: env.OPENBOT_FEDERATION === "open" ? "open" : env.OPENBOT_FEDERATION === "allowlist" ? "allowlist" : "off",
     federationInsecure: env.OPENBOT_FEDERATION_INSECURE === "1",
     serverName: env.OPENBOT_SERVER_NAME ?? "",

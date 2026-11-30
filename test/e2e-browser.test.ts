@@ -136,8 +136,14 @@ describe.skipIf(!hasBrowser)("browser end to end", () => {
       headers: { cookie, origin: app.url },
     } as any);
     view.onmessage = (ev) => got.push(JSON.parse(String(ev.data)));
-    const frame = await waitFor("a live-view frame", async () => got.find((m) => m.type === "frame"));
-    expect(frame).toMatchObject({ mime: "image/jpeg", width: 1280, height: 800 });
+    const first = await waitFor("a live-view frame", async () => got.find((m) => m.type === "frame"));
+    expect(first).toMatchObject({ mime: "image/jpeg", width: 1280 });
+    // The very first frame can come before Chrome applied the viewport; a change on the page
+    // sends new frames, and a settled one has the page's viewport as its size.
+    if (first.height !== 800) await step(bot, `/browse left_click {"target":{"type":"ref","ref":"${ref}"}}`);
+    const frame = await waitFor("a settled live-view frame", async () =>
+      got.find((m) => m.type === "frame" && m.width === 1280 && m.height === 800),
+    );
     expect(frame.data.startsWith("/9j/")).toBe(true);
     view.close();
   }, 90_000);

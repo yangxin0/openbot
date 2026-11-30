@@ -267,6 +267,18 @@ interface DesktopBridge {
 }
 const desktop = (window as unknown as { openbotDesktop?: DesktopBridge }).openbotDesktop;
 
+/** The iOS and Android apps' bridge: they offer "Ask <bot>" shortcuts for your bots. */
+const phoneApp = (window as unknown as { openbotApp?: { setBots(bots: { id: string; name: string }[]): void } }).openbotApp;
+if (phoneApp) {
+  let lastBots = "";
+  listeners.add(() => {
+    const bots = JSON.stringify(state.bots.map((b) => ({ id: b.id, name: b.name })));
+    if (bots === lastBots) return;
+    lastBots = bots;
+    phoneApp.setBots(JSON.parse(bots));
+  });
+}
+
 // The desktop app's tray and badge show how many approvals and vault requests wait.
 if (desktop) {
   let last = -1;

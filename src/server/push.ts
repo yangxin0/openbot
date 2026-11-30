@@ -7,6 +7,7 @@ import { createCipheriv, createECDH, createHmac, generateKeyPairSync, randomByte
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { PushSubscriptionRow, Store } from "./db.ts";
+import type { Apns, Fcm } from "./native-push.ts";
 
 export interface VapidKeys {
   /** The uncompressed P-256 public key, base64url (what browsers call applicationServerKey). */
@@ -116,11 +117,16 @@ export interface PushMessage {
   approvalId?: string;
 }
 
+/** Native app devices are kept as push subscriptions whose endpoint is "apns:<token>" or "fcm:<token>". */
+export const nativeEndpoint = (platform: "ios" | "android", token: string) => `${platform === "ios" ? "apns" : "fcm"}:${token}`;
+
 export class Push {
   constructor(
     private store: Store,
     readonly keys: VapidKeys,
     private subject: string,
+    /** Set when the admin configured push to the iOS or Android app. */
+    readonly native: { apns: Apns | null; fcm: Fcm | null } = { apns: null, fcm: null },
   ) {}
 
   /** Sends to every device of a user that wants this kind. */
@@ -131,6 +137,15 @@ export class Push {
 
   /** One message to one device. Expired subscriptions are removed. */
   async send(sub: PushSubscriptionRow, msg: PushMessage): Promise<"sent" | "gone" | "failed"> {
+    const native = /^(apns|fcm):(.+)$/.exec(sub.endpoint);
+    if (native) {
+      const sender = native[1] === "apns" ? this.native.apns : this.native.fcm;
+      const result = sender ? await sender.send(native[2], msg) : "failed";
+      if (result === "gone") this.store.deletePushSubscription(sub.id);
+      else if (result === "sent") this.store.touchPushSubscription(sub.id);
+      else console.warn(`[push] the ${native[1] === "apns" ? "iOS" : "Android"} notification was not sent`);
+      return result;
+    }
     const payload = new TextEncoder().encode(JSON.stringify(msg));
     try {
       const res = await fetch(sub.endpoint, {

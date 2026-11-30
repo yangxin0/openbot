@@ -38,6 +38,10 @@ src/web/         the web UI (React, bundled by Bun)
 apps/desktop/    the desktop app (Electron, its own package.json): main.ts (window, tray,
                  links), preload.ts (the bridge), profiles.ts (servers and their sessions),
                  agent.ts (the computer agent as a child process)
+apps/ios/        the iPhone app (Swift; project.yml for XcodeGen): the web app in a WKWebView,
+                 share extension, App Intents, APNs
+apps/android/    the Android app (Kotlin, Gradle): the web app in a WebView, share target,
+                 shortcuts, FCM
 test/            bun tests (unit and end-to-end)
 scripts/         build scripts
 ```
@@ -61,6 +65,12 @@ bun install && node node_modules/electron/install.js
 bun run typecheck && bun run build
 bun run test        # unit tests with bun, then the smoke test with node (Playwright + Electron)
 ```
+
+The phone apps build in the Mobile workflow (`.github/workflows/mobile.yml`): iOS with
+`xcodegen generate` and `xcodebuild` (simulator, unsigned), Android with `gradle :app:assembleDebug`.
+Both get the web app's pages only from the chosen server and talk to it through `window.openbotApp`
+(bots for shortcuts, the app's settings); push tokens are push subscriptions with an `apns:` or
+`fcm:` endpoint.
 
 Use the Bun version in `.bun-version`.
 

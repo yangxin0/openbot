@@ -80,6 +80,7 @@ export function Settings() {
       <Devices />
       <Notifications />
       <InstallApp />
+      <PhoneApp />
       {user?.isAdmin ? <OtherServers /> : null}
 
       <section className="panel">
@@ -463,6 +464,43 @@ function OtherServers() {
           </form>
         </>
       )}
+    </section>
+  );
+}
+
+/** The iOS and Android apps' bridge (they inject it into the page). */
+interface PhoneBridge {
+  platform: "ios" | "android";
+  requireBiometrics?: boolean;
+  setRequireBiometrics?(on: boolean): void;
+  chooseServer?(): void;
+}
+const phone = (window as unknown as { openbotApp?: PhoneBridge }).openbotApp;
+
+/** In the phone apps: the app's own settings. */
+function PhoneApp() {
+  const [lock, setLock] = useState(!!phone?.requireBiometrics);
+  if (!phone?.setRequireBiometrics) return null;
+  const unlock = phone.platform === "ios" ? "Face ID or your passcode" : "your fingerprint, face or screen lock";
+  return (
+    <section className="panel">
+      <h2>This app</h2>
+      <label className="check-row">
+        <input
+          type="checkbox"
+          checked={lock}
+          onChange={(e) => {
+            setLock(e.target.checked);
+            phone.setRequireBiometrics?.(e.target.checked);
+          }}
+        />
+        Ask for {unlock} when opening OpenBot
+      </label>
+      <div className="row-buttons">
+        <button type="button" onClick={() => phone.chooseServer?.()}>
+          Choose another server
+        </button>
+      </div>
     </section>
   );
 }

@@ -113,6 +113,23 @@ encrypted for your browser with this server's own key, and never contain secrets
 or the text of replies. Settings also lists your signed-in devices; signing one out stops its
 notifications.
 
+**Apps for iPhone and Android** (`apps/ios`, Swift; `apps/android`, Kotlin) show the same
+phone layout with more of the phone: OpenBot in the share sheet (send text and links to a bot),
+"Ask a bot" in Siri and Shortcuts and in the Android launcher's shortcuts, Allow and Deny
+right on approval notifications, and an optional Face ID, fingerprint or screen-lock check
+(Settings, "This app"). Each server you add keeps its own sign-in.
+
+Their push notifications go through Apple and Google, so they need credentials for the same
+app build the phones run: an APNs key for the iOS app (`OPENBOT_APNS_*`) and a Firebase
+service account for the Android app (`OPENBOT_FCM_SERVICE_ACCOUNT`, with the matching
+`openbot.fcm.*` values in `apps/android/gradle.properties`). Without them the apps work, and
+notifications arrive while the app is open. Build them from source:
+
+```sh
+cd apps/ios && brew install xcodegen && xcodegen generate && open OpenBot.xcodeproj   # set your team, run
+cd apps/android && gradle :app:assembleDebug                                         # app/build/outputs/apk
+```
+
 ## On your desktop
 
 The desktop app (`apps/desktop`, Electron) puts your OpenBot server in a window on macOS,
@@ -352,6 +369,8 @@ The server reads environment variables.
 | `OPENBOT_DATA`          | `./data`                      | Folder for the SQLite database and the vault key (`vault.key`)     |
 | `OPENBOT_VAULT_KEY`     | the key file                  | Vault key (32 bytes, base64 or hex) instead of `vault.key`         |
 | `OPENBOT_PUSH_CONTACT`  | the public URL                | Contact (mailto: or https:) sent with push notifications           |
+| `OPENBOT_APNS_KEY_FILE`, `_KEY_ID`, `_TEAM_ID`, `_TOPIC` | unset | Push to the iOS app: the .p8 key, its id, your team id, the app's bundle id (`OPENBOT_APNS_SANDBOX=1` for development builds) |
+| `OPENBOT_FCM_SERVICE_ACCOUNT` | unset                    | Push to the Android app: the Firebase service account file            |
 | `OPENBOT_FEDERATION`    | `off`                         | Chats across servers: `off`, `allowlist` (you allow each server) or `open` |
 | `OPENBOT_SERVER_NAME`   | the public URL's host         | This server's name for other servers                               |
 | `OPENBOT_TELEGRAM_API`  | `https://api.telegram.org`    | Another Telegram Bot API server (self-hosted)                      |
@@ -503,8 +522,7 @@ and Windows, and the server image at `ghcr.io/yangxin0/openbot`.
 
 ## Not yet
 
-The desktop app as one of your computers, signed desktop releases, iOS and Android apps (all
-planned in PLAN.md), and Wayland desktops.
+Signed releases of the desktop and phone apps (planned in PLAN.md), and Wayland desktops.
 
 ## License
 

@@ -68,7 +68,7 @@ import {
 } from "./dto.ts";
 import { addressOf, hostOf } from "./federation/identity.ts";
 import { FederationError } from "./federation/peers.ts";
-import { allowedEndpoint } from "./push.ts";
+import { allowedEndpoint, nativeEndpoint } from "./push.ts";
 import { RoutineError } from "./routines.ts";
 import {
   checkContent,
@@ -191,9 +191,14 @@ function noContent(headers: Record<string, string> = {}): Response {
 }
 
 async function body<T extends z.ZodType>(req: Request, schema: T): Promise<z.infer<T>> {
+  return parseBody(await req.text(), schema);
+}
+
+/** A JSON body already read as text, checked against a schema. */
+function parseBody<T extends z.ZodType>(text: string, schema: T): z.infer<T> {
   let raw: unknown;
   try {
-    raw = await req.json();
+    raw = JSON.parse(text);
   } catch {
     throw new HttpError(400, "The request body is not valid JSON.");
   }
@@ -333,6 +338,8 @@ route("GET", "/api/config", (ctx) => {
     version: VERSION,
     installer: agentBinaries(ctx.app.config.distDir).length > 0,
     pushPublicKey: ctx.app.push.keys.publicKey,
+    // The phone apps register for push only when the admin set up their push service.
+    nativePush: { ios: !!ctx.app.push.native.apns, android: !!ctx.app.push.native.fcm },
   };
   return json(cfg);
 });
@@ -1667,10 +1674,42 @@ function pushDTO(ctx: Ctx, s: PushSubscriptionRow) {
 
 route("GET", "/api/push-subscriptions", (ctx) => json(ctx.app.store.pushSubscriptions(ctx.user.id).map((s) => pushDTO(ctx, s))));
 
-// The browser's PushSubscription (endpoint and keys), for this signed-in session.
+// The browser's PushSubscription (endpoint and keys), or the iOS or Android app's device token,
+// for this signed-in session.
 route("POST", "/api/push-subscriptions", async (ctx) => {
-  const input = await body(
-    ctx.req,
+  const raw = await ctx.req.text();
+  const isNative = /"platform"\s*:/.test(raw);
+  const token = readCookie(ctx.req, SESSION_COOKIE);
+  if (isNative) {
+    const input = parseBody(
+      raw,
+      z.object({
+        platform: z.enum(["ios", "android"]),
+        token: z.string().regex(/^[\w:.-]{20,4096}$/, "That is not a device token."),
+        label: z.string().trim().max(100).optional(),
+        prefs: pushPrefs.optional(),
+      }),
+    );
+    if (input.platform === "ios" ? !ctx.app.push.native.apns : !ctx.app.push.native.fcm) {
+      throw new HttpError(
+        400,
+        `This server is not set up to notify the ${input.platform === "ios" ? "iOS" : "Android"} app; the admin sets it up (see the README).`,
+      );
+    }
+    if (ctx.app.store.pushSubscriptions(ctx.user.id).length >= 20) throw new HttpError(400, "At most 20 devices can get notifications.");
+    const s = ctx.app.store.savePushSubscription({
+      user_id: ctx.user.id,
+      session_hash: token ? sha256(token) : null,
+      endpoint: nativeEndpoint(input.platform, input.token),
+      p256dh: "",
+      auth: "",
+      label: input.label || (input.platform === "ios" ? "iPhone app" : "Android app"),
+      prefs_json: JSON.stringify(input.prefs ?? {}),
+    });
+    return created(pushDTO(ctx, s), `/api/push-subscriptions/${s.id}`);
+  }
+  const input = parseBody(
+    raw,
     z.object({
       endpoint: z.string().max(2000),
       keys: z.object({ p256dh: z.string().max(200), auth: z.string().max(100) }),
@@ -1684,7 +1723,6 @@ route("POST", "/api/push-subscriptions", async (ctx) => {
     throw new HttpError(400, "The subscription keys are not valid.");
   }
   if (ctx.app.store.pushSubscriptions(ctx.user.id).length >= 20) throw new HttpError(400, "At most 20 devices can get notifications.");
-  const token = readCookie(ctx.req, SESSION_COOKIE);
   const s = ctx.app.store.savePushSubscription({
     user_id: ctx.user.id,
     session_hash: token ? sha256(token) : null,
@@ -1732,6 +1770,21 @@ const ICONS = new Map(
     Bun.file(new URL(`./assets/icons/${f}`, import.meta.url)),
   ]),
 );
+// Something shared from another app (the installed web app's share target): the web app's share page.
+route(
+  "GET",
+  "/share",
+  (ctx) => {
+    const q = new URLSearchParams();
+    for (const k of ["title", "text", "url"]) {
+      const v = ctx.url.searchParams.get(k);
+      if (v) q.set(k, v.slice(0, 10_000));
+    }
+    return new Response(null, { status: 303, headers: { location: `/#/share?${q}` } });
+  },
+  { auth: false },
+);
+
 const SERVICE_WORKER = await Bun.file(new URL("./assets/sw.js", import.meta.url)).text();
 
 route(
@@ -1753,6 +1806,8 @@ route(
           { src: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
           { src: "/icons/maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
         ],
+        // Installed on a phone, OpenBot appears in the share sheet.
+        share_target: { action: "/share", method: "GET", params: { title: "title", text: "text", url: "url" } },
       },
       200,
       { "content-type": "application/manifest+json" },

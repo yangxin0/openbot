@@ -20,6 +20,7 @@ import { FederationHub, FederationLinks, type FederationSocketData, type HubTimi
 import { FederationError, Peers } from "./federation/peers.ts";
 import { handleHttp } from "./http.ts";
 import { type ComputerSocketData, Hub } from "./hub.ts";
+import { Apns, Fcm } from "./native-push.ts";
 import { Notifier } from "./notifier.ts";
 import { loadVapid, Push } from "./push.ts";
 import { Routines } from "./routines.ts";
@@ -90,7 +91,10 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
   ];
   const channels = new Channels(store, runner, events, vault, factories, () => config.publicUrl || null);
   runner.addThreadHandler(channels);
-  const push = new Push(store, loadVapid(config), config.pushContact);
+  const push = new Push(store, loadVapid(config), config.pushContact, {
+    apns: config.apns ? new Apns(config.apns) : null,
+    fcm: config.fcm ? new Fcm(config.fcm.serviceAccountFile, config.fcm.api) : null,
+  });
   const views = new Views(store, hub);
   runner.views = views;
   // Chats across servers need a public address; without one they stay off.
@@ -223,6 +227,7 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
   fedChats.start();
   app.stop = async () => {
     notifier.stop();
+    push.native.apns?.close();
     federation.links.stopAll();
     federation.hub.stop();
     await channels.stopAll();

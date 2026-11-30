@@ -487,9 +487,9 @@ package.json), `apps/ios` (Swift) and `apps/android` (Kotlin).
     running and stopping it, permissions owned by the app on macOS, status in the tray; tests.
 56. [x] Notifications go where you are (desktop in use holds phone pushes for 3 minutes), signed
     self-updates of the desktop app; tests.
-57. [ ] iOS and Android: native apps around the phone layout, server picker and sign-in, share into
+57. [x] iOS and Android: native apps around the phone layout, server picker and sign-in, share into
     a bot, biometric unlock, app shortcuts, push through APNs and FCM when configured
-    (`/api/push-devices`); CI builds an iOS simulator build and an Android APK.
+    (device tokens as push subscriptions); CI builds an iOS simulator build and an Android APK.
 58. [ ] Releases and docs: release workflow for all apps (signed when the secrets exist, unsigned
     otherwise), README per platform, AGENTS.md.
 

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.OpenBot" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="colorPrimary">#3047D1</item>
+        <item name="colorAccent">#3047D1</item>
+    </style>
+</resources>

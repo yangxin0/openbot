@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">OpenBot</string>
+    <string name="picker_title">Connect to your OpenBot server</string>
+    <string name="picker_hint">OpenBot runs on a server you or your team host. Enter its address; you sign in on the next screen.</string>
+    <string name="connect">Connect</string>
+    <string name="locked">OpenBot is locked</string>
+    <string name="unlock">Unlock</string>
+    <string name="channel_name">Bots</string>
+    <string name="allow">Allow</string>
+    <string name="deny">Deny</string>
+</resources>

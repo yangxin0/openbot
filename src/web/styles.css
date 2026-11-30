@@ -2446,3 +2446,46 @@ h1 .server-tag {
 .this-computer p {
   margin: 4px 0 0;
 }
+
+/* ---------- share ---------- */
+
+.share-bots {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.share-bots legend {
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+
+.share-bot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  cursor: pointer;
+}
+
+.share-bot.chosen {
+  border-color: var(--cobalt);
+  background: var(--cobalt-tint);
+}
+
+.share-bot input {
+  margin: 0;
+}
+
+.check-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 12px;
+  font-size: 14px;
+}
