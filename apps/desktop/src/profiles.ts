@@ -12,6 +12,8 @@ export interface Profile {
   /** The Electron session that keeps this server's cookies. */
   partition: string;
   addedAt: number;
+  /** "Let bots use this computer" for this server. */
+  computer?: boolean;
 }
 
 interface Saved {
@@ -79,6 +81,13 @@ export class Profiles {
     this.data.current = url;
     this.save();
     return this.current;
+  }
+
+  setComputer(url: string, on: boolean) {
+    const p = this.data.profiles.find((x) => x.url === url);
+    if (!p) return;
+    p.computer = on;
+    this.save();
   }
 
   /** No current server: the picker shows (the known servers stay). */

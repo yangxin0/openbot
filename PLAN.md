@@ -483,7 +483,7 @@ package.json), `apps/ios` (Swift) and `apps/android` (Kotlin).
     bridge, sign-in kept per profile, deep links, native notifications from live events, tray or
     menu bar with waiting approvals, global shortcut, start at login; electron-builder builds for
     macOS, Windows and Linux in CI; a smoke test with Playwright's Electron support under Xvfb.
-55. [ ] The computer agent inside the desktop app: the agent as one binary, pairing from the app,
+55. [x] The computer agent inside the desktop app: the agent as one binary, pairing from the app,
     running and stopping it, permissions owned by the app on macOS, status in the tray; tests.
 56. [ ] Notifications go where you are (desktop in use holds phone pushes for 3 minutes), signed
     self-updates of the desktop app; tests.

@@ -51,13 +51,25 @@
         "zip"
       ],
       "category": "public.app-category.productivity",
-      "icon": "assets/icon.png"
+      "icon": "assets/icon.png",
+      "extraResources": [
+        {
+          "from": "../../dist/openbot-computer-darwin-${arch}",
+          "to": "openbot-computer"
+        }
+      ]
     },
     "win": {
       "target": [
         "nsis"
       ],
-      "icon": "assets/icon.png"
+      "icon": "assets/icon.png",
+      "extraResources": [
+        {
+          "from": "../../dist/openbot-computer-windows-x64.exe",
+          "to": "openbot-computer.exe"
+        }
+      ]
     },
     "nsis": {
       "oneClick": true,
@@ -70,7 +82,14 @@
       ],
       "category": "Network",
       "icon": "assets/icon.png",
-      "maintainer": "OpenBot contributors <noreply@openbot.invalid>"
+      "maintainer": "OpenBot contributors <noreply@openbot.invalid>",
+      "extraResources": [
+        {
+          "from": "../../dist/openbot-computer-linux-${arch}",
+          "to": "openbot-computer"
+        }
+      ],
+      "executableName": "openbot"
     }
   }
 }

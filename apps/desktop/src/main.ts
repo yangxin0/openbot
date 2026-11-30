@@ -4,6 +4,7 @@
 // openbot:// links. The page only ever shows the chosen server; other links
 // open in the default browser.
 
+import { hostname } from "node:os";
 import { join } from "node:path";
 import {
   app,
@@ -18,8 +19,10 @@ import {
   nativeImage,
   session,
   shell,
+  systemPreferences,
   Tray,
 } from "electron";
+import { type AgentState, agentCommand, ComputerAgent } from "./agent.ts";
 import { autostartEnabled, HIDDEN_FLAG, setAutostart } from "./autostart.ts";
 import { normalizeServer, type Profile, Profiles, routeOfLink } from "./profiles.ts";
 
@@ -40,6 +43,10 @@ let quitting = false;
 /** A page to open once the server's web app is loaded (from a link that started the app). */
 let pendingRoute: string | null = null;
 
+/** One computer agent per server profile ("Let bots use this computer"). */
+const agents = new Map<string, ComputerAgent>();
+let agentsStopped = false;
+
 /** What tests can look at (OPENBOT_DESKTOP_TEST=1). */
 const probe = {
   notifications: [] as { title: string; body: string; shown: boolean }[],
@@ -48,6 +55,8 @@ const probe = {
   waiting: () => waiting,
   openLink: (link: string) => openLink(link),
   current: () => profiles.current?.url ?? null,
+  setComputer: (on: boolean) => setComputer(on),
+  computer: () => computerState(),
 };
 if (TEST) (globalThis as Record<string, unknown>).openbotDesktop = probe;
 
@@ -159,6 +168,111 @@ function openLink(link: string) {
   else pendingRoute = route;
 }
 
+// ---------- this computer ----------
+
+function agentFor(profile: Profile): ComputerAgent {
+  let agent = agents.get(profile.url);
+  if (!agent) {
+    agent = new ComputerAgent({
+      command: agentCommand(process.env, process.resourcesPath, APP_DIR, app.isPackaged),
+      home: join(app.getPath("userData"), "computers", profile.partition.replace(/^persist:/, "")),
+      onChange: () => {
+        refreshMenus();
+        win?.webContents.send("openbot:computer", computerState());
+      },
+    });
+    agents.set(profile.url, agent);
+  }
+  return agent;
+}
+
+function computerState(): { enabled: boolean } & AgentState {
+  const p = profiles.current;
+  if (!p) return { enabled: false, status: "off", detail: "" };
+  return { enabled: !!p.computer, ...agentFor(p).state };
+}
+
+/** A pairing code from the server, asked for with this server's own sign-in. */
+async function pairingCode(profile: Profile): Promise<string> {
+  const res = await session.fromPartition(profile.partition).fetch(`${profile.url}/api/pairing-codes`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: "{}",
+  });
+  if (res.status === 401) throw new Error("Sign in to OpenBot first.");
+  const body = (await res.json()) as { code?: string; error?: string };
+  if (!res.ok || !body.code) throw new Error(body.error ?? `The server answered ${res.status}.`);
+  return body.code;
+}
+
+function runAgent(profile: Profile) {
+  void agentFor(profile).enable(profile.url, () => pairingCode(profile), hostname().replace(/\.local$/, ""));
+}
+
+async function setComputer(on: boolean) {
+  const p = profiles.current;
+  if (!p) return;
+  profiles.setComputer(p.url, on);
+  if (on) runAgent(p);
+  else await agentFor(p).stop();
+  refreshMenus();
+}
+
+/** macOS asks for these for the app (the agent is its child process). */
+function macPermissions(): { screen: boolean; input: boolean } | null {
+  if (process.platform !== "darwin" || TEST) return null;
+  return {
+    screen: systemPreferences.getMediaAccessStatus("screen") === "granted",
+    input: systemPreferences.isTrustedAccessibilityClient(false),
+  };
+}
+
+function computerItems(): MenuItemConstructorOptions[] {
+  const p = profiles.current;
+  if (!p) return [];
+  const { enabled, status, detail } = computerState();
+  const text: Record<string, string> = {
+    off: "Bots cannot use this computer",
+    pairing: detail,
+    starting: "Starting…",
+    connected: `Bots can use this computer ("${detail}")`,
+    reconnecting: detail,
+    error: detail,
+  };
+  const perms = enabled ? macPermissions() : null;
+  return [
+    { label: "Let bots use this computer", type: "checkbox", checked: enabled, click: (item) => void setComputer(item.checked) },
+    { label: text[status] ?? status, enabled: false },
+    ...(perms && !perms.screen
+      ? [
+          {
+            label: "Allow OpenBot to see the screen…",
+            click: () => void shell.openExternal("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"),
+          },
+        ]
+      : []),
+    ...(perms && !perms.input
+      ? [{ label: "Allow OpenBot to use the mouse and keyboard…", click: () => systemPreferences.isTrustedAccessibilityClient(true) }]
+      : []),
+    ...(enabled && status !== "pairing"
+      ? [
+          {
+            // The agent looks at its permissions and apps again when it starts.
+            label: "Check this computer again",
+            click: () =>
+              void agentFor(p)
+                .stop()
+                .then(() => runAgent(p)),
+          },
+        ]
+      : []),
+  ];
+}
+
+async function stopAgents() {
+  await Promise.all([...agents.values()].map((a) => a.stop()));
+}
+
 // ---------- tray and menus ----------
 
 function serverItems(): MenuItemConstructorOptions[] {
@@ -222,6 +336,8 @@ function refreshMenus() {
       { label: waiting ? `${waiting} waiting for your approval` : "Nothing waits for you", enabled: waiting > 0, click: () => show() },
       { label: "Open OpenBot", accelerator: SHORTCUT, click: () => show() },
       { type: "separator" },
+      ...computerItems(),
+      { type: "separator" },
       { label: "Server", submenu: serverItems() },
       {
         label: "Start at login",
@@ -275,6 +391,12 @@ ipcMain.on("openbot:waiting", (e, count: unknown) => {
   refreshMenus();
 });
 
+ipcMain.handle("openbot:computer", (e) => (fromServer(e) ? computerState() : null));
+
+ipcMain.handle("openbot:set-computer", async (e, on: unknown) => {
+  if (fromServer(e) && typeof on === "boolean") await setComputer(on);
+});
+
 ipcMain.handle("openbot:servers", (e) => (fromPicker(e) ? profiles.list().map((p) => ({ url: p.url, name: p.name })) : []));
 
 ipcMain.handle("openbot:add-server", async (e, raw: unknown) => {
@@ -308,8 +430,15 @@ if (!app.requestSingleInstanceLock()) {
     e.preventDefault();
     openLink(link);
   });
-  app.on("before-quit", () => {
+  // The agents stop before the app quits, so no bot command is left running unseen.
+  app.on("before-quit", (e) => {
     quitting = true;
+    if (agentsStopped) return;
+    e.preventDefault();
+    void stopAgents().finally(() => {
+      agentsStopped = true;
+      app.quit();
+    });
   });
   app.on("activate", () => show());
   app.on("will-quit", () => globalShortcut.unregisterAll());
@@ -331,5 +460,6 @@ if (!app.requestSingleInstanceLock()) {
     }
     createTray();
     createWindow(!process.argv.includes(HIDDEN_FLAG));
+    for (const p of profiles.list()) if (p.computer) runAgent(p);
   });
 }

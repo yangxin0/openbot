@@ -8,6 +8,8 @@ on:
       - "src/web/**"
       - "src/server/notifier.ts"
       - "src/shared/api.ts"
+      - "src/computer/**"
+      - "scripts/build-computer.ts"
       - ".github/workflows/desktop.yml"
   pull_request:
     paths:
@@ -15,6 +17,8 @@ on:
       - "src/web/**"
       - "src/server/notifier.ts"
       - "src/shared/api.ts"
+      - "src/computer/**"
+      - "scripts/build-computer.ts"
       - ".github/workflows/desktop.yml"
 
 permissions:
@@ -64,7 +68,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest, ubuntu-latest]
+        include:
+          - os: macos-latest
+            agent: darwin-arm64
+          - os: windows-latest
+            agent: windows-x64
+          - os: ubuntu-latest
+            agent: linux-x64
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -75,6 +85,10 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 24
+      - run: bun install --frozen-lockfile
+      # The app runs this agent when "Let bots use this computer" is on.
+      - name: Build the computer agent
+        run: bun scripts/build-computer.ts ${{ matrix.agent }}
       - name: Install
         working-directory: apps/desktop
         run: bun install --frozen-lockfile
@@ -87,6 +101,13 @@ jobs:
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
         run: npx electron-builder --publish never
+      - name: Smoke test of the package
+        if: runner.os == 'Linux'
+        working-directory: apps/desktop
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libnss3 libgbm1 libasound2t64
+          OPENBOT_DESKTOP_APP="$PWD/release/linux-unpacked/openbot" xvfb-run -a -s "-screen 0 1280x800x24" node --test test/smoke.e2e.mts
       - uses: actions/upload-artifact@v4
         with:
           name: openbot-desktop-${{ matrix.os }}

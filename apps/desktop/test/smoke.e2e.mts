@@ -19,6 +19,8 @@ import { _electron, type ElectronApplication } from "playwright-core";
 const desktopDir = join(dirname(fileURLToPath(import.meta.url)), "..");
 const root = join(desktopDir, "..", "..");
 const electronPath = createRequire(import.meta.url)("electron") as string;
+/** A packaged app to test instead of the sources (its executable), e.g. release/mac-arm64/OpenBot.app/Contents/MacOS/OpenBot. */
+const packaged = process.env.OPENBOT_DESKTOP_APP;
 const BUN = process.env.BUN ?? "bun";
 const PASSWORD = "correct-horse-battery";
 
@@ -71,8 +73,8 @@ async function api(cookie: string, method: string, path: string, body?: unknown)
 
 async function launch(): Promise<ElectronApplication> {
   desktop = await _electron.launch({
-    executablePath: electronPath,
-    args: [desktopDir, ...(process.platform === "linux" ? ["--no-sandbox"] : [])],
+    executablePath: packaged ?? electronPath,
+    args: [...(packaged ? [] : [desktopDir]), ...(process.platform === "linux" ? ["--no-sandbox"] : [])],
     env: { ...process.env, OPENBOT_DESKTOP_TEST: "1", OPENBOT_DESKTOP_DATA: join(data, "desktop") } as Record<string, string>,
     timeout: 30_000,
   });
@@ -175,15 +177,42 @@ test("pick a server, sign in, and use the app", async () => {
   assert.deepEqual(await probe(app, "external"), ["https://example.com/docs", "https://example.com/elsewhere"]);
   assert.equal(new URL(page.url()).origin, serverUrl);
 
+  // "Let bots use this computer": the app pairs with the server and runs the real agent.
+  await app.evaluate((_electron, link) => (globalThis as any).openbotDesktop.openLink(link), "openbot://computers");
+  await page.getByRole("button", { name: "Let bots use this computer" }).click();
+  await page.getByText(/Bots can use this computer as/).waitFor({ timeout: 30_000 });
+  const alice = await signIn("alice");
+  await waitFor("the computer online", async () =>
+    ((await api(alice, "GET", "/api/computers")) as { online: boolean }[]).some((c) => c.online),
+  );
+
   await app.close();
   desktop = null;
 });
 
-test("starting again opens the same server, still signed in", async () => {
+test("starting again opens the same server, still signed in, with the agent running", async () => {
   const app = await launch();
   const page = await app.firstWindow();
   await page.getByRole("button", { name: "New bot" }).waitFor({ timeout: 15_000 });
   assert.equal(new URL(page.url()).origin, serverUrl);
+  const alice = await signIn("alice");
+  // The agent stopped with the app, and starts again with it (no second pairing).
+  await waitFor(
+    "the computer online again",
+    async () => {
+      const list = (await api(alice, "GET", "/api/computers")) as { online: boolean }[];
+      return list.length === 1 && list[0].online;
+    },
+    30_000,
+  );
+
+  // Switching it off stops the agent.
+  await page.evaluate(() => {
+    location.hash = "#/computers";
+  });
+  await page.getByRole("button", { name: "Stop letting bots use it" }).click();
+  await page.getByText("Bots cannot use this computer.").waitFor();
+  await waitFor("the computer offline", async () => !((await api(alice, "GET", "/api/computers")) as { online: boolean }[])[0].online);
   await app.close();
   desktop = null;
 });

@@ -36,7 +36,8 @@ src/computer/    the computer agent (runs on each of the user's computers)
   desktop.ts     computer use; drivers/ per OS (macOS Swift helper, xdotool, Windows C#)
 src/web/         the web UI (React, bundled by Bun)
 apps/desktop/    the desktop app (Electron, its own package.json): main.ts (window, tray,
-                 links), preload.ts (the bridge), profiles.ts (servers and their sessions)
+                 links), preload.ts (the bridge), profiles.ts (servers and their sessions),
+                 agent.ts (the computer agent as a child process)
 test/            bun tests (unit and end-to-end)
 scripts/         build scripts
 ```
@@ -133,7 +134,9 @@ Use the Bun version in `.bun-version`.
 - The desktop app shows only the chosen server's web app (other links open in the browser; only
   that server may ask for permissions). The page gets nothing of Node or Electron except the
   small bridge in `preload.ts`; check every bridge message in the main process. Each server
-  has its own persistent session partition.
+  has its own persistent session partition. The computer agent runs as the app's child process
+  (`agent.ts`): the same `openbot-computer` program, bundled from `scripts/build-computer.ts`,
+  one settings folder per server, stopped before the app quits.
 - Vault values never reach a model. Placeholders (`{{vault:name}}`) are filled in only after
   approval, in the copy of the input sent to the computer (never `code_agent`); the stored
   tool_use keeps the placeholder. The computer hides the call's values in its log and output;

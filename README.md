@@ -125,6 +125,11 @@ Windows and Linux:
 - `Ctrl+Shift+O` (`Cmd+Shift+O` on a Mac) opens OpenBot from anywhere; it can start at login,
   in the tray; closing the window keeps it running there.
 - `openbot://` links open pages of OpenBot, for example `openbot://settings`.
+- **The app can be one of your computers.** "Let bots use this computer" (on the Computers page
+  or in the tray) pairs it with your server and runs the computer agent while the app is open,
+  with nothing to type. Each server you use has its own switch. On macOS, Screen Recording and
+  Accessibility are then asked for OpenBot itself; the tray links to those settings when they
+  are missing. Each bot's permissions still decide what it may do.
 
 Build it from source (packages come from CI for now; signed releases are planned):
 

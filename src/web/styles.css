@@ -2430,3 +2430,19 @@ h1 .server-tag {
 .inline-form button {
   white-space: nowrap;
 }
+
+.this-computer {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 18px;
+}
+
+.this-computer h2 {
+  margin-top: 0;
+}
+
+.this-computer p {
+  margin: 4px 0 0;
+}

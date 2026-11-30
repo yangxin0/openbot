@@ -21,6 +21,8 @@ export function Computers() {
         </button>
       </header>
 
+      <ThisComputer />
+
       {computers.length === 0 ? (
         <div className="empty-block">
           <p>No computers yet. Add your laptop, a home server or a cloud VM; your bots run commands there.</p>
@@ -34,6 +36,59 @@ export function Computers() {
       )}
       {pairing ? <PairDialog onClose={() => setPairing(false)} /> : null}
     </div>
+  );
+}
+
+interface DesktopComputer {
+  computer(): Promise<{ enabled: boolean; status: string; detail: string }>;
+  setComputer(on: boolean): Promise<void>;
+  onComputer(fn: (s: { enabled: boolean; status: string; detail: string }) => void): void;
+}
+/** The desktop app's bridge, when OpenBot runs inside it. */
+const desktop = (window as unknown as { openbotDesktop?: Partial<DesktopComputer> }).openbotDesktop;
+
+const STATUS: Record<string, string> = {
+  off: "Bots cannot use this computer.",
+  pairing: "Pairing with this server…",
+  starting: "Starting…",
+  reconnecting: "Reconnecting…",
+};
+
+/** In the desktop app: let bots use the computer the app runs on, with no command to type. */
+function ThisComputer() {
+  const [state, setState] = useState<{ enabled: boolean; status: string; detail: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!desktop?.computer || !desktop.onComputer) return;
+    void desktop.computer().then(setState);
+    desktop.onComputer(setState);
+  }, []);
+  if (!desktop?.setComputer || !state) return null;
+  const toggle = async () => {
+    setBusy(true);
+    await desktop.setComputer?.(!state.enabled).catch((err) => toast(errorText(err)));
+    setBusy(false);
+  };
+  const line =
+    state.status === "connected"
+      ? `Bots can use this computer as “${state.detail}”.`
+      : state.status === "error"
+        ? state.detail
+        : STATUS[state.status];
+  return (
+    <section className="panel this-computer">
+      <div>
+        <h2>This computer</h2>
+        <p className={state.status === "error" ? "error-text" : "muted"}>{line}</p>
+        <p className="field-hint">
+          The OpenBot app runs the agent for you while it is open (also in the tray). Each bot's permissions still decide what it may do
+          here.
+        </p>
+      </div>
+      <button type="button" className={state.enabled ? "" : "primary"} disabled={busy} onClick={toggle}>
+        {state.enabled ? "Stop letting bots use it" : "Let bots use this computer"}
+      </button>
+    </section>
   );
 }
 
