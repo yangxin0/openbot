@@ -369,7 +369,16 @@ function Live({ streaming, waiting }: { streaming: Streaming | undefined; waitin
 
 // ---------- tool cards ----------
 
-export function toolTitle(name: string, input: any): string {
+function browserTitle(action: string, input: any): string {
+  const target = input?.target?.type === "ref" ? input.target.ref : input?.target ? `(${input.target.x}, ${input.target.y})` : "";
+  const detail =
+    input?.url ?? input?.text ?? input?.query ?? (input?.value !== undefined ? `${target} = ${JSON.stringify(input.value)}` : target) ?? "";
+  return `Browser: ${action.replace(/_/g, " ")}${detail ? ` ${detail}` : ""}`;
+}
+
+export function toolTitle(name: string, input: any, toolset?: string): string {
+  if (toolset === "browser") return browserTitle(name, input);
+  if (name === "browser") return browserTitle(String(input?.action ?? ""), input);
   switch (name) {
     case "shell":
       return `$ ${input?.command ?? ""}`;
@@ -435,7 +444,7 @@ export function ToolCard({
     <div className={`tool ${status}`}>
       <details open={status !== "done"}>
         <summary>
-          <span className={isCommand ? "tool-title mono" : "tool-title"}>{toolTitle(block.name, block.input)}</span>
+          <span className={isCommand ? "tool-title mono" : "tool-title"}>{toolTitle(block.name, block.input, block.toolset_name)}</span>
           <span className="tool-status">
             {status === "running" ? "Running" : status === "approval" ? "Needs approval" : status === "failed" ? "Failed" : "Done"}
           </span>

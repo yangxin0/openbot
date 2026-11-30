@@ -5,6 +5,9 @@ something new. Newest first.
 
 ## Tests
 
+- **Keep server state on the app, not in module variables.** The sign-in and enrollment rate
+  limiter was a module-level map, so every test server in one `bun test` process shared it and
+  the suite failed once enough tests enrolled computers. It now lives per app.
 - **`describe()` bodies run before `beforeAll`.** A provider or client built at describe level
   sees fixtures that do not exist yet. Start shared fake servers at module load
   (`test/providers.test.ts`).

@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { replayable } from "../src/server/agent/providers/anthropic.ts";
+import { AnthropicProvider, replayable } from "../src/server/agent/providers/anthropic.ts";
 import { Models } from "../src/server/agent/providers/index.ts";
 import { OpenAIChatProvider, toChatMessages } from "../src/server/agent/providers/openai-chat.ts";
 import { OpenAIResponsesProvider, toResponsesInput } from "../src/server/agent/providers/openai-responses.ts";
@@ -268,6 +268,29 @@ describe("Anthropic replay", () => {
     expect(out[0].role).toBe("user");
     expect(out[1].content[0].type).toBe("compaction");
     expect(out).toHaveLength(3);
+  });
+});
+
+describe("Anthropic toolsets", () => {
+  const provider = new AnthropicProvider({ apiKey: "test" });
+  const tools = [
+    { name: "shell", description: "Run a command", input_schema: { type: "object" } },
+    { name: "browser", description: "Use the browser", input_schema: { type: "object" }, toolset: "browser" as const },
+  ];
+  const req = (model: string) => provider.buildRequest({ model, system: "s", messages: [user("hi")], tools, effort: "high" });
+
+  test("supported models get the browser toolset instead of the function tool", () => {
+    const params = req("claude-opus-5-5");
+    const types = params.tools!.map((t: any) => t.type ?? t.name);
+    expect(types).toContain("browser_toolset_20260801");
+    expect(types).not.toContain("browser");
+    expect(types).toContain("shell");
+  });
+
+  test("other models get the function tool", () => {
+    const names = req("claude-haiku-4-5").tools!.map((t: any) => t.name ?? t.type);
+    expect(names).toContain("browser");
+    expect(names).not.toContain("browser_toolset_20260801");
   });
 });
 

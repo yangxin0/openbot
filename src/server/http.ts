@@ -162,8 +162,14 @@ function ownComputer(ctx: Ctx, id: string) {
 }
 
 /** At most `limit` attempts per key per minute (sign-in and enrollment). */
-const attempts = new Map<string, { count: number; reset: number }>();
-function limit(key: string, max = 10) {
+/** Counters per server, so two servers in one process (tests) do not share them. */
+const attemptsByApp = new WeakMap<App, Map<string, { count: number; reset: number }>>();
+function limit(app: App, key: string, max = 10) {
+  let attempts = attemptsByApp.get(app);
+  if (!attempts) {
+    attempts = new Map();
+    attemptsByApp.set(app, attempts);
+  }
   const now = Date.now();
   const entry = attempts.get(key);
   if (!entry || entry.reset < now) {
@@ -207,7 +213,7 @@ route(
   "POST",
   "/api/session",
   async (ctx) => {
-    limit(`login:${ctx.ip}`);
+    limit(ctx.app, `login:${ctx.ip}`);
     const { username, password } = await body(ctx.req, credentials);
     const user = await checkPassword(ctx.app.store, username, password);
     if (!user) throw new HttpError(401, "Wrong username or password.");
@@ -234,7 +240,7 @@ route(
   "POST",
   "/api/users",
   async (ctx) => {
-    limit(`signup:${ctx.ip}`);
+    limit(ctx.app, `signup:${ctx.ip}`);
     const { username, password } = await body(ctx.req, credentials);
     if (!signupOpen(ctx.app)) throw new HttpError(403, "Sign-up is closed. Ask the server admin to create an account for you.");
     const problem = validateCredentials(username, password);
@@ -298,7 +304,7 @@ route(
   "POST",
   "/api/computers",
   async (ctx) => {
-    limit(`enroll:${ctx.ip}`);
+    limit(ctx.app, `enroll:${ctx.ip}`);
     const { code, name } = await body(ctx.req, z.object({ code: z.string().min(4).max(32), name: z.string().max(64).optional() }));
     const pairing = ctx.app.store.takePairingCode(code);
     if (!pairing) throw new HttpError(403, "The pairing code is wrong or expired. Create a new one in the web app.");
@@ -638,7 +644,7 @@ route(
     const r = ctx.app.store.routineByWebhook(ctx.params.token);
     if (!r) return fail(404, "Unknown webhook.");
     if (!r.enabled) return fail(409, "This webhook is paused.");
-    limit(`hook:${r.id}`, 60);
+    limit(ctx.app, `hook:${r.id}`, 60);
     const payload = (await ctx.req.text()).slice(0, 100_000);
     ctx.app.routines.fire(r, payload);
     return json({ queued: true }, 202);

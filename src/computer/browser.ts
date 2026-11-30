@@ -13,26 +13,7 @@ import type { BrowserCapability, BrowserStateBlock, ToolResultContent } from "..
 export const VIEWPORT = { width: 1280, height: 800 };
 const MAX_TEXT = 50_000;
 const IDLE_MS = 30 * 60 * 1000;
-export const BROWSER_HALT_TEXT = "Not executed: an earlier action in this turn failed.";
 
-/** Members that read and never change the page. */
-export const BROWSER_READ_MEMBERS = new Set([
-  "navigate",
-  "screenshot",
-  "zoom",
-  "read_page",
-  "find",
-  "get_page_text",
-  "wait",
-  "list_tabs",
-  "switch_tab",
-  "new_tab",
-  "close_tab",
-  "scroll",
-  "scroll_to",
-  "mouse_move",
-  "hover",
-]);
 const DISABLED_MEMBERS = new Set(["javascript_exec", "file_upload", "read_console", "read_network"]);
 
 const INTERACTIVE_ROLES = new Set([

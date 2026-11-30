@@ -20,6 +20,14 @@ const ADAPTIVE = /^claude-(opus-(5-5|5|4-[678])|sonnet-(5-5|5|4-6)|haiku-5-5|fab
 const COMPACTION = ADAPTIVE;
 // Server-side refusal fallbacks ("default" routing).
 const FALLBACKS = /^claude-(fable-5-[12]|mythos-5-[12]|opus-5-5|opus-5|sonnet-5-5)\b/;
+// Anthropic's client toolsets for browser use and computer use.
+const TOOLSETS = /^claude-(fable-5(-[12])?|mythos-5(-[12])?|opus-(5-5|5|4-8)|sonnet-(5-5|5)|haiku-5-5)\b/;
+const TOOLSET_TYPES = { browser: "browser_toolset_20260801", computer: "computer_toolset_20260801" } as const;
+
+export function usesToolsets(model: string): boolean {
+  return TOOLSETS.test(model);
+}
+
 // Web search / fetch with dynamic filtering.
 const WEB_TOOLS = /^claude-(opus-(5-5|5|4-[678])|sonnet-(5-5|5|4-6)|fable-5(-[12])?|mythos-5(-[12])?)\b/;
 
@@ -54,6 +62,12 @@ export class AnthropicProvider implements ModelProvider {
   }
 
   async turn(req: TurnRequest): Promise<TurnResult> {
+    const params = this.buildRequest(req);
+    return this.send(req, params);
+  }
+
+  /** The Messages API request for one turn (kept separate so tests can inspect it). */
+  buildRequest(req: Omit<TurnRequest, "signal" | "onText" | "onThinking" | "onReset">): Anthropic.Beta.MessageCreateParamsStreaming {
     const model = req.model;
     const betas: Anthropic.Beta.AnthropicBeta[] = [];
     const params: Anthropic.Beta.MessageCreateParamsStreaming = {
@@ -63,12 +77,15 @@ export class AnthropicProvider implements ModelProvider {
       messages: replayable(req.messages) as Anthropic.Beta.BetaMessageParam[],
       tools: [
         ...req.tools.map(
-          (t): Anthropic.Beta.BetaTool => ({
-            name: t.name,
-            description: t.description,
-            input_schema: t.input_schema as Anthropic.Beta.BetaTool.InputSchema,
-            eager_input_streaming: true,
-          }),
+          (t): Anthropic.Beta.BetaToolUnion =>
+            t.toolset && usesToolsets(model)
+              ? ({ type: TOOLSET_TYPES[t.toolset] } as Anthropic.Beta.BetaToolUnion)
+              : {
+                  name: t.name,
+                  description: t.description,
+                  input_schema: t.input_schema as Anthropic.Beta.BetaTool.InputSchema,
+                  eager_input_streaming: true,
+                },
         ),
         ...(WEB_TOOLS.test(model)
           ? ([
@@ -108,7 +125,10 @@ export class AnthropicProvider implements ModelProvider {
       params.fallbacks = "default";
     }
     if (betas.length) params.betas = betas;
+    return params;
+  }
 
+  private async send(req: TurnRequest, params: Anthropic.Beta.MessageCreateParamsStreaming): Promise<TurnResult> {
     // An unparseable streamed tool input or a dropped connection is retried;
     // API errors are not (the SDK already retried the retryable ones).
     for (let attempt = 0; ; attempt++) {

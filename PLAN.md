@@ -203,7 +203,7 @@ only the tools its current computer supports.
 28. [x] Browser use on the computer: Playwright with a profile per bot, element refs from the
     accessibility tree, URL checks, screenshot sizing, tabs and `browser_state`, batch halts;
     tests with headless Chromium against a local page.
-29. [ ] Browser use for the model: the Anthropic browser toolset, function tools for other
+29. [x] Browser use for the model: the Anthropic browser toolset, function tools for other
     providers, per-site approvals, the web app; tests.
 30. [ ] Computer use on the computer: screenshots and coordinate scaling, input drivers for
     macOS, Linux and Windows, permission checks, batch halts; tests with a fake input driver.

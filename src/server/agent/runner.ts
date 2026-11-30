@@ -7,6 +7,7 @@
 import { z } from "zod";
 import type { RunState } from "../../shared/api.ts";
 import type { ApprovalRequestMessage } from "../../shared/protocol.ts";
+import { BROWSER_HALT_TEXT, COMPUTER_HALT_TEXT } from "../../shared/toolsets.ts";
 import { type BotRow, type InboxRow, MAIN_THREAD, type MessageRole, type Store } from "../db.ts";
 import { approvalDTO, inboxDTO, messageDTO } from "../dto.ts";
 import type { Events } from "../events.ts";
@@ -20,6 +21,7 @@ import {
   groupAllowed,
   needsApproval,
   type PermissionGroup,
+  permissionFor,
   TOOL_BY_NAME,
   type ToolDef,
   toolSpecs,
@@ -289,7 +291,7 @@ export class Runner {
                 : "Not run: the reply was declined.";
             results = toolUses.map((tu: any) => toolResultBlock(tu.id, errorResult(why)));
           } else {
-            results = await Promise.all(toolUses.map((tu: any) => this.execTool(run, tu)));
+            results = await this.execBatch(run, toolUses);
           }
           // Input that arrived while the tools ran rides along with their results.
           const extra = this.takeInbox(run, threadId);
@@ -410,39 +412,70 @@ export class Runner {
     return toolsFor(bot.computer_id ? this.store.capabilitiesOf(bot.computer_id) : null);
   }
 
-  private async execTool(run: ActiveRun, toolUse: { id: string; name: string; input: unknown }): Promise<unknown> {
-    const def = TOOL_BY_NAME.get(toolUse.name);
-    if (!def) return toolResultBlock(toolUse.id, errorResult(`Unknown tool "${toolUse.name}".`));
+  /**
+   * Runs one tool call. A call to a member of an Anthropic client toolset
+   * arrives as { name: "<member>", toolset_name: "browser" }; it maps to the
+   * matching tool with the member as its action, and its result echoes the
+   * toolset name.
+   */
+  private async execTool(run: ActiveRun, toolUse: { id: string; name: string; input: unknown; toolset_name?: string }): Promise<any> {
+    const toolset = toolUse.toolset_name;
+    const result = (r: ToolResult) => toolResultBlock(toolUse.id, r, toolset);
+    const name = toolset ?? toolUse.name;
+    const raw = toolset ? { action: toolUse.name, ...((toolUse.input as object) ?? {}) } : (toolUse.input ?? {});
+    const def = TOOL_BY_NAME.get(name);
+    if (!def) return result(errorResult(`Unknown tool "${toolUse.name}".`));
     const current = this.store.bot(run.botId);
     if (current && !this.toolsOf(current).includes(def)) {
-      return toolResultBlock(toolUse.id, errorResult(`Your current computer cannot run ${def.name}. Its capabilities may have changed.`));
+      return result(errorResult(`Your current computer cannot run ${def.name}. Its capabilities may have changed.`));
     }
-    const parsed = def.schema.safeParse(toolUse.input ?? {});
-    if (!parsed.success) {
-      return toolResultBlock(toolUse.id, errorResult(`Invalid input for ${def.name}: ${z.prettifyError(parsed.error)}`));
-    }
-    const input = parsed.data as Record<string, unknown>;
+    const parsed = def.schema.safeParse(raw);
+    // Toolset inputs come checked by the API; our schema is only a guide for them.
+    if (!parsed.success && !toolset) return result(errorResult(`Invalid input for ${def.name}: ${z.prettifyError(parsed.error)}`));
+    const input = (parsed.success ? parsed.data : raw) as Record<string, unknown>;
     let bot = this.store.bot(run.botId);
-    if (!bot) return toolResultBlock(toolUse.id, errorResult("The bot was deleted."));
+    if (!bot) return result(errorResult("The bot was deleted."));
 
-    if (def.where === "server") return toolResultBlock(toolUse.id, await this.serverTool(run, bot, def, input));
+    if (def.where === "server") return result(await this.serverTool(run, bot, def, input));
 
-    if (!bot.computer_id) return toolResultBlock(toolUse.id, errorResult(NO_COMPUTER));
+    if (!bot.computer_id) return result(errorResult(NO_COMPUTER));
     if (!this.hub.isOnline(bot.computer_id)) {
       // Fails at once with the offline message; never asks for approval first.
-      return toolResultBlock(toolUse.id, await this.callComputer(run, bot, toolUse.id, def, input));
+      return result(await this.callComputer(run, bot, toolUse.id, def, input));
     }
 
-    const site = def.permission === "browser" ? siteOf(this.browserUrls.get(bot.id)) : null;
-    if (def.permission && needsApproval(bot, def, this.grantsOf(run, bot), site)) {
-      const outcome = await this.askApproval(run, bot, toolUse.id, def.name, input, def.permission, { site });
+    const group = permissionFor(def, input);
+    const site = group === "browser" ? siteOf(this.browserUrls.get(bot.id)) : null;
+    if (group && needsApproval(bot, def, this.grantsOf(run, bot), site, input)) {
+      const outcome = await this.askApproval(run, bot, toolUse.id, def.name, input, group, { site });
       const refused = refusal(outcome);
-      if (refused) return toolResultBlock(toolUse.id, errorResult(refused));
+      if (refused) return result(errorResult(refused));
       // The user may have rebound the bot while the card was open.
       bot = this.store.bot(run.botId);
-      if (!bot?.computer_id) return toolResultBlock(toolUse.id, errorResult(NO_COMPUTER));
+      if (!bot?.computer_id) return result(errorResult(NO_COMPUTER));
     }
-    return toolResultBlock(toolUse.id, await this.callComputer(run, bot, toolUse.id, def, input));
+    return result(await this.callComputer(run, bot, toolUse.id, def, input));
+  }
+
+  /**
+   * Calls of toolset members in one turn are a batch: run in order and stop at
+   * the first failure, answering the rest with the toolset's halt text.
+   */
+  private async execBatch(run: ActiveRun, toolUses: any[]): Promise<unknown[]> {
+    if (!toolUses.some((tu) => tu.toolset_name)) return Promise.all(toolUses.map((tu) => this.execTool(run, tu)));
+    const halted = new Set<string>();
+    const out: unknown[] = [];
+    for (const tu of toolUses) {
+      if (tu.toolset_name && halted.has(tu.toolset_name)) {
+        const text = tu.toolset_name === "computer" ? COMPUTER_HALT_TEXT : BROWSER_HALT_TEXT;
+        out.push(toolResultBlock(tu.id, errorResult(text), tu.toolset_name));
+        continue;
+      }
+      const block = await this.execTool(run, tu);
+      if (tu.toolset_name && block.is_error) halted.add(tu.toolset_name);
+      out.push(block);
+    }
+    return out;
   }
 
   private grantsOf(run: ActiveRun, bot: BotRow): Grants {
@@ -491,7 +524,7 @@ export class Runner {
     const result = await this.hub.call({
       computerId: bot.computer_id,
       tool: def.name,
-      input,
+      input: def.toComputer ? def.toComputer(input) : input,
       context: { botId: bot.id, botName: bot.name, workspace: bot.workspace },
       timeoutSeconds: def.timeoutSeconds(input),
       onOutput: (chunk) =>

@@ -173,6 +173,83 @@ describe("approval scopes", () => {
   });
 });
 
+describe("browser toolset calls", () => {
+  /** One turn with three browser toolset calls, then a final answer. */
+  class Browsing implements ModelProvider {
+    readonly id = "browsing";
+    readonly label = "Browsing";
+    async listModels(): Promise<ModelOption[]> {
+      return [];
+    }
+    async turn(req: TurnRequest): Promise<TurnResult> {
+      if (req.messages.at(-1)!.content.some((b: any) => b.type === "tool_result"))
+        return { content: [{ type: "text", text: "done" }], stopReason: "end_turn" };
+      return {
+        content: [
+          { type: "tool_use", id: "toolu_b1", name: "navigate", toolset_name: "browser", input: { url: "https://shop.example/cart" } },
+          {
+            type: "tool_use",
+            id: "toolu_b2",
+            name: "left_click",
+            toolset_name: "browser",
+            input: { target: { type: "ref", ref: "ref_1" } },
+          },
+          { type: "tool_use", id: "toolu_b3", name: "type", toolset_name: "browser", input: { text: "never typed" } },
+        ],
+        stopReason: "tool_use",
+      };
+    }
+  }
+
+  test("a batch runs in order, asks per site for clicks, and halts after a failure", async () => {
+    app.models.add(new Browsing());
+    app.store.setComputerCapabilities(computerId, {
+      tools: ["shell", "read_file", "write_file", "edit_file", "list_files"],
+      acp: [],
+      browser: { engine: "chromium", executable: "/x", headed: false },
+      desktop: null,
+    });
+    const calls: any[] = [];
+    onCall = (msg) => {
+      calls.push(msg.input);
+      const input = msg.input as { member: string };
+      if (input.member === "navigate") {
+        ws.send(
+          JSON.stringify({
+            t: "tool.result",
+            id: msg.id,
+            isError: false,
+            content: [{ type: "text", text: "Navigated" }],
+            meta: { url: "https://shop.example/cart" },
+          }),
+        );
+      } else {
+        ws.send(
+          JSON.stringify({ t: "tool.result", id: msg.id, isError: true, content: [{ type: "text", text: "Error: ref_1 is stale" }] }),
+        );
+      }
+    };
+    const bot = (await api("POST", "/api/bots", { name: "Shopper", computerId, model: "browsing/x" })).body as BotDTO;
+    await api("POST", `/api/bots/${bot.id}/inbox`, { text: "buy socks" });
+    const card = await waitFor(async () => (await pending()).find((a) => a.botId === bot.id));
+    expect(card).toMatchObject({ group: "browser", site: "shop.example", tool: "browser" });
+    await api("PATCH", `/api/approvals/${card.id}`, { decision: "site" });
+    await app.runner.idle(bot.id);
+
+    expect(calls.map((c) => c.member)).toEqual(["navigate", "left_click"]);
+    const blocks = ((await api("GET", `/api/bots/${bot.id}/messages`)).body.messages as MessageDTO[])
+      .flatMap((m) => m.content)
+      .filter((b: any) => b.type === "tool_result");
+    expect(blocks.map((b: any) => [b.tool_use_id, b.toolset_name, !!b.is_error])).toEqual([
+      ["toolu_b1", "browser", false],
+      ["toolu_b2", "browser", true],
+      ["toolu_b3", "browser", true],
+    ]);
+    expect(blocks[2].content[0].text).toBe("Not executed: an earlier action in this turn failed.");
+    expect(app.store.siteGrants(bot.id)).toEqual(["shop.example"]);
+  });
+});
+
 describe("site grants", () => {
   test("allowed sites are listed and can be removed", async () => {
     const bot = (await api("POST", "/api/bots", { name: "Browser" })).body as BotDTO;

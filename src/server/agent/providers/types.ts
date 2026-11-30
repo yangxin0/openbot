@@ -10,6 +10,11 @@ export interface ToolSpec {
   name: string;
   description: string;
   input_schema: Record<string, unknown>;
+  /**
+   * Set for tools that match an Anthropic client toolset. Claude models that
+   * support the toolset get it instead of this function tool.
+   */
+  toolset?: "browser" | "computer";
 }
 
 export interface TurnRequest {
