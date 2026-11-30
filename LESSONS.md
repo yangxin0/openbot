@@ -3,6 +3,14 @@
 Things that cost time or caused bugs. Read before working here; add to it when you learn
 something new. Newest first.
 
+## Agent loop
+
+- **A throwing ThreadHandler hook ends the run quietly.** Group chats' `onState` began calling
+  the federation code, which built an address with `new URL(publicUrl)`; tests have no public
+  URL, so it threw, and the bot stopped right after asking for approval (the approval card
+  stayed, the bot showed as idle). Hooks must not throw: skip federation work when a chat has
+  no other servers, and never parse an empty URL.
+
 ## Vault
 
 - **Hide every vault value, not only the ones in the current call.** The end-to-end test wrote

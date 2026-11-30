@@ -14,6 +14,7 @@ import { telegramFactory } from "./channels/telegram.ts";
 import type { Config } from "./config.ts";
 import { Store } from "./db.ts";
 import { type BrowserSocketData, Events, topicFor } from "./events.ts";
+import { FederatedChats } from "./federation/chats.ts";
 import { loadIdentity } from "./federation/identity.ts";
 import { FederationHub, FederationLinks, type FederationSocketData, type HubTiming, type LinkTiming } from "./federation/link.ts";
 import { FederationError, Peers } from "./federation/peers.ts";
@@ -44,6 +45,8 @@ export interface App {
   peers: Peers;
   /** Home side: guest servers connected here. Guest side: our links to home servers. */
   federation: { hub: FederationHub; links: FederationLinks };
+  /** Chats across servers: invitations by address, copies of chats from other servers. */
+  fedChats: FederatedChats;
   server: Server<SocketData>;
   /** Base URL the server listens on, for example http://127.0.0.1:8080. */
   url: string;
@@ -99,6 +102,16 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
     hub: new FederationHub(peers, opts.federationTiming?.hub),
     links: new FederationLinks(peers, opts.federationTiming?.links),
   };
+  const fedChats = new FederatedChats({
+    store,
+    groups,
+    runner,
+    events,
+    peers,
+    hub: federation.hub,
+    links: federation.links,
+    insecure: config.federationInsecure,
+  });
   new Notifier(store, events, push);
 
   const app = {
@@ -117,6 +130,7 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
     views,
     peers,
     federation,
+    fedChats,
   } as App;
 
   const server = Bun.serve<SocketData>({
@@ -202,6 +216,7 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
 
   app.server = server;
   app.url = `${config.tlsCert ? "https" : "http"}://${config.host === "0.0.0.0" ? "127.0.0.1" : config.host}:${server.port}`;
+  fedChats.start();
   app.stop = async () => {
     federation.links.stopAll();
     federation.hub.stop();

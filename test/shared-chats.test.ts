@@ -128,7 +128,7 @@ describe("bots of several people", () => {
   test("a person's message reaches the lead, labeled with who wrote it", async () => {
     const res = await as("bob", "POST", `/api/chats/${chat.id}/messages`, { text: "hello everyone" });
     expect(res.status).toBe(202);
-    expect(res.body.author).toEqual({ kind: "user", botId: null, userId: userId("bob"), name: "bob" });
+    expect(res.body.author).toEqual({ kind: "user", botId: null, userId: userId("bob"), name: "bob", server: null });
     await app.runner.idle(bots["alice:Planner"].id);
     const input = JSON.parse(app.store.messages(bots["alice:Planner"].id, { threadId: `chat:${chat.id}` })[0].content_json);
     expect(input[1].text).toBe('[Group chat "Launch"]\n(bob joined.)\nbob (person): hello everyone');

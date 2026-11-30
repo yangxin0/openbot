@@ -12,6 +12,7 @@ import type {
   ChatDTO,
   ConfigDTO,
   InvitationDTO,
+  RemoteInvitationDTO,
   TemplateContent,
   ThreadDTO,
   VaultItemDTO,
@@ -39,6 +40,7 @@ import {
   type ChatInvitationRow,
   type ChatRow,
   type FederatedServerRow,
+  type IncomingInvitationRow,
   MAIN_THREAD,
   newId,
   newSecret,
@@ -62,6 +64,7 @@ import {
   userDTO,
   vaultRequestDTO,
 } from "./dto.ts";
+import { addressOf, hostOf } from "./federation/identity.ts";
 import { FederationError } from "./federation/peers.ts";
 import { allowedEndpoint } from "./push.ts";
 import { RoutineError } from "./routines.ts";
@@ -557,6 +560,7 @@ route("DELETE", "/api/bots/:id", async (ctx) => {
   ctx.app.runner.stop(bot.id);
   await ctx.app.runner.idle(bot.id);
   for (const r of ctx.app.store.routinesOf(bot.id)) ctx.app.routines.delete(r);
+  ctx.app.fedChats.botDeleted(bot);
   ctx.app.store.deleteBot(bot.id);
   ctx.app.events.toUser(ctx.user.id, { type: "bots.changed" });
   ctx.app.events.toUser(ctx.user.id, { type: "computers.changed" });
@@ -1219,40 +1223,54 @@ route(
 // ---------- group chats ----------
 
 function chatDTO(app: App, c: ChatRow, viewerId: string): ChatDTO {
-  const people = app.store.chatPeople(c.id);
+  const view = app.groups.view(c);
   const members = new Map(app.store.chatMembers(c.id).map((m) => [m.bot_id, m]));
-  const myRole = people.find((p) => p.user_id === viewerId)?.role ?? "member";
-  const bots = app.groups.members(c);
+  const myRole = view.people.find((p) => p.userId === viewerId)?.role ?? "member";
+  const host = (server: string | null) => (server ? hostOf(server) : null);
   return {
     id: c.id,
     title: c.title,
-    leadBotId: app.groups.lead(c)?.id ?? null,
-    memberIds: bots.map((b) => b.id),
-    ownerId: c.user_id,
+    home: c.home_url ? hostOf(c.home_url) : null,
+    leadBotId: view.bots.find((b) => b.lead)?.key ?? null,
+    memberIds: view.bots.map((b) => b.key),
+    ownerId: c.home_url ? (view.people.find((p) => p.role === "owner")?.key ?? "") : c.user_id,
     myRole,
-    people: people.map((p) => ({ userId: p.user_id, username: p.username, role: p.role })),
-    bots: bots.map((b) => ({
-      id: b.id,
-      name: b.name,
-      color: b.color,
-      ownerId: b.user_id,
-      ownerName: app.store.userById(b.user_id)?.username ?? "",
-      mine: b.user_id === viewerId,
-      othersMayDirect: members.get(b.id)?.others_may_direct === 1,
-      state: app.runner.activeThread(b.id) === app.groups.threadOf(c) ? app.runner.state(b.id) : "idle",
-      waitingFor:
-        app.runner.activeThread(b.id) === app.groups.threadOf(c) && app.runner.state(b.id) === "waiting_approval"
-          ? (app.store.userById(b.user_id)?.username ?? null)
-          : null,
-    })),
+    people: view.people.map((p) => ({ userId: p.key, username: p.name, role: p.role, server: host(p.server) })),
+    bots: view.bots.map((b) => {
+      const active = b.bot !== null && app.runner.activeThread(b.bot.id) === app.groups.threadOf(c);
+      const remote = b.bot ? null : app.fedChats.remoteState(c.id, b.key);
+      const state = b.bot ? (active ? app.runner.state(b.bot.id) : "idle") : (remote?.state ?? "idle");
+      return {
+        id: b.key,
+        name: b.name,
+        color: b.color,
+        ownerId: b.ownerUserId ?? b.ownerName,
+        ownerName: b.ownerName,
+        mine: b.ownerUserId === viewerId,
+        othersMayDirect: b.bot ? members.get(b.bot.id)?.others_may_direct === 1 : false,
+        state,
+        waitingFor: b.bot ? (state === "waiting_approval" ? b.ownerName : null) : (remote?.waitingFor ?? null),
+        server: host(b.server),
+      };
+    }),
     invitations:
       myRole === "owner"
-        ? app.store.pendingInvitations({ chatId: c.id }).map((i) => ({
-            id: i.id,
-            userId: i.user_id,
-            username: app.store.userById(i.user_id)?.username ?? "",
-            createdAt: i.created_at,
-          }))
+        ? [
+            ...app.store.pendingInvitations({ chatId: c.id }).map((i) => ({
+              id: i.id,
+              userId: i.user_id,
+              username: app.store.userById(i.user_id)?.username ?? "",
+              createdAt: i.created_at,
+              server: null,
+            })),
+            ...app.store.pendingRemoteChatInvitations(c.id).map((i) => ({
+              id: i.id,
+              userId: addressOf(i.username, i.server),
+              username: addressOf(i.username, i.server),
+              createdAt: i.created_at,
+              server: hostOf(i.server),
+            })),
+          ]
         : [],
     createdAt: c.created_at,
     updatedAt: c.updated_at,
@@ -1293,7 +1311,7 @@ route("PATCH", "/api/chats/:chatId", async (ctx) => {
     throw new HttpError(400, "The lead must be a member.");
   }
   ctx.app.store.updateChat(chat.id, { title: input.title, lead_bot_id: input.leadBotId });
-  for (const p of ctx.app.store.chatPeople(chat.id)) ctx.app.events.toUser(p.user_id, { type: "chats.changed" });
+  ctx.app.groups.changed(ctx.app.store.chat(chat.id)!);
   return json(chatDTO(ctx.app, ctx.app.store.chat(chat.id)!, ctx.user.id));
 });
 
@@ -1306,8 +1324,10 @@ route("DELETE", "/api/chats/:chatId", (ctx) => {
 route("POST", "/api/chats/:chatId/members", async (ctx) => {
   const chat = myChat(ctx);
   const { botId } = await body(ctx.req, z.object({ botId: z.string() }));
-  ctx.app.groups.addMember(chat, botId, ctx.user.id);
-  return created(chatDTO(ctx.app, chat, ctx.user.id), `/api/chats/${chat.id}/members/${botId}`);
+  // In a chat from another server, its home server adds the bot.
+  if (chat.home_url) await ctx.app.fedChats.addBot(chat, ctx.user.id, botId);
+  else ctx.app.groups.addMember(chat, botId, ctx.user.id);
+  return created(chatDTO(ctx.app, ctx.app.store.chat(chat.id)!, ctx.user.id), `/api/chats/${chat.id}/members/${botId}`);
 });
 
 // The bot's owner lets the others in the chat direct it (or not).
@@ -1319,8 +1339,10 @@ route("PATCH", "/api/chats/:chatId/members/:botId", async (ctx) => {
 });
 
 // The bot's owner takes it out, or the chat's owner removes it.
-route("DELETE", "/api/chats/:chatId/members/:botId", (ctx) => {
-  ctx.app.groups.removeMember(myChat(ctx), ctx.params.botId, ctx.user.id);
+route("DELETE", "/api/chats/:chatId/members/:botId", async (ctx) => {
+  const chat = myChat(ctx);
+  if (chat.home_url) await ctx.app.fedChats.removeBot(chat, ctx.user.id, ctx.params.botId);
+  else ctx.app.groups.removeMember(chat, ctx.params.botId, ctx.user.id);
   return noContent();
 });
 
@@ -1336,7 +1358,7 @@ route("GET", "/api/chats/:chatId/messages", (ctx) => {
 route("POST", "/api/chats/:chatId/messages", async (ctx) => {
   const chat = myChat(ctx);
   const { text } = await body(ctx.req, z.object({ text: z.string().trim().min(1).max(100_000) }));
-  const msg = ctx.app.groups.post(chat, text, ctx.user.id);
+  const msg = chat.home_url ? await ctx.app.fedChats.post(chat, ctx.user.id, text) : ctx.app.groups.post(chat, text, ctx.user.id);
   return json(ctx.app.groups.dto(msg), 202, { location: `/api/chats/${chat.id}/messages/${msg.id}` });
 });
 
@@ -1349,16 +1371,37 @@ route("DELETE", "/api/chats/:chatId/run", (ctx) => {
 // People: the owner invites by exact username (an invitation the person answers).
 route("GET", "/api/chats/:chatId/people", (ctx) => json(chatDTO(ctx.app, myChat(ctx), ctx.user.id).people));
 
+// A username here, or an address (name@server) for someone on another OpenBot server:
+// they get a link to open on their own server.
 route("POST", "/api/chats/:chatId/people", async (ctx) => {
   const chat = myChat(ctx);
-  const { username } = await body(ctx.req, z.object({ username: z.string().trim().min(1).max(64) }));
-  const inv = ctx.app.groups.invite(chat, ctx.user.id, username);
+  const { username } = await body(ctx.req, z.object({ username: z.string().trim().min(1).max(300) }));
+  if (chat.home_url) throw new HttpError(403, "Only the chat's owner can invite people.");
+  const own = ctx.app.config.publicUrl ? hostOf(ctx.app.config.publicUrl) : null;
+  const at = username.lastIndexOf("@");
+  if (at > 0 && username.slice(at + 1) !== own) {
+    const { invitation, joinUrl } = ctx.app.fedChats.invite(chat, ctx.user.id, username);
+    const dto: RemoteInvitationDTO = {
+      id: invitation.id,
+      chatId: chat.id,
+      address: addressOf(invitation.username, invitation.server),
+      joinUrl,
+      createdAt: invitation.created_at,
+    };
+    return created(dto, `/api/invitations/${invitation.id}`);
+  }
+  const inv = ctx.app.groups.invite(chat, ctx.user.id, at > 0 ? username.slice(0, at) : username);
   return created(invitationDTO(ctx.app, inv), `/api/invitations/${inv.id}`);
 });
 
-// The owner removes someone, or you leave (your own user id). Your bots leave with you.
-route("DELETE", "/api/chats/:chatId/people/:userId", (ctx) => {
-  ctx.app.groups.removePerson(myChat(ctx), ctx.user.id, ctx.params.userId);
+// The owner removes someone (a user id, or the address of someone elsewhere), or you leave
+// (your own user id). Your bots leave with you.
+route("DELETE", "/api/chats/:chatId/people/:userId", async (ctx) => {
+  const chat = myChat(ctx);
+  if (chat.home_url) {
+    if (ctx.params.userId !== ctx.user.id) throw new HttpError(403, "Only the chat's owner can remove people.");
+    await ctx.app.fedChats.leave(chat, ctx.user.id);
+  } else ctx.app.groups.removePerson(chat, ctx.user.id, ctx.params.userId);
   return noContent();
 });
 
@@ -1369,24 +1412,67 @@ function invitationDTO(app: App, inv: ChatInvitationRow): InvitationDTO {
     chatTitle: app.store.chat(inv.chat_id)?.title ?? "",
     invitedBy: app.store.userById(inv.invited_by)?.username ?? "",
     createdAt: inv.created_at,
+    server: null,
   };
 }
 
+const incomingDTO = (inv: IncomingInvitationRow): InvitationDTO => ({
+  id: inv.id,
+  chatId: "",
+  chatTitle: inv.chat_title,
+  invitedBy: inv.invited_by,
+  createdAt: inv.created_at,
+  server: hostOf(inv.home_url),
+});
+
 route("GET", "/api/invitations", (ctx) =>
-  json(ctx.app.store.pendingInvitations({ userId: ctx.user.id }).map((i) => invitationDTO(ctx.app, i))),
+  json([
+    ...ctx.app.store.pendingInvitations({ userId: ctx.user.id }).map((i) => invitationDTO(ctx.app, i)),
+    ...ctx.app.store.incomingInvitations(ctx.user.id).map(incomingDTO),
+  ]),
 );
 
+// An invitation link from another OpenBot server, opened here: checked with that server and
+// kept for you to accept or decline.
+route("POST", "/api/invitations", async (ctx) => {
+  const { link } = await body(ctx.req, z.object({ link: z.string().trim().min(1).max(2000) }));
+  limit(ctx.app, `invite-link:${ctx.user.id}`, 20);
+  const inv = await ctx.app.fedChats.openInvitation(ctx.user.id, link);
+  return created(incomingDTO(inv), `/api/invitations/${inv.id}`);
+});
+
 route("PATCH", "/api/invitations/:invitationId", async (ctx) => {
+  const { status } = await body(ctx.req, z.object({ status: z.enum(["accepted", "declined"]) }));
+  const incoming = ctx.app.store.incomingInvitation(ctx.params.invitationId);
+  if (incoming && incoming.user_id === ctx.user.id) {
+    if (status === "declined") {
+      await ctx.app.fedChats.declineInvitation(incoming);
+      return json({ ...incomingDTO(incoming), status });
+    }
+    const chat = await ctx.app.fedChats.acceptInvitation(incoming);
+    return json({ ...incomingDTO(incoming), chatId: chat.id, status });
+  }
   const inv = ctx.app.store.chatInvitation(ctx.params.invitationId);
   if (!inv || inv.user_id !== ctx.user.id) throw new HttpError(404, "No such invitation.");
-  const { status } = await body(ctx.req, z.object({ status: z.enum(["accepted", "declined"]) }));
   ctx.app.groups.answer(inv, status === "accepted");
   return json({ ...invitationDTO(ctx.app, inv), status });
 });
 
-// The owner takes an invitation back.
+// The owner takes an invitation back (also one to someone elsewhere); you can drop one you opened.
 route("DELETE", "/api/invitations/:invitationId", (ctx) => {
-  const inv = ctx.app.store.chatInvitation(ctx.params.invitationId);
+  const id = ctx.params.invitationId;
+  const incoming = ctx.app.store.incomingInvitation(id);
+  if (incoming && incoming.user_id === ctx.user.id) {
+    ctx.app.store.deleteIncomingInvitation(id);
+    ctx.app.events.toUser(ctx.user.id, { type: "invitations.changed" });
+    return noContent();
+  }
+  const remote = ctx.app.store.remoteChatInvitation({ id });
+  if (remote?.status === "pending") {
+    ctx.app.fedChats.cancelInvitation(remote, ctx.user.id);
+    return noContent();
+  }
+  const inv = ctx.app.store.chatInvitation(id);
   if (inv?.status !== "pending") throw new HttpError(404, "No such invitation.");
   ctx.app.groups.cancelInvitation(inv, ctx.user.id);
   return noContent();
@@ -1523,7 +1609,11 @@ route("PATCH", "/api/servers/:serverUrl", async (ctx) => {
   if (!ctx.app.store.federatedServer(url)) throw new HttpError(404, "No such server.");
   const { status } = await body(ctx.req, z.object({ status: z.enum(["allowed", "blocked"]) }));
   ctx.app.store.setFederatedServerStatus(url, status);
-  if (status === "blocked") ctx.app.federation.hub.kick(url, "blocked by the admin");
+  if (status === "blocked") {
+    // Its people and bots leave our chats (it hears of that first), and our copies of its chats end.
+    ctx.app.fedChats.serverBlocked(url);
+    ctx.app.federation.hub.kick(url, "blocked by the admin");
+  } else ctx.app.fedChats.start();
   return json(serverDTO(ctx.app.store.federatedServer(url)!));
 });
 

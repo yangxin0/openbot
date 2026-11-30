@@ -123,7 +123,8 @@ function lastUserText(messages: ConversationMessage[]): string {
     if (!joined) continue;
     let line = joined.split("\n").pop()!.trim();
     // Group chat input: the last line is "Name: text".
-    if (/^\[(Group chat|[A-Z][\w ]{1,30}) "/.test(joined)) line = line.replace(/^[^:]{1,80}: /, "");
+    // Names of people on other servers have a port in tests (alice@127.0.0.1:41234), so up to the first ": ".
+    if (/^\[(Group chat|[A-Z][\w ]{1,30}) "/.test(joined)) line = line.replace(/^.{1,120}?: /, "");
     return line.replace(/^(@\S+\s+)+(?=\/)/, "");
   }
   return "";

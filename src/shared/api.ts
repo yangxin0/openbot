@@ -222,21 +222,25 @@ export interface ApprovalDTO {
 export interface ChatDTO {
   id: string;
   title: string;
+  /** The server this chat lives on, when it is another one (its host); null for chats here. */
+  home: string | null;
   leadBotId: string | null;
   memberIds: string[];
-  /** The account that made the chat; it invites people and can remove anyone. */
+  /** The account that made the chat (an address for chats on other servers); it invites people and can remove anyone. */
   ownerId: string;
   myRole: "owner" | "member";
-  people: { userId: string; username: string; role: "owner" | "member" }[];
+  /** People elsewhere have their address as userId and username, and their server's host in `server`. */
+  people: { userId: string; username: string; role: "owner" | "member"; server: string | null }[];
   /** Every bot in the chat, also other people's (whose details stay private). */
   bots: ChatBotDTO[];
-  /** Pending invitations; only the owner sees them. */
-  invitations: { id: string; userId: string; username: string; createdAt: number }[];
+  /** Pending invitations; only the owner sees them. People on other servers are shown by address. */
+  invitations: { id: string; userId: string; username: string; createdAt: number; server: string | null }[];
   createdAt: number;
   updatedAt: number;
 }
 
 export interface ChatBotDTO {
+  /** A bot id here, or "<server address>#<bot id>" for a bot on another server. */
   id: string;
   name: string;
   color: string;
@@ -247,16 +251,31 @@ export interface ChatBotDTO {
   othersMayDirect: boolean;
   /** What the bot is doing in this chat. */
   state: RunState;
-  /** Set while it waits for its owner's approval: the owner's username. */
+  /** Set while it waits for its owner's approval: the owner's username (an address elsewhere). */
   waitingFor: string | null;
+  /** The bot's server (host), when it is on another server. */
+  server: string | null;
 }
 
 /** An invitation to someone else's group chat. */
 export interface InvitationDTO {
   id: string;
+  /** Empty for a chat on another server, until you join. */
   chatId: string;
   chatTitle: string;
   invitedBy: string;
+  createdAt: number;
+  /** The chat's server (host), when it is another one. */
+  server: string | null;
+}
+
+/** An invitation to a person on another server: the link they open on their own server. */
+export interface RemoteInvitationDTO {
+  id: string;
+  chatId: string;
+  address: string;
+  /** Shown once: the token is not kept. */
+  joinUrl: string;
   createdAt: number;
 }
 
@@ -264,7 +283,8 @@ export interface ChatMessageDTO {
   id: number;
   chatId: string;
   /** kind "user" is a person (userId says who). */
-  author: { kind: "user" | "bot" | "notice"; botId: string | null; userId: string | null; name: string };
+  /** For authors on another server, ids are their address (people) or "<server>#<bot id>" (bots). */
+  author: { kind: "user" | "bot" | "notice"; botId: string | null; userId: string | null; name: string; server: string | null };
   text: string;
   /** Ids of the bots the message addresses. */
   mentions: string[];

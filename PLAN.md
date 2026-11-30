@@ -437,7 +437,7 @@ People on different OpenBot servers in one group chat, each with their own bots 
     admin's server list (allow, block); tests.
 51. [x] The federation socket: guest servers dial out, authentication, heartbeat, reconnect,
     catch-up; tests with two servers in one process.
-52. [ ] Chats across servers: invitations by address, remote people and bots as members, message
+52. [x] Chats across servers: invitations by address, remote people and bots as members, message
     relay, membership changes, authority across servers; tests.
 53. [ ] Web app (addresses, remote members marked with their server, the admin's server page),
     an end-to-end test with two servers each with a computer, README and AGENTS.md.

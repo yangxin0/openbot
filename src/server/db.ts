@@ -636,6 +636,52 @@ export const MIGRATIONS: { version: number; sql: string }[] = [
       );
     `,
   },
+  {
+    version: 16,
+    sql: `
+      ALTER TABLE chats ADD COLUMN home_url TEXT;
+      ALTER TABLE chats ADD COLUMN home_chat_id TEXT;
+      ALTER TABLE chats ADD COLUMN home_json TEXT;
+      CREATE UNIQUE INDEX chats_home ON chats(home_url, home_chat_id);
+      ALTER TABLE chat_messages ADD COLUMN author_server TEXT;
+      ALTER TABLE chat_messages ADD COLUMN author_ref TEXT;
+      ALTER TABLE chat_messages ADD COLUMN author_name TEXT;
+      ALTER TABLE chat_messages ADD COLUMN author_owner TEXT;
+      ALTER TABLE chat_messages ADD COLUMN remote_id INTEGER;
+      CREATE UNIQUE INDEX chat_messages_remote ON chat_messages(chat_id, remote_id);
+      CREATE TABLE chat_remote_members (
+        chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+        server TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        ref TEXT NOT NULL,
+        name TEXT NOT NULL,
+        color TEXT NOT NULL DEFAULT '',
+        owner_ref TEXT,
+        joined_at INTEGER NOT NULL,
+        PRIMARY KEY (chat_id, server, kind, ref)
+      );
+      CREATE INDEX chat_remote_members_server ON chat_remote_members(server);
+      CREATE TABLE chat_remote_invitations (
+        id TEXT PRIMARY KEY,
+        chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+        server TEXT NOT NULL,
+        username TEXT NOT NULL,
+        token_hash TEXT NOT NULL UNIQUE,
+        invited_by TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        status TEXT NOT NULL DEFAULT 'pending',
+        created_at INTEGER NOT NULL
+      );
+      CREATE TABLE incoming_invitations (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        home_url TEXT NOT NULL,
+        token TEXT NOT NULL,
+        chat_title TEXT NOT NULL,
+        invited_by TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      );
+    `,
+  },
 ];
 
 export interface BotCallRow {
@@ -662,6 +708,50 @@ export interface ChatRow {
   round_id: number;
   created_at: number;
   updated_at: number;
+  /** Set on this server's copy of a chat that lives on another server (its home). */
+  home_url?: string | null;
+  home_chat_id?: string | null;
+  /** The home server's latest view of the chat (a WireChat). */
+  home_json?: string | null;
+}
+
+/** A person or bot from another server in a chat that lives here. */
+export interface ChatRemoteMemberRow {
+  chat_id: string;
+  /** The other server's address. */
+  server: string;
+  kind: "person" | "bot";
+  /** The person's username, or the bot's id, on that server. */
+  ref: string;
+  name: string;
+  color: string;
+  /** For bots: the owner's username on that server. */
+  owner_ref: string | null;
+  joined_at: number;
+}
+
+/** An invitation to a person on another server (only the token's hash is kept). */
+export interface ChatRemoteInvitationRow {
+  id: string;
+  chat_id: string;
+  server: string;
+  username: string;
+  token_hash: string;
+  invited_by: string;
+  status: "pending" | "accepted" | "declined";
+  created_at: number;
+}
+
+/** An invitation to a chat on another server, opened from a link by a person here. */
+export interface IncomingInvitationRow {
+  id: string;
+  user_id: string;
+  home_url: string;
+  token: string;
+  chat_title: string;
+  /** The inviting person's address. */
+  invited_by: string;
+  created_at: number;
 }
 
 export interface ChatMemberRow {
@@ -703,6 +793,14 @@ export interface ChatMessageRow {
   mentions_json: string;
   round_id: number;
   created_at: number;
+  /** Authors from another server: its address, the username or bot id there, and the name shown. */
+  author_server?: string | null;
+  author_ref?: string | null;
+  author_name?: string | null;
+  /** For a bot from another server: its owner's username there. */
+  author_owner?: string | null;
+  /** On a copy of a chat from another server: the message's id on the home server. */
+  remote_id?: number | null;
 }
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;
@@ -1733,16 +1831,175 @@ export class Store {
       .run(messageId, chatId, botId);
   }
 
-  addChatMessage(fields: Omit<ChatMessageRow, "id" | "created_at">): ChatMessageRow {
-    const created_at = now();
+  addChatMessage(input: Omit<ChatMessageRow, "id" | "created_at"> & { created_at?: number }): ChatMessageRow {
+    const fields = { author_server: null, author_ref: null, author_name: null, author_owner: null, remote_id: null, ...input };
+    const created_at = input.created_at ?? now();
     const res = this.db
       .query(
-        `INSERT INTO chat_messages (chat_id, author_kind, author_bot_id, author_user_id, text, mentions_json, round_id, created_at)
-         VALUES ($chat_id, $author_kind, $author_bot_id, $author_user_id, $text, $mentions_json, $round_id, $created_at)`,
+        `INSERT INTO chat_messages (chat_id, author_kind, author_bot_id, author_user_id, text, mentions_json, round_id, created_at,
+           author_server, author_ref, author_name, author_owner, remote_id)
+         VALUES ($chat_id, $author_kind, $author_bot_id, $author_user_id, $text, $mentions_json, $round_id, $created_at,
+           $author_server, $author_ref, $author_name, $author_owner, $remote_id)`,
       )
       .run({ ...fields, created_at });
-    this.db.query("UPDATE chats SET updated_at = ? WHERE id = ?").run(created_at, fields.chat_id);
+    this.db.query("UPDATE chats SET updated_at = ? WHERE id = ?").run(now(), fields.chat_id);
     return { ...fields, id: Number(res.lastInsertRowid), created_at };
+  }
+
+  /** The message before this one in its chat (0 for the first). */
+  previousMessageId(chatId: string, id: number): number {
+    return (
+      this.db.query("SELECT COALESCE(MAX(id), 0) AS id FROM chat_messages WHERE chat_id = ? AND id < ?").get(chatId, id) as { id: number }
+    ).id;
+  }
+
+  // ---------- chats across servers ----------
+
+  chatRemoteMembers(chatId: string, kind?: ChatRemoteMemberRow["kind"]): ChatRemoteMemberRow[] {
+    return (
+      kind
+        ? this.db.query("SELECT * FROM chat_remote_members WHERE chat_id = ? AND kind = ? ORDER BY joined_at, rowid").all(chatId, kind)
+        : this.db.query("SELECT * FROM chat_remote_members WHERE chat_id = ? ORDER BY joined_at, rowid").all(chatId)
+    ) as ChatRemoteMemberRow[];
+  }
+
+  chatRemoteMember(chatId: string, server: string, kind: ChatRemoteMemberRow["kind"], ref: string): ChatRemoteMemberRow | null {
+    return (
+      (this.db
+        .query("SELECT * FROM chat_remote_members WHERE chat_id = ? AND server = ? AND kind = ? AND ref = ?")
+        .get(chatId, server, kind, ref) as ChatRemoteMemberRow | null) ?? null
+    );
+  }
+
+  addChatRemoteMember(row: Omit<ChatRemoteMemberRow, "joined_at">) {
+    this.db
+      .query(
+        `INSERT OR IGNORE INTO chat_remote_members (chat_id, server, kind, ref, name, color, owner_ref, joined_at)
+         VALUES ($chat_id, $server, $kind, $ref, $name, $color, $owner_ref, $joined_at)`,
+      )
+      .run({ ...row, joined_at: now() });
+  }
+
+  removeChatRemoteMember(chatId: string, server: string, kind: ChatRemoteMemberRow["kind"], ref: string) {
+    this.db
+      .query("DELETE FROM chat_remote_members WHERE chat_id = ? AND server = ? AND kind = ? AND ref = ?")
+      .run(chatId, server, kind, ref);
+  }
+
+  /** The servers whose people are in a chat. */
+  chatRemoteServers(chatId: string): string[] {
+    return (
+      this.db.query("SELECT DISTINCT server FROM chat_remote_members WHERE chat_id = ? AND kind = 'person'").all(chatId) as {
+        server: string;
+      }[]
+    ).map((r) => r.server);
+  }
+
+  /** Chats here that have people or bots from a server. */
+  chatsWithServer(server: string): ChatRow[] {
+    return this.db
+      .query("SELECT DISTINCT c.* FROM chats c JOIN chat_remote_members m ON m.chat_id = c.id WHERE m.server = ?")
+      .all(server) as ChatRow[];
+  }
+
+  createRemoteChatInvitation(fields: Pick<ChatRemoteInvitationRow, "chat_id" | "server" | "username" | "token_hash" | "invited_by">) {
+    const row: ChatRemoteInvitationRow = { ...fields, id: newId("inv"), status: "pending", created_at: now() };
+    this.db
+      .query(
+        `INSERT INTO chat_remote_invitations (id, chat_id, server, username, token_hash, invited_by, status, created_at)
+         VALUES ($id, $chat_id, $server, $username, $token_hash, $invited_by, $status, $created_at)`,
+      )
+      .run({ ...row });
+    return row;
+  }
+
+  remoteChatInvitation(by: { id: string } | { tokenHash: string }): ChatRemoteInvitationRow | null {
+    return (
+      (("id" in by
+        ? this.db.query("SELECT * FROM chat_remote_invitations WHERE id = ?").get(by.id)
+        : this.db
+            .query("SELECT * FROM chat_remote_invitations WHERE token_hash = ?")
+            .get(by.tokenHash)) as ChatRemoteInvitationRow | null) ?? null
+    );
+  }
+
+  pendingRemoteChatInvitations(chatId: string): ChatRemoteInvitationRow[] {
+    return this.db
+      .query("SELECT * FROM chat_remote_invitations WHERE chat_id = ? AND status = 'pending' ORDER BY created_at")
+      .all(chatId) as ChatRemoteInvitationRow[];
+  }
+
+  setRemoteChatInvitationStatus(id: string, status: ChatRemoteInvitationRow["status"]) {
+    this.db.query("UPDATE chat_remote_invitations SET status = ? WHERE id = ?").run(status, id);
+  }
+
+  deleteRemoteChatInvitation(id: string) {
+    this.db.query("DELETE FROM chat_remote_invitations WHERE id = ?").run(id);
+  }
+
+  createIncomingInvitation(fields: Omit<IncomingInvitationRow, "id" | "created_at">): IncomingInvitationRow {
+    const row: IncomingInvitationRow = { ...fields, id: newId("inv"), created_at: now() };
+    this.db
+      .query(
+        `INSERT INTO incoming_invitations (id, user_id, home_url, token, chat_title, invited_by, created_at)
+         VALUES ($id, $user_id, $home_url, $token, $chat_title, $invited_by, $created_at)`,
+      )
+      .run({ ...row });
+    return row;
+  }
+
+  incomingInvitation(id: string): IncomingInvitationRow | null {
+    return (this.db.query("SELECT * FROM incoming_invitations WHERE id = ?").get(id) as IncomingInvitationRow | null) ?? null;
+  }
+
+  incomingInvitations(userId: string): IncomingInvitationRow[] {
+    return this.db.query("SELECT * FROM incoming_invitations WHERE user_id = ? ORDER BY created_at").all(userId) as IncomingInvitationRow[];
+  }
+
+  deleteIncomingInvitation(id: string) {
+    this.db.query("DELETE FROM incoming_invitations WHERE id = ?").run(id);
+  }
+
+  /** This server's copy of a chat that lives on another server. */
+  mirrorChat(home: string, homeChatId: string): ChatRow | null {
+    return (this.db.query("SELECT * FROM chats WHERE home_url = ? AND home_chat_id = ?").get(home, homeChatId) as ChatRow | null) ?? null;
+  }
+
+  /** Copies of chats from other servers (all, or one server's). */
+  mirrorChats(home?: string): ChatRow[] {
+    return (
+      home
+        ? this.db.query("SELECT * FROM chats WHERE home_url = ?").all(home)
+        : this.db.query("SELECT * FROM chats WHERE home_url IS NOT NULL").all()
+    ) as ChatRow[];
+  }
+
+  createMirrorChat(userId: string, home: string, homeChatId: string, title: string, json: string): ChatRow {
+    const id = newId("chat", 12);
+    this.db
+      .query(
+        `INSERT INTO chats (id, user_id, title, lead_bot_id, round_id, created_at, updated_at, home_url, home_chat_id, home_json)
+         VALUES (?, ?, ?, NULL, 0, ?, ?, ?, ?, ?)`,
+      )
+      .run(id, userId, title, now(), now(), home, homeChatId, json);
+    return this.chat(id)!;
+  }
+
+  setMirrorSnapshot(chatId: string, title: string, json: string) {
+    this.db.query("UPDATE chats SET title = ?, home_json = ? WHERE id = ?").run(title, json, chatId);
+  }
+
+  /** The newest home-server message id on a copy of a chat. */
+  lastRemoteId(chatId: string): number {
+    return (this.db.query("SELECT COALESCE(MAX(remote_id), 0) AS id FROM chat_messages WHERE chat_id = ?").get(chatId) as { id: number })
+      .id;
+  }
+
+  chatMessageByRemoteId(chatId: string, remoteId: number): ChatMessageRow | null {
+    return (
+      (this.db.query("SELECT * FROM chat_messages WHERE chat_id = ? AND remote_id = ?").get(chatId, remoteId) as ChatMessageRow | null) ??
+      null
+    );
   }
 
   chatMessages(chatId: string, opts: { afterId?: number; beforeId?: number; limit?: number } = {}): ChatMessageRow[] {

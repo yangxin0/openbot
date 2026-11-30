@@ -3,7 +3,7 @@ import type { Store, UserRow } from "./db.ts";
 export const SESSION_COOKIE = "openbot_session";
 export const SESSION_TTL_MS = 30 * 24 * 3600 * 1000;
 
-const USERNAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{1,31}$/;
+export const USERNAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{1,31}$/;
 
 export function validateCredentials(username: unknown, password: unknown): string | null {
   if (typeof username !== "string" || !USERNAME_RE.test(username)) {

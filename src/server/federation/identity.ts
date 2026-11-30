@@ -67,6 +67,19 @@ export function serverUrl(raw: string): string | null {
   }
 }
 
+/** The host part of a server address, as used in people's addresses (bob@host). */
+export const hostOf = (server: string) => new URL(server).host;
+
+export const addressOf = (username: string, server: string) => `${username}@${hostOf(server)}`;
+
+/** "bob@bots.example.com" → the username and the server's address (http only when allowed, for tests). */
+export function parseAddress(raw: string, insecure: boolean): { username: string; server: string } | null {
+  const m = /^([^@\s/]+)@([^@\s/]+)$/.exec(raw.trim());
+  if (!m) return null;
+  const server = serverUrl(`${insecure ? "http" : "https"}://${m[2]}`);
+  return server ? { username: m[1], server } : null;
+}
+
 const canonical = (method: string, path: string, ts: string, nonce: string, body: string) =>
   `${method.toUpperCase()}\n${path}\n${ts}\n${nonce}\n${createHash("sha256").update(body).digest("hex")}`;
 

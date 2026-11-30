@@ -47,7 +47,8 @@ async function answer(fn: Handler | undefined, peer: string, msg: FedMessage, re
     const body = await fn(peer, msg);
     if (typeof rid === "string") reply({ t: "res", rid, ok: true, body: body ?? null });
   } catch (err) {
-    if (typeof rid === "string") reply({ t: "res", rid, ok: false, error: err instanceof Error ? err.message : "error" });
+    const status = err && typeof (err as { status?: unknown }).status === "number" ? (err as { status: number }).status : 500;
+    if (typeof rid === "string") reply({ t: "res", rid, ok: false, error: err instanceof Error ? err.message : "error", status });
   }
 }
 
@@ -234,6 +235,18 @@ export class FederationLinks {
     return true;
   }
 
+  /** Waits a little for a link that was just opened (joining a chat); never for one that keeps failing. */
+  async connectedSoon(home: string, ms = 5000): Promise<void> {
+    const until = Date.now() + ms;
+    while (!this.connected(home)) {
+      const link = this.links.get(home);
+      if (!link || Date.now() > until || (link.attempt > 0 && link.error)) {
+        throw new FederationError(link?.error ?? `Could not connect to ${home}.`, 502);
+      }
+      await Bun.sleep(25);
+    }
+  }
+
   /** A request to a home server. Fails at once when it is not connected. */
   request<T = unknown>(home: string, msg: FedMessage, timeoutMs = REQUEST_TIMEOUT_MS): Promise<T> {
     const link = this.links.get(home);
@@ -314,7 +327,11 @@ export class FederationLinks {
     this.pending.delete(msg.rid as string);
     clearTimeout(p.timer);
     if (msg.ok) p.resolve(msg.body);
-    else p.reject(new FederationError(String(msg.error ?? "error"), 502));
+    else {
+      // The other server's status: 403 and 404 mean "not for you" rather than a failure to reach it.
+      const status = msg.status === 400 || msg.status === 403 || msg.status === 404 || msg.status === 409 ? msg.status : 502;
+      p.reject(new FederationError(String(msg.error ?? "error").slice(0, 500), status));
+    }
   }
 
   private cleanup(home: string, link: Link, reason: string) {
