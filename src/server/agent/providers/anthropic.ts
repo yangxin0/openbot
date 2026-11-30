@@ -23,29 +23,34 @@ const FALLBACKS = /^claude-(fable-5-[12]|mythos-5-[12]|opus-5-5|opus-5|sonnet-5-
 // Web search / fetch with dynamic filtering.
 const WEB_TOOLS = /^claude-(opus-(5-5|5|4-[678])|sonnet-(5-5|5|4-6)|fable-5(-[12])?|mythos-5(-[12])?)\b/;
 
-const DEFAULT_MODELS: ModelOption[] = [
-  { id: "anthropic/claude-opus-5-5", label: "Claude Opus 5.5" },
-  { id: "anthropic/claude-sonnet-5-5", label: "Claude Sonnet 5.5" },
-  { id: "anthropic/claude-haiku-5-5", label: "Claude Haiku 5.5" },
-  { id: "anthropic/claude-fable-5-2", label: "Claude Fable 5.2" },
+const DEFAULT_MODELS: { model: string; label: string }[] = [
+  { model: "claude-opus-5-5", label: "Claude Opus 5.5" },
+  { model: "claude-sonnet-5-5", label: "Claude Sonnet 5.5" },
+  { model: "claude-haiku-5-5", label: "Claude Haiku 5.5" },
+  { model: "claude-fable-5-2", label: "Claude Fable 5.2" },
 ];
 
 const MAX_TOKENS = 64000;
 const COMPACTED_STUB = "(Earlier conversation was compacted; see the summary that follows.)";
 
 export class AnthropicProvider implements ModelProvider {
-  readonly id = "anthropic";
-  readonly label = "Anthropic";
+  readonly id: string;
+  readonly label: string;
   private client: Anthropic;
+  private models: string[] | undefined;
 
-  constructor(opts: { apiKey?: string; baseURL?: string } = {}) {
+  constructor(opts: { id?: string; label?: string; apiKey?: string; baseURL?: string; models?: string[] } = {}) {
+    this.id = opts.id ?? "anthropic";
+    this.label = opts.label ?? "Anthropic";
+    this.models = opts.models;
     // With no key given, the SDK reads ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN
     // or an `ant auth login` profile.
     this.client = new Anthropic({ apiKey: opts.apiKey, baseURL: opts.baseURL, maxRetries: 3 });
   }
 
   async listModels(): Promise<ModelOption[]> {
-    return DEFAULT_MODELS;
+    if (this.models?.length) return this.models.map((m) => ({ id: `${this.id}/${m}`, label: `${this.label} ${m}` }));
+    return DEFAULT_MODELS.map((m) => ({ id: `${this.id}/${m.model}`, label: m.label }));
   }
 
   async turn(req: TurnRequest): Promise<TurnResult> {
@@ -127,8 +132,14 @@ export class AnthropicProvider implements ModelProvider {
   }
 }
 
-/** Replays the conversation from the latest compaction block on. */
-export function replayable(messages: ConversationMessage[]): ConversationMessage[] {
+/**
+ * Replays the conversation from the latest compaction block on, without
+ * blocks other providers stored (for example OpenAI reasoning items).
+ */
+export function replayable(all: ConversationMessage[]): ConversationMessage[] {
+  const messages = all
+    .map((m) => ({ role: m.role, content: m.content.filter((b) => !String(b?.type).startsWith("openai_")) }))
+    .filter((m) => m.content.length > 0);
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i];
     if (m.role === "assistant" && m.content.some((b) => b?.type === "compaction")) {

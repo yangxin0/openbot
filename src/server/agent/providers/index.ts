@@ -1,9 +1,22 @@
 import type { ModelOption } from "../../../shared/api.ts";
-import type { Config } from "../../config.ts";
+import type { Config, ProviderConfig } from "../../config.ts";
 import { AnthropicProvider } from "./anthropic.ts";
 import { MockProvider } from "./mock.ts";
-import { OpenAICompatibleProvider } from "./openai.ts";
+import { OpenAIChatProvider } from "./openai-chat.ts";
+import { OpenAIResponsesProvider } from "./openai-responses.ts";
 import { type ModelProvider, ProviderError } from "./types.ts";
+
+export function createProvider(p: ProviderConfig): ModelProvider {
+  const label = p.label ?? p.id;
+  switch (p.type) {
+    case "anthropic":
+      return new AnthropicProvider({ id: p.id, label, apiKey: p.apiKey, baseURL: p.baseUrl, models: p.models });
+    case "openai-responses":
+      return new OpenAIResponsesProvider({ id: p.id, label, baseUrl: p.baseUrl!, apiKey: p.apiKey, models: p.models });
+    case "openai-chat":
+      return new OpenAIChatProvider({ id: p.id, label, baseUrl: p.baseUrl!, apiKey: p.apiKey, models: p.models });
+  }
+}
 
 /** All configured model providers. Model ids look like "<provider>/<model>". */
 export class Models {
@@ -11,22 +24,7 @@ export class Models {
   private options: ModelOption[] = [];
 
   constructor(private config: Config) {
-    // Anthropic is always listed: the SDK can also find credentials in an
-    // `ant auth login` profile, so a missing env var is not proof of no key.
-    this.add(new AnthropicProvider({ apiKey: config.anthropicApiKey, baseURL: config.anthropicBaseUrl }));
-    if (config.xaiApiKey) {
-      this.add(new OpenAICompatibleProvider("xai", "xAI", config.xaiBaseUrl, config.xaiApiKey));
-    }
-    if (config.openaiApiKey || config.openaiBaseUrl) {
-      this.add(
-        new OpenAICompatibleProvider(
-          "openai",
-          config.openaiLabel,
-          config.openaiBaseUrl ?? "https://api.openai.com/v1",
-          config.openaiApiKey,
-        ),
-      );
-    }
+    for (const p of config.providers) this.add(createProvider(p));
     if (config.mockModel) this.add(new MockProvider());
   }
 
@@ -57,25 +55,22 @@ export class Models {
   }
 
   resolve(modelId: string): { provider: ModelProvider; model: string } {
-    let providerId: string;
-    let model: string;
     const slash = modelId.indexOf("/");
     if (slash > 0 && this.providers.has(modelId.slice(0, slash))) {
-      providerId = modelId.slice(0, slash);
-      model = modelId.slice(slash + 1);
-    } else if (modelId.startsWith("claude")) {
-      providerId = "anthropic";
-      model = modelId;
-    } else if (modelId.startsWith("grok")) {
-      providerId = "xai";
-      model = modelId;
-    } else {
+      return { provider: this.providers.get(modelId.slice(0, slash))!, model: modelId.slice(slash + 1) };
+    }
+    // A bare model name: guess the provider from the usual prefixes.
+    const guess = modelId.startsWith("claude")
+      ? "anthropic"
+      : modelId.startsWith("grok")
+        ? "xai"
+        : /^(gpt|o\d)/.test(modelId)
+          ? "openai"
+          : null;
+    if (!guess)
       throw new ProviderError(`Unknown model "${modelId}". Use "<provider>/<model>" with one of: ${this.providerIds.join(", ")}.`);
-    }
-    const provider = this.providers.get(providerId);
-    if (!provider) {
-      throw new ProviderError(`The model provider "${providerId}" is not configured on this server (set its API key).`);
-    }
-    return { provider, model };
+    const provider = this.providers.get(guess);
+    if (!provider) throw new ProviderError(`The model provider "${guess}" is not configured on this server (set its API key).`);
+    return { provider, model: modelId };
   }
 }

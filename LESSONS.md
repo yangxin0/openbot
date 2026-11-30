@@ -3,6 +3,25 @@
 Things that cost time or caused bugs. Read before working here; add to it when you learn
 something new. Newest first.
 
+## Tests
+
+- **`describe()` bodies run before `beforeAll`.** A provider or client built at describe level
+  sees fixtures that do not exist yet. Start shared fake servers at module load
+  (`test/providers.test.ts`).
+- **zsh does not word-split unquoted variables.** `set -- $IDS` in a zsh script gives one
+  argument. Write seeding and smoke-test scripts in TypeScript, not shell.
+
+## Web UI
+
+- **Do not reuse a state class as a component class.** The tool card's state class `approval`
+  also styled the approval button bar, so the whole card turned into a bar. State classes on
+  `.tool` (`running`, `failed`, `approval`) must not match any standalone component class.
+- **The server bundles the UI once at startup** (`development: false`). Restart it after
+  changing files in `src/web/`, or run `bun run dev`.
+- **Dark mode needs separate accent tokens for fills and for text.** A cobalt light enough
+  for links on a dark background is too light under white button text (`--cobalt` vs
+  `--cobalt-fill`).
+
 ## Tooling
 
 - **TypeScript 7 is the native compiler.** `typescript-eslint` depends on the old TypeScript

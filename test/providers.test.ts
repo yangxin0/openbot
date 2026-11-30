@@ -1,0 +1,325 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import { replayable } from "../src/server/agent/providers/anthropic.ts";
+import { Models } from "../src/server/agent/providers/index.ts";
+import { OpenAIChatProvider, toChatMessages } from "../src/server/agent/providers/openai-chat.ts";
+import { OpenAIResponsesProvider, toResponsesInput } from "../src/server/agent/providers/openai-responses.ts";
+import type { ConversationMessage, TurnRequest } from "../src/server/agent/providers/types.ts";
+import { loadConfig, loadProviders } from "../src/server/config.ts";
+
+// ---------- a fake OpenAI-compatible server ----------
+
+let lastBody: any = null;
+let lastAuth: string | null = null;
+let nextEvents: unknown[] = [];
+let nextStatus = 200;
+
+// Started at load time: the providers below are built while the suites are defined.
+const server = Bun.serve({
+  port: 0,
+  async fetch(req) {
+    lastAuth = req.headers.get("authorization");
+    lastBody = await req.json();
+    if (nextStatus !== 200) return Response.json({ error: { message: "bad key" } }, { status: nextStatus });
+    const body = `${nextEvents.map((e) => `data: ${typeof e === "string" ? e : JSON.stringify(e)}\n\n`).join("")}`;
+    return new Response(body, { headers: { "content-type": "text/event-stream" } });
+  },
+});
+
+afterAll(() => {
+  server.stop(true);
+});
+
+const base = () => `http://127.0.0.1:${server.port}/v1`;
+
+function request(model: string, messages: ConversationMessage[], extra: Partial<TurnRequest> = {}) {
+  const text: string[] = [];
+  const thinking: string[] = [];
+  const req: TurnRequest = {
+    model,
+    system: "You are a test bot.",
+    messages,
+    tools: [{ name: "shell", description: "Run a command", input_schema: { type: "object", properties: { command: { type: "string" } } } }],
+    effort: "high",
+    signal: new AbortController().signal,
+    onText: (t) => text.push(t),
+    onThinking: (t) => thinking.push(t),
+    onReset: () => {},
+    ...extra,
+  };
+  return { req, text, thinking };
+}
+
+const user = (text: string): ConversationMessage => ({ role: "user", content: [{ type: "text", text }] });
+
+// ---------- Responses API ----------
+
+describe("OpenAI Responses API", () => {
+  const provider = new OpenAIResponsesProvider({ id: "openai", label: "OpenAI", baseUrl: base(), apiKey: "sk-test" });
+
+  test("streams text and reasoning, returns text, tool calls and the reasoning item", async () => {
+    nextStatus = 200;
+    nextEvents = [
+      { type: "response.reasoning_summary_text.delta", delta: "Thinking about it" },
+      { type: "response.output_text.delta", delta: "Let me " },
+      { type: "response.output_text.delta", delta: "check." },
+      {
+        type: "response.completed",
+        response: {
+          status: "completed",
+          output: [
+            { type: "reasoning", id: "rs_1", summary: [{ type: "summary_text", text: "Thinking about it" }], encrypted_content: "ENC" },
+            { type: "message", role: "assistant", content: [{ type: "output_text", text: "Let me check." }] },
+            { type: "function_call", call_id: "call_1", name: "shell", arguments: '{"command":"ls"}' },
+          ],
+        },
+      },
+    ];
+    const { req, text, thinking } = request("gpt-5", [user("list files")]);
+    const result = await provider.turn(req);
+
+    expect(text.join("")).toBe("Let me check.");
+    expect(thinking.join("")).toBe("Thinking about it");
+    expect(result.stopReason).toBe("tool_use");
+    expect(result.content.map((b) => b.type)).toEqual(["openai_reasoning", "text", "tool_use"]);
+    expect(result.content[2]).toEqual({ type: "tool_use", id: "call_1", name: "shell", input: { command: "ls" } });
+
+    expect(lastAuth).toBe("Bearer sk-test");
+    expect(lastBody).toMatchObject({
+      model: "gpt-5",
+      instructions: "You are a test bot.",
+      store: false,
+      stream: true,
+      reasoning: { effort: "high", summary: "auto" },
+      include: ["reasoning.encrypted_content"],
+      input: [{ role: "user", content: [{ type: "input_text", text: "list files" }] }],
+    });
+    expect(lastBody.tools[0]).toMatchObject({ type: "function", name: "shell", description: "Run a command" });
+  });
+
+  test("non-reasoning models get no reasoning parameters", async () => {
+    nextEvents = [{ type: "response.completed", response: { status: "completed", output: [] } }];
+    await provider.turn(request("gpt-4.1", [user("hi")]).req);
+    expect(lastBody.reasoning).toBeUndefined();
+    expect(lastBody.include).toBeUndefined();
+  });
+
+  test("replays reasoning, calls and results; reasoning only to the provider that made it", () => {
+    const history: ConversationMessage[] = [
+      user("list files"),
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "openai_reasoning",
+            provider: "openai",
+            summary: "",
+            item: { type: "reasoning", id: "rs_1", summary: [], encrypted_content: "ENC" },
+          },
+          { type: "text", text: "Let me check." },
+          { type: "tool_use", id: "call_1", name: "shell", input: { command: "ls" } },
+        ],
+      },
+      {
+        role: "user",
+        content: [
+          { type: "tool_result", tool_use_id: "call_1", content: [{ type: "text", text: "a.txt" }] },
+          { type: "text", text: "and hurry" },
+        ],
+      },
+    ];
+    expect(toResponsesInput(history, "openai")).toEqual([
+      { role: "user", content: [{ type: "input_text", text: "list files" }] },
+      { type: "reasoning", id: "rs_1", summary: [], encrypted_content: "ENC" },
+      { role: "assistant", content: "Let me check." },
+      { type: "function_call", call_id: "call_1", name: "shell", arguments: '{"command":"ls"}' },
+      { type: "function_call_output", call_id: "call_1", output: "a.txt" },
+      { role: "user", content: [{ type: "input_text", text: "and hurry" }] },
+    ]);
+    expect(toResponsesInput(history, "azure").some((i) => i.type === "reasoning")).toBe(false);
+  });
+
+  test("a screenshot from a tool follows as an input image", () => {
+    const items = toResponsesInput(
+      [
+        {
+          role: "user",
+          content: [
+            {
+              type: "tool_result",
+              tool_use_id: "call_2",
+              content: [{ type: "image", source: { type: "base64", media_type: "image/png", data: "AAAA" } }],
+            },
+          ],
+        },
+      ],
+      "openai",
+    );
+    expect(items[0]).toEqual({ type: "function_call_output", call_id: "call_2", output: "[image attached below]" });
+    expect(items[1].content[1]).toEqual({ type: "input_image", image_url: "data:image/png;base64,AAAA" });
+  });
+
+  test("an output limit and a refusal map to stop reasons", async () => {
+    nextEvents = [
+      {
+        type: "response.incomplete",
+        response: {
+          status: "incomplete",
+          incomplete_details: { reason: "max_output_tokens" },
+          output: [{ type: "message", content: [{ type: "output_text", text: "cut" }] }],
+        },
+      },
+    ];
+    expect((await provider.turn(request("gpt-5", [user("x")]).req)).stopReason).toBe("max_tokens");
+    nextEvents = [
+      {
+        type: "response.completed",
+        response: { status: "completed", output: [{ type: "message", content: [{ type: "refusal", refusal: "No." }] }] },
+      },
+    ];
+    const refused = await provider.turn(request("gpt-5", [user("x")]).req);
+    expect(refused.stopReason).toBe("refusal");
+    expect(refused.content).toEqual([{ type: "text", text: "No." }]);
+  });
+
+  test("errors carry the server's message", async () => {
+    nextEvents = [{ type: "response.failed", response: { error: { message: "model overloaded" } } }];
+    await expect(provider.turn(request("gpt-5", [user("x")]).req)).rejects.toThrow("model overloaded");
+    nextStatus = 401;
+    await expect(provider.turn(request("gpt-5", [user("x")]).req)).rejects.toThrow("API key was rejected");
+    nextStatus = 200;
+  });
+});
+
+// ---------- Chat Completions ----------
+
+describe("OpenAI Chat Completions", () => {
+  const provider = new OpenAIChatProvider({ id: "xai", label: "xAI", baseUrl: base(), apiKey: "xai-test" });
+
+  test("assembles streamed text and tool calls", async () => {
+    nextEvents = [
+      { choices: [{ delta: { content: "On it." } }] },
+      { choices: [{ delta: { tool_calls: [{ index: 0, id: "call_9", function: { name: "shell", arguments: '{"comm' } }] } }] },
+      { choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: 'and":"pwd"}' } }] }, finish_reason: "tool_calls" }] },
+      "[DONE]",
+    ];
+    const { req, text } = request("grok-4", [user("where am I")]);
+    const result = await provider.turn(req);
+    expect(text.join("")).toBe("On it.");
+    expect(result).toEqual({
+      content: [
+        { type: "text", text: "On it." },
+        { type: "tool_use", id: "call_9", name: "shell", input: { command: "pwd" } },
+      ],
+      stopReason: "tool_use",
+    });
+    expect(lastBody.messages[0]).toEqual({ role: "system", content: "You are a test bot." });
+    expect(lastBody.tools[0]).toMatchObject({ type: "function", function: { name: "shell" } });
+    expect(lastBody.reasoning_effort).toBeUndefined();
+  });
+
+  test("OpenAI reasoning models get reasoning_effort", async () => {
+    nextEvents = [{ choices: [{ delta: { content: "ok" }, finish_reason: "stop" }] }, "[DONE]"];
+    await provider.turn(request("o4-mini", [user("x")], { effort: "low" }).req);
+    expect(lastBody.reasoning_effort).toBe("low");
+  });
+
+  test("tool results become tool messages and skip other providers' blocks", () => {
+    const out = toChatMessages([
+      user("go"),
+      {
+        role: "assistant",
+        content: [
+          { type: "thinking", thinking: "", signature: "sig" },
+          { type: "openai_reasoning", provider: "openai", item: {} },
+          { type: "tool_use", id: "toolu_1", name: "shell", input: { command: "ls" } },
+        ],
+      },
+      {
+        role: "user",
+        content: [{ type: "tool_result", tool_use_id: "toolu_1", is_error: true, content: [{ type: "text", text: "denied" }] }],
+      },
+    ]);
+    expect(out).toEqual([
+      { role: "user", content: "go" },
+      {
+        role: "assistant",
+        content: null,
+        tool_calls: [{ id: "toolu_1", type: "function", function: { name: "shell", arguments: '{"command":"ls"}' } }],
+      },
+      { role: "tool", tool_call_id: "toolu_1", content: "ERROR: denied" },
+    ]);
+  });
+});
+
+// ---------- Anthropic replay and configuration ----------
+
+describe("Anthropic replay", () => {
+  test("drops OpenAI blocks and messages left empty", () => {
+    const out = replayable([
+      user("hi"),
+      { role: "assistant", content: [{ type: "openai_reasoning", provider: "openai", item: {} }] },
+      { role: "assistant", content: [{ type: "text", text: "hello" }] },
+    ]);
+    expect(out).toEqual([user("hi"), { role: "assistant", content: [{ type: "text", text: "hello" }] }]);
+  });
+
+  test("starts at the latest compaction block with a user stub", () => {
+    const out = replayable([user("old"), { role: "assistant", content: [{ type: "compaction", content: "summary" }] }, user("new")]);
+    expect(out[0].role).toBe("user");
+    expect(out[1].content[0].type).toBe("compaction");
+    expect(out).toHaveLength(3);
+  });
+});
+
+describe("provider configuration", () => {
+  test("shortcuts: OpenAI uses the Responses API unless OPENAI_API=chat; xAI uses Chat Completions", () => {
+    const list = loadProviders({ ANTHROPIC_API_KEY: "a", OPENAI_API_KEY: "o", XAI_API_KEY: "x" });
+    expect(list.map((p) => [p.id, p.type])).toEqual([
+      ["anthropic", "anthropic"],
+      ["openai", "openai-responses"],
+      ["xai", "openai-chat"],
+    ]);
+    expect(loadProviders({ OPENAI_API_KEY: "o", OPENAI_API: "chat" })[1].type).toBe("openai-chat");
+  });
+
+  test("OPENBOT_PROVIDERS adds providers, reads keys from env and replaces shortcuts", () => {
+    const list = loadProviders({
+      OPENAI_API_KEY: "o",
+      LOCAL_KEY: "secret",
+      OPENBOT_PROVIDERS: JSON.stringify([
+        { id: "ollama", type: "openai-chat", baseUrl: "http://localhost:11434/v1", models: ["qwen3"] },
+        { id: "openai", type: "openai-chat", baseUrl: "https://proxy.example/v1", apiKeyEnv: "LOCAL_KEY" },
+      ]),
+    });
+    expect(list.find((p) => p.id === "ollama")).toMatchObject({ type: "openai-chat", models: ["qwen3"] });
+    expect(list.find((p) => p.id === "openai")).toMatchObject({
+      type: "openai-chat",
+      baseUrl: "https://proxy.example/v1",
+      apiKey: "secret",
+    });
+    expect(list.filter((p) => p.id === "openai")).toHaveLength(1);
+  });
+
+  test("invalid OPENBOT_PROVIDERS entries are refused", () => {
+    expect(() => loadProviders({ OPENBOT_PROVIDERS: "{" })).toThrow("not valid JSON");
+    expect(() => loadProviders({ OPENBOT_PROVIDERS: '[{"id":"x","type":"nope"}]' })).toThrow('needs "type"');
+    expect(() => loadProviders({ OPENBOT_PROVIDERS: '[{"id":"x","type":"openai-chat"}]' })).toThrow('needs "baseUrl"');
+    expect(() => loadProviders({ OPENBOT_PROVIDERS: '[{"id":"Bad Id","type":"anthropic"}]' })).toThrow("not a valid id");
+  });
+
+  test("model ids resolve to providers; bare names are guessed", async () => {
+    const models = new Models(
+      loadConfig({
+        OPENAI_API_KEY: "o",
+        OPENBOT_PROVIDERS: '[{"id":"local","type":"openai-chat","baseUrl":"http://x/v1","models":["m1"]}]',
+      }),
+    );
+    expect(models.resolve("local/m1").provider.id).toBe("local");
+    expect(models.resolve("openai/gpt-5").model).toBe("gpt-5");
+    expect(models.resolve("gpt-5").provider.id).toBe("openai");
+    expect(models.resolve("claude-opus-5-5").provider.id).toBe("anthropic");
+    expect(() => models.resolve("grok-4")).toThrow("not configured");
+    await models.refresh();
+    expect(models.list().map((m) => m.id)).toContain("local/m1");
+  });
+});

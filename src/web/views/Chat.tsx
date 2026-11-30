@@ -210,6 +210,13 @@ function Message({
                 <Markdown text={b.thinking} />
               </details>
             ) : null;
+          case "openai_reasoning":
+            return b.summary?.trim() ? (
+              <details key={key} className="thinking">
+                <summary>Reasoning</summary>
+                <Markdown text={b.summary} />
+              </details>
+            ) : null;
           case "tool_use":
             return <ToolCard key={key} block={b} result={results.get(b.id)} live={toolOutput[b.id]} approval={approvalFor.get(b.id)} />;
           case "server_tool_use":

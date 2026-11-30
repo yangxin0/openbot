@@ -1,8 +1,9 @@
-// Any OpenAI-compatible Chat Completions API: xAI Grok, OpenAI, Ollama,
-// OpenRouter, vLLM. The conversation is stored in Anthropic format and
-// translated here on every turn.
+// OpenAI Chat Completions API (`POST /chat/completions`), which most
+// OpenAI-compatible servers speak: OpenAI, xAI Grok, Ollama, OpenRouter, vLLM.
+// The conversation is stored in Anthropic format and translated every turn.
 
-import type { ModelOption } from "../../../shared/api.ts";
+import { compactionText, OpenAIBase, parseArguments, toolResultImages, toolResultText } from "./openai-common.ts";
+import { isOpenAIReasoningModel, openAIEffort, sseData } from "./sse.ts";
 import {
   type ConversationMessage,
   type ModelProvider,
@@ -23,55 +24,27 @@ interface ToolCall {
   function: { name: string; arguments: string };
 }
 
-export class OpenAICompatibleProvider implements ModelProvider {
-  constructor(
-    readonly id: string,
-    readonly label: string,
-    private baseURL: string,
-    private apiKey: string | undefined,
-    private fallbackModels: string[] = [],
-  ) {
-    this.baseURL = baseURL.replace(/\/+$/, "");
-  }
-
-  async listModels(): Promise<ModelOption[]> {
-    try {
-      const res = await fetch(`${this.baseURL}/models`, { headers: this.headers(), signal: AbortSignal.timeout(10_000) });
-      if (!res.ok) throw new Error(String(res.status));
-      const body = (await res.json()) as { data?: { id: string }[] };
-      const ids = (body.data ?? []).map((m) => m.id).sort();
-      if (ids.length) return ids.map((id) => ({ id: `${this.id}/${id}`, label: `${this.label} ${id}` }));
-    } catch {
-      // fall through to the configured list
-    }
-    return this.fallbackModels.map((id) => ({ id: `${this.id}/${id}`, label: `${this.label} ${id}` }));
-  }
-
+export class OpenAIChatProvider extends OpenAIBase implements ModelProvider {
   async turn(req: TurnRequest): Promise<TurnResult> {
-    const body = {
+    const body: Record<string, unknown> = {
       model: req.model,
       stream: true,
       messages: [{ role: "system", content: req.system } as ChatMessage, ...toChatMessages(req.messages)],
-      tools: req.tools.length
-        ? req.tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.input_schema } }))
-        : undefined,
     };
-    const res = await fetch(`${this.baseURL}/chat/completions`, {
-      method: "POST",
-      headers: { ...this.headers(), "content-type": "application/json" },
-      body: JSON.stringify(body),
-      signal: req.signal,
-    });
-    if (!res.ok || !res.body) {
-      const text = await res.text().catch(() => "");
-      throw new ProviderError(`${this.label} returned HTTP ${res.status}: ${text.slice(0, 500)}`);
+    if (req.tools.length) {
+      body.tools = req.tools.map((t) => ({
+        type: "function",
+        function: { name: t.name, description: t.description, parameters: t.input_schema },
+      }));
     }
+    if (isOpenAIReasoningModel(req.model)) body.reasoning_effort = openAIEffort(req.effort);
 
+    const stream = await this.post("/chat/completions", body, req.signal);
     let text = "";
     let finish: string | null = null;
     const calls: { id: string; name: string; args: string }[] = [];
 
-    for await (const data of sseData(res.body)) {
+    for await (const data of sseData(stream)) {
       if (data === "[DONE]") break;
       let chunk: any;
       try {
@@ -102,21 +75,16 @@ export class OpenAICompatibleProvider implements ModelProvider {
     const content: any[] = [];
     if (text) content.push({ type: "text", text });
     for (const c of calls.filter(Boolean)) {
-      let input: unknown = {};
-      try {
-        input = c.args ? JSON.parse(c.args) : {};
-      } catch {
-        input = { __invalid_json: c.args };
-      }
-      content.push({ type: "tool_use", id: c.id || `call_${crypto.randomUUID()}`, name: c.name, input });
+      content.push({
+        type: "tool_use",
+        id: c.id || `call_${crypto.randomUUID().replace(/-/g, "")}`,
+        name: c.name,
+        input: parseArguments(c.args),
+      });
     }
     const stopReason: StopReason =
       calls.length > 0 ? "tool_use" : finish === "length" ? "max_tokens" : finish === "content_filter" ? "refusal" : "end_turn";
     return { content, stopReason };
-  }
-
-  private headers(): Record<string, string> {
-    return this.apiKey ? { authorization: `Bearer ${this.apiKey}` } : {};
   }
 }
 
@@ -124,29 +92,33 @@ export function toChatMessages(messages: ConversationMessage[]): ChatMessage[] {
   const out: ChatMessage[] = [];
   for (const m of messages) {
     if (m.role === "assistant") {
-      // A Claude compaction summary becomes plain text, so switching a bot
-      // from Claude to another provider keeps the earlier context.
-      const text = m.content
-        .map((b) =>
-          b.type === "text" ? b.text : b.type === "compaction" && b.content ? `Summary of the earlier conversation:\n${b.content}\n\n` : "",
-        )
-        .join("");
+      const text = m.content.map((b) => (b.type === "text" ? b.text : compactionText(b))).join("");
       const toolCalls: ToolCall[] = m.content
         .filter((b) => b.type === "tool_use")
         .map((b) => ({ id: b.id, type: "function", function: { name: b.name, arguments: JSON.stringify(b.input ?? {}) } }));
+      if (!text && toolCalls.length === 0) continue;
       out.push({ role: "assistant", content: text || null, ...(toolCalls.length ? { tool_calls: toolCalls } : {}) });
       continue;
     }
     // Tool results become `tool` messages; the rest stays a user message.
     const parts: any[] = [];
+    const images: string[] = [];
     for (const b of m.content) {
       if (b.type === "tool_result") {
         out.push({ role: "tool", tool_call_id: b.tool_use_id, content: toolResultText(b) });
+        images.push(...toolResultImages(b));
       } else if (b.type === "text") {
         parts.push({ type: "text", text: b.text });
       } else if (b.type === "image" && b.source?.type === "base64") {
         parts.push({ type: "image_url", image_url: { url: `data:${b.source.media_type};base64,${b.source.data}` } });
       }
+    }
+    // Tool messages cannot carry images, so screenshots follow as a user message.
+    if (images.length) {
+      parts.unshift(
+        { type: "text", text: "Images returned by the tool calls above:" },
+        ...images.map((url) => ({ type: "image_url", image_url: { url } })),
+      );
     }
     if (parts.length) {
       const onlyText = parts.every((p) => p.type === "text");
@@ -154,25 +126,4 @@ export function toChatMessages(messages: ConversationMessage[]): ChatMessage[] {
     }
   }
   return out;
-}
-
-function toolResultText(block: any): string {
-  const prefix = block.is_error ? "ERROR: " : "";
-  if (typeof block.content === "string") return prefix + block.content;
-  const parts = (block.content ?? []).map((c: any) => (c.type === "text" ? c.text : `[${c.type} omitted]`));
-  return prefix + parts.join("\n");
-}
-
-async function* sseData(body: ReadableStream<Uint8Array>): AsyncGenerator<string> {
-  const decoder = new TextDecoder();
-  let buffer = "";
-  for await (const chunk of body as unknown as AsyncIterable<Uint8Array>) {
-    buffer += decoder.decode(chunk, { stream: true });
-    for (let nl = buffer.indexOf("\n"); nl >= 0; nl = buffer.indexOf("\n")) {
-      const line = buffer.slice(0, nl).replace(/\r$/, "");
-      buffer = buffer.slice(nl + 1);
-      if (line.startsWith("data:")) yield line.slice(5).trim();
-    }
-  }
-  if (buffer.startsWith("data:")) yield buffer.slice(5).trim();
 }

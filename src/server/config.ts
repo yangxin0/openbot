@@ -2,6 +2,21 @@ import { resolve } from "node:path";
 
 export { VERSION } from "../shared/version.ts";
 
+export type ProviderType = "anthropic" | "openai-responses" | "openai-chat";
+
+/** One model provider. Model ids are "<id>/<model>". */
+export interface ProviderConfig {
+  id: string;
+  type: ProviderType;
+  label?: string;
+  baseUrl?: string;
+  apiKey?: string;
+  /** Read the key from this environment variable instead of writing it into OPENBOT_PROVIDERS. */
+  apiKeyEnv?: string;
+  /** Models to offer when the endpoint cannot list them. */
+  models?: string[];
+}
+
 export interface Config {
   host: string;
   port: number;
@@ -14,39 +29,28 @@ export interface Config {
   tlsCert: string | null;
   tlsKey: string | null;
   defaultModel: string;
-  anthropicApiKey: string | undefined;
-  anthropicBaseUrl: string | undefined;
-  xaiApiKey: string | undefined;
-  xaiBaseUrl: string;
-  openaiApiKey: string | undefined;
-  openaiBaseUrl: string | undefined;
-  openaiLabel: string;
+  providers: ProviderConfig[];
   extraModels: string[];
   mockModel: boolean;
   /** Folder with built computer-agent binaries, served at /download. */
   distDir: string;
 }
 
+const PROVIDER_TYPES: ProviderType[] = ["anthropic", "openai-responses", "openai-chat"];
+
 export function loadConfig(env: Record<string, string | undefined> = process.env): Config {
   const dataDir = resolve(env.OPENBOT_DATA ?? "./data");
-  const signup = env.OPENBOT_SIGNUP === "open" ? "open" : "first";
   return {
     host: env.OPENBOT_HOST ?? "0.0.0.0",
     port: Number(env.OPENBOT_PORT ?? env.PORT ?? 8080),
     dataDir,
     dbPath: env.OPENBOT_DB ?? resolve(dataDir, "openbot.db"),
     publicUrl: (env.OPENBOT_PUBLIC_URL ?? "").replace(/\/+$/, ""),
-    signup,
+    signup: env.OPENBOT_SIGNUP === "open" ? "open" : "first",
     tlsCert: env.OPENBOT_TLS_CERT ?? null,
     tlsKey: env.OPENBOT_TLS_KEY ?? null,
     defaultModel: env.OPENBOT_DEFAULT_MODEL ?? "anthropic/claude-opus-5-5",
-    anthropicApiKey: env.ANTHROPIC_API_KEY || undefined,
-    anthropicBaseUrl: env.ANTHROPIC_BASE_URL || undefined,
-    xaiApiKey: env.XAI_API_KEY || undefined,
-    xaiBaseUrl: env.XAI_BASE_URL ?? "https://api.x.ai/v1",
-    openaiApiKey: env.OPENAI_API_KEY || undefined,
-    openaiBaseUrl: env.OPENAI_BASE_URL || undefined,
-    openaiLabel: env.OPENAI_LABEL ?? "OpenAI",
+    providers: loadProviders(env),
     extraModels: (env.OPENBOT_MODELS ?? "")
       .split(",")
       .map((s) => s.trim())
@@ -54,4 +58,63 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     mockModel: env.OPENBOT_MOCK_MODEL === "1",
     distDir: resolve(env.OPENBOT_DIST ?? "./dist"),
   };
+}
+
+/**
+ * Providers from shortcuts (ANTHROPIC_API_KEY, OPENAI_API_KEY, XAI_API_KEY)
+ * plus OPENBOT_PROVIDERS, a JSON array of ProviderConfig. An entry in
+ * OPENBOT_PROVIDERS replaces a shortcut provider with the same id.
+ */
+export function loadProviders(env: Record<string, string | undefined>): ProviderConfig[] {
+  const list: ProviderConfig[] = [
+    // Always listed: the Anthropic SDK can also find credentials in an `ant auth login` profile.
+    {
+      id: "anthropic",
+      type: "anthropic",
+      label: "Anthropic",
+      apiKey: env.ANTHROPIC_API_KEY || undefined,
+      baseUrl: env.ANTHROPIC_BASE_URL || undefined,
+    },
+  ];
+  if (env.OPENAI_API_KEY || env.OPENAI_BASE_URL) {
+    list.push({
+      id: "openai",
+      type: env.OPENAI_API === "chat" ? "openai-chat" : "openai-responses",
+      label: env.OPENAI_LABEL ?? "OpenAI",
+      baseUrl: env.OPENAI_BASE_URL || "https://api.openai.com/v1",
+      apiKey: env.OPENAI_API_KEY || undefined,
+    });
+  }
+  if (env.XAI_API_KEY) {
+    list.push({
+      id: "xai",
+      type: env.XAI_API === "responses" ? "openai-responses" : "openai-chat",
+      label: "xAI",
+      baseUrl: env.XAI_BASE_URL || "https://api.x.ai/v1",
+      apiKey: env.XAI_API_KEY,
+    });
+  }
+  if (env.OPENBOT_PROVIDERS) {
+    let extra: unknown;
+    try {
+      extra = JSON.parse(env.OPENBOT_PROVIDERS);
+    } catch {
+      throw new Error("OPENBOT_PROVIDERS is not valid JSON.");
+    }
+    if (!Array.isArray(extra)) throw new Error("OPENBOT_PROVIDERS must be a JSON array.");
+    for (const raw of extra as ProviderConfig[]) {
+      if (!raw || typeof raw.id !== "string" || !/^[a-z0-9][a-z0-9_-]*$/.test(raw.id)) {
+        throw new Error(`OPENBOT_PROVIDERS: "${raw?.id}" is not a valid id (lowercase letters, digits, "-", "_").`);
+      }
+      if (!PROVIDER_TYPES.includes(raw.type)) {
+        throw new Error(`OPENBOT_PROVIDERS: provider "${raw.id}" needs "type": one of ${PROVIDER_TYPES.join(", ")}.`);
+      }
+      if (raw.type !== "anthropic" && !raw.baseUrl) throw new Error(`OPENBOT_PROVIDERS: provider "${raw.id}" needs "baseUrl".`);
+      const p: ProviderConfig = { ...raw, apiKey: raw.apiKey ?? (raw.apiKeyEnv ? env[raw.apiKeyEnv] : undefined) };
+      const at = list.findIndex((x) => x.id === p.id);
+      if (at >= 0) list[at] = p;
+      else list.push(p);
+    }
+  }
+  return list;
 }

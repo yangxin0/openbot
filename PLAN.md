@@ -52,7 +52,7 @@ Each step is one commit, and every commit passes `bun run check` (lint, type che
     reconnect), tool execution, `install-service` (launchd / systemd).
 13. [x] Web UI: sign-in, bot list, chat with live tool output, approval cards, computers page
     with pairing, bot settings (computer binding, model, permissions), memory, routines.
-14. [ ] Model providers, part 2: OpenAI Responses API and OpenAI Chat Completions next to
+14. [x] Model providers, part 2: OpenAI Responses API and OpenAI Chat Completions next to
     Anthropic, and any number of providers from configuration (`OPENBOT_PROVIDERS`).
 15. [ ] Tests: end-to-end test with the real computer agent (two computers, two bots bound to
     different computers, rebinding, approval, offline computer).
