@@ -6,6 +6,8 @@
 //   /write <path> <text>     write a file
 //   /remember <text>         save a memory
 //   /routine <cron> | <text> create a schedule routine
+//   /ask <bot> <message>     ask another bot (ask_bot)
+//   /bots                    list the other bots
 //   anything else            echoed back
 
 import type { ModelOption } from "../../../shared/api.ts";
@@ -64,6 +66,10 @@ const COMMANDS: Record<string, (arg: string) => { name: string; input: Record<st
     return { name: "write_file", input: { path, content: rest.join(" ") } };
   },
   "/remember": (arg) => ({ name: "memory_save", input: { text: arg } }),
+  "/ask": (arg) => {
+    const [bot, ...rest] = arg.split(" ");
+    return { name: "ask_bot", input: { bot, message: rest.join(" ") } };
+  },
   "/routine": (arg) => {
     const [cron, prompt] = arg.split("|").map((s) => s.trim());
     return { name: "routine_create", input: { name: "Mock routine", cron, prompt } };
@@ -71,6 +77,7 @@ const COMMANDS: Record<string, (arg: string) => { name: string; input: Record<st
 };
 
 function parseCommand(text: string): { name: string; input: Record<string, unknown> } | null {
+  if (text === "/bots") return { name: "list_bots", input: {} };
   const space = text.indexOf(" ");
   if (space < 0) return null;
   const make = COMMANDS[text.slice(0, space)];

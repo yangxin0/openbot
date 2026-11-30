@@ -142,6 +142,25 @@ export const TOOLS: ToolDef[] = [
     description: "Delete one of your routines by id.",
     schema: z.object({ id: z.string().min(1) }),
   },
+  {
+    where: "server",
+    name: "list_bots",
+    description:
+      "List the other bots of your user: their names, roles, the computer each works on (and whether it is online), and whether they are busy.",
+    schema: z.object({}),
+  },
+  {
+    where: "server",
+    name: "ask_bot",
+    description:
+      "Ask another bot of your user to do something and wait for its answer. Use it when the work belongs on that bot's computer or fits its role " +
+      "(see list_bots), for example checking a server that only that bot can reach. The other bot works on its own computer and replies with text. " +
+      "Write a complete request: it does not see your conversation. Calls nest at most 3 deep.",
+    schema: z.object({
+      bot: z.string().min(1).describe("The other bot's name."),
+      message: z.string().min(1).max(20000).describe("What it should do, with everything it needs to know."),
+    }),
+  },
 ];
 
 export const TOOL_BY_NAME = new Map(TOOLS.map((t) => [t.name, t]));

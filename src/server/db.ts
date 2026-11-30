@@ -222,7 +222,43 @@ export const MIGRATIONS: { version: number; sql: string }[] = [
       CREATE INDEX messages_thread ON messages(bot_id, thread_id, id);
     `,
   },
+  {
+    version: 3,
+    sql: `
+      CREATE TABLE bot_calls (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        caller_bot_id TEXT NOT NULL,
+        callee_bot_id TEXT NOT NULL,
+        thread_id TEXT NOT NULL,
+        request TEXT NOT NULL,
+        reply TEXT,
+        status TEXT NOT NULL,
+        error TEXT,
+        depth INTEGER NOT NULL,
+        created_at INTEGER NOT NULL,
+        finished_at INTEGER
+      );
+      CREATE INDEX bot_calls_caller ON bot_calls(caller_bot_id, created_at);
+      CREATE INDEX bot_calls_callee ON bot_calls(callee_bot_id, created_at);
+    `,
+  },
 ];
+
+export interface BotCallRow {
+  id: string;
+  user_id: string;
+  caller_bot_id: string;
+  callee_bot_id: string;
+  thread_id: string;
+  request: string;
+  reply: string | null;
+  status: "running" | "done" | "failed";
+  error: string | null;
+  depth: number;
+  created_at: number;
+  finished_at: number | null;
+}
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;
 
@@ -596,6 +632,50 @@ export class Store {
 
   deleteRoutine(id: string) {
     this.db.query("DELETE FROM routines WHERE id = ?").run(id);
+  }
+
+  // ---------- calls between bots ----------
+
+  createCall(fields: Omit<BotCallRow, "id" | "created_at" | "finished_at" | "reply" | "error" | "status">): BotCallRow {
+    const row: BotCallRow = {
+      ...fields,
+      id: newId("call", 12),
+      status: "running",
+      reply: null,
+      error: null,
+      created_at: now(),
+      finished_at: null,
+    };
+    this.db
+      .query(
+        `INSERT INTO bot_calls (id, user_id, caller_bot_id, callee_bot_id, thread_id, request, reply, status, error, depth, created_at, finished_at)
+         VALUES ($id, $user_id, $caller_bot_id, $callee_bot_id, $thread_id, $request, $reply, $status, $error, $depth, $created_at, $finished_at)`,
+      )
+      .run({ ...row });
+    return row;
+  }
+
+  finishCall(id: string, status: "done" | "failed", reply: string | null, error: string | null) {
+    this.db
+      .query("UPDATE bot_calls SET status = ?, reply = ?, error = ?, finished_at = ? WHERE id = ? AND status = 'running'")
+      .run(status, reply, error, now(), id);
+  }
+
+  call(id: string): BotCallRow | null {
+    return this.db.query("SELECT * FROM bot_calls WHERE id = ?").get(id) as BotCallRow | null;
+  }
+
+  callsOf(botId: string, limit = 50): BotCallRow[] {
+    return this.db
+      .query("SELECT * FROM bot_calls WHERE caller_bot_id = ? OR callee_bot_id = ? ORDER BY created_at DESC LIMIT ?")
+      .all(botId, botId, limit) as BotCallRow[];
+  }
+
+  /** Calls left running by a previous server process can never be answered. */
+  failStaleCalls() {
+    this.db
+      .query("UPDATE bot_calls SET status = 'failed', error = 'the server restarted', finished_at = ? WHERE status = 'running'")
+      .run(now());
   }
 
   // ---------- approvals ----------

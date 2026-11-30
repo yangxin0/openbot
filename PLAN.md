@@ -112,7 +112,7 @@ can hold bots spread over three machines.
     inbox and approvals; the 1:1 chat becomes thread `main`. No behavior change; tests.
 19. [x] Runner per thread: one run per bot, picking the thread with the oldest input; history,
     context block and system prompt per thread; thread REST resources; tests.
-20. [ ] Bot-to-bot calls: `list_bots` and `ask_bot`, call threads, `bot_calls`, depth, cycle
+20. [x] Bot-to-bot calls: `list_bots` and `ask_bot`, call threads, `bot_calls`, depth, cycle
     and time limits, mock-model commands for tests; unit and API tests.
 21. [ ] Group chats on the server: tables, REST resources, mention routing and the lead,
     unseen-message catch-up, posting replies, the 12-reply limit, live events; tests.

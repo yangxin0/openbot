@@ -1,6 +1,7 @@
 // Wires the server together: storage, hub, runner, routines and Bun.serve.
 
 import type { Server, ServerWebSocket } from "bun";
+import { Calls } from "./agent/calls.ts";
 import { Models } from "./agent/providers/index.ts";
 import { Runner } from "./agent/runner.ts";
 import { bearerToken, sameOrigin, sessionUser } from "./auth.ts";
@@ -21,6 +22,7 @@ export interface App {
   models: Models;
   runner: Runner;
   routines: Routines;
+  calls: Calls;
   server: Server<SocketData>;
   /** Base URL the server listens on, for example http://127.0.0.1:8080. */
   url: string;
@@ -44,8 +46,11 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
   const runner = new Runner(store, hub, events, models);
   const routines = new Routines(store, runner, events);
   runner.routines = routines;
+  const calls = new Calls(store, runner, hub, events);
+  runner.calls = calls;
+  runner.addThreadHandler(calls);
 
-  const app = { config, store, events, hub, models, runner, routines } as App;
+  const app = { config, store, events, hub, models, runner, routines, calls } as App;
 
   const server = Bun.serve<SocketData>({
     hostname: config.host,
@@ -91,6 +96,7 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
   });
 
   events.attach(server as Server<unknown>);
+  calls.start();
   runner.start();
   routines.start();
 

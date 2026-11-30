@@ -10,6 +10,7 @@ import { type BotRow, type InboxRow, MAIN_THREAD, type MessageRole, type Store }
 import { approvalDTO, inboxDTO, messageDTO } from "../dto.ts";
 import type { Events } from "../events.ts";
 import { errorResult, type Hub, type ToolResult } from "../hub.ts";
+import type { Calls } from "./calls.ts";
 import { contextNote, systemPrompt } from "./context.ts";
 import type { Models } from "./providers/index.ts";
 import type { ConversationMessage } from "./providers/types.ts";
@@ -75,6 +76,7 @@ export class Runner {
   private idleWaiters = new Map<string, (() => void)[]>();
   private handlers: ThreadHandler[] = [];
   routines: RoutineService | null = null;
+  calls: Calls | null = null;
 
   constructor(
     private store: Store,
@@ -396,7 +398,7 @@ export class Runner {
     let bot = this.store.bot(run.botId);
     if (!bot) return toolResultBlock(toolUse.id, errorResult("The bot was deleted."));
 
-    if (def.where === "server") return toolResultBlock(toolUse.id, this.serverTool(bot, def, input));
+    if (def.where === "server") return toolResultBlock(toolUse.id, await this.serverTool(run, bot, def, input));
 
     if (!bot.computer_id) return toolResultBlock(toolUse.id, errorResult(NO_COMPUTER));
     if (!this.hub.isOnline(bot.computer_id)) {
@@ -472,9 +474,14 @@ export class Runner {
     });
   }
 
-  private serverTool(bot: BotRow, def: ToolDef, input: Record<string, any>): ToolResult {
+  private async serverTool(run: ActiveRun, bot: BotRow, def: ToolDef, input: Record<string, any>): Promise<ToolResult> {
     const ok = (text: string): ToolResult => ({ isError: false, content: [{ type: "text", text }] });
     switch (def.name) {
+      case "list_bots":
+        return this.calls ? ok(this.calls.listBots(bot)) : errorResult("Calls between bots are not available on this server.");
+      case "ask_bot":
+        if (!this.calls) return errorResult("Calls between bots are not available on this server.");
+        return this.calls.ask(bot, run.threadId, String(input.bot), String(input.message), run.abort.signal);
       case "memory_save": {
         const m = this.store.addMemory(bot.id, String(input.text).trim());
         this.events.toUser(bot.user_id, { type: "memories.changed", botId: bot.id });

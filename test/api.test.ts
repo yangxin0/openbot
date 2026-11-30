@@ -272,6 +272,22 @@ describe("threads", () => {
   });
 });
 
+describe("calls between bots", () => {
+  test("a call shows up for both bots", async () => {
+    const asker = (await api("POST", "/api/bots", { name: "Asker" })).body as BotDTO;
+    const helper = (await api("POST", "/api/bots", { name: "Helper" })).body as BotDTO;
+    await api("POST", `/api/bots/${asker.id}/inbox`, { text: "/ask Helper what time is it" });
+    await waitFor(async () => {
+      const calls = (await api("GET", `/api/bots/${asker.id}/calls`)).body;
+      return calls[0]?.status === "done" ? calls : undefined;
+    });
+    const [call] = (await api("GET", `/api/bots/${helper.id}/calls`)).body;
+    expect(call).toMatchObject({ caller: { name: "Asker" }, callee: { name: "Helper" }, request: "what time is it", status: "done" });
+    const threads = (await api("GET", `/api/bots/${helper.id}/threads`)).body;
+    expect(threads.find((t: any) => t.kind === "call").title).toBe("Requests from Asker");
+  });
+});
+
 describe("agent installer", () => {
   test("serves install.sh and binaries only when binaries exist", async () => {
     const { mkdtempSync, writeFileSync } = await import("node:fs");

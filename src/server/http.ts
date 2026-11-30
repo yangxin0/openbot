@@ -484,6 +484,27 @@ route("GET", "/api/bots/:id/threads/:threadId/messages", (ctx) => {
   return json({ messages: rows.map(messageDTO), hasMore: rows.length === limitN });
 });
 
+// Calls to and from this bot (ask_bot), newest first.
+route("GET", "/api/bots/:id/calls", (ctx) => {
+  const bot = ownBot(ctx);
+  const name = (id: string) => ctx.app.store.bot(id)?.name ?? "(deleted bot)";
+  return json(
+    ctx.app.store.callsOf(bot.id).map((c) => ({
+      id: c.id,
+      caller: { id: c.caller_bot_id, name: name(c.caller_bot_id) },
+      callee: { id: c.callee_bot_id, name: name(c.callee_bot_id) },
+      threadId: c.thread_id,
+      request: c.request,
+      reply: c.reply,
+      status: c.status,
+      error: c.error,
+      depth: c.depth,
+      createdAt: c.created_at,
+      finishedAt: c.finished_at,
+    })),
+  );
+});
+
 // The inbox holds input the bot has not read yet. Posting to it is how you talk to a bot.
 route("GET", "/api/bots/:id/inbox", (ctx) => json(ctx.app.store.inbox(ownBot(ctx).id).map(inboxDTO)));
 // (All threads; each item names its thread.)
