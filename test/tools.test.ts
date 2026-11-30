@@ -16,6 +16,8 @@ const bot = (perm: Partial<Pick<BotRow, "perm_shell" | "perm_write" | "perm_brow
   perm_write: "ask",
   perm_browser: "ask",
   perm_desktop: "ask",
+  template_id: null,
+  template_name: null,
   created_at: 0,
   updated_at: 0,
   ...perm,

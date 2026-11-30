@@ -44,7 +44,45 @@ export interface BotDTO {
   state: RunState;
   /** The thread the bot works on now ("main", "chat:<id>", "call:<bot>"), or null. */
   activeThread: string | null;
+  /** The template the bot was made from (the id is null when that template is gone). */
+  template: { id: string | null; name: string } | null;
   createdAt: number;
+}
+
+/** A routine as a template carries it: no webhook URL, no state. */
+export interface TemplateRoutine {
+  name: string;
+  kind: "schedule" | "webhook";
+  cron?: string | null;
+  timezone?: string | null;
+  prompt: string;
+}
+
+/** What a template holds: a bot blueprint, never its conversation, computer or secrets. */
+export interface TemplateContent {
+  name: string;
+  description: string;
+  instructions: string;
+  /** A suggested model ("provider/model"); the server default is used when it is not available. */
+  model: string | null;
+  effort: Effort;
+  /** A folder name; the bot works in ~/OpenBot/<workspace>. */
+  workspace: string;
+  color: string | null;
+  memories: string[];
+  routines: TemplateRoutine[];
+}
+
+/** The portable file: works on any OpenBot server. */
+export interface TemplateFile extends TemplateContent {
+  format: "openbot-template";
+  version: 1;
+}
+
+export interface TemplateDTO extends TemplateContent {
+  id: string;
+  createdAt: number;
+  updatedAt: number;
 }
 
 /** Content blocks are stored in the Anthropic Messages format. */

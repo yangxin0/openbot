@@ -1,6 +1,17 @@
-import type { ApprovalDTO, BotDTO, ComputerDTO, InboxDTO, MemoryDTO, MessageDTO, RunState, UserDTO } from "../shared/api.ts";
+import type {
+  ApprovalDTO,
+  BotDTO,
+  ComputerDTO,
+  InboxDTO,
+  MemoryDTO,
+  MessageDTO,
+  RunState,
+  TemplateContent,
+  TemplateDTO,
+  UserDTO,
+} from "../shared/api.ts";
 import { BASIC_CAPABILITIES } from "../shared/protocol.ts";
-import type { ApprovalRow, BotRow, ComputerRow, InboxRow, MemoryRow, MessageRow, UserRow } from "./db.ts";
+import type { ApprovalRow, BotRow, ComputerRow, InboxRow, MemoryRow, MessageRow, TemplateRow, UserRow } from "./db.ts";
 
 const parse = (json: string | null) => (json ? JSON.parse(json) : null);
 
@@ -19,7 +30,15 @@ export const botDTO = (b: BotRow, state: RunState, activeThread: string | null =
   allowedSites,
   state,
   activeThread,
+  template: b.template_name ? { id: b.template_id, name: b.template_name } : null,
   createdAt: b.created_at,
+});
+
+export const templateDTO = (t: TemplateRow): TemplateDTO => ({
+  id: t.id,
+  ...(JSON.parse(t.content_json) as TemplateContent),
+  createdAt: t.created_at,
+  updatedAt: t.updated_at,
 });
 
 export const computerDTO = (c: ComputerRow, online: boolean, lastSeen: number | null, botIds: string[]): ComputerDTO => ({

@@ -265,7 +265,7 @@ The web app uses a RESTful JSON API; you can script against it with a session co
 | `/api/users`, `/api/users/me`              | POST (sign up); GET, PATCH (password) |
 | `/api/computers`, `/api/computers/:id`     | GET, POST (enroll with a pairing code); GET, PATCH, DELETE |
 | `/api/pairing-codes`                       | POST                    |
-| `/api/bots`, `/api/bots/:id`               | GET, POST; GET, PATCH, DELETE |
+| `/api/bots`, `/api/bots/:id`               | GET, POST (optionally from a template); GET, PATCH, DELETE |
 | `/api/bots/:id/messages`                   | GET, DELETE (clear chat) |
 | `/api/bots/:id/inbox`, `.../inbox/:id`     | GET, POST (talk to the bot); DELETE |
 | `/api/bots/:id/run`                        | DELETE (stop the bot)   |
@@ -279,6 +279,8 @@ The web app uses a RESTful JSON API; you can script against it with a session co
 | `/api/chats/:id/members`, `.../members/:botId` | POST; DELETE        |
 | `/api/chats/:id/messages`                  | GET, POST (write in the group) |
 | `/api/chats/:id/run`                       | DELETE (stop the bots working in the chat) |
+| `/api/templates`, `/api/templates/:id`     | GET, POST (from a bot, a file, or fields); GET, PATCH, DELETE |
+| `/api/templates/:id/file`                  | GET (the `openbot-template` file) |
 | `/hooks/:token`                            | POST (webhook routine)  |
 
 Live updates arrive over the WebSocket at `/api/ws`.

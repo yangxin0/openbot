@@ -24,8 +24,19 @@ import {
   validateCredentials,
 } from "./auth.ts";
 import { type BotRow, type ChatRow, MAIN_THREAD, newSecret, type Permission, sha256, type UserRow } from "./db.ts";
-import { approvalDTO, botDTO, computerDTO, inboxDTO, memoryDTO, messageDTO, userDTO } from "./dto.ts";
+import { approvalDTO, botDTO, computerDTO, inboxDTO, memoryDTO, messageDTO, templateDTO, userDTO } from "./dto.ts";
 import { RoutineError } from "./routines.ts";
+import {
+  checkContent,
+  folderName,
+  fromBot,
+  MAX_TEMPLATES_PER_USER,
+  parseFile,
+  TEMPLATE_FORMAT,
+  TemplateError,
+  type templateContent,
+  toFile,
+} from "./templates.ts";
 
 const PAIRING_TTL_MS = 15 * 60 * 1000;
 const BOT_COLORS = ["#2563eb", "#16a34a", "#db2777", "#ea580c", "#7c3aed", "#0891b2", "#ca8a04", "#dc2626"];
@@ -89,7 +100,7 @@ export async function handleHttp(app: App, req: Request, url: URL, ip: string): 
       return await r.handler({ app, req, url, ip, params, user: user as UserRow });
     } catch (err) {
       if (err instanceof HttpError) return fail(err.status, err.message);
-      if (err instanceof RoutineError || err instanceof GroupError) return fail(400, err.message);
+      if (err instanceof RoutineError || err instanceof GroupError || err instanceof TemplateError) return fail(400, err.message);
       console.error(`[http] ${req.method} ${url.pathname}:`, err);
       return fail(500, "Internal error.");
     }
@@ -380,7 +391,9 @@ route("GET", "/api/bots", (ctx) =>
 );
 
 route("POST", "/api/bots", async (ctx) => {
-  const input = await body(ctx.req, botFields.partial().required({ name: true }));
+  const input = await body(ctx.req, botFields.partial().extend({ templateId: z.string().optional() }));
+  if (input.templateId) return createFromTemplate(ctx, input.templateId, input);
+  if (!input.name) throw new HttpError(400, "The bot needs a name.");
   checkBinding(ctx, input.computerId);
   const model = input.model ?? ctx.app.config.defaultModel;
   checkModel(ctx.app, model);
@@ -404,6 +417,62 @@ route("POST", "/api/bots", async (ctx) => {
   ctx.app.events.toUser(ctx.user.id, { type: "computers.changed" });
   return created(botDTO(bot, "idle"), `/api/bots/${bot.id}`);
 });
+
+/**
+ * A new bot from a template. A template is instructions someone else may have
+ * written, so the bot starts with every permission on "Ask" and its routines
+ * paused, whatever the template or the request says.
+ */
+function createFromTemplate(ctx: Ctx, templateId: string, input: Partial<z.infer<typeof botFields>>) {
+  const t = ownTemplate(ctx, templateId);
+  if (input.permissions)
+    throw new HttpError(400, "A bot made from a template starts with every permission on Ask. Change them after creating it.");
+  const content = templateDTO(t);
+  checkBinding(ctx, input.computerId);
+  let model = input.model;
+  if (model === undefined) {
+    model = ctx.app.config.defaultModel;
+    try {
+      if (content.model) {
+        ctx.app.models.resolve(content.model);
+        model = content.model;
+      }
+    } catch {
+      // The suggested model is not available on this server; use the default.
+    }
+  }
+  checkModel(ctx.app, model);
+  const count = ctx.app.store.botsOf(ctx.user.id).length;
+  if (count >= 50) throw new HttpError(400, "You can have at most 50 bots.");
+  const name = input.name ?? content.name;
+  const bot = ctx.app.store.createBot({
+    user_id: ctx.user.id,
+    name,
+    color: input.color ?? content.color ?? BOT_COLORS[count % BOT_COLORS.length],
+    instructions: input.instructions ?? content.instructions,
+    model,
+    effort: input.effort ?? content.effort,
+    computer_id: input.computerId ?? null,
+    workspace: input.workspace ?? `~/OpenBot/${content.workspace || folderName(name)}`,
+    perm_shell: "ask",
+    perm_write: "ask",
+    perm_browser: "ask",
+    perm_desktop: "ask",
+    template_id: t.id,
+    template_name: content.name,
+  });
+  try {
+    for (const text of content.memories) ctx.app.store.addMemory(bot.id, text);
+    for (const r of content.routines) ctx.app.routines.create(bot, { ...r, enabled: false });
+  } catch (err) {
+    for (const r of ctx.app.store.routinesOf(bot.id)) ctx.app.routines.delete(r);
+    ctx.app.store.deleteBot(bot.id);
+    throw err;
+  }
+  ctx.app.events.toUser(ctx.user.id, { type: "bots.changed" });
+  ctx.app.events.toUser(ctx.user.id, { type: "computers.changed" });
+  return created(botDTO(bot, "idle"), `/api/bots/${bot.id}`);
+}
 
 route("GET", "/api/bots/:id", (ctx) => {
   const bot = ownBot(ctx);
@@ -583,6 +652,73 @@ route("DELETE", "/api/bots/:id/memories/:memoryId", (ctx) => {
   if (!ctx.app.store.deleteMemory(bot.id, ctx.params.memoryId)) throw new HttpError(404, "No such memory.");
   ctx.app.events.toUser(ctx.user.id, { type: "memories.changed", botId: bot.id });
   return noContent();
+});
+
+// ---------- templates ----------
+
+function ownTemplate(ctx: Ctx, id: string) {
+  const t = ctx.app.store.template(id);
+  if (!t || t.user_id !== ctx.user.id) throw new HttpError(404, "No such template.");
+  return t;
+}
+
+const fromBotInput = z.object({
+  fromBot: z.object({
+    botId: z.string(),
+    memoryIds: z.array(z.string()).max(100).optional(),
+    routineIds: z.array(z.string()).max(50).optional(),
+  }),
+  name: z.string().trim().min(1).max(64).optional(),
+  description: z.string().trim().max(500).optional(),
+});
+
+route("GET", "/api/templates", (ctx) => json(ctx.app.store.templatesOf(ctx.user.id).map(templateDTO)));
+
+// Three ways in: from one of your bots ({ fromBot }), a template file
+// ({ format: "openbot-template", ... }), or written directly (the fields).
+route("POST", "/api/templates", async (ctx) => {
+  const raw = await body(ctx.req, z.record(z.string(), z.unknown()));
+  if (ctx.app.store.templatesOf(ctx.user.id).length >= MAX_TEMPLATES_PER_USER) {
+    throw new HttpError(400, `You can have at most ${MAX_TEMPLATES_PER_USER} templates.`);
+  }
+  let content: ReturnType<typeof checkContent>;
+  if ("fromBot" in raw) {
+    const parsed = fromBotInput.safeParse(raw);
+    if (!parsed.success) throw new HttpError(400, z.prettifyError(parsed.error));
+    const bot = ctx.app.store.bot(parsed.data.fromBot.botId);
+    if (!bot || bot.user_id !== ctx.user.id) throw new HttpError(404, "No such bot.");
+    content = fromBot(ctx.app.store, bot, { ...parsed.data.fromBot, name: parsed.data.name, description: parsed.data.description });
+  } else if ("format" in raw) {
+    content = parseFile(raw);
+  } else {
+    content = checkContent(raw as z.input<typeof templateContent>);
+  }
+  const t = ctx.app.store.createTemplate(ctx.user.id, content.name, JSON.stringify(content));
+  return created(templateDTO(t), `/api/templates/${t.id}`);
+});
+
+route("GET", "/api/templates/:templateId", (ctx) => json(templateDTO(ownTemplate(ctx, ctx.params.templateId))));
+
+route("PATCH", "/api/templates/:templateId", async (ctx) => {
+  const t = ownTemplate(ctx, ctx.params.templateId);
+  const patch = await body(ctx.req, z.record(z.string(), z.unknown()));
+  const { id: _id, createdAt: _c, updatedAt: _u, ...current } = templateDTO(t);
+  const content = checkContent({ ...current, ...patch } as z.input<typeof templateContent>);
+  ctx.app.store.updateTemplate(t.id, content.name, JSON.stringify(content));
+  return json(templateDTO(ctx.app.store.template(t.id)!));
+});
+
+route("DELETE", "/api/templates/:templateId", (ctx) => {
+  ctx.app.store.deleteTemplate(ownTemplate(ctx, ctx.params.templateId).id);
+  return noContent();
+});
+
+// The portable file, for another OpenBot server or for sharing by hand.
+route("GET", "/api/templates/:templateId/file", (ctx) => {
+  const { id: _id, createdAt: _c, updatedAt: _u, ...content } = templateDTO(ownTemplate(ctx, ctx.params.templateId));
+  return json(toFile(content), 200, {
+    "content-disposition": `attachment; filename="${folderName(content.name)}.${TEMPLATE_FORMAT}.json"`,
+  });
 });
 
 // ---------- routines ----------

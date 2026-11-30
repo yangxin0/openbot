@@ -47,6 +47,19 @@ export interface BotRow {
   perm_write: Permission;
   perm_browser: Permission;
   perm_desktop: Permission;
+  /** Provenance: the template the bot was made from (the id may point to a deleted one). */
+  template_id: string | null;
+  template_name: string | null;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface TemplateRow {
+  id: string;
+  user_id: string;
+  name: string;
+  /** TemplateContent as JSON. */
+  content_json: string;
   created_at: number;
   updated_at: number;
 }
@@ -306,6 +319,22 @@ export const MIGRATIONS: { version: number; sql: string }[] = [
       );
     `,
   },
+  {
+    version: 7,
+    sql: `
+      CREATE TABLE templates (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        content_json TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      CREATE INDEX templates_user ON templates(user_id);
+      ALTER TABLE bots ADD COLUMN template_id TEXT;
+      ALTER TABLE bots ADD COLUMN template_name TEXT;
+    `,
+  },
 ];
 
 export interface BotCallRow {
@@ -539,16 +568,25 @@ export class Store {
   // ---------- bots ----------
 
   createBot(
-    fields: Omit<BotRow, "id" | "created_at" | "updated_at" | "perm_browser" | "perm_desktop"> &
-      Partial<Pick<BotRow, "perm_browser" | "perm_desktop">>,
+    fields: Omit<BotRow, "id" | "created_at" | "updated_at" | "perm_browser" | "perm_desktop" | "template_id" | "template_name"> &
+      Partial<Pick<BotRow, "perm_browser" | "perm_desktop" | "template_id" | "template_name">>,
   ): BotRow {
-    const row: BotRow = { perm_browser: "ask", perm_desktop: "ask", ...fields, id: newId("bot"), created_at: now(), updated_at: now() };
+    const row: BotRow = {
+      perm_browser: "ask",
+      perm_desktop: "ask",
+      template_id: null,
+      template_name: null,
+      ...fields,
+      id: newId("bot"),
+      created_at: now(),
+      updated_at: now(),
+    };
     this.db
       .query(
         `INSERT INTO bots (id, user_id, name, color, instructions, model, effort, computer_id, workspace, perm_shell, perm_write,
-           perm_browser, perm_desktop, created_at, updated_at)
+           perm_browser, perm_desktop, template_id, template_name, created_at, updated_at)
          VALUES ($id, $user_id, $name, $color, $instructions, $model, $effort, $computer_id, $workspace, $perm_shell, $perm_write,
-           $perm_browser, $perm_desktop, $created_at, $updated_at)`,
+           $perm_browser, $perm_desktop, $template_id, $template_name, $created_at, $updated_at)`,
       )
       .run({ ...row });
     return row;
@@ -593,6 +631,43 @@ export class Store {
 
   deleteBot(id: string) {
     this.db.query("DELETE FROM bots WHERE id = ?").run(id);
+  }
+
+  // ---------- templates ----------
+
+  templatesOf(userId: string): TemplateRow[] {
+    return this.db.query("SELECT * FROM templates WHERE user_id = ? ORDER BY name COLLATE NOCASE, created_at").all(userId) as TemplateRow[];
+  }
+
+  template(id: string): TemplateRow | null {
+    return (this.db.query("SELECT * FROM templates WHERE id = ?").get(id) as TemplateRow | null) ?? null;
+  }
+
+  createTemplate(userId: string, name: string, contentJson: string): TemplateRow {
+    const row: TemplateRow = { id: newId("tpl"), user_id: userId, name, content_json: contentJson, created_at: now(), updated_at: now() };
+    this.db
+      .query(
+        "INSERT INTO templates (id, user_id, name, content_json, created_at, updated_at) VALUES ($id, $user_id, $name, $content_json, $created_at, $updated_at)",
+      )
+      .run({ ...row });
+    return row;
+  }
+
+  updateTemplate(id: string, name: string, contentJson: string) {
+    this.db.query("UPDATE templates SET name = $name, content_json = $content_json, updated_at = $updated_at WHERE id = $id").run({
+      id,
+      name,
+      content_json: contentJson,
+      updated_at: now(),
+    });
+  }
+
+  /** Bots made from the template keep its name but lose the link. */
+  deleteTemplate(id: string) {
+    this.db.transaction(() => {
+      this.db.query("UPDATE bots SET template_id = NULL WHERE template_id = ?").run(id);
+      this.db.query("DELETE FROM templates WHERE id = ?").run(id);
+    })();
   }
 
   // ---------- memories ----------
