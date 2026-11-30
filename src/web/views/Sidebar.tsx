@@ -134,6 +134,9 @@ export function Sidebar({ route, onNewBot, onNewGroup }: { route: string; onNewB
         <a href="#/templates" className={route === "templates" ? "active" : undefined}>
           Templates
         </a>
+        <a href="#/vault" className={route === "vault" ? "active" : undefined}>
+          Vault
+        </a>
         <a href="#/settings" className={route === "settings" ? "active" : undefined}>
           Settings
         </a>

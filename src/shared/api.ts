@@ -90,6 +90,35 @@ export interface TemplateDTO extends TemplateContent {
   updatedAt: number;
 }
 
+export type VaultKind = "login" | "secret" | "note";
+
+/** A vault item without its value: values are write-only. */
+export interface VaultItemDTO {
+  id: string;
+  name: string;
+  kind: VaultKind;
+  url: string | null;
+  username: string | null;
+  policy: "ask" | "allow";
+  /** The bots that may use it. */
+  botIds: string[];
+  /** What a bot writes to use it, for example {{vault:github-token}} or {{vault:bank.password}}. */
+  placeholder: string;
+  lastUsedAt: number | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface VaultUseDTO {
+  id: number;
+  botId: string | null;
+  botName: string;
+  threadId: string | null;
+  tool: string;
+  outcome: "allowed" | "approved" | "denied";
+  createdAt: number;
+}
+
 export interface TemplateShareDTO {
   id: string;
   /** The link to the read-only preview. */

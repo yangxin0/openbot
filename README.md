@@ -102,6 +102,22 @@ binding, other memories, webhook URLs or approvals.
 - **Create a bot** from a template and pick its computer. Because someone else may have written
   the instructions, the new bot starts with every permission on "Ask" and its routines paused.
 
+## Vault
+
+The vault keeps logins (website, username, password), secrets (a token or key) and notes for
+your bots. Values are write-only: you can replace them on the Vault page, never read them back.
+Each item lists the bots that may use it and whether each use needs your approval ("Ask", the
+default) or not; every use is logged.
+
+- Values are encrypted at rest with AES-256-GCM under a server key: `OPENBOT_VAULT_KEY`, or
+  `vault.key` in the data folder, created on first start with mode 600. **Back up `vault.key`
+  with the database**; without it the vault cannot be read.
+- Bots work while you are away, so the server must be able to decrypt the vault. Whoever
+  controls the server (its data folder or its environment) can read it.
+- `openbot-server vault rotate-key` (with the server stopped) re-encrypts every item under a
+  new key. With `OPENBOT_VAULT_KEY`, pass the new key in `OPENBOT_VAULT_NEW_KEY`, then swap the
+  variables.
+
 ## Group chats and bots helping each other
 
 **Group chats** hold 2 to 6 bots and you. A message goes to the bots you @mention, or to the
@@ -204,7 +220,8 @@ The server reads environment variables.
 | ----------------------- | ----------------------------- | ------------------------------------------------------------------ |
 | `OPENBOT_PORT`          | `8080`                        | Port to listen on                                                  |
 | `OPENBOT_HOST`          | `0.0.0.0`                     | Address to listen on                                               |
-| `OPENBOT_DATA`          | `./data`                      | Folder for the SQLite database                                     |
+| `OPENBOT_DATA`          | `./data`                      | Folder for the SQLite database and the vault key (`vault.key`)     |
+| `OPENBOT_VAULT_KEY`     | the key file                  | Vault key (32 bytes, base64 or hex) instead of `vault.key`         |
 | `OPENBOT_PUBLIC_URL`    | from each request             | Public address, used in install commands and webhook URLs          |
 | `OPENBOT_SIGNUP`        | `first`                       | `first`: only the first account signs up; `open`: anyone can       |
 | `OPENBOT_TLS_CERT/_KEY` |                               | Serve HTTPS directly with this certificate and key                 |
@@ -295,6 +312,8 @@ The web app uses a RESTful JSON API; you can script against it with a session co
 | `/api/templates`, `/api/templates/:id`     | GET, POST (from a bot, a file, or fields); GET, PATCH, DELETE |
 | `/api/templates/:id/file`                  | GET (the `openbot-template` file) |
 | `/api/templates/:id/shares`, `.../shares/:id` | GET, POST (a share link); DELETE (revoke) |
+| `/api/vault`, `/api/vault/:id`             | GET, POST; GET, PATCH (replace a value), DELETE; values are never returned |
+| `/api/vault/:id/uses`                      | GET (the use log)       |
 | `/api/shared-templates/:token`             | GET (the preview behind a share link; no account needed) |
 | `/hooks/:token`                            | POST (webhook routine)  |
 

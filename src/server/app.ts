@@ -12,6 +12,7 @@ import { type BrowserSocketData, Events, topicFor } from "./events.ts";
 import { handleHttp } from "./http.ts";
 import { type ComputerSocketData, Hub } from "./hub.ts";
 import { Routines } from "./routines.ts";
+import { loadVaultKeys, Vault } from "./vault.ts";
 
 type SocketData = ComputerSocketData | BrowserSocketData;
 
@@ -25,6 +26,7 @@ export interface App {
   routines: Routines;
   calls: Calls;
   groups: Groups;
+  vault: Vault;
   server: Server<SocketData>;
   /** Base URL the server listens on, for example http://127.0.0.1:8080. */
   url: string;
@@ -41,6 +43,7 @@ export interface StartOptions {
 
 export async function startApp(config: Config, opts: StartOptions = {}): Promise<App> {
   const store = new Store(config.dbPath);
+  const vault = new Vault(loadVaultKeys(config));
   const events = new Events();
   const hub = new Hub(store, events);
   const models = opts.models ?? new Models(config);
@@ -54,7 +57,7 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
   const groups = new Groups(store, runner, events);
   runner.addThreadHandler(groups);
 
-  const app = { config, store, events, hub, models, runner, routines, calls, groups } as App;
+  const app = { config, store, events, hub, models, runner, routines, calls, groups, vault } as App;
 
   const server = Bun.serve<SocketData>({
     hostname: config.host,

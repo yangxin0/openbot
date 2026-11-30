@@ -292,7 +292,7 @@ each bot on its owner's computer.
 33. [x] Sharing templates: revocable share links with a public preview, the server gallery,
     and the web app (templates page, "Save as template", new bot from a template, import);
     tests.
-34. [ ] Vault storage: encryption and key file, `vault rotate-key`, items with per-bot access
+34. [x] Vault storage: encryption and key file, `vault rotate-key`, items with per-bot access
     and policy, use log, REST, the vault page (write-only values); tests.
 35. [ ] Vault in tools: `vault_list`, placeholders resolved after approval, scrubbing of tool
     output, live output and agent logs, `vault_request` with a masked card; tests, including

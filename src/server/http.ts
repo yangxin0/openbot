@@ -7,7 +7,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import type { ChatDTO, ConfigDTO, TemplateContent, ThreadDTO } from "../shared/api.ts";
+import type { ChatDTO, ConfigDTO, TemplateContent, ThreadDTO, VaultItemDTO, VaultUseDTO } from "../shared/api.ts";
 import { VERSION } from "../shared/version.ts";
 import { GroupError } from "./agent/groups.ts";
 import type { App } from "./app.ts";
@@ -27,12 +27,14 @@ import {
   type BotRow,
   type ChatRow,
   MAIN_THREAD,
+  newId,
   newSecret,
   type Permission,
   sha256,
   type TemplateRow,
   type TemplateShareRow,
   type UserRow,
+  type VaultItemRow,
 } from "./db.ts";
 import { approvalDTO, botDTO, computerDTO, inboxDTO, memoryDTO, messageDTO, templateContentOf, templateDTO, userDTO } from "./dto.ts";
 import { RoutineError } from "./routines.ts";
@@ -47,6 +49,7 @@ import {
   type templateContent,
   toFile,
 } from "./templates.ts";
+import { VaultError } from "./vault.ts";
 
 const PAIRING_TTL_MS = 15 * 60 * 1000;
 const BOT_COLORS = ["#2563eb", "#16a34a", "#db2777", "#ea580c", "#7c3aed", "#0891b2", "#ca8a04", "#dc2626"];
@@ -111,6 +114,7 @@ export async function handleHttp(app: App, req: Request, url: URL, ip: string): 
     } catch (err) {
       if (err instanceof HttpError) return fail(err.status, err.message);
       if (err instanceof RoutineError || err instanceof GroupError || err instanceof TemplateError) return fail(400, err.message);
+      if (err instanceof VaultError) return fail(500, err.message);
       console.error(`[http] ${req.method} ${url.pathname}:`, err);
       return fail(500, "Internal error.");
     }
@@ -797,6 +801,136 @@ route(
   "/t/:token",
   (ctx) => new Response(null, { status: 302, headers: { location: `/#/shared/${encodeURIComponent(ctx.params.token)}` } }),
   { auth: false },
+);
+
+// ---------- vault ----------
+
+const MAX_VAULT_ITEMS = 200;
+/** Which secret field each kind has, and the placeholder that uses it. */
+const SECRET_FIELD = { login: "password", secret: "value", note: "text" } as const;
+
+const vaultName = z
+  .string()
+  .trim()
+  .regex(/^[a-z0-9][a-z0-9_-]{0,47}$/, "The name is used in placeholders: lowercase letters, digits, - and _, up to 48 characters.");
+const vaultFields = z.object({
+  name: vaultName,
+  kind: z.enum(["login", "secret", "note"]),
+  url: z
+    .url({ protocol: /^https?$/ })
+    .max(2000)
+    .nullable(),
+  username: z.string().max(200).nullable(),
+  password: z.string().min(1).max(10_000),
+  value: z.string().min(1).max(10_000),
+  text: z.string().min(1).max(20_000),
+  policy: z.enum(["ask", "allow"]),
+  botIds: z.array(z.string()).max(100),
+});
+
+function ownVaultItem(ctx: Ctx): VaultItemRow {
+  const item = ctx.app.store.vaultItem(ctx.params.itemId);
+  if (!item || item.user_id !== ctx.user.id) throw new HttpError(404, "No such vault item.");
+  return item;
+}
+
+function checkVaultBots(ctx: Ctx, botIds: string[] | undefined) {
+  for (const id of botIds ?? []) {
+    const bot = ctx.app.store.bot(id);
+    if (!bot || bot.user_id !== ctx.user.id) throw new HttpError(400, `No such bot: ${id}.`);
+  }
+}
+
+function vaultItemDTO(app: App, item: VaultItemRow): VaultItemDTO {
+  return {
+    id: item.id,
+    name: item.name,
+    kind: item.kind,
+    url: item.url,
+    username: item.username,
+    policy: item.policy,
+    botIds: app.store.vaultAccess(item.id),
+    placeholder: item.kind === "login" ? `{{vault:${item.name}.password}}` : `{{vault:${item.name}}}`,
+    lastUsedAt: app.store.lastVaultUse(item.id),
+    createdAt: item.created_at,
+    updatedAt: item.updated_at,
+  };
+}
+
+// Values go in and never come out: no response carries them.
+route("GET", "/api/vault", (ctx) => json(ctx.app.store.vaultItems(ctx.user.id).map((i) => vaultItemDTO(ctx.app, i))));
+
+route("POST", "/api/vault", async (ctx) => {
+  const input = await body(ctx.req, vaultFields.partial().required({ name: true, kind: true }));
+  if (ctx.app.store.vaultItems(ctx.user.id).length >= MAX_VAULT_ITEMS)
+    throw new HttpError(400, `The vault holds at most ${MAX_VAULT_ITEMS} items.`);
+  if (ctx.app.store.vaultItemByName(ctx.user.id, input.name))
+    throw new HttpError(409, `A vault item named "${input.name}" exists already.`);
+  const field = SECRET_FIELD[input.kind];
+  const secret = input[field];
+  if (!secret) throw new HttpError(400, `A ${input.kind} needs a ${field}.`);
+  if (input.kind !== "login" && (input.url || input.username)) throw new HttpError(400, "Only logins have a URL and a username.");
+  checkVaultBots(ctx, input.botIds);
+  const id = newId("vlt");
+  const item = ctx.app.store.createVaultItem({
+    id,
+    user_id: ctx.user.id,
+    name: input.name,
+    kind: input.kind,
+    url: input.url ?? null,
+    username: input.username ?? null,
+    policy: input.policy ?? "ask",
+    ...ctx.app.vault.seal(id, { [field]: secret }),
+  });
+  ctx.app.store.setVaultAccess(id, input.botIds ?? []);
+  return created(vaultItemDTO(ctx.app, item), `/api/vault/${id}`);
+});
+
+route("GET", "/api/vault/:itemId", (ctx) => json(vaultItemDTO(ctx.app, ownVaultItem(ctx))));
+
+// Replace the value (write-only), rename, or change who may use it.
+route("PATCH", "/api/vault/:itemId", async (ctx) => {
+  const item = ownVaultItem(ctx);
+  const input = await body(ctx.req, vaultFields.omit({ kind: true }).partial());
+  if (input.name && input.name !== item.name && ctx.app.store.vaultItemByName(ctx.user.id, input.name)) {
+    throw new HttpError(409, `A vault item named "${input.name}" exists already.`);
+  }
+  if (item.kind !== "login" && (input.url || input.username)) throw new HttpError(400, "Only logins have a URL and a username.");
+  const field = SECRET_FIELD[item.kind];
+  const wrong = (["password", "value", "text"] as const).find((f) => f !== field && input[f] !== undefined);
+  if (wrong) throw new HttpError(400, `A ${item.kind} has no ${wrong}; its secret is the ${field}.`);
+  checkVaultBots(ctx, input.botIds);
+  const secret = input[field];
+  ctx.app.store.updateVaultItem(item.id, {
+    name: input.name,
+    url: input.url,
+    username: input.username,
+    policy: input.policy,
+    ...(secret ? ctx.app.vault.seal(item.id, { [field]: secret }) : {}),
+  });
+  if (input.botIds) ctx.app.store.setVaultAccess(item.id, input.botIds);
+  return json(vaultItemDTO(ctx.app, ctx.app.store.vaultItem(item.id)!));
+});
+
+route("DELETE", "/api/vault/:itemId", (ctx) => {
+  ctx.app.store.deleteVaultItem(ownVaultItem(ctx).id);
+  return noContent();
+});
+
+route("GET", "/api/vault/:itemId/uses", (ctx) =>
+  json(
+    ctx.app.store.vaultUses(ownVaultItem(ctx).id).map(
+      (u): VaultUseDTO => ({
+        id: u.id,
+        botId: u.bot_id,
+        botName: u.bot_name,
+        threadId: u.thread_id,
+        tool: u.tool,
+        outcome: u.outcome as VaultUseDTO["outcome"],
+        createdAt: u.created_at,
+      }),
+    ),
+  ),
 );
 
 // ---------- routines ----------

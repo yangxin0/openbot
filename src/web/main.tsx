@@ -10,6 +10,7 @@ import { NewBot } from "./views/NewBot.tsx";
 import { Settings } from "./views/Settings.tsx";
 import { Sidebar } from "./views/Sidebar.tsx";
 import { SharedTemplate, Templates } from "./views/Templates.tsx";
+import { VaultPage } from "./views/Vault.tsx";
 
 const readRoute = () => location.hash.replace(/^#\/?/, "");
 
@@ -57,6 +58,7 @@ function App() {
   } else if (chatMatch) main = <GroupChat key={chatMatch[1]} chatId={chatMatch[1]} />;
   else if (sharedMatch) main = <SharedTemplate key={sharedMatch[1]} token={sharedMatch[1]} />;
   else if (route === "templates") main = <Templates />;
+  else if (route === "vault") main = <VaultPage />;
   else if (route === "computers") main = <Computers />;
   else if (route === "settings") main = <Settings />;
   else main = <Welcome hasComputers={computers.length > 0} onNewBot={() => setNewBot(true)} />;

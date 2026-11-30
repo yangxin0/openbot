@@ -66,6 +66,38 @@ export interface TemplateRow {
   updated_at: number;
 }
 
+export type VaultKind = "login" | "secret" | "note";
+
+/** A vault item. Only url and username are readable; the rest is in ciphertext. */
+export interface VaultItemRow {
+  id: string;
+  user_id: string;
+  /** Used in placeholders: {{vault:<name>}}. */
+  name: string;
+  kind: VaultKind;
+  url: string | null;
+  username: string | null;
+  /** "ask": every use needs the owner's approval; "allow": allowed bots use it freely. */
+  policy: "ask" | "allow";
+  ciphertext: Uint8Array;
+  nonce: Uint8Array;
+  key_id: string;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface VaultUseRow {
+  id: number;
+  item_id: string;
+  bot_id: string | null;
+  bot_name: string;
+  thread_id: string | null;
+  tool: string;
+  /** "allowed" (by policy), "approved", "denied". */
+  outcome: string;
+  created_at: number;
+}
+
 /** A revocable link to a read-only preview of a template. */
 export interface TemplateShareRow {
   id: string;
@@ -355,6 +387,42 @@ export const MIGRATIONS: { version: number; sql: string }[] = [
         token TEXT NOT NULL UNIQUE,
         created_at INTEGER NOT NULL
       );
+    `,
+  },
+  {
+    version: 9,
+    sql: `
+      CREATE TABLE vault_items (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        url TEXT,
+        username TEXT,
+        policy TEXT NOT NULL DEFAULT 'ask',
+        ciphertext BLOB NOT NULL,
+        nonce BLOB NOT NULL,
+        key_id TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        UNIQUE (user_id, name)
+      );
+      CREATE TABLE vault_access (
+        item_id TEXT NOT NULL REFERENCES vault_items(id) ON DELETE CASCADE,
+        bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+        PRIMARY KEY (item_id, bot_id)
+      );
+      CREATE TABLE vault_uses (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        item_id TEXT NOT NULL REFERENCES vault_items(id) ON DELETE CASCADE,
+        bot_id TEXT REFERENCES bots(id) ON DELETE SET NULL,
+        bot_name TEXT NOT NULL,
+        thread_id TEXT,
+        tool TEXT NOT NULL,
+        outcome TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      );
+      CREATE INDEX vault_uses_item ON vault_uses(item_id, id);
     `,
   },
 ];
@@ -729,6 +797,91 @@ export class Store {
       this.db.query("UPDATE bots SET template_id = NULL WHERE template_id = ?").run(id);
       this.db.query("DELETE FROM templates WHERE id = ?").run(id);
     })();
+  }
+
+  // ---------- vault ----------
+
+  vaultItems(userId: string): VaultItemRow[] {
+    return this.db.query("SELECT * FROM vault_items WHERE user_id = ? ORDER BY name").all(userId) as VaultItemRow[];
+  }
+
+  allVaultItems(): VaultItemRow[] {
+    return this.db.query("SELECT * FROM vault_items").all() as VaultItemRow[];
+  }
+
+  vaultItem(id: string): VaultItemRow | null {
+    return (this.db.query("SELECT * FROM vault_items WHERE id = ?").get(id) as VaultItemRow | null) ?? null;
+  }
+
+  vaultItemByName(userId: string, name: string): VaultItemRow | null {
+    return (this.db.query("SELECT * FROM vault_items WHERE user_id = ? AND name = ?").get(userId, name) as VaultItemRow | null) ?? null;
+  }
+
+  /** The id is chosen by the caller, because it is bound into the ciphertext. */
+  createVaultItem(row: Omit<VaultItemRow, "created_at" | "updated_at">): VaultItemRow {
+    const full: VaultItemRow = { ...row, created_at: now(), updated_at: now() };
+    this.db
+      .query(
+        `INSERT INTO vault_items (id, user_id, name, kind, url, username, policy, ciphertext, nonce, key_id, created_at, updated_at)
+         VALUES ($id, $user_id, $name, $kind, $url, $username, $policy, $ciphertext, $nonce, $key_id, $created_at, $updated_at)`,
+      )
+      .run({ ...full } as Record<string, string | number | null | Uint8Array>);
+    return full;
+  }
+
+  updateVaultItem(
+    id: string,
+    patch: Partial<Pick<VaultItemRow, "name" | "url" | "username" | "policy" | "ciphertext" | "nonce" | "key_id">>,
+  ) {
+    const keys = Object.keys(patch).filter((k) => (patch as Record<string, unknown>)[k] !== undefined);
+    if (keys.length === 0) return;
+    const sets = keys.map((k) => `${k} = $${k}`).join(", ");
+    this.db
+      .query(`UPDATE vault_items SET ${sets}, updated_at = $updated_at WHERE id = $id`)
+      .run({ ...(patch as Record<string, string | null | Uint8Array>), updated_at: now(), id });
+  }
+
+  /** A new ciphertext under another key; leaves updated_at alone. */
+  resealVaultItem(id: string, sealed: Pick<VaultItemRow, "ciphertext" | "nonce" | "key_id">) {
+    this.db
+      .query("UPDATE vault_items SET ciphertext = $ciphertext, nonce = $nonce, key_id = $key_id WHERE id = $id")
+      .run({ ...sealed, id });
+  }
+
+  deleteVaultItem(id: string) {
+    this.db.query("DELETE FROM vault_items WHERE id = ?").run(id);
+  }
+
+  vaultAccess(itemId: string): string[] {
+    return (this.db.query("SELECT bot_id FROM vault_access WHERE item_id = ? ORDER BY bot_id").all(itemId) as { bot_id: string }[]).map(
+      (r) => r.bot_id,
+    );
+  }
+
+  setVaultAccess(itemId: string, botIds: string[]) {
+    this.db.transaction(() => {
+      this.db.query("DELETE FROM vault_access WHERE item_id = ?").run(itemId);
+      for (const botId of new Set(botIds)) this.db.query("INSERT INTO vault_access (item_id, bot_id) VALUES (?, ?)").run(itemId, botId);
+    })();
+  }
+
+  addVaultUse(row: Omit<VaultUseRow, "id" | "created_at">): VaultUseRow {
+    const created_at = now();
+    const r = this.db
+      .query(
+        `INSERT INTO vault_uses (item_id, bot_id, bot_name, thread_id, tool, outcome, created_at)
+         VALUES ($item_id, $bot_id, $bot_name, $thread_id, $tool, $outcome, $created_at)`,
+      )
+      .run({ ...row, created_at });
+    return { ...row, id: Number(r.lastInsertRowid), created_at };
+  }
+
+  vaultUses(itemId: string, limit = 100): VaultUseRow[] {
+    return this.db.query("SELECT * FROM vault_uses WHERE item_id = ? ORDER BY id DESC LIMIT ?").all(itemId, limit) as VaultUseRow[];
+  }
+
+  lastVaultUse(itemId: string): number | null {
+    return (this.db.query("SELECT MAX(created_at) AS t FROM vault_uses WHERE item_id = ?").get(itemId) as { t: number | null }).t;
   }
 
   // ---------- memories ----------

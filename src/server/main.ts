@@ -6,6 +6,7 @@ import { startApp } from "./app.ts";
 import { hashPassword, validateCredentials } from "./auth.ts";
 import { loadConfig, VERSION } from "./config.ts";
 import { newSecret, Store } from "./db.ts";
+import { loadVaultKeys, rotateKey } from "./vault.ts";
 
 const HELP = `OpenBot server ${VERSION}
 
@@ -14,6 +15,7 @@ Usage:
   openbot-server user add <name> [--admin] create an account; prints a generated password
   openbot-server user passwd <name>        set a new generated password
   openbot-server user list                 list accounts
+  openbot-server vault rotate-key          re-encrypt the vault under a new key
 
 Configuration is read from environment variables; see README.md.
 Pass --password-stdin to "user add" or "user passwd" to read the password from stdin instead.`;
@@ -24,6 +26,7 @@ async function main(argv: string[]) {
   if (cmd === "--version" || cmd === "-v") return console.log(VERSION);
   if (cmd === "serve") return serve();
   if (cmd === "user") return user(sub, name, argv);
+  if (cmd === "vault") return vault(sub);
   console.error(`Unknown command "${cmd}".\n\n${HELP}`);
   process.exit(2);
 }
@@ -97,6 +100,25 @@ async function user(sub: string | undefined, name: string | undefined, argv: str
       console.log(`Changed the password of "${name}".`);
     }
     if (!fromStdin) console.log(`Password: ${password}`);
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : String(err));
+    process.exit(1);
+  } finally {
+    store.close();
+  }
+}
+
+/** Stop the server first: it reads the key only at startup. */
+async function vault(sub: string | undefined) {
+  if (sub !== "rotate-key") {
+    console.error(HELP);
+    process.exit(2);
+  }
+  const config = loadConfig();
+  const store = new Store(config.dbPath);
+  try {
+    const { count, note } = rotateKey(store, loadVaultKeys(config));
+    console.log(`Re-encrypted ${count} vault item(s). ${note}`);
   } catch (err) {
     console.error(err instanceof Error ? err.message : String(err));
     process.exit(1);
