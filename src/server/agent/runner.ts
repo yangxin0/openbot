@@ -14,7 +14,7 @@ import type { Calls } from "./calls.ts";
 import { contextNote, systemPrompt } from "./context.ts";
 import type { Models } from "./providers/index.ts";
 import type { ConversationMessage } from "./providers/types.ts";
-import { needsApproval, TOOL_BY_NAME, type ToolDef, toolSpecs } from "./tools.ts";
+import { needsApproval, TOOL_BY_NAME, type ToolDef, toolSpecs, toolsFor } from "./tools.ts";
 
 /** Model turns allowed in one run before the bot stops and reports. */
 const MAX_STEPS = 200;
@@ -245,7 +245,7 @@ export class Runner {
           model,
           system: systemPrompt(bot, this.store.memories(botId)) + (note ? `\n\n${note}` : ""),
           messages: this.conversation(botId, threadId),
-          tools: toolSpecs(),
+          tools: toolSpecs(this.toolsOf(bot)),
           effort: bot.effort,
           signal: run.abort.signal,
           onText: (text) => this.events.toUser(bot.user_id, { type: "delta", botId, threadId, kind: "text", text }),
@@ -387,9 +387,18 @@ export class Runner {
 
   // ---------- tools ----------
 
+  /** The tools a bot gets on the computer it is bound to now. */
+  private toolsOf(bot: BotRow): ToolDef[] {
+    return toolsFor(bot.computer_id ? this.store.capabilitiesOf(bot.computer_id) : null);
+  }
+
   private async execTool(run: ActiveRun, toolUse: { id: string; name: string; input: unknown }): Promise<unknown> {
     const def = TOOL_BY_NAME.get(toolUse.name);
     if (!def) return toolResultBlock(toolUse.id, errorResult(`Unknown tool "${toolUse.name}".`));
+    const current = this.store.bot(run.botId);
+    if (current && !this.toolsOf(current).includes(def)) {
+      return toolResultBlock(toolUse.id, errorResult(`Your current computer cannot run ${def.name}. Its capabilities may have changed.`));
+    }
     const parsed = def.schema.safeParse(toolUse.input ?? {});
     if (!parsed.success) {
       return toolResultBlock(toolUse.id, errorResult(`Invalid input for ${def.name}: ${z.prettifyError(parsed.error)}`));

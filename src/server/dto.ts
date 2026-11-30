@@ -1,4 +1,5 @@
 import type { ApprovalDTO, BotDTO, ComputerDTO, InboxDTO, MemoryDTO, MessageDTO, RunState, UserDTO } from "../shared/api.ts";
+import { BASIC_CAPABILITIES } from "../shared/protocol.ts";
 import type { ApprovalRow, BotRow, ComputerRow, InboxRow, MemoryRow, MessageRow, UserRow } from "./db.ts";
 
 const parse = (json: string | null) => (json ? JSON.parse(json) : null);
@@ -32,6 +33,7 @@ export const computerDTO = (c: ComputerRow, online: boolean, lastSeen: number | 
   username: c.username,
   homedir: c.homedir,
   agentVersion: c.agent_version,
+  capabilities: c.capabilities_json ? JSON.parse(c.capabilities_json) : BASIC_CAPABILITIES,
   createdAt: c.created_at,
   botIds,
 });

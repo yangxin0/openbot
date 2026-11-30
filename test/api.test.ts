@@ -212,6 +212,71 @@ describe("computers and bots", () => {
     comp.ws.close();
   });
 
+  test("a computer reports its capabilities, and updates them later", async () => {
+    const ws = new WebSocket(`${app.url.replace("http", "ws")}/api/computer/ws`, {
+      headers: { authorization: `Bearer ${tokens[1]}` },
+    } as any);
+    await new Promise((r) => (ws.onopen = r));
+    const info = {
+      hostname: "h",
+      platform: "linux",
+      arch: "x64",
+      release: "6",
+      username: "u",
+      homedir: "/home/u",
+      shell: "/bin/sh",
+      agentVersion: "t",
+    };
+    const caps = {
+      tools: ["shell", "read_file"],
+      acp: [{ id: "codex", name: "Codex", command: "codex-acp" }],
+      browser: null,
+      desktop: null,
+    };
+    ws.send(JSON.stringify({ t: "hello", protocol: 2, info, capabilities: caps }));
+    const server = await waitFor(async () => {
+      const list = (await api("GET", "/api/computers")).body;
+      const c = list.find((x: any) => x.id === computerIds[1]);
+      return c?.online && c.capabilities.acp.length ? c : undefined;
+    });
+    expect(server.capabilities).toEqual(caps);
+    ws.send(JSON.stringify({ t: "capabilities", capabilities: { ...caps, acp: [] } }));
+    await waitFor(async () => {
+      const list = (await api("GET", "/api/computers")).body;
+      return list.find((x: any) => x.id === computerIds[1]).capabilities.acp.length === 0 || undefined;
+    });
+    ws.close();
+  });
+
+  test("an old computer agent (protocol 1) still connects", async () => {
+    const ws = new WebSocket(`${app.url.replace("http", "ws")}/api/computer/ws`, {
+      headers: { authorization: `Bearer ${tokens[1]}` },
+    } as any);
+    const got: any[] = [];
+    ws.onmessage = (e) => got.push(JSON.parse(String(e.data)));
+    await new Promise((r) => (ws.onopen = r));
+    ws.send(
+      JSON.stringify({
+        t: "hello",
+        protocol: 1,
+        info: {
+          hostname: "old",
+          platform: "linux",
+          arch: "x64",
+          release: "5",
+          username: "u",
+          homedir: "/",
+          shell: "sh",
+          agentVersion: "0.1.0",
+        },
+      }),
+    );
+    await waitFor(async () => got.find((m) => m.t === "welcome"));
+    const c = (await api("GET", "/api/computers")).body.find((x: any) => x.id === computerIds[1]);
+    expect(c.capabilities.tools).toContain("screenshot");
+    ws.close();
+  });
+
   test("an unknown computer token is refused", async () => {
     const res = await fetch(`${app.url}/api/computer/ws`, { headers: { authorization: "Bearer nope", upgrade: "websocket" } });
     expect(res.status).toBe(401);

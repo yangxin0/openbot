@@ -1,0 +1,227 @@
+// Finds out what this computer can do: which ACP coding agents it can start,
+// which browser it can drive, and whether it has a desktop to control. The
+// result goes to the server in the hello, so bots get only tools that work.
+
+import { existsSync, readdirSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import type { AcpAgentInfo, BrowserCapability, ComputerCapabilities, ComputerToolName, DesktopCapability } from "../shared/protocol.ts";
+import type { ComputerConfig } from "./config.ts";
+
+/** ACP coding agents OpenBot knows how to start. */
+export const ACP_AGENTS = [
+  { id: "claude", name: "Claude", bin: "claude-agent-acp", pkg: "@agentclientprotocol/claude-agent-acp", version: "0.113.0" },
+  { id: "codex", name: "Codex", bin: "codex-acp", pkg: "@agentclientprotocol/codex-acp", version: "2.12.1" },
+] as const;
+
+export interface DetectEnv {
+  platform: NodeJS.Platform;
+  env: Record<string, string | undefined>;
+  home: string;
+  which(cmd: string): string | null;
+  exists(path: string): boolean;
+  list(dir: string): string[];
+  run(cmd: string[], timeoutMs?: number): Promise<{ code: number; stdout: string }>;
+}
+
+export function realEnv(): DetectEnv {
+  return {
+    platform: process.platform,
+    env: process.env,
+    home: homedir(),
+    which: (cmd) => Bun.which(cmd),
+    exists: (p) => existsSync(p),
+    list: (dir) => {
+      try {
+        return readdirSync(dir);
+      } catch {
+        return [];
+      }
+    },
+    run: async (cmd, timeoutMs = 5000) => {
+      try {
+        const proc = Bun.spawn(cmd, { stdout: "pipe", stderr: "ignore", timeout: timeoutMs });
+        const stdout = await new Response(proc.stdout).text();
+        return { code: await proc.exited, stdout };
+      } catch {
+        return { code: -1, stdout: "" };
+      }
+    },
+  };
+}
+
+/** How to start an ACP agent: the command in computer.json, the adapter on PATH, or npx. */
+export function acpCommand(id: string, config: Pick<ComputerConfig, "acp"> | null, env: DetectEnv): string[] | null {
+  const configured = config?.acp?.[id]?.command;
+  if (configured?.length) return configured;
+  const agent = ACP_AGENTS.find((a) => a.id === id);
+  if (!agent) return null;
+  const bin = env.which(agent.bin);
+  if (bin) return [bin];
+  const npx = env.which("npx");
+  if (npx) return [npx, "-y", `${agent.pkg}@${agent.version}`];
+  return null;
+}
+
+export function detectAcp(config: Pick<ComputerConfig, "acp"> | null, env: DetectEnv): AcpAgentInfo[] {
+  const ids = new Set<string>([...ACP_AGENTS.map((a) => a.id), ...Object.keys(config?.acp ?? {})]);
+  const out: AcpAgentInfo[] = [];
+  for (const id of ids) {
+    if (config?.acp?.[id]?.disabled) continue;
+    const cmd = acpCommand(id, config, env);
+    if (!cmd) continue;
+    const known = ACP_AGENTS.find((a) => a.id === id);
+    out.push({ id, name: config?.acp?.[id]?.name ?? known?.name ?? id, command: cmd.join(" ") });
+  }
+  return out;
+}
+
+export function detectBrowser(config: Pick<ComputerConfig, "browser"> | null, env: DetectEnv, headed: boolean): BrowserCapability | null {
+  const configured = config?.browser?.executable;
+  if (configured && env.exists(configured)) return { engine: config?.browser?.engine ?? "chromium", executable: configured, headed };
+  const candidates: [BrowserCapability["engine"], string][] = [];
+  if (env.platform === "darwin") {
+    for (const root of ["/Applications", join(env.home, "Applications")]) {
+      candidates.push(
+        ["chrome", `${root}/Google Chrome.app/Contents/MacOS/Google Chrome`],
+        ["msedge", `${root}/Microsoft Edge.app/Contents/MacOS/Microsoft Edge`],
+        ["chromium", `${root}/Chromium.app/Contents/MacOS/Chromium`],
+      );
+    }
+  } else if (env.platform === "win32") {
+    for (const root of [env.env.ProgramFiles, env.env["ProgramFiles(x86)"], env.env.LOCALAPPDATA].filter(Boolean) as string[]) {
+      candidates.push(
+        ["chrome", `${root}\\Google\\Chrome\\Application\\chrome.exe`],
+        ["msedge", `${root}\\Microsoft\\Edge\\Application\\msedge.exe`],
+      );
+    }
+  } else {
+    for (const [engine, cmd] of [
+      ["chrome", "google-chrome"],
+      ["chrome", "google-chrome-stable"],
+      ["msedge", "microsoft-edge"],
+      ["chromium", "chromium"],
+      ["chromium", "chromium-browser"],
+    ] as const) {
+      const path = env.which(cmd);
+      if (path) candidates.push([engine, path]);
+    }
+  }
+  for (const [engine, path] of candidates) if (env.exists(path)) return { engine, executable: path, headed };
+  // A Chromium that Playwright downloaded earlier also works.
+  const cache = env.platform === "darwin" ? join(env.home, "Library/Caches/ms-playwright") : join(env.home, ".cache/ms-playwright");
+  for (const dir of env
+    .list(cache)
+    .filter((d) => /^chromium-\d+$/.test(d))
+    .sort()
+    .reverse()) {
+    const path =
+      env.platform === "darwin"
+        ? ["chrome-mac-arm64", "chrome-mac"]
+            .map((d) => join(cache, dir, d, "Chromium.app/Contents/MacOS/Chromium"))
+            .find((p) => env.exists(p))
+        : [join(cache, dir, "chrome-linux64/chrome"), join(cache, dir, "chrome-linux/chrome")].find((p) => env.exists(p));
+    if (path) return { engine: "chromium", executable: path, headed };
+  }
+  return null;
+}
+
+const MAC_PROBE = [
+  'ObjC.import("AppKit");',
+  'ObjC.bindFunction("CGPreflightScreenCaptureAccess", ["bool", []]);',
+  'ObjC.bindFunction("AXIsProcessTrusted", ["bool", []]);',
+  "const s = $.NSScreen.mainScreen;",
+  "if (!s || s.isNil()) { 'null' } else {",
+  "const f = s.frame;",
+  "JSON.stringify({ w: f.size.width, h: f.size.height, scale: s.backingScaleFactor,",
+  "  screen: $.CGPreflightScreenCaptureAccess(), input: $.AXIsProcessTrusted() }) }",
+].join("\n");
+
+export async function detectDesktop(env: DetectEnv): Promise<DesktopCapability | null> {
+  if (env.platform === "darwin") {
+    const r = await env.run(["osascript", "-l", "JavaScript", "-e", MAC_PROBE]);
+    if (r.code !== 0) return null;
+    try {
+      const p = JSON.parse(r.stdout.trim());
+      if (!p) return null;
+      return { driver: "macos", width: p.w, height: p.h, scale: p.scale || 1, screen: Boolean(p.screen), input: Boolean(p.input) };
+    } catch {
+      return null;
+    }
+  }
+  if (env.platform === "linux") {
+    // X11 only: Wayland does not let ordinary programs read the screen or send input.
+    if (!env.env.DISPLAY || !env.which("xdotool")) return null;
+    const r = await env.run(["xdotool", "getdisplaygeometry"]);
+    const [w, h] = r.stdout.trim().split(/\s+/).map(Number);
+    if (r.code !== 0 || !w || !h) return null;
+    return { driver: "xdotool", width: w, height: h, scale: 1, screen: linuxScreenshotTool(env) !== null, input: true };
+  }
+  if (env.platform === "win32") {
+    const script =
+      'Add-Type -AssemblyName System.Windows.Forms; $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; "$($b.Width) $($b.Height)"';
+    const r = await env.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script], 10_000);
+    const [w, h] = r.stdout.trim().split(/\s+/).map(Number);
+    if (r.code !== 0 || !w || !h) return null;
+    return { driver: "windows", width: w, height: h, scale: 1, screen: true, input: true };
+  }
+  return null;
+}
+
+export function linuxScreenshotTool(env: DetectEnv): string | null {
+  for (const cmd of env.env.WAYLAND_DISPLAY ? ["grim", "gnome-screenshot"] : ["import", "scrot", "gnome-screenshot", "grim"]) {
+    if (env.which(cmd)) return cmd;
+  }
+  return null;
+}
+
+export async function detectCapabilities(config: ComputerConfig | null, env: DetectEnv = realEnv()): Promise<ComputerCapabilities> {
+  const desktop = await detectDesktop(env);
+  const canScreenshot =
+    env.platform === "darwin"
+      ? desktop !== null
+      : env.platform === "win32"
+        ? true
+        : (env.env.DISPLAY || env.env.WAYLAND_DISPLAY) !== undefined && linuxScreenshotTool(env) !== null;
+  const tools: ComputerToolName[] = ["shell", "read_file", "write_file", "edit_file", "list_files"];
+  if (canScreenshot) tools.push("screenshot");
+  return {
+    tools,
+    acp: detectAcp(config, env),
+    browser: detectBrowser(config, env, desktop !== null),
+    desktop,
+  };
+}
+
+/** Plain-language report for `openbot-computer doctor`. */
+export function describeCapabilities(caps: ComputerCapabilities, platform: NodeJS.Platform): string[] {
+  const lines: string[] = [];
+  lines.push(
+    `Commands and files: yes${caps.tools.includes("screenshot") ? "; screenshots: yes" : "; screenshots: no (no screen or screenshot tool)"}`,
+  );
+  if (caps.acp.length) {
+    for (const a of caps.acp) lines.push(`Coding agent ${a.name}: ${a.command}`);
+    lines.push(
+      "  The agents use this computer's logins: run `claude` once to log in (or set ANTHROPIC_API_KEY), and `codex login` (or set OPENAI_API_KEY).",
+    );
+  } else {
+    lines.push("Coding agents: none. Install Node.js (for npx), or put claude-agent-acp / codex-acp on PATH.");
+  }
+  lines.push(
+    caps.browser
+      ? `Browser: ${caps.browser.engine} (${caps.browser.headed ? "visible" : "headless"}) at ${caps.browser.executable}`
+      : "Browser: none found. Install Google Chrome, Microsoft Edge or Chromium.",
+  );
+  if (caps.desktop) {
+    const d = caps.desktop;
+    lines.push(
+      `Desktop: ${d.width}x${d.height} at scale ${d.scale}; screen capture ${d.screen ? "allowed" : "NOT allowed"}; mouse and keyboard ${d.input ? "allowed" : "NOT allowed"}`,
+    );
+    if (platform === "darwin" && (!d.screen || !d.input)) {
+      lines.push("  On macOS, allow this program in System Settings > Privacy & Security > Screen Recording and > Accessibility.");
+    }
+  } else {
+    lines.push(platform === "linux" ? "Desktop: none (needs an X11 session with DISPLAY set and xdotool installed)." : "Desktop: none.");
+  }
+  return lines;
+}

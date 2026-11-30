@@ -7,6 +7,7 @@ import { arch, homedir, hostname, platform, release, userInfo } from "node:os";
 import { join } from "node:path";
 import type { ComputerInfo } from "../shared/protocol.ts";
 import { VERSION } from "../shared/version.ts";
+import { describeCapabilities, detectCapabilities } from "./capabilities.ts";
 import { agentHome, configPath, loadComputerConfig, saveComputerConfig } from "./config.ts";
 import { Connection } from "./connection.ts";
 
@@ -17,6 +18,7 @@ Usage:
       Connect this computer to your OpenBot account, then start the agent.
   openbot-computer run              Start the agent (keeps one connection to the server).
   openbot-computer status           Show the saved connection settings.
+  openbot-computer doctor           Show what bots can do on this computer and how to enable more.
   openbot-computer install-service  Start the agent at login (launchd on macOS, systemd on Linux).
   openbot-computer uninstall-service
   openbot-computer leave            Forget the saved settings on this computer.
@@ -41,6 +43,8 @@ async function main(argv: string[]) {
       return run(home);
     case "status":
       return status(home);
+    case "doctor":
+      return doctor(home);
     case "install-service":
       return installService(home);
     case "uninstall-service":
@@ -100,12 +104,23 @@ async function run(home: string) {
   if (process.getuid?.() === 0) console.warn("Warning: running as root. Bots will have full control of this computer.");
 
   const log = (line: string) => console.log(`${new Date().toISOString()} ${line}`);
-  const conn = new Connection(config, computerInfo(), log, (reason) => {
+  const capabilities = await detectCapabilities(config);
+  const conn = new Connection(config, computerInfo(), capabilities, log, (reason) => {
     console.error(reason);
     process.exit(3);
   });
   conn.start();
   log(`OpenBot computer agent ${VERSION} starting (${config.server}).`);
+  for (const line of describeCapabilities(capabilities, process.platform)) log(line);
+  // Look again now and then: a browser may get installed, a permission granted.
+  setInterval(
+    () => {
+      detectCapabilities(config)
+        .then((c) => conn.updateCapabilities(c))
+        .catch(() => {});
+    },
+    10 * 60 * 1000,
+  ).unref();
 
   const shutdown = (signal: string) => {
     log(`${signal}: stopping`);
@@ -128,6 +143,14 @@ function computerInfo(): ComputerInfo {
     shell: process.env.SHELL ?? (platform() === "win32" ? "powershell" : "/bin/sh"),
     agentVersion: VERSION,
   };
+}
+
+async function doctor(home: string) {
+  const config = loadComputerConfig(home);
+  const caps = await detectCapabilities(config);
+  console.log(`OpenBot computer agent ${VERSION} on ${platform()} ${arch()}`);
+  for (const line of describeCapabilities(caps, process.platform)) console.log(line);
+  if (!config) console.log("\nNot joined yet: openbot-computer join <server-url> <code>");
 }
 
 async function status(home: string) {

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { ComputerToolName } from "../../shared/protocol.ts";
+import type { ComputerCapabilities, ComputerToolName } from "../../shared/protocol.ts";
 import type { BotRow } from "../db.ts";
 import type { ToolSpec } from "./providers/types.ts";
 
@@ -13,6 +13,8 @@ interface BaseTool {
   name: string;
   description: string;
   schema: z.ZodObject<any>;
+  /** Offered only when the bound computer can do this. */
+  requires?: (caps: ComputerCapabilities) => boolean;
 }
 
 export interface ComputerTool extends BaseTool {
@@ -165,8 +167,21 @@ export const TOOLS: ToolDef[] = [
 
 export const TOOL_BY_NAME = new Map(TOOLS.map((t) => [t.name, t]));
 
-export function toolSpecs(): ToolSpec[] {
-  return TOOLS.map((t) => {
+/**
+ * The tools a bot gets on its current computer. Without a computer the basic
+ * computer tools stay listed (they fail with a clear message), but tools that
+ * need a capability do not.
+ */
+export function toolsFor(caps: ComputerCapabilities | null): ToolDef[] {
+  return TOOLS.filter((t) => {
+    if (t.where === "server") return true;
+    if (t.requires) return caps ? t.requires(caps) : false;
+    return caps ? caps.tools.includes(t.name) : true;
+  });
+}
+
+export function toolSpecs(defs: ToolDef[] = TOOLS): ToolSpec[] {
+  return defs.map((t) => {
     const schema = z.toJSONSchema(t.schema) as Record<string, unknown>;
     delete schema.$schema;
     return { name: t.name, description: t.description, input_schema: schema };

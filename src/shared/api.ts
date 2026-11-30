@@ -1,5 +1,7 @@
 // Shapes the server sends to the web UI (REST responses and live events).
 
+import type { ComputerCapabilities } from "./protocol.ts";
+
 export type Permission = "ask" | "allow";
 export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
 export type RunState = "idle" | "running" | "waiting_approval";
@@ -22,6 +24,7 @@ export interface ComputerDTO {
   username: string | null;
   homedir: string | null;
   agentVersion: string | null;
+  capabilities: ComputerCapabilities;
   createdAt: number;
   botIds: string[];
 }

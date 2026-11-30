@@ -78,6 +78,7 @@ function ComputerRow({ computer: c, bots }: { computer: ComputerDTO; bots: { id:
           <dd>{c.agentVersion ?? "-"}</dd>
         </div>
       </dl>
+      <Capabilities computer={c} />
       <div className="computer-bots">
         {bots.length ? (
           bots.map((b) => (
@@ -94,6 +95,35 @@ function ComputerRow({ computer: c, bots }: { computer: ComputerDTO; bots: { id:
         Remove
       </button>
     </li>
+  );
+}
+
+/** What bots can do on this computer, as the computer reported it. */
+function Capabilities({ computer: c }: { computer: ComputerDTO }) {
+  if (!c.platform) return null;
+  const caps = c.capabilities;
+  const items: { label: string; warn?: string }[] = [];
+  for (const a of caps.acp) items.push({ label: `${a.name} coding agent` });
+  if (caps.browser) items.push({ label: `Browser (${caps.browser.engine}${caps.browser.headed ? "" : ", headless"})` });
+  if (caps.desktop) {
+    const d = caps.desktop;
+    const missing = [!d.screen && "screen recording", !d.input && "mouse and keyboard"].filter(Boolean).join(" and ");
+    items.push({ label: `Desktop ${d.width}×${d.height}`, warn: missing ? `Allow ${missing} for the agent on this computer.` : undefined });
+  }
+  if (!caps.tools.includes("screenshot")) items.push({ label: "No screenshots" });
+  return (
+    <div className="computer-caps">
+      {items.length ? (
+        items.map((i) => (
+          <span key={i.label} className={i.warn ? "cap warn" : "cap"} title={i.warn}>
+            {i.label}
+            {i.warn ? " (needs permission)" : ""}
+          </span>
+        ))
+      ) : (
+        <span className="muted">Commands and files only</span>
+      )}
+    </div>
   );
 }
 

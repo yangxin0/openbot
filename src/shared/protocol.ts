@@ -5,7 +5,9 @@
 // never connects to a computer; every tool call travels down that socket and
 // its output comes back up the same socket.
 
-export const PROTOCOL_VERSION = 1;
+/** Version 2 adds capabilities to the hello. The server also accepts version 1. */
+export const PROTOCOL_VERSION = 2;
+export const SUPPORTED_PROTOCOLS = [1, 2];
 
 /** Seconds between heartbeats the computer sends while idle. */
 export const HEARTBEAT_INTERVAL_SECONDS = 15;
@@ -25,6 +27,48 @@ export interface ComputerInfo {
   agentVersion: string;
 }
 
+/** A coding agent the computer can start over ACP (Agent Client Protocol). */
+export interface AcpAgentInfo {
+  id: string; // "claude", "codex"
+  name: string;
+  /** How the computer starts it, for display ("npx -y @agentclientprotocol/claude-agent-acp@0.113.0"). */
+  command: string;
+}
+
+export interface BrowserCapability {
+  engine: "chrome" | "msedge" | "chromium";
+  executable: string;
+  /** False when there is no desktop: the browser then runs headless. */
+  headed: boolean;
+}
+
+export interface DesktopCapability {
+  driver: "macos" | "xdotool" | "windows";
+  /** Logical screen size and the device-pixel scale (2 on Retina). */
+  width: number;
+  height: number;
+  scale: number;
+  /** OS permissions to capture the screen and to send mouse and keyboard input. */
+  screen: boolean;
+  input: boolean;
+}
+
+/** What a computer can do, sent in the hello and whenever it changes. */
+export interface ComputerCapabilities {
+  tools: ComputerToolName[];
+  acp: AcpAgentInfo[];
+  browser: BrowserCapability | null;
+  desktop: DesktopCapability | null;
+}
+
+/** What a computer that speaks protocol 1 can do. */
+export const BASIC_CAPABILITIES: ComputerCapabilities = {
+  tools: ["shell", "read_file", "write_file", "edit_file", "list_files", "screenshot"],
+  acp: [],
+  browser: null,
+  desktop: null,
+};
+
 /** Context the server sends with every tool call. */
 export interface ToolCallContext {
   botId: string;
@@ -43,6 +87,14 @@ export interface HelloMessage {
   t: "hello";
   protocol: number;
   info: ComputerInfo;
+  /** Protocol 2 and later. */
+  capabilities?: ComputerCapabilities;
+}
+
+/** The computer's capabilities changed (for example a browser was installed). */
+export interface CapabilitiesMessage {
+  t: "capabilities";
+  capabilities: ComputerCapabilities;
 }
 
 export interface PingMessage {
@@ -63,7 +115,7 @@ export interface ToolResultMessage {
   content: ToolResultContent[];
 }
 
-export type ComputerToServer = HelloMessage | PingMessage | ToolOutputMessage | ToolResultMessage;
+export type ComputerToServer = HelloMessage | CapabilitiesMessage | PingMessage | ToolOutputMessage | ToolResultMessage;
 
 // ---------- server -> computer ----------
 

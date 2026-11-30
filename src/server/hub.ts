@@ -4,12 +4,14 @@
 
 import type { ServerWebSocket } from "bun";
 import {
+  BASIC_CAPABILITIES,
+  type ComputerCapabilities,
   type ComputerToolName,
   type ComputerToServer,
   HEARTBEAT_TIMEOUT_SECONDS,
-  PROTOCOL_VERSION,
   parseJson,
   type ServerToComputer,
+  SUPPORTED_PROTOCOLS,
   type ToolCallContext,
   type ToolResultContent,
 } from "../shared/protocol.ts";
@@ -85,11 +87,12 @@ export class Hub {
 
     switch (msg.t) {
       case "hello": {
-        if (msg.protocol !== PROTOCOL_VERSION) {
-          ws.close(4002, `protocol ${msg.protocol} is not supported (server speaks ${PROTOCOL_VERSION})`);
+        if (!SUPPORTED_PROTOCOLS.includes(msg.protocol)) {
+          ws.close(4002, `protocol ${msg.protocol} is not supported (server speaks ${SUPPORTED_PROTOCOLS.join(", ")})`);
           return;
         }
         this.store.updateComputerInfo(ws.data.computerId, msg.info);
+        this.store.setComputerCapabilities(ws.data.computerId, sanitizeCapabilities(msg.capabilities));
         conn.ready = true;
         const row = this.store.computer(ws.data.computerId);
         this.send(ws, { t: "welcome", computerId: ws.data.computerId, name: row?.name ?? "" });
@@ -104,6 +107,10 @@ export class Hub {
       }
       case "ping":
         this.send(ws, { t: "pong" });
+        return;
+      case "capabilities":
+        this.store.setComputerCapabilities(ws.data.computerId, sanitizeCapabilities(msg.capabilities));
+        this.events.toUser(ws.data.userId, { type: "computers.changed" });
         return;
       case "tool.output": {
         const p = this.pending.get(msg.id);
@@ -211,6 +218,40 @@ export class Hub {
       if (conn.lastHeard < limit) conn.ws.close(4003, "heartbeat timeout");
     }
   }
+}
+
+const str = (v: unknown, max = 300) => (typeof v === "string" ? v.slice(0, max) : "");
+const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+
+/** Keeps only well-formed fields of what a computer reports; protocol 1 sends none. */
+export function sanitizeCapabilities(raw: unknown): ComputerCapabilities {
+  if (!raw || typeof raw !== "object") return BASIC_CAPABILITIES;
+  const r = raw as Record<string, any>;
+  const known = new Set<string>(BASIC_CAPABILITIES.tools);
+  return {
+    tools: Array.isArray(r.tools) ? r.tools.filter((t: unknown) => typeof t === "string" && known.has(t)) : BASIC_CAPABILITIES.tools,
+    acp: Array.isArray(r.acp)
+      ? r.acp
+          .filter((a: any) => a && typeof a.id === "string" && /^[a-z0-9-]{1,32}$/.test(a.id))
+          .slice(0, 10)
+          .map((a: any) => ({ id: a.id, name: str(a.name, 60) || a.id, command: str(a.command) }))
+      : [],
+    browser:
+      r.browser && ["chrome", "msedge", "chromium"].includes(r.browser.engine)
+        ? { engine: r.browser.engine, executable: str(r.browser.executable), headed: Boolean(r.browser.headed) }
+        : null,
+    desktop:
+      r.desktop && ["macos", "xdotool", "windows"].includes(r.desktop.driver)
+        ? {
+            driver: r.desktop.driver,
+            width: num(r.desktop.width),
+            height: num(r.desktop.height),
+            scale: num(r.desktop.scale) || 1,
+            screen: Boolean(r.desktop.screen),
+            input: Boolean(r.desktop.input),
+          }
+        : null,
+  };
 }
 
 export function errorResult(text: string): ToolResult {

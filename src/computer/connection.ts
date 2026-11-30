@@ -2,6 +2,7 @@
 // calls, and reconnect with backoff.
 
 import {
+  type ComputerCapabilities,
   type ComputerInfo,
   type ComputerToServer,
   HEARTBEAT_INTERVAL_SECONDS,
@@ -33,10 +34,19 @@ export class Connection {
   constructor(
     private config: ComputerConfig,
     private info: ComputerInfo,
+    private capabilities: ComputerCapabilities,
     private log: Log,
     onFatal: (reason: string) => void,
   ) {
     this.onFatal = onFatal;
+  }
+
+  /** Tells the server when what this computer can do has changed. */
+  updateCapabilities(capabilities: ComputerCapabilities) {
+    if (JSON.stringify(capabilities) === JSON.stringify(this.capabilities)) return;
+    this.capabilities = capabilities;
+    this.send({ t: "capabilities", capabilities });
+    this.log("Capabilities changed; told the server.");
   }
 
   start() {
@@ -59,7 +69,7 @@ export class Connection {
 
     ws.onopen = () => {
       this.lastHeard = Date.now();
-      this.send({ t: "hello", protocol: PROTOCOL_VERSION, info: this.info });
+      this.send({ t: "hello", protocol: PROTOCOL_VERSION, info: this.info, capabilities: this.capabilities });
       this.clearHeartbeat();
       this.heartbeat = setInterval(() => {
         if (Date.now() - this.lastHeard > HEARTBEAT_TIMEOUT_SECONDS * 1000) {

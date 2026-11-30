@@ -191,7 +191,7 @@ only the tools its current computer supports.
 
 ### Steps
 
-24. [ ] Capabilities: protocol 2 hello, detection on the computer, `openbot-computer doctor`,
+24. [x] Capabilities: protocol 2 hello, detection on the computer, `openbot-computer doctor`,
     storage per computer, tools offered by capability, badges in the web app; tests.
 25. [ ] Approvals with scopes (once, this run, this site, always), new permission groups, and
     approval requests sent by the computer; tests.

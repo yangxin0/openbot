@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
-import type { ComputerInfo } from "../shared/protocol.ts";
+import { BASIC_CAPABILITIES, type ComputerCapabilities, type ComputerInfo } from "../shared/protocol.ts";
 
 export type Permission = "ask" | "allow";
 export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
@@ -28,6 +28,7 @@ export interface ComputerRow {
   homedir: string | null;
   shell: string | null;
   agent_version: string | null;
+  capabilities_json: string | null;
   created_at: number;
   last_seen_at: number | null;
 }
@@ -275,6 +276,10 @@ export const MIGRATIONS: { version: number; sql: string }[] = [
       CREATE INDEX chat_messages_chat ON chat_messages(chat_id, id);
     `,
   },
+  {
+    version: 5,
+    sql: `ALTER TABLE computers ADD COLUMN capabilities_json TEXT;`,
+  },
 ];
 
 export interface BotCallRow {
@@ -479,6 +484,18 @@ export class Store {
          shell = ?, agent_version = ?, last_seen_at = ? WHERE id = ?`,
       )
       .run(info.hostname, info.platform, info.arch, info.release, info.username, info.homedir, info.shell, info.agentVersion, now(), id);
+  }
+
+  setComputerCapabilities(id: string, capabilities: ComputerCapabilities) {
+    this.db.query("UPDATE computers SET capabilities_json = ? WHERE id = ?").run(JSON.stringify(capabilities), id);
+  }
+
+  /** What the computer last said it can do (protocol 1 computers: the basic tools). */
+  capabilitiesOf(computerId: string): ComputerCapabilities {
+    const row = this.db.query("SELECT capabilities_json FROM computers WHERE id = ?").get(computerId) as {
+      capabilities_json: string | null;
+    } | null;
+    return row?.capabilities_json ? (JSON.parse(row.capabilities_json) as ComputerCapabilities) : BASIC_CAPABILITIES;
   }
 
   touchComputer(id: string, at: number) {

@@ -1,0 +1,116 @@
+import { describe, expect, test } from "bun:test";
+import {
+  acpCommand,
+  type DetectEnv,
+  describeCapabilities,
+  detectAcp,
+  detectBrowser,
+  detectCapabilities,
+} from "../src/computer/capabilities.ts";
+import { toolsFor } from "../src/server/agent/tools.ts";
+import { sanitizeCapabilities } from "../src/server/hub.ts";
+import { BASIC_CAPABILITIES } from "../src/shared/protocol.ts";
+
+function fakeEnv(
+  over: Partial<DetectEnv> & { paths?: string[]; bins?: Record<string, string>; dirs?: Record<string, string[]> } = {},
+): DetectEnv {
+  const paths = new Set(over.paths ?? []);
+  return {
+    platform: over.platform ?? "linux",
+    env: over.env ?? {},
+    home: "/home/u",
+    which: (cmd) => over.bins?.[cmd] ?? null,
+    exists: (p) => paths.has(p),
+    list: (d) => over.dirs?.[d] ?? [],
+    run: over.run ?? (async () => ({ code: 1, stdout: "" })),
+  };
+}
+
+describe("ACP agents", () => {
+  test("the command comes from computer.json, then PATH, then npx", () => {
+    const env = fakeEnv({ bins: { npx: "/usr/bin/npx", "codex-acp": "/opt/codex-acp" } });
+    expect(acpCommand("claude", null, env)).toEqual(["/usr/bin/npx", "-y", "@agentclientprotocol/claude-agent-acp@0.113.0"]);
+    expect(acpCommand("codex", null, env)).toEqual(["/opt/codex-acp"]);
+    expect(acpCommand("claude", { acp: { claude: { command: ["my-claude", "--acp"] } } }, env)).toEqual(["my-claude", "--acp"]);
+    expect(acpCommand("claude", null, fakeEnv())).toBeNull();
+  });
+
+  test("agents can be disabled or added in computer.json", () => {
+    const env = fakeEnv({ bins: { npx: "/usr/bin/npx" } });
+    const list = detectAcp(
+      { acp: { codex: { disabled: true }, gemini: { command: ["gemini", "--experimental-acp"], name: "Gemini" } } },
+      env,
+    );
+    expect(list.map((a) => a.id)).toEqual(["claude", "gemini"]);
+    expect(list[1]).toEqual({ id: "gemini", name: "Gemini", command: "gemini --experimental-acp" });
+  });
+});
+
+describe("browser", () => {
+  test("finds Chrome on macOS and Chromium on Linux", () => {
+    const mac = fakeEnv({ platform: "darwin", paths: ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"] });
+    expect(detectBrowser(null, mac, true)).toEqual({
+      engine: "chrome",
+      executable: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+      headed: true,
+    });
+    const linux = fakeEnv({ bins: { chromium: "/usr/bin/chromium" }, paths: ["/usr/bin/chromium"] });
+    expect(detectBrowser(null, linux, false)).toEqual({ engine: "chromium", executable: "/usr/bin/chromium", headed: false });
+  });
+
+  test("falls back to a Chromium that Playwright downloaded", () => {
+    const cache = "/home/u/.cache/ms-playwright";
+    const env = fakeEnv({
+      dirs: { [cache]: ["chromium-1200", "chromium-1248", "ffmpeg-1"] },
+      paths: [`${cache}/chromium-1248/chrome-linux64/chrome`],
+    });
+    expect(detectBrowser(null, env, false)?.executable).toBe(`${cache}/chromium-1248/chrome-linux64/chrome`);
+    expect(detectBrowser(null, fakeEnv(), false)).toBeNull();
+  });
+});
+
+describe("desktop", () => {
+  test("Linux needs X11 and xdotool", async () => {
+    const run = async (cmd: string[]) => (cmd[0] === "xdotool" ? { code: 0, stdout: "1920 1080\n" } : { code: 1, stdout: "" });
+    const x11 = fakeEnv({ env: { DISPLAY: ":0" }, bins: { xdotool: "/usr/bin/xdotool", scrot: "/usr/bin/scrot" }, run });
+    const caps = await detectCapabilities(null, x11);
+    expect(caps.desktop).toEqual({ driver: "xdotool", width: 1920, height: 1080, scale: 1, screen: true, input: true });
+    expect(caps.tools).toContain("screenshot");
+    const headless = await detectCapabilities(null, fakeEnv());
+    expect(headless.desktop).toBeNull();
+    expect(headless.tools).not.toContain("screenshot");
+  });
+
+  test("macOS reads the screen and permissions", async () => {
+    const run = async () => ({ code: 0, stdout: '{"w":1512,"h":982,"scale":2,"screen":true,"input":false}' });
+    const caps = await detectCapabilities(null, fakeEnv({ platform: "darwin", run }));
+    expect(caps.desktop).toEqual({ driver: "macos", width: 1512, height: 982, scale: 2, screen: true, input: false });
+    expect(describeCapabilities(caps, "darwin").join("\n")).toContain("Accessibility");
+  });
+});
+
+describe("server side", () => {
+  test("bad capability reports are cleaned up; protocol 1 gets the basic tools", () => {
+    expect(sanitizeCapabilities(undefined)).toEqual(BASIC_CAPABILITIES);
+    const caps = sanitizeCapabilities({
+      tools: ["shell", "rm -rf", 5],
+      acp: [{ id: "claude", name: "Claude", command: "npx x" }, { id: "Bad Id!" }],
+      browser: { engine: "netscape" },
+      desktop: { driver: "macos", width: 1512, height: 982, scale: 2, screen: true, input: 1 },
+    });
+    expect(caps).toEqual({
+      tools: ["shell"],
+      acp: [{ id: "claude", name: "Claude", command: "npx x" }],
+      browser: null,
+      desktop: { driver: "macos", width: 1512, height: 982, scale: 2, screen: true, input: true },
+    });
+  });
+
+  test("bots get only the computer tools their computer reports", () => {
+    const names = (caps: Parameters<typeof toolsFor>[0]) => toolsFor(caps).map((t) => t.name);
+    expect(names(BASIC_CAPABILITIES)).toContain("screenshot");
+    expect(names({ ...BASIC_CAPABILITIES, tools: ["shell", "read_file"] })).not.toContain("screenshot");
+    expect(names({ ...BASIC_CAPABILITIES, tools: ["shell", "read_file"] })).toContain("memory_save");
+    expect(names(null)).toContain("shell"); // no computer: basic tools stay and fail clearly
+  });
+});
