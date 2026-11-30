@@ -249,6 +249,29 @@ describe("REST conventions", () => {
   });
 });
 
+describe("threads", () => {
+  test("a bot lists its threads and each thread's messages", async () => {
+    const bot = (await api("POST", "/api/bots", { name: "Threaded" })).body as BotDTO;
+    await api("POST", `/api/bots/${bot.id}/inbox`, { text: "hello" });
+    await app.runner.idle(bot.id);
+    app.runner.submit(app.store.bot(bot.id)!, "from another bot", { source: "call" }, "call:bot_other");
+    await app.runner.idle(bot.id);
+
+    const threads = (await api("GET", `/api/bots/${bot.id}/threads`)).body;
+    expect(threads.map((t: any) => [t.id, t.kind, t.messageCount])).toEqual([
+      ["main", "main", 2],
+      ["call:bot_other", "call", 2],
+    ]);
+    expect(threads[0].title).toBe("Chat with you");
+
+    const page = (await api("GET", `/api/bots/${bot.id}/threads/${encodeURIComponent("call:bot_other")}/messages`)).body;
+    expect(page.messages.map((m: MessageDTO) => m.threadId)).toEqual(["call:bot_other", "call:bot_other"]);
+    // The main chat does not show other threads.
+    expect((await api("GET", `/api/bots/${bot.id}/messages`)).body.messages).toHaveLength(2);
+    expect((await api("GET", `/api/bots/${bot.id}/threads/nope/messages`)).status).toBe(404);
+  });
+});
+
 describe("agent installer", () => {
   test("serves install.sh and binaries only when binaries exist", async () => {
     const { mkdtempSync, writeFileSync } = await import("node:fs");

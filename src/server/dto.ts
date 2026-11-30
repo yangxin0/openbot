@@ -5,7 +5,7 @@ const parse = (json: string | null) => (json ? JSON.parse(json) : null);
 
 export const userDTO = (u: UserRow): UserDTO => ({ id: u.id, username: u.username, isAdmin: u.is_admin === 1 });
 
-export const botDTO = (b: BotRow, state: RunState): BotDTO => ({
+export const botDTO = (b: BotRow, state: RunState, activeThread: string | null = null): BotDTO => ({
   id: b.id,
   name: b.name,
   color: b.color,
@@ -16,6 +16,7 @@ export const botDTO = (b: BotRow, state: RunState): BotDTO => ({
   workspace: b.workspace,
   permissions: { shell: b.perm_shell, write: b.perm_write },
   state,
+  activeThread,
   createdAt: b.created_at,
 });
 

@@ -512,6 +512,20 @@ export class Store {
       .all(botId, threadId, from.id ?? 0) as MessageRow[];
   }
 
+  /** Threads that have messages, with counts; "main" first. */
+  threadStats(botId: string): { thread_id: string; n: number; last: number | null }[] {
+    return this.db
+      .query(
+        `SELECT thread_id, COUNT(*) AS n, MAX(created_at) AS last FROM messages WHERE bot_id = ?
+         GROUP BY thread_id ORDER BY thread_id = 'main' DESC, last DESC`,
+      )
+      .all(botId) as { thread_id: string; n: number; last: number | null }[];
+  }
+
+  threadsOf(botId: string): string[] {
+    return this.threadStats(botId).map((t) => t.thread_id);
+  }
+
   clearMessages(botId: string, threadId: string = MAIN_THREAD) {
     this.db.query("DELETE FROM messages WHERE bot_id = ? AND thread_id = ?").run(botId, threadId);
   }

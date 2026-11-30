@@ -1,7 +1,8 @@
-// The agent loop. Each bot runs at most one loop at a time. Input (chat,
-// routines, webhooks) goes into the bot's inbox first; the loop takes it out
-// at the next safe point, so a message sent while the bot works is seen right
-// after the current tool calls finish.
+// The agent loop. Each bot runs at most one loop at a time, working on one of
+// its threads (the 1:1 chat, a group chat, requests from another bot) at a
+// time. Input goes into the bot's inbox first, tagged with its thread; the
+// loop takes it out at the next safe point, so a message sent while the bot
+// works is seen right after the current tool calls finish.
 
 import { z } from "zod";
 import type { RunState } from "../../shared/api.ts";
@@ -20,7 +21,7 @@ const MAX_STEPS = 200;
 const APPROVAL_TTL_CHAT_MS = 12 * 3600 * 1000;
 const APPROVAL_TTL_AUTOMATED_MS = 30 * 60 * 1000;
 
-export type InputSource = "chat" | "routine" | "webhook";
+export type InputSource = "chat" | "routine" | "webhook" | "call" | "group";
 
 export interface InputMeta {
   source: InputSource;
@@ -43,12 +44,28 @@ export interface RoutineService {
   deleteForBot(botId: string, id: string): boolean;
 }
 
+/**
+ * How one kind of thread ("chat:", "call:") is presented to the model and what
+ * happens to the bot's replies there. The main thread needs no handler.
+ */
+export interface ThreadHandler {
+  prefix: string;
+  /** Short name of the thread for lists in the UI. */
+  title(bot: BotRow, threadId: string): string;
+  /** A system-prompt section for this thread; keep it stable so caching works. */
+  systemNote(bot: BotRow, threadId: string): string;
+  /** The bot ended its turn with this reply. */
+  onReply?(bot: BotRow, threadId: string, text: string): void;
+  /** The run ended without a reply (an error, or the user stopped the bot). */
+  onFailure?(bot: BotRow, threadId: string, reason: string): void;
+}
+
 interface ActiveRun {
   botId: string;
   userId: string;
+  threadId: string;
   abort: AbortController;
   state: RunState;
-  failed: boolean;
   automated: boolean;
   approvals: Map<string, (outcome: Outcome) => void>;
 }
@@ -56,6 +73,7 @@ interface ActiveRun {
 export class Runner {
   private runs = new Map<string, ActiveRun>();
   private idleWaiters = new Map<string, (() => void)[]>();
+  private handlers: ThreadHandler[] = [];
   routines: RoutineService | null = null;
 
   constructor(
@@ -65,15 +83,35 @@ export class Runner {
     private models: Models,
   ) {}
 
+  addThreadHandler(handler: ThreadHandler) {
+    this.handlers.push(handler);
+  }
+
+  handlerFor(threadId: string): ThreadHandler | undefined {
+    return this.handlers.find((h) => threadId.startsWith(h.prefix));
+  }
+
+  threadTitle(bot: BotRow, threadId: string): string {
+    if (threadId === MAIN_THREAD) return "Chat with you";
+    return this.handlerFor(threadId)?.title(bot, threadId) ?? threadId;
+  }
+
   /** Called once at startup: repairs interrupted runs and resumes queued input. */
   start() {
     this.store.expireStaleApprovals();
-    for (const bot of this.store.allBots()) this.repair(bot.id);
+    for (const bot of this.store.allBots()) {
+      for (const threadId of this.store.threadsOf(bot.id)) this.repair(bot.id, threadId);
+    }
     for (const botId of this.store.botsWithInbox()) this.kick(botId);
   }
 
   state(botId: string): RunState {
     return this.runs.get(botId)?.state ?? "idle";
+  }
+
+  /** The thread the bot is working on, or null when idle. */
+  activeThread(botId: string): string | null {
+    return this.runs.get(botId)?.threadId ?? null;
   }
 
   /** Resolves when the bot has no active run (used by tests and shutdown). */
@@ -86,9 +124,9 @@ export class Runner {
     });
   }
 
-  submit(bot: BotRow, text: string, meta: InputMeta): InboxRow {
+  submit(bot: BotRow, text: string, meta: InputMeta, threadId: string = MAIN_THREAD): InboxRow {
     if (meta.timezone && meta.source === "chat") this.store.setUserTimezone(bot.user_id, meta.timezone);
-    const row = this.store.addInbox(bot.id, text, meta);
+    const row = this.store.addInbox(bot.id, text, meta, threadId);
     this.emitInbox(bot);
     this.kick(bot.id);
     return row;
@@ -113,11 +151,11 @@ export class Runner {
     for (const run of this.runs.values()) run.abort.abort();
   }
 
-  /** Clears a bot's conversation. Refused while the bot is working. */
-  clear(bot: BotRow): boolean {
-    if (this.runs.has(bot.id)) return false;
-    this.store.clearMessages(bot.id);
-    this.events.toUser(bot.user_id, { type: "messages.cleared", botId: bot.id });
+  /** Clears one of the bot's threads. Refused while the bot works on it. */
+  clear(bot: BotRow, threadId: string = MAIN_THREAD): boolean {
+    if (this.runs.get(bot.id)?.threadId === threadId) return false;
+    this.store.clearMessages(bot.id, threadId);
+    this.events.toUser(bot.user_id, { type: "messages.cleared", botId: bot.id, threadId });
     return true;
   }
 
@@ -145,14 +183,13 @@ export class Runner {
     const run: ActiveRun = {
       botId,
       userId: bot.user_id,
+      threadId: MAIN_THREAD,
       abort: new AbortController(),
       state: "running",
-      failed: false,
       automated: false,
       approvals: new Map(),
     };
     this.runs.set(botId, run);
-    this.setState(run, "running");
     this.loop(run)
       .catch((err) => console.error(`[runner] ${botId}:`, err))
       .finally(() => {
@@ -161,49 +198,66 @@ export class Runner {
         for (const resolve of this.idleWaiters.get(botId) ?? []) resolve();
         this.idleWaiters.delete(botId);
         // Input that arrived after the last check starts a new run.
-        if (!run.abort.signal.aborted && !run.failed && this.store.inbox(botId).length > 0) this.kick(botId);
+        if (!run.abort.signal.aborted && this.store.inbox(botId).length > 0) this.kick(botId);
       });
   }
 
+  /** Works through the bot's threads, oldest queued input first. */
   private async loop(run: ActiveRun) {
+    const failed = new Set<string>();
+    while (!run.abort.signal.aborted) {
+      const next = this.store.inbox(run.botId).find((i) => !failed.has(i.thread_id));
+      if (!next) break;
+      run.threadId = next.thread_id;
+      this.setState(run, "running");
+      if (!(await this.runThread(run, next.thread_id))) failed.add(next.thread_id);
+    }
+    if (run.abort.signal.aborted) this.afterStop(run);
+  }
+
+  /** Runs one thread until the bot has answered all its input. False when it failed. */
+  private async runThread(run: ActiveRun, threadId: string): Promise<boolean> {
     const { botId } = run;
+    const handler = this.handlerFor(threadId);
     let resume = false;
     try {
       for (let step = 0; ; step++) {
-        if (run.abort.signal.aborted) break;
+        if (run.abort.signal.aborted) return true;
         if (!resume) {
-          this.drainInbox(run);
-          if (this.store.lastConversationMessage(botId)?.role !== "user") break;
+          this.drainInbox(run, threadId);
+          if (this.store.lastConversationMessage(botId, threadId)?.role !== "user") return true;
         }
         resume = false;
         if (step >= MAX_STEPS) {
-          this.notice(botId, `Stopped after ${MAX_STEPS} model turns in one run. Send a message to continue.`);
-          break;
+          this.notice(botId, threadId, `Stopped after ${MAX_STEPS} model turns in one run. Send a message to continue.`);
+          handler?.onFailure?.(this.store.bot(botId)!, threadId, `the bot stopped after ${MAX_STEPS} model turns`);
+          return false;
         }
         const bot = this.store.bot(botId);
-        if (!bot) break; // deleted while running
+        if (!bot) return true; // deleted while running
 
         const { provider, model } = this.models.resolve(bot.model);
-        this.events.toUser(bot.user_id, { type: "delta.reset", botId });
+        const note = handler?.systemNote(bot, threadId);
+        this.events.toUser(bot.user_id, { type: "delta.reset", botId, threadId });
         const result = await provider.turn({
           model,
-          system: systemPrompt(bot, this.store.memories(botId)),
-          messages: this.conversation(botId),
+          system: systemPrompt(bot, this.store.memories(botId)) + (note ? `\n\n${note}` : ""),
+          messages: this.conversation(botId, threadId),
           tools: toolSpecs(),
           effort: bot.effort,
           signal: run.abort.signal,
-          onText: (text) => this.events.toUser(bot.user_id, { type: "delta", botId, kind: "text", text }),
-          onThinking: (text) => this.events.toUser(bot.user_id, { type: "delta", botId, kind: "thinking", text }),
-          onReset: () => this.events.toUser(bot.user_id, { type: "delta.reset", botId }),
+          onText: (text) => this.events.toUser(bot.user_id, { type: "delta", botId, threadId, kind: "text", text }),
+          onThinking: (text) => this.events.toUser(bot.user_id, { type: "delta", botId, threadId, kind: "thinking", text }),
+          onReset: () => this.events.toUser(bot.user_id, { type: "delta.reset", botId, threadId }),
         });
 
         const content = result.content.length ? result.content : [{ type: "text", text: "(The model returned an empty reply.)" }];
-        this.addMessage(bot, "assistant", content, {
+        this.addMessage(bot, threadId, "assistant", content, {
           model: bot.model,
           stopReason: result.stopReason,
           ...(result.note ? { note: result.note } : {}),
         });
-        if (result.note) this.notice(botId, result.note);
+        if (result.note) this.notice(botId, threadId, result.note);
 
         const toolUses = content.filter((b: any) => b.type === "tool_use");
         if (toolUses.length > 0) {
@@ -218,32 +272,55 @@ export class Runner {
             results = await Promise.all(toolUses.map((tu: any) => this.execTool(run, tu)));
           }
           // Input that arrived while the tools ran rides along with their results.
-          const extra = this.takeInbox(run);
-          this.addMessage(bot, "user", [...results, ...extra.blocks], extra.meta);
+          const extra = this.takeInbox(run, threadId);
+          this.addMessage(bot, threadId, "user", [...results, ...extra.blocks], extra.meta);
           continue;
         }
-        if (result.stopReason === "pause_turn") resume = true; // a server tool paused; continue the same turn
+        if (result.stopReason === "pause_turn") {
+          resume = true; // a server tool paused; continue the same turn
+          continue;
+        }
+        // The bot ended its turn: hand the reply to the thread's owner.
+        const reply = content
+          .filter((b: any) => b.type === "text")
+          .map((b: any) => b.text)
+          .join("\n")
+          .trim();
+        handler?.onReply?.(bot, threadId, reply);
       }
     } catch (err) {
-      if (!run.abort.signal.aborted) {
-        run.failed = true;
-        const message = describeError(err);
-        this.notice(botId, `Error: ${message}`);
-        this.events.toUser(run.userId, { type: "error", botId, message });
-      }
+      if (run.abort.signal.aborted) return true;
+      const message = describeError(err);
+      this.notice(botId, threadId, `Error: ${message}`);
+      this.events.toUser(run.userId, { type: "error", botId, message });
+      const bot = this.store.bot(botId);
+      if (bot) handler?.onFailure?.(bot, threadId, message);
+      return false;
     } finally {
-      this.repair(botId);
-      if (run.abort.signal.aborted) {
-        this.notice(botId, "Stopped.");
-        // Queued messages stay visible in the chat; the bot answers them with the next message.
-        this.drainInbox(run);
-      }
+      this.repair(botId, threadId);
     }
   }
 
-  /** Moves queued input into the conversation as one new user message. */
-  private drainInbox(run: ActiveRun): boolean {
-    const items = this.store.inbox(run.botId);
+  /**
+   * Stop ends all the bot's work: the current thread gets a notice, queued
+   * input in every thread is kept in its conversation unanswered, and whoever
+   * waits on a thread (a calling bot, a group) hears that the bot was stopped.
+   */
+  private afterStop(run: ActiveRun) {
+    const bot = this.store.bot(run.botId);
+    if (!bot) return;
+    const threads = new Set([run.threadId, ...this.store.inbox(run.botId).map((i) => i.thread_id)]);
+    for (const threadId of threads) {
+      this.repair(run.botId, threadId);
+      if (threadId === run.threadId) this.notice(run.botId, threadId, "Stopped.");
+      this.drainInbox(run, threadId);
+      this.handlerFor(threadId)?.onFailure?.(bot, threadId, "the user stopped the bot");
+    }
+  }
+
+  /** Moves a thread's queued input into its conversation as one new user message. */
+  private drainInbox(run: ActiveRun, threadId: string): boolean {
+    const items = this.store.inbox(run.botId, threadId);
     if (items.length === 0) return false;
     const bot = this.store.bot(run.botId);
     if (!bot) return false;
@@ -259,14 +336,14 @@ export class Runner {
     });
     const blocks = [{ type: "text", text: note }, ...items.map((i) => ({ type: "text", text: i.text }))];
     this.store.deleteInbox(items.map((i) => i.id));
-    this.addMessage(bot, "user", blocks, { inputs: metas });
+    this.addMessage(bot, threadId, "user", blocks, { inputs: metas });
     this.emitInbox(bot);
     return true;
   }
 
   /** Takes queued input to send along with tool results. */
-  private takeInbox(run: ActiveRun): { blocks: unknown[]; meta: Record<string, unknown> | undefined } {
-    const items = this.store.inbox(run.botId);
+  private takeInbox(run: ActiveRun, threadId: string): { blocks: unknown[]; meta: Record<string, unknown> | undefined } {
+    const items = this.store.inbox(run.botId, threadId);
     if (items.length === 0) return { blocks: [], meta: undefined };
     const metas = items.map((i) => (i.meta_json ? JSON.parse(i.meta_json) : {})) as InputMeta[];
     const blocks = items.map((i, n) => ({
@@ -279,16 +356,18 @@ export class Runner {
     return { blocks, meta: { inputs: metas } };
   }
 
-  private conversation(botId: string): ConversationMessage[] {
-    return this.store.conversation(botId).map((m) => ({ role: m.role as "user" | "assistant", content: JSON.parse(m.content_json) }));
+  private conversation(botId: string, threadId: string): ConversationMessage[] {
+    return this.store
+      .conversation(botId, threadId)
+      .map((m) => ({ role: m.role as "user" | "assistant", content: JSON.parse(m.content_json) }));
   }
 
   /**
    * After a crash or a stop, the last assistant message may hold tool calls
    * without results. The model APIs reject that, so answer them.
    */
-  private repair(botId: string) {
-    const last = this.store.lastConversationMessage(botId);
+  private repair(botId: string, threadId: string) {
+    const last = this.store.lastConversationMessage(botId, threadId);
     if (last?.role !== "assistant") return;
     const content = JSON.parse(last.content_json) as any[];
     const toolUses = content.filter((b) => b.type === "tool_use");
@@ -297,6 +376,7 @@ export class Runner {
     if (!bot) return;
     this.addMessage(
       bot,
+      threadId,
       "user",
       toolUses.map((tu) => toolResultBlock(tu.id, errorResult("Not run: the bot was stopped or the server restarted."))),
       { repaired: true },
@@ -355,7 +435,8 @@ export class Runner {
       input,
       context: { botId: bot.id, botName: bot.name, workspace: bot.workspace },
       timeoutSeconds: def.timeoutSeconds(input),
-      onOutput: (chunk) => this.events.toUser(bot.user_id, { type: "tool.output", botId: bot.id, toolUseId, chunk }),
+      onOutput: (chunk) =>
+        this.events.toUser(bot.user_id, { type: "tool.output", botId: bot.id, threadId: run.threadId, toolUseId, chunk }),
       signal: run.abort.signal,
     });
   }
@@ -364,7 +445,7 @@ export class Runner {
     const ttl = run.automated ? APPROVAL_TTL_AUTOMATED_MS : APPROVAL_TTL_CHAT_MS;
     const row = this.store.createApproval({
       bot_id: bot.id,
-      thread_id: MAIN_THREAD,
+      thread_id: run.threadId,
       tool_use_id: toolUseId,
       tool,
       input_json: JSON.stringify(input),
@@ -433,14 +514,14 @@ export class Runner {
 
   // ---------- helpers ----------
 
-  private addMessage(bot: BotRow, role: MessageRole, content: unknown, meta?: Record<string, unknown>) {
-    const row = this.store.addMessage(bot.id, role, content, meta);
+  private addMessage(bot: BotRow, threadId: string, role: MessageRole, content: unknown, meta?: Record<string, unknown>) {
+    const row = this.store.addMessage(bot.id, role, content, meta, threadId);
     this.events.toUser(bot.user_id, { type: "message", botId: bot.id, message: messageDTO(row) });
   }
 
-  private notice(botId: string, text: string) {
+  private notice(botId: string, threadId: string, text: string) {
     const bot = this.store.bot(botId);
-    if (bot) this.addMessage(bot, "notice", [{ type: "text", text }]);
+    if (bot) this.addMessage(bot, threadId, "notice", [{ type: "text", text }]);
   }
 
   private emitInbox(bot: BotRow) {
@@ -449,7 +530,7 @@ export class Runner {
 
   private setState(run: ActiveRun, state: RunState) {
     run.state = state;
-    this.events.toUser(run.userId, { type: "bot.state", botId: run.botId, state });
+    this.events.toUser(run.userId, { type: "bot.state", botId: run.botId, state, threadId: state === "idle" ? null : run.threadId });
   }
 }
 
@@ -469,7 +550,9 @@ export function toolResultBlock(toolUseId: string, result: ToolResult) {
 }
 
 function describeSources(metas: InputMeta[]): string {
-  const parts = metas.map((m) => (m.source === "chat" ? "chat" : `${m.source} "${m.routineName ?? m.routineId ?? ""}"`));
+  const parts = metas.map((m) =>
+    m.source === "chat" ? "chat" : m.routineName || m.routineId ? `${m.source} "${m.routineName ?? m.routineId}"` : m.source,
+  );
   return [...new Set(parts)].join(", ");
 }
 

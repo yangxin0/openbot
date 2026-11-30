@@ -175,3 +175,115 @@ describe("runner", () => {
     expect(contents()[2][0]).toMatchObject({ type: "tool_result", tool_use_id: "toolu_9", is_error: true });
   });
 });
+
+describe("threads", () => {
+  const replies: [string, string][] = [];
+  const failures: [string, string][] = [];
+  beforeEach(() => {
+    replies.length = 0;
+    failures.length = 0;
+    runner.addThreadHandler({
+      prefix: "test:",
+      title: (_b, id) => `Test ${id.slice(5)}`,
+      systemNote: (_b, id) => `# This conversation\nYou are in test thread ${id}.`,
+      onReply: (_b, id, text) => replies.push([id, text]),
+      onFailure: (_b, id, reason) => failures.push([id, reason]),
+    });
+  });
+
+  test("threads keep separate histories and run one at a time, oldest input first", async () => {
+    const order: string[] = [];
+    const provider = new ScriptedProvider([]);
+    provider.turn = async (req) => {
+      const last = req.messages[req.messages.length - 1].content.at(-1).text;
+      order.push(last);
+      await Bun.sleep(5);
+      return { content: [{ type: "text", text: `re: ${last}` }], stopReason: "end_turn" };
+    };
+    models.add(provider);
+    store.updateBot(bot.id, { model: "scripted/any" });
+    bot = store.bot(bot.id)!;
+
+    runner.submit(bot, "in test", { source: "call" }, "test:1");
+    runner.submit(bot, "in main", { source: "chat" });
+    await runner.idle(bot.id);
+
+    expect(order).toEqual(["in test", "in main"]);
+    expect(store.messages(bot.id).map((m) => m.role)).toEqual(["user", "assistant"]);
+    expect(store.messages(bot.id, { threadId: "test:1" }).map((m) => m.role)).toEqual(["user", "assistant"]);
+    expect(replies).toEqual([["test:1", "re: in test"]]);
+    expect(runner.threadTitle(bot, "test:1")).toBe("Test 1");
+  });
+
+  test("the thread's note joins the system prompt", async () => {
+    const provider = new ScriptedProvider([]);
+    models.add(provider);
+    store.updateBot(bot.id, { model: "scripted/any" });
+    bot = store.bot(bot.id)!;
+    runner.submit(bot, "hi", { source: "call" }, "test:7");
+    await runner.idle(bot.id);
+    expect(provider.requests[0].system).toContain("You are in test thread test:7.");
+    runner.submit(bot, "hi", { source: "chat" });
+    await runner.idle(bot.id);
+    expect(provider.requests[1].system).not.toContain("test thread");
+  });
+
+  test("a failure in one thread is reported to its handler and does not block the others", async () => {
+    const provider = new ScriptedProvider([
+      () => {
+        throw new Error("boom");
+      },
+    ]);
+    models.add(provider);
+    store.updateBot(bot.id, { model: "scripted/any" });
+    bot = store.bot(bot.id)!;
+    runner.submit(bot, "first", { source: "call" }, "test:2");
+    runner.submit(bot, "second", { source: "chat" });
+    await runner.idle(bot.id);
+    expect(failures).toEqual([["test:2", "boom"]]);
+    expect(store.messages(bot.id).map((m) => m.role)).toEqual(["user", "assistant"]);
+  });
+
+  test("stop tells every waiting thread and keeps their input unanswered", async () => {
+    const provider = new ScriptedProvider([
+      (req) =>
+        new Promise((_r, reject) => {
+          req.signal.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+        }),
+    ]);
+    models.add(provider);
+    store.updateBot(bot.id, { model: "scripted/any" });
+    bot = store.bot(bot.id)!;
+    runner.submit(bot, "long job", { source: "call" }, "test:3");
+    runner.submit(bot, "also waiting", { source: "call" }, "test:4");
+    await Bun.sleep(5);
+    expect(runner.activeThread(bot.id)).toBe("test:3");
+    runner.stop(bot.id);
+    await runner.idle(bot.id);
+    expect(failures.map((f) => f[0]).sort()).toEqual(["test:3", "test:4"]);
+    expect(store.inbox(bot.id)).toHaveLength(0);
+    expect(store.messages(bot.id, { threadId: "test:4" }).map((m) => m.role)).toEqual(["user"]);
+    expect(store.messages(bot.id, { threadId: "test:3" }).map((m) => m.role)).toEqual(["user", "notice"]);
+  });
+
+  test("approvals belong to the thread that asked", async () => {
+    const computer = store.createComputer(bot.user_id, "box", sha256("t2"));
+    store.updateBot(bot.id, { computer_id: computer.id });
+    bot = store.bot(bot.id)!;
+    // Pretend the computer is online so the approval card is created.
+    (hub as any).conns.set(computer.id, { ws: { send() {}, close() {} }, lastHeard: Date.now(), ready: true });
+    runner.submit(bot, "/sh ls", { source: "call" }, "test:5");
+    const approval = await new Promise<any>((resolve) => {
+      const off = events.listen((_u, e) => {
+        if (e.type === "approval") {
+          off();
+          resolve(e.approval);
+        }
+      });
+    });
+    expect(approval.threadId).toBe("test:5");
+    runner.stop(bot.id);
+    await runner.idle(bot.id);
+    (hub as any).conns.delete(computer.id);
+  });
+});

@@ -37,6 +37,8 @@ export interface BotDTO {
   workspace: string;
   permissions: { shell: Permission; write: Permission };
   state: RunState;
+  /** The thread the bot works on now ("main", "chat:<id>", "call:<bot>"), or null. */
+  activeThread: string | null;
   createdAt: number;
 }
 
@@ -68,6 +70,16 @@ export interface ApprovalDTO {
   input: Record<string, unknown>;
   createdAt: number;
   expiresAt: number;
+}
+
+export interface ThreadDTO {
+  id: string;
+  kind: "main" | "chat" | "call";
+  title: string;
+  messageCount: number;
+  lastMessageAt: number | null;
+  queued: number;
+  active: boolean;
 }
 
 export interface MemoryDTO {
@@ -109,13 +121,13 @@ export type ServerEvent =
   | { type: "computer.status"; computerId: string; online: boolean; lastSeen: number | null }
   | { type: "computers.changed" }
   | { type: "bots.changed" }
-  | { type: "bot.state"; botId: string; state: RunState }
+  | { type: "bot.state"; botId: string; state: RunState; threadId: string | null }
   | { type: "message"; botId: string; message: MessageDTO }
-  | { type: "messages.cleared"; botId: string }
+  | { type: "messages.cleared"; botId: string; threadId: string }
   | { type: "inbox"; botId: string; inbox: InboxDTO[] }
-  | { type: "delta"; botId: string; kind: "text" | "thinking"; text: string }
-  | { type: "delta.reset"; botId: string }
-  | { type: "tool.output"; botId: string; toolUseId: string; chunk: string }
+  | { type: "delta"; botId: string; threadId: string; kind: "text" | "thinking"; text: string }
+  | { type: "delta.reset"; botId: string; threadId: string }
+  | { type: "tool.output"; botId: string; threadId: string; toolUseId: string; chunk: string }
   | { type: "approval"; approval: ApprovalDTO }
   | { type: "approval.resolved"; botId: string; approvalId: string; status: string }
   | { type: "memories.changed"; botId: string }

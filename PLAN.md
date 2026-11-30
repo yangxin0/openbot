@@ -110,7 +110,7 @@ can hold bots spread over three machines.
 
 18. [x] Schema migrations and threads: `user_version` migrations; `thread_id` on messages,
     inbox and approvals; the 1:1 chat becomes thread `main`. No behavior change; tests.
-19. [ ] Runner per thread: one run per bot, picking the thread with the oldest input; history,
+19. [x] Runner per thread: one run per bot, picking the thread with the oldest input; history,
     context block and system prompt per thread; thread REST resources; tests.
 20. [ ] Bot-to-bot calls: `list_bots` and `ask_bot`, call threads, `bot_calls`, depth, cycle
     and time limits, mock-model commands for tests; unit and API tests.

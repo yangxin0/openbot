@@ -115,7 +115,7 @@ export async function loadMessages(botId: string) {
   setState((s) => ({
     messages: { ...s.messages, [botId]: page.messages },
     hasMore: { ...s.hasMore, [botId]: page.hasMore },
-    inbox: { ...s.inbox, [botId]: inbox },
+    inbox: { ...s.inbox, [botId]: inbox.filter((i) => i.threadId === MAIN) },
   }));
 }
 
@@ -141,6 +141,7 @@ export async function loadRoutines(botId: string) {
 
 // ---------- live events ----------
 
+const MAIN = "main";
 let socket: WebSocket | null = null;
 let retry = 0;
 
@@ -196,6 +197,7 @@ function apply(e: ServerEvent) {
       }));
       return;
     case "message":
+      if (e.message.threadId !== MAIN) return; // other threads get their own views
       setState((s) => {
         const list = s.messages[e.botId];
         if (!list || list.some((m) => m.id === e.message.id)) return {};
@@ -206,12 +208,14 @@ function apply(e: ServerEvent) {
       });
       return;
     case "messages.cleared":
+      if (e.threadId !== MAIN) return;
       setState((s) => ({ messages: { ...s.messages, [e.botId]: [] }, hasMore: { ...s.hasMore, [e.botId]: false } }));
       return;
     case "inbox":
-      setState((s) => ({ inbox: { ...s.inbox, [e.botId]: e.inbox } }));
+      setState((s) => ({ inbox: { ...s.inbox, [e.botId]: e.inbox.filter((i) => i.threadId === MAIN) } }));
       return;
     case "delta":
+      if (e.threadId !== MAIN) return;
       setState((s) => {
         const cur = s.streaming[e.botId] ?? { text: "", thinking: "" };
         const next = e.kind === "text" ? { ...cur, text: cur.text + e.text } : { ...cur, thinking: cur.thinking + e.text };
@@ -219,6 +223,7 @@ function apply(e: ServerEvent) {
       });
       return;
     case "delta.reset":
+      if (e.threadId !== MAIN) return;
       setState((s) => ({ streaming: { ...s.streaming, [e.botId]: { text: "", thinking: "" } } }));
       return;
     case "tool.output":

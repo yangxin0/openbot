@@ -7,7 +7,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import type { ConfigDTO } from "../shared/api.ts";
+import type { ConfigDTO, ThreadDTO } from "../shared/api.ts";
 import { VERSION } from "../shared/version.ts";
 import type { App } from "./app.ts";
 import {
@@ -22,7 +22,7 @@ import {
   sessionUser,
   validateCredentials,
 } from "./auth.ts";
-import { type BotRow, newSecret, type Permission, sha256, type UserRow } from "./db.ts";
+import { type BotRow, MAIN_THREAD, newSecret, type Permission, sha256, type UserRow } from "./db.ts";
 import { approvalDTO, botDTO, computerDTO, inboxDTO, memoryDTO, messageDTO, userDTO } from "./dto.ts";
 import { RoutineError } from "./routines.ts";
 
@@ -364,7 +364,9 @@ function checkModel(app: App, model: string | undefined) {
   }
 }
 
-route("GET", "/api/bots", (ctx) => json(ctx.app.store.botsOf(ctx.user.id).map((b) => botDTO(b, ctx.app.runner.state(b.id)))));
+route("GET", "/api/bots", (ctx) =>
+  json(ctx.app.store.botsOf(ctx.user.id).map((b) => botDTO(b, ctx.app.runner.state(b.id), ctx.app.runner.activeThread(b.id)))),
+);
 
 route("POST", "/api/bots", async (ctx) => {
   const input = await body(ctx.req, botFields.partial().required({ name: true }));
@@ -392,7 +394,7 @@ route("POST", "/api/bots", async (ctx) => {
 
 route("GET", "/api/bots/:id", (ctx) => {
   const bot = ownBot(ctx);
-  return json(botDTO(bot, ctx.app.runner.state(bot.id)));
+  return json(botDTO(bot, ctx.app.runner.state(bot.id), ctx.app.runner.activeThread(bot.id)));
 });
 
 route("PATCH", "/api/bots/:id", async (ctx) => {
@@ -414,7 +416,7 @@ route("PATCH", "/api/bots/:id", async (ctx) => {
   ctx.app.events.toUser(ctx.user.id, { type: "bots.changed" });
   if (input.computerId !== undefined) ctx.app.events.toUser(ctx.user.id, { type: "computers.changed" });
   const updated = ctx.app.store.bot(bot.id)!;
-  return json(botDTO(updated, ctx.app.runner.state(bot.id)));
+  return json(botDTO(updated, ctx.app.runner.state(bot.id), ctx.app.runner.activeThread(bot.id)));
 });
 
 route("DELETE", "/api/bots/:id", async (ctx) => {
@@ -444,8 +446,47 @@ route("DELETE", "/api/bots/:id/messages", (ctx) => {
   return noContent();
 });
 
+// A bot's threads: "main" (the chat with you), group chats, and requests from other bots.
+const THREAD_RE = /^(main|chat:[\w-]+|call:[\w-]+)$/;
+
+route("GET", "/api/bots/:id/threads", (ctx) => {
+  const bot = ownBot(ctx);
+  const queued = new Map<string, number>();
+  for (const i of ctx.app.store.inbox(bot.id)) queued.set(i.thread_id, (queued.get(i.thread_id) ?? 0) + 1);
+  const stats = ctx.app.store.threadStats(bot.id);
+  const ids = new Set([MAIN_THREAD, ...stats.map((t) => t.thread_id), ...queued.keys()]);
+  const active = ctx.app.runner.activeThread(bot.id);
+  const threads: ThreadDTO[] = [...ids].map((id) => {
+    const st = stats.find((t) => t.thread_id === id);
+    return {
+      id,
+      kind: id === MAIN_THREAD ? "main" : id.startsWith("chat:") ? "chat" : "call",
+      title: ctx.app.runner.threadTitle(bot, id),
+      messageCount: st?.n ?? 0,
+      lastMessageAt: st?.last ?? null,
+      queued: queued.get(id) ?? 0,
+      active: active === id,
+    };
+  });
+  return json(threads);
+});
+
+route("GET", "/api/bots/:id/threads/:threadId/messages", (ctx) => {
+  const bot = ownBot(ctx);
+  const threadId = ctx.params.threadId;
+  if (!THREAD_RE.test(threadId)) throw new HttpError(404, "No such thread.");
+  const limitN = Math.min(Number(ctx.url.searchParams.get("limit") ?? 100) || 100, 500);
+  const before = Number(ctx.url.searchParams.get("before") ?? 0);
+  const rows =
+    before > 0
+      ? ctx.app.store.messagesBefore(bot.id, before, limitN, threadId)
+      : ctx.app.store.messages(bot.id, { limit: limitN, threadId });
+  return json({ messages: rows.map(messageDTO), hasMore: rows.length === limitN });
+});
+
 // The inbox holds input the bot has not read yet. Posting to it is how you talk to a bot.
 route("GET", "/api/bots/:id/inbox", (ctx) => json(ctx.app.store.inbox(ownBot(ctx).id).map(inboxDTO)));
+// (All threads; each item names its thread.)
 
 route("POST", "/api/bots/:id/inbox", async (ctx) => {
   const bot = ownBot(ctx);
