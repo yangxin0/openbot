@@ -115,6 +115,22 @@ export interface VaultUseRow {
   created_at: number;
 }
 
+/** A browser or installed app that receives Web Push notifications. */
+export interface PushSubscriptionRow {
+  id: string;
+  user_id: string;
+  /** The session it belongs to; signing out removes it. */
+  session_hash: string | null;
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  label: string;
+  /** Which kinds this device wants: { approvals, vaultRequests, invitations, replies }. */
+  prefs_json: string;
+  created_at: number;
+  last_used_at: number | null;
+}
+
 /** A bot's connection to an outside service (Telegram, Slack, email). */
 export interface ChannelRow {
   id: string;
@@ -569,6 +585,23 @@ export const MIGRATIONS: { version: number; sql: string }[] = [
       );
     `,
   },
+  {
+    version: 13,
+    sql: `
+      CREATE TABLE push_subscriptions (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        session_hash TEXT REFERENCES sessions(token_hash) ON DELETE CASCADE,
+        endpoint TEXT NOT NULL UNIQUE,
+        p256dh TEXT NOT NULL,
+        auth TEXT NOT NULL,
+        label TEXT NOT NULL,
+        prefs_json TEXT NOT NULL DEFAULT '{}',
+        created_at INTEGER NOT NULL,
+        last_used_at INTEGER
+      );
+    `,
+  },
 ];
 
 export interface BotCallRow {
@@ -963,6 +996,47 @@ export class Store {
       this.db.query("UPDATE bots SET template_id = NULL WHERE template_id = ?").run(id);
       this.db.query("DELETE FROM templates WHERE id = ?").run(id);
     })();
+  }
+
+  // ---------- push subscriptions ----------
+
+  pushSubscriptions(userId: string): PushSubscriptionRow[] {
+    return this.db.query("SELECT * FROM push_subscriptions WHERE user_id = ? ORDER BY created_at").all(userId) as PushSubscriptionRow[];
+  }
+
+  pushSubscription(id: string): PushSubscriptionRow | null {
+    return (this.db.query("SELECT * FROM push_subscriptions WHERE id = ?").get(id) as PushSubscriptionRow | null) ?? null;
+  }
+
+  /** Adds a device, or takes over an endpoint the browser already had (it may change hands on sign-in). */
+  savePushSubscription(row: Omit<PushSubscriptionRow, "id" | "created_at" | "last_used_at">): PushSubscriptionRow {
+    const existing = this.db.query("SELECT * FROM push_subscriptions WHERE endpoint = ?").get(row.endpoint) as PushSubscriptionRow | null;
+    if (existing) {
+      this.db
+        .query("UPDATE push_subscriptions SET user_id = ?, session_hash = ?, p256dh = ?, auth = ?, label = ? WHERE id = ?")
+        .run(row.user_id, row.session_hash, row.p256dh, row.auth, row.label, existing.id);
+      return this.pushSubscription(existing.id)!;
+    }
+    const full: PushSubscriptionRow = { ...row, id: newId("psh"), created_at: now(), last_used_at: null };
+    this.db
+      .query(
+        `INSERT INTO push_subscriptions (id, user_id, session_hash, endpoint, p256dh, auth, label, prefs_json, created_at, last_used_at)
+         VALUES ($id, $user_id, $session_hash, $endpoint, $p256dh, $auth, $label, $prefs_json, $created_at, $last_used_at)`,
+      )
+      .run({ ...full });
+    return full;
+  }
+
+  setPushPrefs(id: string, prefsJson: string) {
+    this.db.query("UPDATE push_subscriptions SET prefs_json = ? WHERE id = ?").run(prefsJson, id);
+  }
+
+  touchPushSubscription(id: string) {
+    this.db.query("UPDATE push_subscriptions SET last_used_at = ? WHERE id = ?").run(now(), id);
+  }
+
+  deletePushSubscription(id: string) {
+    this.db.query("DELETE FROM push_subscriptions WHERE id = ?").run(id);
   }
 
   // ---------- channels ----------

@@ -53,3 +53,55 @@ self.addEventListener("fetch", (event) => {
     ),
   );
 });
+
+// Push notifications: what needs you (approvals, vault requests, invitations,
+// replies). Approvals can be answered from the notification.
+self.addEventListener("push", (event) => {
+  let msg = {};
+  try {
+    msg = event.data ? event.data.json() : {};
+  } catch {
+    msg = { title: "OpenBot", body: event.data ? event.data.text() : "" };
+  }
+  event.waitUntil(
+    self.registration.showNotification(msg.title || "OpenBot", {
+      body: msg.body || "",
+      tag: msg.tag,
+      data: msg,
+      icon: "/icons/icon-192.png",
+      badge: "/icons/icon-192.png",
+      actions: msg.approvalId
+        ? [
+            { action: "allow", title: "Allow once" },
+            { action: "deny", title: "Deny" },
+          ]
+        : [],
+    }),
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  const msg = event.notification.data || {};
+  event.notification.close();
+  const open = () =>
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((windows) => {
+      const target = `/${msg.url || ""}`;
+      const win = windows[0];
+      if (win) return win.navigate(target).then((w) => (w || win).focus());
+      return self.clients.openWindow(target);
+    });
+  if (msg.approvalId && (event.action === "allow" || event.action === "deny")) {
+    event.waitUntil(
+      fetch(`/api/approvals/${msg.approvalId}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ decision: event.action }),
+        credentials: "same-origin",
+      })
+        .then((res) => (res.ok ? undefined : open()))
+        .catch(open),
+    );
+    return;
+  }
+  event.waitUntil(open());
+});

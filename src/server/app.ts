@@ -16,6 +16,8 @@ import { Store } from "./db.ts";
 import { type BrowserSocketData, Events, topicFor } from "./events.ts";
 import { handleHttp } from "./http.ts";
 import { type ComputerSocketData, Hub } from "./hub.ts";
+import { Notifier } from "./notifier.ts";
+import { loadVapid, Push } from "./push.ts";
 import { Routines } from "./routines.ts";
 import { loadVaultKeys, Vault } from "./vault.ts";
 
@@ -33,6 +35,7 @@ export interface App {
   groups: Groups;
   vault: Vault;
   channels: Channels;
+  push: Push;
   server: Server<SocketData>;
   /** Base URL the server listens on, for example http://127.0.0.1:8080. */
   url: string;
@@ -72,8 +75,10 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
   ];
   const channels = new Channels(store, runner, events, vault, factories, () => config.publicUrl || null);
   runner.addThreadHandler(channels);
+  const push = new Push(store, loadVapid(config), config.pushContact);
+  new Notifier(store, events, push);
 
-  const app = { config, store, events, hub, models, runner, routines, calls, groups, vault, channels } as App;
+  const app = { config, store, events, hub, models, runner, routines, calls, groups, vault, channels, push } as App;
 
   const server = Bun.serve<SocketData>({
     hostname: config.host,

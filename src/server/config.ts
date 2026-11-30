@@ -44,6 +44,10 @@ export interface Config {
   telegramApiBase: string;
   /** The Slack Web API. */
   slackApiBase: string;
+  /** The contact in Web Push requests (mailto: or https:), so push services can reach the operator. */
+  pushContact: string;
+  /** Accept push endpoints on any host (tests); normally only the browsers' push services. */
+  pushAnyEndpoint: boolean;
 }
 
 const PROVIDER_TYPES: ProviderType[] = ["anthropic", "openai-responses", "openai-chat"];
@@ -69,6 +73,9 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     distDir: resolve(env.OPENBOT_DIST ?? "./dist"),
     telegramApiBase: env.OPENBOT_TELEGRAM_API ?? "https://api.telegram.org",
     slackApiBase: env.OPENBOT_SLACK_API ?? "https://slack.com/api",
+    pushContact:
+      env.OPENBOT_PUSH_CONTACT ?? (env.OPENBOT_PUBLIC_URL?.startsWith("https://") ? env.OPENBOT_PUBLIC_URL : "mailto:openbot@localhost"),
+    pushAnyEndpoint: env.OPENBOT_PUSH_ANY_ENDPOINT === "1",
   };
 }
 

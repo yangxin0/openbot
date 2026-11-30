@@ -25,6 +25,11 @@ export class Events {
     return () => this.listeners.delete(fn);
   }
 
+  /** Whether the user has an OpenBot tab open right now. */
+  hasViewers(userId: string): boolean {
+    return (this.server?.subscriberCount(topicFor(userId)) ?? 0) > 0;
+  }
+
   toUser(userId: string, event: ServerEvent) {
     for (const fn of this.listeners) fn(userId, event);
     this.server?.publish(topicFor(userId), JSON.stringify(event));

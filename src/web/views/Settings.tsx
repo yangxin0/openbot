@@ -1,4 +1,5 @@
 import { type FormEvent, useEffect, useState } from "react";
+import type { PushDeviceDTO } from "../../shared/api.ts";
 import { api, errorText } from "../api.ts";
 import { disconnectLive, setState, toast, useStore } from "../store.ts";
 import { Field } from "../ui.tsx";
@@ -76,6 +77,7 @@ export function Settings() {
         </form>
       </section>
 
+      <Notifications />
       <InstallApp />
 
       <section className="panel">
@@ -141,6 +143,137 @@ function InstallApp() {
         <dd>In Chrome or Edge, use the install icon in the address bar. In Safari on a Mac, choose File, then Add to Dock.</dd>
       </dl>
       {secure ? null : <p className="error-text small-text">Installing needs this server on HTTPS.</p>}
+    </section>
+  );
+}
+
+const KINDS: { key: keyof PushDeviceDTO["prefs"]; label: string }[] = [
+  { key: "approvals", label: "Approvals" },
+  { key: "vaultRequests", label: "Vault requests" },
+  { key: "invitations", label: "Invitations to group chats" },
+  { key: "replies", label: "Replies while OpenBot is closed" },
+];
+
+/** A device name for the list: the platform and browser, roughly. */
+function deviceLabel(): string {
+  const ua = navigator.userAgent;
+  const os = /iPhone|iPad/.test(ua)
+    ? "iPhone or iPad"
+    : /Android/.test(ua)
+      ? "Android"
+      : /Mac/.test(ua)
+        ? "Mac"
+        : /Windows/.test(ua)
+          ? "Windows"
+          : "Linux";
+  const browser = /Edg\//.test(ua)
+    ? "Edge"
+    : /Firefox\//.test(ua)
+      ? "Firefox"
+      : /Chrome\//.test(ua)
+        ? "Chrome"
+        : /Safari\//.test(ua)
+          ? "Safari"
+          : "browser";
+  return `${browser} on ${os}`;
+}
+
+function Notifications() {
+  const config = useStore((s) => s.config);
+  const [devices, setDevices] = useState<PushDeviceDTO[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const supported = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+  const load = () =>
+    api
+      .get<PushDeviceDTO[]>("/api/push-subscriptions")
+      .then(setDevices)
+      .catch((err) => toast(errorText(err)));
+  // biome-ignore lint/correctness/useExhaustiveDependencies: load once
+  useEffect(() => {
+    void load();
+  }, []);
+
+  const turnOn = async () => {
+    if (!config) return;
+    setBusy(true);
+    try {
+      if ((await Notification.requestPermission()) !== "granted")
+        throw new Error("Notifications are blocked for this site in the browser's settings.");
+      const reg = await navigator.serviceWorker.ready;
+      const key = Uint8Array.from(atob(config.pushPublicKey.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+      const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+      await api.post("/api/push-subscriptions", { ...sub.toJSON(), label: deviceLabel() });
+      await load();
+    } catch (err) {
+      toast(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const remove = async (d: PushDeviceDTO) => {
+    if (d.thisDevice) {
+      const reg = await navigator.serviceWorker.getRegistration();
+      await (await reg?.pushManager.getSubscription())?.unsubscribe().catch(() => {});
+    }
+    await api.del(`/api/push-subscriptions/${d.id}`).catch((err) => toast(errorText(err)));
+    await load();
+  };
+  const setPref = (d: PushDeviceDTO, key: string, on: boolean) =>
+    api
+      .patch(`/api/push-subscriptions/${d.id}`, { prefs: { [key]: on } })
+      .then(load)
+      .catch((err) => toast(errorText(err)));
+
+  const here = devices?.find((d) => d.thisDevice);
+  return (
+    <section className="panel">
+      <h2>Notifications</h2>
+      <p className="muted">
+        Get a notification when a bot needs your approval, even when OpenBot is closed. They never show secrets or tool output.
+      </p>
+      {!supported ? (
+        <p className="muted small-text">
+          This browser cannot show notifications from OpenBot. On iPhone and iPad, add OpenBot to the Home Screen first.
+        </p>
+      ) : here ? null : (
+        <div>
+          <button type="button" className="primary" disabled={busy} onClick={turnOn}>
+            Turn on for this device
+          </button>
+        </div>
+      )}
+      {devices?.length ? (
+        <ul className="device-list">
+          {devices.map((d) => (
+            <li key={d.id}>
+              <div className="device-head">
+                <strong>{d.label}</strong>
+                {d.thisDevice ? <span className="cap">This device</span> : null}
+                <span className="row-buttons">
+                  <button
+                    type="button"
+                    className="small"
+                    onClick={() => api.post(`/api/push-subscriptions/${d.id}/test-notifications`).catch((err) => toast(errorText(err)))}
+                  >
+                    Send a test
+                  </button>
+                  <button type="button" className="danger-outline small" onClick={() => remove(d)}>
+                    Turn off
+                  </button>
+                </span>
+              </div>
+              <div className="device-kinds">
+                {KINDS.map((k) => (
+                  <label key={k.key}>
+                    <input type="checkbox" checked={d.prefs[k.key]} onChange={(e) => setPref(d, k.key, e.target.checked)} />
+                    {k.label}
+                  </label>
+                ))}
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : null}
     </section>
   );
 }

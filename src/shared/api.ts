@@ -153,6 +153,17 @@ export interface ChannelDTO {
   updatedAt: number;
 }
 
+/** A device that gets push notifications. */
+export interface PushDeviceDTO {
+  id: string;
+  label: string;
+  prefs: { approvals: boolean; vaultRequests: boolean; invitations: boolean; replies: boolean };
+  /** The device you are using now. */
+  thisDevice: boolean;
+  createdAt: number;
+  lastUsedAt: number | null;
+}
+
 export interface TemplateShareDTO {
   id: string;
   /** The link to the read-only preview. */
@@ -294,6 +305,8 @@ export interface ConfigDTO {
   version: string;
   /** The server serves /install.sh and agent binaries. */
   installer: boolean;
+  /** This server's Web Push (VAPID) public key, for PushManager.subscribe. */
+  pushPublicKey: string;
 }
 
 export type ServerEvent =

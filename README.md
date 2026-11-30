@@ -272,6 +272,7 @@ The server reads environment variables.
 | `OPENBOT_HOST`          | `0.0.0.0`                     | Address to listen on                                               |
 | `OPENBOT_DATA`          | `./data`                      | Folder for the SQLite database and the vault key (`vault.key`)     |
 | `OPENBOT_VAULT_KEY`     | the key file                  | Vault key (32 bytes, base64 or hex) instead of `vault.key`         |
+| `OPENBOT_PUSH_CONTACT`  | the public URL                | Contact (mailto: or https:) sent with push notifications           |
 | `OPENBOT_TELEGRAM_API`  | `https://api.telegram.org`    | Another Telegram Bot API server (self-hosted)                      |
 | `OPENBOT_SLACK_API`     | `https://slack.com/api`       | Another Slack Web API address                                      |
 | `OPENBOT_PUBLIC_URL`    | from each request             | Public address, used in install commands and webhook URLs          |
@@ -387,6 +388,8 @@ The web app uses a RESTful JSON API; you can script against it with a session co
 | `/api/channel-kinds`, `/api/bots/:id/channels`, `/api/channels/:id` | GET; GET, POST; GET, PATCH, DELETE (credentials are write-only) |
 | `/api/channels/:id/senders`, `.../senders/:externalId` | GET, POST; DELETE |
 | `/api/channels/:id/link-codes`             | POST (a one-time code to link an account) |
+| `/api/push-subscriptions`, `.../:id`       | GET, POST (this device); PATCH (which kinds), DELETE |
+| `/api/push-subscriptions/:id/test-notifications` | POST (send a test) |
 | `/api/vault`, `/api/vault/:id`             | GET, POST; GET, PATCH (replace a value), DELETE; values are never returned |
 | `/api/vault/:id/uses`                      | GET (the use log)       |
 | `/api/shared-templates/:token`             | GET (the preview behind a share link; no account needed) |

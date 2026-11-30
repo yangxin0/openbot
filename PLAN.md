@@ -373,7 +373,7 @@ IMAP), so it works behind NAT, like the computers do.
 
 44. [x] PWA: manifest, icons, a service worker (app shell only, no API data cached), phone
     layouts (sidebar as a drawer, chat, cards, vault), install hints.
-45. [ ] Web Push: VAPID keys, subscriptions per session (`/api/push-subscriptions`),
+45. [x] Web Push: VAPID keys, subscriptions per session (`/api/push-subscriptions`),
     notifications for approvals, vault requests, invitations and replies, notification
     actions, settings; tests with a fake push service.
 46. [ ] Devices: sessions per device, listed and revocable; README for installing on iOS and

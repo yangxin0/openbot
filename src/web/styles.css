@@ -2208,3 +2208,52 @@ a.button.small {
     transition: none;
   }
 }
+
+/* ---------- notifications ---------- */
+
+.device-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.device-list li {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.device-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.device-head .row-buttons {
+  margin-left: auto;
+}
+
+.device-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  font-size: 13px;
+}
+
+.device-kinds label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.device-kinds input {
+  width: auto;
+  margin: 0;
+}

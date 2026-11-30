@@ -42,6 +42,7 @@ import {
   newId,
   newSecret,
   type Permission,
+  type PushSubscriptionRow,
   sha256,
   type TemplateRow,
   type TemplateShareRow,
@@ -60,6 +61,7 @@ import {
   userDTO,
   vaultRequestDTO,
 } from "./dto.ts";
+import { allowedEndpoint } from "./push.ts";
 import { RoutineError } from "./routines.ts";
 import {
   checkContent,
@@ -322,6 +324,7 @@ route("GET", "/api/config", (ctx) => {
     publicUrl: baseUrl(ctx),
     version: VERSION,
     installer: agentBinaries(ctx.app.config.distDir).length > 0,
+    pushPublicKey: ctx.app.push.keys.publicKey,
   };
   return json(cfg);
 });
@@ -1408,6 +1411,89 @@ route("PATCH", "/api/approvals/:approvalId", async (ctx) => {
   }
   const row = ctx.app.store.approval(ctx.params.approvalId)!;
   return json({ ...approvalDTO(row), status: row.status });
+});
+
+// ---------- push notifications ----------
+
+const pushPrefs = z
+  .object({ approvals: z.boolean(), vaultRequests: z.boolean(), invitations: z.boolean(), replies: z.boolean() })
+  .partial();
+
+function ownPushSubscription(ctx: Ctx): PushSubscriptionRow {
+  const s = ctx.app.store.pushSubscription(ctx.params.subscriptionId);
+  if (!s || s.user_id !== ctx.user.id) throw new HttpError(404, "No such device.");
+  return s;
+}
+
+function pushDTO(ctx: Ctx, s: PushSubscriptionRow) {
+  const token = readCookie(ctx.req, SESSION_COOKIE);
+  return {
+    id: s.id,
+    label: s.label,
+    prefs: { approvals: true, vaultRequests: true, invitations: true, replies: true, ...JSON.parse(s.prefs_json) },
+    thisDevice: !!token && s.session_hash === sha256(token),
+    createdAt: s.created_at,
+    lastUsedAt: s.last_used_at,
+  };
+}
+
+route("GET", "/api/push-subscriptions", (ctx) => json(ctx.app.store.pushSubscriptions(ctx.user.id).map((s) => pushDTO(ctx, s))));
+
+// The browser's PushSubscription (endpoint and keys), for this signed-in session.
+route("POST", "/api/push-subscriptions", async (ctx) => {
+  const input = await body(
+    ctx.req,
+    z.object({
+      endpoint: z.string().max(2000),
+      keys: z.object({ p256dh: z.string().max(200), auth: z.string().max(100) }),
+      label: z.string().trim().max(100).optional(),
+      prefs: pushPrefs.optional(),
+    }),
+  );
+  if (!allowedEndpoint(input.endpoint, ctx.app.config.pushAnyEndpoint))
+    throw new HttpError(400, "That is not a known browser push service.");
+  if (Buffer.from(input.keys.p256dh, "base64url").length !== 65 || Buffer.from(input.keys.auth, "base64url").length !== 16) {
+    throw new HttpError(400, "The subscription keys are not valid.");
+  }
+  if (ctx.app.store.pushSubscriptions(ctx.user.id).length >= 20) throw new HttpError(400, "At most 20 devices can get notifications.");
+  const token = readCookie(ctx.req, SESSION_COOKIE);
+  const s = ctx.app.store.savePushSubscription({
+    user_id: ctx.user.id,
+    session_hash: token ? sha256(token) : null,
+    endpoint: input.endpoint,
+    p256dh: input.keys.p256dh,
+    auth: input.keys.auth,
+    label: input.label || "A browser",
+    prefs_json: JSON.stringify(input.prefs ?? {}),
+  });
+  return created(pushDTO(ctx, s), `/api/push-subscriptions/${s.id}`);
+});
+
+// Which kinds this device wants.
+route("PATCH", "/api/push-subscriptions/:subscriptionId", async (ctx) => {
+  const s = ownPushSubscription(ctx);
+  const { prefs } = await body(ctx.req, z.object({ prefs: pushPrefs }));
+  ctx.app.store.setPushPrefs(s.id, JSON.stringify({ ...JSON.parse(s.prefs_json), ...prefs }));
+  return json(pushDTO(ctx, ctx.app.store.pushSubscription(s.id)!));
+});
+
+route("DELETE", "/api/push-subscriptions/:subscriptionId", (ctx) => {
+  ctx.app.store.deletePushSubscription(ownPushSubscription(ctx).id);
+  return noContent();
+});
+
+// A test notification to one device.
+route("POST", "/api/push-subscriptions/:subscriptionId/test-notifications", async (ctx) => {
+  const s = ownPushSubscription(ctx);
+  const result = await ctx.app.push.send(s, {
+    title: "OpenBot",
+    body: "Notifications work on this device.",
+    url: "#/settings",
+    tag: "test",
+  });
+  if (result === "gone") throw new HttpError(404, "The browser no longer accepts notifications for this device.");
+  if (result === "failed") throw new HttpError(502, "The push service did not take the notification; try again later.");
+  return json({ sent: true }, 202);
 });
 
 // ---------- installable web app ----------
