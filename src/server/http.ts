@@ -1,4 +1,8 @@
-// JSON API for the web UI and the computer agent's enrollment.
+// RESTful JSON API for the web UI and for computer enrollment.
+//
+// Resources are nouns, verbs are HTTP methods: POST creates (201 + Location,
+// or 202 when the work happens later), PATCH updates, DELETE removes (204).
+// Errors are { "error": "<message>" } with a matching status code.
 
 import { z } from "zod";
 import type { ConfigDTO } from "../shared/api.ts";
@@ -56,17 +60,22 @@ function route(method: string, path: string, handler: Handler, opts: { auth?: bo
 }
 
 export async function handleHttp(app: App, req: Request, url: URL, ip: string): Promise<Response> {
+  const allowed: string[] = [];
   for (const r of routes) {
-    if (r.method !== req.method) continue;
     const m = r.pattern.exec(url.pathname);
     if (!m) continue;
+    if (r.method !== req.method) {
+      allowed.push(r.method);
+      continue;
+    }
     const params = Object.fromEntries(r.keys.map((k, i) => [k, decodeURIComponent(m[i + 1])]));
-    const mutating = req.method !== "GET" && req.method !== "HEAD";
     const isApi = url.pathname.startsWith("/api/");
-    if (isApi && mutating) {
-      // Cross-site forms cannot send JSON, and browsers send Origin on cross-site requests.
+    if (isApi && req.method !== "GET" && req.method !== "HEAD") {
+      // Browsers send Origin on cross-site requests; cross-site forms cannot send JSON,
+      // and cross-site PATCH/DELETE need a CORS preflight we never grant.
       if (!sameOrigin(req)) return fail(403, "Cross-site request refused.");
-      if (!(req.headers.get("content-type") ?? "").includes("application/json")) return fail(415, "Send JSON.");
+      const hasBody = req.method === "POST" || req.method === "PUT" || req.method === "PATCH";
+      if (hasBody && !(req.headers.get("content-type") ?? "").includes("application/json")) return fail(415, "Send JSON.");
     }
     let user: UserRow | null = null;
     if (r.auth) {
@@ -82,6 +91,11 @@ export async function handleHttp(app: App, req: Request, url: URL, ip: string): 
       return fail(500, "Internal error.");
     }
   }
+  if (allowed.length)
+    return new Response(JSON.stringify({ error: "Method not allowed." }), {
+      status: 405,
+      headers: { allow: allowed.join(", "), "content-type": "application/json" },
+    });
   if (url.pathname.startsWith("/api/")) return fail(404, "Not found.");
   return new Response("Not found", { status: 404 });
 }
@@ -103,6 +117,14 @@ function json(data: unknown, status = 200, headers: Record<string, string> = {})
 
 function fail(status: number, error: string): Response {
   return json({ error }, status);
+}
+
+function created(data: unknown, location: string, headers: Record<string, string> = {}): Response {
+  return json(data, 201, { location, ...headers });
+}
+
+function noContent(headers: Record<string, string> = {}): Response {
+  return new Response(null, { status: 204, headers });
 }
 
 async function body<T extends z.ZodType>(req: Request, schema: T): Promise<z.infer<T>> {
@@ -163,7 +185,7 @@ function signupOpen(app: App): boolean {
   return app.config.signup === "open" || app.store.countUsers() === 0;
 }
 
-// ---------- session ----------
+// ---------- session (sign in / out) and users (sign up, password) ----------
 
 const credentials = z.object({ username: z.string(), password: z.string() });
 
@@ -177,9 +199,37 @@ route(
   { auth: false },
 );
 
+// Sign in.
 route(
   "POST",
-  "/api/signup",
+  "/api/session",
+  async (ctx) => {
+    limit(`login:${ctx.ip}`);
+    const { username, password } = await body(ctx.req, credentials);
+    const user = await checkPassword(ctx.app.store, username, password);
+    if (!user) throw new HttpError(401, "Wrong username or password.");
+    const token = ctx.app.store.createSession(user.id, SESSION_TTL_MS);
+    return created({ user: userDTO(user) }, "/api/session", { "set-cookie": sessionCookie(token, baseUrl(ctx).startsWith("https:")) });
+  },
+  { auth: false },
+);
+
+// Sign out.
+route(
+  "DELETE",
+  "/api/session",
+  (ctx) => {
+    const token = readCookie(ctx.req, SESSION_COOKIE);
+    if (token) ctx.app.store.deleteSession(token);
+    return noContent({ "set-cookie": clearedSessionCookie() });
+  },
+  { auth: false },
+);
+
+// Sign up: open for the first account (who becomes admin), or for everyone with OPENBOT_SIGNUP=open.
+route(
+  "POST",
+  "/api/users",
   async (ctx) => {
     limit(`signup:${ctx.ip}`);
     const { username, password } = await body(ctx.req, credentials);
@@ -189,43 +239,20 @@ route(
     if (ctx.app.store.userByName(username)) throw new HttpError(409, "That username is taken.");
     const user = ctx.app.store.createUser(username, await hashPassword(password), ctx.app.store.countUsers() === 0);
     const token = ctx.app.store.createSession(user.id, SESSION_TTL_MS);
-    return json({ user: userDTO(user) }, 201, { "set-cookie": sessionCookie(token, baseUrl(ctx).startsWith("https:")) });
+    return created({ user: userDTO(user) }, "/api/users/me", { "set-cookie": sessionCookie(token, baseUrl(ctx).startsWith("https:")) });
   },
   { auth: false },
 );
 
-route(
-  "POST",
-  "/api/login",
-  async (ctx) => {
-    limit(`login:${ctx.ip}`);
-    const { username, password } = await body(ctx.req, credentials);
-    const user = await checkPassword(ctx.app.store, username, password);
-    if (!user) throw new HttpError(401, "Wrong username or password.");
-    const token = ctx.app.store.createSession(user.id, SESSION_TTL_MS);
-    return json({ user: userDTO(user) }, 200, { "set-cookie": sessionCookie(token, baseUrl(ctx).startsWith("https:")) });
-  },
-  { auth: false },
-);
+route("GET", "/api/users/me", (ctx) => json(userDTO(ctx.user)));
 
-route(
-  "POST",
-  "/api/logout",
-  (ctx) => {
-    const token = readCookie(ctx.req, SESSION_COOKIE);
-    if (token) ctx.app.store.deleteSession(token);
-    return json({ ok: true }, 200, { "set-cookie": clearedSessionCookie() });
-  },
-  { auth: false },
-);
-
-route("POST", "/api/password", async (ctx) => {
-  const { current, next } = await body(ctx.req, z.object({ current: z.string(), next: z.string() }));
-  if (!(await checkPassword(ctx.app.store, ctx.user.username, current))) throw new HttpError(403, "The current password is wrong.");
-  const problem = validateCredentials(ctx.user.username, next);
+route("PATCH", "/api/users/me", async (ctx) => {
+  const { currentPassword, password } = await body(ctx.req, z.object({ currentPassword: z.string(), password: z.string() }));
+  if (!(await checkPassword(ctx.app.store, ctx.user.username, currentPassword))) throw new HttpError(403, "The current password is wrong.");
+  const problem = validateCredentials(ctx.user.username, password);
   if (problem) throw new HttpError(400, problem);
-  ctx.app.store.setPassword(ctx.user.id, await hashPassword(next));
-  return json({ ok: true });
+  ctx.app.store.setPassword(ctx.user.id, await hashPassword(password));
+  return json(userDTO(ctx.user));
 });
 
 route("GET", "/api/config", (ctx) => {
@@ -255,15 +282,17 @@ function listComputers(app: App, userId: string) {
 
 route("GET", "/api/computers", (ctx) => json(listComputers(ctx.app, ctx.user.id)));
 
-route("POST", "/api/computers/pair", async (ctx) => {
+// A pairing code lets one new computer join this account within 15 minutes.
+route("POST", "/api/pairing-codes", async (ctx) => {
   const { name } = await body(ctx.req, z.object({ name: z.string().max(64).optional() }));
   const code = ctx.app.store.createPairingCode(ctx.user.id, name?.trim() || null, PAIRING_TTL_MS);
-  return json({ code, expiresAt: Date.now() + PAIRING_TTL_MS, serverUrl: baseUrl(ctx) }, 201);
+  return created({ code, expiresAt: Date.now() + PAIRING_TTL_MS, serverUrl: baseUrl(ctx) }, "/api/pairing-codes");
 });
 
+// Enroll a computer. The pairing code is the credential, so no session is needed.
 route(
   "POST",
-  "/api/computers/enroll",
+  "/api/computers",
   async (ctx) => {
     limit(`enroll:${ctx.ip}`);
     const { code, name } = await body(ctx.req, z.object({ code: z.string().min(4).max(32), name: z.string().max(64).optional() }));
@@ -273,17 +302,22 @@ route(
     const finalName = pairing.name || name?.trim() || "Computer";
     const computer = ctx.app.store.createComputer(pairing.user_id, finalName, sha256(token));
     ctx.app.events.toUser(pairing.user_id, { type: "computers.changed" });
-    return json({ computerId: computer.id, name: computer.name, token }, 201);
+    return created({ computerId: computer.id, name: computer.name, token }, `/api/computers/${computer.id}`);
   },
   { auth: false },
 );
+
+route("GET", "/api/computers/:id", (ctx) => {
+  const c = ownComputer(ctx, ctx.params.id);
+  return json(listComputers(ctx.app, ctx.user.id).find((x) => x.id === c.id));
+});
 
 route("PATCH", "/api/computers/:id", async (ctx) => {
   const c = ownComputer(ctx, ctx.params.id);
   const { name } = await body(ctx.req, z.object({ name: z.string().trim().min(1).max(64) }));
   ctx.app.store.renameComputer(c.id, name);
   ctx.app.events.toUser(ctx.user.id, { type: "computers.changed" });
-  return json({ ok: true });
+  return json(listComputers(ctx.app, ctx.user.id).find((x) => x.id === c.id));
 });
 
 route("DELETE", "/api/computers/:id", (ctx) => {
@@ -292,7 +326,7 @@ route("DELETE", "/api/computers/:id", (ctx) => {
   ctx.app.store.deleteComputer(c.id); // bound bots become unbound
   ctx.app.events.toUser(ctx.user.id, { type: "computers.changed" });
   ctx.app.events.toUser(ctx.user.id, { type: "bots.changed" });
-  return json({ ok: true });
+  return noContent();
 });
 
 // ---------- bots ----------
@@ -350,7 +384,12 @@ route("POST", "/api/bots", async (ctx) => {
   });
   ctx.app.events.toUser(ctx.user.id, { type: "bots.changed" });
   ctx.app.events.toUser(ctx.user.id, { type: "computers.changed" });
-  return json(botDTO(bot, "idle"), 201);
+  return created(botDTO(bot, "idle"), `/api/bots/${bot.id}`);
+});
+
+route("GET", "/api/bots/:id", (ctx) => {
+  const bot = ownBot(ctx);
+  return json(botDTO(bot, ctx.app.runner.state(bot.id)));
 });
 
 route("PATCH", "/api/bots/:id", async (ctx) => {
@@ -383,23 +422,29 @@ route("DELETE", "/api/bots/:id", async (ctx) => {
   ctx.app.store.deleteBot(bot.id);
   ctx.app.events.toUser(ctx.user.id, { type: "bots.changed" });
   ctx.app.events.toUser(ctx.user.id, { type: "computers.changed" });
-  return json({ ok: true });
+  return noContent();
 });
 
+// The conversation. Messages are written by the bot loop; people add input through the inbox.
 route("GET", "/api/bots/:id/messages", (ctx) => {
   const bot = ownBot(ctx);
   const limitN = Math.min(Number(ctx.url.searchParams.get("limit") ?? 100) || 100, 500);
   const before = Number(ctx.url.searchParams.get("before") ?? 0);
   const rows = before > 0 ? ctx.app.store.messagesBefore(bot.id, before, limitN) : ctx.app.store.messages(bot.id, { limit: limitN });
-  return json({
-    messages: rows.map(messageDTO),
-    hasMore: rows.length === limitN,
-    inbox: ctx.app.store.inbox(bot.id).map(inboxDTO),
-    state: ctx.app.runner.state(bot.id),
-  });
+  return json({ messages: rows.map(messageDTO), hasMore: rows.length === limitN });
 });
 
-route("POST", "/api/bots/:id/messages", async (ctx) => {
+// Clear the conversation.
+route("DELETE", "/api/bots/:id/messages", (ctx) => {
+  const bot = ownBot(ctx);
+  if (!ctx.app.runner.clear(bot)) throw new HttpError(409, "The bot is working. Stop it first.");
+  return noContent();
+});
+
+// The inbox holds input the bot has not read yet. Posting to it is how you talk to a bot.
+route("GET", "/api/bots/:id/inbox", (ctx) => json(ctx.app.store.inbox(ownBot(ctx).id).map(inboxDTO)));
+
+route("POST", "/api/bots/:id/inbox", async (ctx) => {
   const bot = ownBot(ctx);
   const { text, timezone } = await body(
     ctx.req,
@@ -415,24 +460,20 @@ route("POST", "/api/bots/:id/messages", async (ctx) => {
     }
   }
   const row = ctx.app.runner.submit(bot, text, { source: "chat", timezone: tz });
-  return json(inboxDTO(row), 202);
+  return json(inboxDTO(row), 202, { location: `/api/bots/${bot.id}/inbox/${row.id}` });
 });
 
 route("DELETE", "/api/bots/:id/inbox/:inboxId", (ctx) => {
   const bot = ownBot(ctx);
   if (!ctx.app.runner.unqueue(bot, Number(ctx.params.inboxId))) throw new HttpError(404, "That message was already picked up.");
-  return json({ ok: true });
+  return noContent();
 });
 
-route("POST", "/api/bots/:id/stop", (ctx) => {
+// The bot's current run. Deleting it stops the bot.
+route("DELETE", "/api/bots/:id/run", (ctx) => {
   const bot = ownBot(ctx);
-  return json({ stopped: ctx.app.runner.stop(bot.id) });
-});
-
-route("POST", "/api/bots/:id/clear", (ctx) => {
-  const bot = ownBot(ctx);
-  if (!ctx.app.runner.clear(bot)) throw new HttpError(409, "The bot is working. Stop it first.");
-  return json({ ok: true });
+  if (!ctx.app.runner.stop(bot.id)) throw new HttpError(404, "The bot is not running.");
+  return noContent();
 });
 
 // ---------- memories ----------
@@ -444,14 +485,14 @@ route("POST", "/api/bots/:id/memories", async (ctx) => {
   const { text } = await body(ctx.req, z.object({ text: z.string().trim().min(1).max(2000) }));
   const m = ctx.app.store.addMemory(bot.id, text);
   ctx.app.events.toUser(ctx.user.id, { type: "memories.changed", botId: bot.id });
-  return json(memoryDTO(m), 201);
+  return created(memoryDTO(m), `/api/bots/${bot.id}/memories/${m.id}`);
 });
 
 route("DELETE", "/api/bots/:id/memories/:memoryId", (ctx) => {
   const bot = ownBot(ctx);
   if (!ctx.app.store.deleteMemory(bot.id, ctx.params.memoryId)) throw new HttpError(404, "No such memory.");
   ctx.app.events.toUser(ctx.user.id, { type: "memories.changed", botId: bot.id });
-  return json({ ok: true });
+  return noContent();
 });
 
 // ---------- routines ----------
@@ -482,8 +523,10 @@ route("POST", "/api/bots/:id/routines", async (ctx) => {
   const bot = ownBot(ctx);
   const input = await body(ctx.req, routineFields.partial().required({ name: true, kind: true, prompt: true }));
   const row = ctx.app.routines.create(bot, input);
-  return json(ctx.app.routines.dto(row, baseUrl(ctx)), 201);
+  return created(ctx.app.routines.dto(row, baseUrl(ctx)), `/api/routines/${row.id}`);
 });
+
+route("GET", "/api/routines/:routineId", (ctx) => json(ctx.app.routines.dto(ownRoutine(ctx), baseUrl(ctx))));
 
 route("PATCH", "/api/routines/:routineId", async (ctx) => {
   const r = ownRoutine(ctx);
@@ -494,13 +537,14 @@ route("PATCH", "/api/routines/:routineId", async (ctx) => {
 
 route("DELETE", "/api/routines/:routineId", (ctx) => {
   ctx.app.routines.delete(ownRoutine(ctx));
-  return json({ ok: true });
+  return noContent();
 });
 
-route("POST", "/api/routines/:routineId/run", (ctx) => {
+// Start a run now (a manual test). The bot does the work later, so 202.
+route("POST", "/api/routines/:routineId/runs", (ctx) => {
   const r = ownRoutine(ctx);
   ctx.app.routines.fire(r, r.kind === "webhook" ? "(manual test run from the web app)" : undefined);
-  return json({ ok: true }, 202);
+  return json({ routineId: r.id }, 202);
 });
 
 route(
@@ -520,17 +564,20 @@ route(
 
 // ---------- approvals ----------
 
+// Pending approval cards of all the user's bots.
 route("GET", "/api/approvals", (ctx) => {
   const botIds = ctx.app.store.botsOf(ctx.user.id).map((b) => b.id);
   return json(ctx.app.store.pendingApprovals(botIds).map(approvalDTO));
 });
 
-route("POST", "/api/approvals/:approvalId", async (ctx) => {
+// Answer a card: allow once, allow always (sets the bot's permission), or deny.
+route("PATCH", "/api/approvals/:approvalId", async (ctx) => {
   const { decision } = await body(ctx.req, z.object({ decision: z.enum(["allow", "always", "deny"]) }));
   if (!ctx.app.runner.resolveApproval(ctx.user.id, ctx.params.approvalId, decision)) {
     throw new HttpError(409, "This approval is no longer waiting.");
   }
-  return json({ ok: true });
+  const row = ctx.app.store.approval(ctx.params.approvalId)!;
+  return json({ ...approvalDTO(row), status: row.status });
 });
 
 // ---------- health ----------

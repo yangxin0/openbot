@@ -57,6 +57,22 @@ Use the Bun version in `.bun-version`.
 - Secrets: store only hashes of session tokens, computer tokens and pairing codes. Never log
   tokens, API keys or passwords.
 
+## HTTP API
+
+The API is RESTful. Keep it that way when you add endpoints:
+
+- URLs name resources (plural nouns, nested under their owner: `/api/bots/:id/memories`);
+  never verbs like `/stop` or `/login`. An action becomes a resource: sign in is
+  `POST /api/session`, stopping a bot is `DELETE /api/bots/:id/run`, a manual routine run is
+  `POST /api/routines/:id/runs`.
+- Methods: `GET` reads, `POST` creates, `PATCH` updates part of a resource, `DELETE` removes.
+- Status codes: `201` with a `Location` header for creates, `202` when the work happens later
+  (inbox input, routine runs), `204` for deletes, `400` invalid input, `401` no session, `403`
+  not allowed, `404` not found (also for other users' resources), `405` with `Allow`, `409`
+  conflict, `415` not JSON, `429` rate limited.
+- Bodies are JSON; errors are `{ "error": "<message>" }`.
+- The routes live in `src/server/http.ts`; `test/api.test.ts` covers them.
+
 ## Conventions
 
 - TypeScript strict mode, ES modules, Bun APIs (`bun:sqlite`, `Bun.serve`, `Bun.password`).

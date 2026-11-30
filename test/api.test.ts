@@ -90,13 +90,13 @@ afterAll(async () => {
 describe("accounts", () => {
   test("the first account signs up and becomes admin; then sign-up closes", async () => {
     expect((await api("GET", "/api/session")).body).toEqual({ user: null, signupOpen: true });
-    const res = await api("POST", "/api/signup", { username: "alice", password: "correct horse" });
+    const res = await api("POST", "/api/users", { username: "alice", password: "correct horse" });
     expect(res.status).toBe(201);
     expect(res.body.user).toMatchObject({ username: "alice", isAdmin: true });
     const saved = cookie;
     cookie = "";
-    expect((await api("POST", "/api/signup", { username: "eve", password: "12345678" })).status).toBe(403);
-    expect((await api("POST", "/api/login", { username: "alice", password: "wrong pass" })).status).toBe(401);
+    expect((await api("POST", "/api/users", { username: "eve", password: "12345678" })).status).toBe(403);
+    expect((await api("POST", "/api/session", { username: "alice", password: "wrong pass" })).status).toBe(401);
     cookie = saved;
   });
 
@@ -113,15 +113,15 @@ describe("computers and bots", () => {
 
   test("two computers enroll with pairing codes", async () => {
     for (const name of ["laptop", "server"]) {
-      const pair = await api("POST", "/api/computers/pair", { name });
+      const pair = await api("POST", "/api/pairing-codes", { name });
       expect(pair.body.code).toMatch(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/);
-      const enroll = await api("POST", "/api/computers/enroll", { code: pair.body.code.toLowerCase() }, { cookie: "" });
+      const enroll = await api("POST", "/api/computers", { code: pair.body.code.toLowerCase() }, { cookie: "" });
       expect(enroll.status).toBe(201);
       expect(enroll.body.name).toBe(name);
       tokens.push(enroll.body.token);
       computerIds.push(enroll.body.computerId);
       // A code works once.
-      expect((await api("POST", "/api/computers/enroll", { code: pair.body.code }, { cookie: "" })).status).toBe(403);
+      expect((await api("POST", "/api/computers", { code: pair.body.code }, { cookie: "" })).status).toBe(403);
     }
     const list = await api("GET", "/api/computers");
     expect(list.body.map((c: any) => [c.name, c.online])).toEqual([
@@ -152,11 +152,12 @@ describe("computers and bots", () => {
       const res = await api("GET", `/api/bots/${botId}/messages`);
       const msgs = res.body.messages as MessageDTO[];
       const last = msgs[msgs.length - 1];
-      return res.body.state === "idle" && last?.role === "assistant" && last.content[0].text ? last.content[0].text : undefined;
+      const state = (await api("GET", `/api/bots/${botId}`)).body.state;
+      return state === "idle" && last?.role === "assistant" && last.content[0].text ? last.content[0].text : undefined;
     };
 
-    await api("POST", `/api/bots/${bots[0].id}/messages`, { text: "/sh whoami" });
-    await api("POST", `/api/bots/${bots[1].id}/messages`, { text: "/sh uptime" });
+    await api("POST", `/api/bots/${bots[0].id}/inbox`, { text: "/sh whoami" });
+    await api("POST", `/api/bots/${bots[1].id}/inbox`, { text: "/sh uptime" });
     expect(await waitFor(() => lastAssistant(bots[0].id))).toContain("LAPTOP:whoami");
     expect(await waitFor(() => lastAssistant(bots[1].id))).toContain("SERVER:uptime");
 
@@ -165,7 +166,7 @@ describe("computers and bots", () => {
 
     // Rebind the writer to the server computer.
     expect((await api("PATCH", `/api/bots/${bots[0].id}`, { computerId: computerIds[1] })).status).toBe(200);
-    await api("POST", `/api/bots/${bots[0].id}/messages`, { text: "/sh hostname" });
+    await api("POST", `/api/bots/${bots[0].id}/inbox`, { text: "/sh hostname" });
     expect(
       await waitFor(async () => ((await lastAssistant(bots[0].id))?.includes("hostname") ? lastAssistant(bots[0].id) : undefined)),
     ).toContain("SERVER:hostname");
@@ -195,18 +196,18 @@ describe("computers and bots", () => {
     const bot = (await api("POST", "/api/bots", { name: "Careful", computerId: computerIds[0] })).body as BotDTO;
     expect(bot.permissions.shell).toBe("ask");
 
-    await api("POST", `/api/bots/${bot.id}/messages`, { text: "/sh ls" });
+    await api("POST", `/api/bots/${bot.id}/inbox`, { text: "/sh ls" });
     const approval = await waitFor(async () => (await api("GET", "/api/approvals")).body[0]);
     expect(approval).toMatchObject({ botId: bot.id, tool: "shell", input: { command: "ls" } });
     expect((await api("GET", "/api/bots")).body.find((b: BotDTO) => b.id === bot.id).state).toBe("waiting_approval");
 
-    expect((await api("POST", `/api/approvals/${approval.id}`, { decision: "always" })).status).toBe(200);
+    expect((await api("PATCH", `/api/approvals/${approval.id}`, { decision: "always" })).status).toBe(200);
     await app.runner.idle(bot.id);
     expect((await api("GET", "/api/bots")).body.find((b: BotDTO) => b.id === bot.id).permissions.shell).toBe("allow");
     expect(seen.some((e) => e.type === "tool.output" && e.chunk === "working...")).toBe(true);
 
     // Answering the same card again fails.
-    expect((await api("POST", `/api/approvals/${approval.id}`, { decision: "allow" })).status).toBe(409);
+    expect((await api("PATCH", `/api/approvals/${approval.id}`, { decision: "allow" })).status).toBe(409);
     off();
     comp.ws.close();
   });
@@ -214,6 +215,37 @@ describe("computers and bots", () => {
   test("an unknown computer token is refused", async () => {
     const res = await fetch(`${app.url}/api/computer/ws`, { headers: { authorization: "Bearer nope", upgrade: "websocket" } });
     expect(res.status).toBe(401);
+  });
+});
+
+describe("REST conventions", () => {
+  test("creates answer 201 with a Location, deletes 204, wrong verbs 405", async () => {
+    const res = await fetch(`${app.url}/api/bots`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({ name: "Temp" }),
+    });
+    expect(res.status).toBe(201);
+    const bot = (await res.json()) as BotDTO;
+    expect(res.headers.get("location")).toBe(`/api/bots/${bot.id}`);
+    expect((await api("GET", `/api/bots/${bot.id}`)).body.name).toBe("Temp");
+
+    expect((await api("DELETE", `/api/bots/${bot.id}/run`)).status).toBe(404); // not running
+    expect((await api("DELETE", `/api/bots/${bot.id}/messages`)).status).toBe(204);
+    const wrong = await fetch(`${app.url}/api/bots/${bot.id}/run`, { method: "GET", headers: { cookie } });
+    expect(wrong.status).toBe(405);
+    expect(wrong.headers.get("allow")).toBe("DELETE");
+    expect((await api("DELETE", `/api/bots/${bot.id}`)).status).toBe(204);
+    expect((await api("GET", `/api/bots/${bot.id}`)).status).toBe(404);
+  });
+
+  test("signing out ends the session", async () => {
+    const saved = cookie;
+    expect((await api("POST", "/api/session", { username: "alice", password: "correct horse" })).status).toBe(201);
+    expect((await api("GET", "/api/users/me")).body.username).toBe("alice");
+    expect((await api("DELETE", "/api/session")).status).toBe(204);
+    expect((await api("GET", "/api/users/me")).status).toBe(401);
+    cookie = saved;
   });
 });
 
