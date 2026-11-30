@@ -294,7 +294,7 @@ each bot on its owner's computer.
     tests.
 34. [x] Vault storage: encryption and key file, `vault rotate-key`, items with per-bot access
     and policy, use log, REST, the vault page (write-only values); tests.
-35. [ ] Vault in tools: `vault_list`, placeholders resolved after approval, scrubbing of tool
+35. [x] Vault in tools: `vault_list`, placeholders resolved after approval, scrubbing of tool
     output, live output and agent logs, `vault_request` with a masked card; tests, including
     an end-to-end test that the model never sees a value.
 36. [ ] Shared group chats, people: owners, invitations, membership and naming rules, events

@@ -51,6 +51,12 @@ export const TOOLS: ToolDef[] = [
       "For long jobs, start them in the background and write output to a file.",
     schema: z.object({
       command: z.string().min(1).describe("The command to run."),
+      env: z
+        .record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,63}$/), z.string().max(20_000))
+        .optional()
+        .describe(
+          'Extra environment variables. Put vault placeholders here, e.g. {"TOKEN": "{{vault:github-token}}"}, and use $TOKEN in the command.',
+        ),
       cwd: z.string().optional().describe("Folder to run in. Default: your working folder."),
       timeout_seconds: z.number().int().min(1).max(3600).optional().describe("Default 120, at most 3600."),
     }),
@@ -195,6 +201,35 @@ export const TOOLS: ToolDef[] = [
   },
   {
     where: "server",
+    name: "vault_list",
+    description:
+      "List the vault items you may use: names, kinds, website and username of logins, and their placeholders. " +
+      "You never see values: write a placeholder such as {{vault:github-token}} or {{vault:bank.password}} in a computer tool's input " +
+      "and the server fills it in when the tool runs (after the user's approval when the item asks for it).",
+    schema: z.object({}),
+  },
+  {
+    where: "server",
+    name: "vault_request",
+    description:
+      "Ask the user to put a missing login, secret or note into the vault. They type it into a masked form that saves straight to the vault; " +
+      "you get the placeholder to use, never the value. Never ask for passwords or tokens in the chat.",
+    schema: z.object({
+      name: z
+        .string()
+        .regex(/^[a-z0-9][a-z0-9_-]{0,47}$/)
+        .describe("Name for the item: lowercase letters, digits, - and _, e.g. github-token."),
+      kind: z.enum(["login", "secret", "note"]),
+      url: z
+        .url({ protocol: /^https?$/ })
+        .optional()
+        .describe("For a login: the website."),
+      username: z.string().max(200).optional().describe("For a login: the username, if you know it."),
+      reason: z.string().min(1).max(500).describe("Why you need it, shown to the user."),
+    }),
+  },
+  {
+    where: "server",
     name: "memory_save",
     description:
       "Save a short fact to your long-term memory (user preferences, recurring details, how to do a task). " +
@@ -284,6 +319,8 @@ export function permissionFor(tool: ToolDef, input: unknown): PermissionGroup | 
 }
 
 export function permissionOf(bot: BotRow, group: PermissionGroup): "ask" | "allow" {
+  // Vault use is decided per item (its policy), never by a bot permission.
+  if (group === "vault") return "ask";
   return { shell: bot.perm_shell, write: bot.perm_write, browser: bot.perm_browser, desktop: bot.perm_desktop }[group];
 }
 

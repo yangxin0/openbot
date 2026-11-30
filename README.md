@@ -118,6 +118,20 @@ default) or not; every use is logged.
   new key. With `OPENBOT_VAULT_KEY`, pass the new key in `OPENBOT_VAULT_NEW_KEY`, then swap the
   variables.
 
+**How bots use it.** A bot writes a placeholder, `{{vault:github-token}}` or
+`{{vault:bank.password}}` (also `.username` and `.url`), in a computer tool's input, best as an
+environment variable of a shell command (`env: {"TOKEN": "{{vault:github-token}}"}`). The
+server checks that the item is shared with that bot, asks you when its policy is "Ask"
+(once or for the task), logs the use, and fills in the value only in the copy it sends to the
+computer. The model, the stored conversation and the web app see only the placeholder:
+values are hidden in the computer's output, live output and its log, and the server hides
+every value of your vault again before anything is stored. `vault_list` shows a bot what it may
+use; `vault_request` lets it ask you for a missing secret in a masked card.
+
+Limits: hiding works on text. A value in a screenshot or encoded in output (base64, for
+example) is not caught, and values never go to coding agents (`code_agent`), which are models
+themselves.
+
 ## Group chats and bots helping each other
 
 **Group chats** hold 2 to 6 bots and you. A message goes to the bots you @mention, or to the

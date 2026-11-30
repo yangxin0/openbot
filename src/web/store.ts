@@ -16,6 +16,7 @@ import type {
   TemplateDTO,
   ThreadDTO,
   UserDTO,
+  VaultRequestDTO,
 } from "../shared/api.ts";
 import { api } from "./api.ts";
 
@@ -50,6 +51,8 @@ export interface State {
   routines: Record<string, RoutineDTO[]>;
   /** Yours first, then the gallery; loaded when needed. */
   templates: TemplateDTO[];
+  /** Bots waiting for you to put a secret into the vault. */
+  vaultRequests: VaultRequestDTO[];
   live: boolean;
   toast: { text: string; kind: "error" | "info" } | null;
 }
@@ -73,6 +76,7 @@ let state: State = {
   memories: {},
   routines: {},
   templates: [],
+  vaultRequests: [],
   live: false,
   toast: null,
 };
@@ -115,14 +119,15 @@ export async function loadSession() {
 }
 
 export async function loadAll() {
-  const [config, computers, bots, chats, approvals] = await Promise.all([
+  const [config, computers, bots, chats, approvals, vaultRequests] = await Promise.all([
     api.get<ConfigDTO>("/api/config"),
     api.get<ComputerDTO[]>("/api/computers"),
     api.get<BotDTO[]>("/api/bots"),
     api.get<ChatDTO[]>("/api/chats"),
     api.get<ApprovalDTO[]>("/api/approvals"),
+    api.get<VaultRequestDTO[]>("/api/vault-requests"),
   ]);
-  setState({ config, computers, bots, chats, approvals });
+  setState({ config, computers, bots, chats, approvals, vaultRequests });
   connectLive();
 }
 
@@ -313,6 +318,12 @@ function apply(e: ServerEvent) {
       return;
     case "approval.resolved":
       setState((s) => ({ approvals: s.approvals.filter((a) => a.id !== e.approvalId) }));
+      return;
+    case "vault.request":
+      setState((s) => ({ vaultRequests: [...s.vaultRequests.filter((r) => r.id !== e.request.id), e.request] }));
+      return;
+    case "vault.request.resolved":
+      setState((s) => ({ vaultRequests: s.vaultRequests.filter((r) => r.id !== e.requestId) }));
       return;
     case "memories.changed":
       if (state.memories[e.botId]) void loadMemories(e.botId);

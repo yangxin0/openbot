@@ -1,9 +1,9 @@
 import { type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { ApprovalDTO, BotDTO, Decision, InboxDTO, MessageDTO, ThreadDTO } from "../../shared/api.ts";
+import type { ApprovalDTO, BotDTO, Decision, InboxDTO, MessageDTO, ThreadDTO, VaultRequestDTO } from "../../shared/api.ts";
 import { api, errorText } from "../api.ts";
 import { Markdown } from "../markdown.tsx";
 import { loadOlder, loadThread, loadThreads, MAIN, type Streaming, tkey, toast, useStore } from "../store.ts";
-import { BotMark, Led } from "../ui.tsx";
+import { BotMark, Field, Led } from "../ui.tsx";
 import { BotSettings } from "./BotSettings.tsx";
 
 const CONTEXT_PREFIX = "<openbot-context>";
@@ -423,6 +423,10 @@ export function toolTitle(name: string, input: any, toolset?: string): string {
       return `${input?.agent ?? "Coding agent"}: ${input?.prompt ?? ""}`;
     case "ask_bot":
       return `Ask ${input?.bot ?? "a bot"}: ${input?.message ?? ""}`;
+    case "vault_list":
+      return "List vault items";
+    case "vault_request":
+      return `Ask for “${input?.name ?? ""}” in the vault`;
     default:
       return name;
   }
@@ -439,7 +443,8 @@ export function ToolCard({
   live: string | undefined;
   approval: ApprovalDTO | undefined;
 }) {
-  const status = approval ? "approval" : result ? (result.is_error ? "failed" : "done") : "running";
+  const vaultRequest = useStore((s) => s.vaultRequests.find((r) => r.toolUseId === block.id));
+  const status = approval || vaultRequest ? "approval" : result ? (result.is_error ? "failed" : "done") : "running";
   const content: any[] = result
     ? typeof result.content === "string"
       ? [{ type: "text", text: result.content }]
@@ -461,7 +466,15 @@ export function ToolCard({
         <summary>
           <span className={isCommand ? "tool-title mono" : "tool-title"}>{toolTitle(block.name, block.input, block.toolset_name)}</span>
           <span className="tool-status">
-            {status === "running" ? "Running" : status === "approval" ? "Needs approval" : status === "failed" ? "Failed" : "Done"}
+            {status === "running"
+              ? "Running"
+              : status === "approval"
+                ? vaultRequest
+                  ? "Needs your input"
+                  : "Needs approval"
+                : status === "failed"
+                  ? "Failed"
+                  : "Done"}
           </span>
         </summary>
         {block.name === "edit_file" && status === "approval" ? (
@@ -478,7 +491,63 @@ export function ToolCard({
         ))}
       </details>
       {approval ? <ApprovalBar approval={approval} /> : null}
+      {vaultRequest ? <VaultRequestCard request={vaultRequest} /> : null}
     </div>
+  );
+}
+
+/** A bot asks for a missing secret: typed here, saved straight to the vault, never shown in the chat. */
+export function VaultRequestCard({ request: r }: { request: VaultRequestDTO }) {
+  const [value, setValue] = useState("");
+  const [username, setUsername] = useState(r.username ?? "");
+  const [busy, setBusy] = useState(false);
+  const answer = async (status: "fulfilled" | "declined") => {
+    setBusy(true);
+    try {
+      await api.patch(
+        `/api/vault-requests/${r.id}`,
+        status === "fulfilled" ? { status, value, ...(r.kind === "login" ? { username } : {}) } : { status },
+      );
+    } catch (err) {
+      toast(errorText(err));
+      setBusy(false);
+    }
+  };
+  const label = r.kind === "login" ? "Password" : r.kind === "note" ? "Note" : "Value";
+  return (
+    <form
+      className="vault-request"
+      autoComplete="off"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (value) void answer("fulfilled");
+      }}
+    >
+      <p className="vault-request-reason">
+        Save <strong className="mono">{r.name}</strong> ({r.kind}
+        {r.url ? ` for ${r.url}` : ""}) to your vault: {r.reason}
+      </p>
+      {r.kind === "login" ? (
+        <Field label="Username">
+          <input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="off" />
+        </Field>
+      ) : null}
+      <Field label={label} hint="It goes straight to the vault, shared with this bot. The bot never sees it.">
+        {r.kind === "note" ? (
+          <textarea rows={3} value={value} onChange={(e) => setValue(e.target.value)} spellCheck={false} />
+        ) : (
+          <input type="password" value={value} onChange={(e) => setValue(e.target.value)} autoComplete="new-password" />
+        )}
+      </Field>
+      <div className="row-buttons">
+        <button type="submit" className="primary small" disabled={busy || !value}>
+          Save to the vault
+        </button>
+        <button type="button" className="danger-outline small" disabled={busy} onClick={() => answer("declined")}>
+          Decline
+        </button>
+      </div>
+    </form>
   );
 }
 
@@ -487,6 +556,7 @@ const GROUP_LABEL: Record<ApprovalDTO["group"], string> = {
   write: "file changes",
   browser: "browser actions",
   desktop: "desktop control",
+  vault: "vault use",
 };
 
 export function ApprovalBar({ approval }: { approval: ApprovalDTO }) {
@@ -535,9 +605,11 @@ export function ApprovalBar({ approval }: { approval: ApprovalDTO }) {
           For this task
         </button>
       )}
-      <button type="button" className="small" disabled={busy} onClick={() => decide("always")}>
-        Always allow {GROUP_LABEL[approval.group]}
-      </button>
+      {approval.group === "vault" ? null : (
+        <button type="button" className="small" disabled={busy} onClick={() => decide("always")}>
+          Always allow {GROUP_LABEL[approval.group]}
+        </button>
+      )}
       <button type="button" className="danger-outline small" disabled={busy} onClick={() => decide("deny")}>
         Deny
       </button>

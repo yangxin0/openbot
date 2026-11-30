@@ -9,6 +9,8 @@
 //   /ask <bot> <message>     ask another bot (ask_bot)
 //   /code <agent> <prompt>   hand a task to a coding agent (code_agent)
 //   /browse <action> <json>  use the browser, e.g. /browse navigate {"url":"https://example.com"}
+//   /vault-list              list the vault items shared with the bot
+//   /vault-request <name> <kind> <reason>   ask the user for a secret
 //   /desktop <action> <json> control the desktop, e.g. /desktop left_click {"coordinate":[10,20]}
 //   /bots                    list the other bots
 //   /say <text>              reply with exactly this text (for group chats)
@@ -74,6 +76,11 @@ const COMMANDS: Record<string, (arg: string) => { name: string; input: Record<st
     return { name: "write_file", input: { path, content: rest.join(" ") } };
   },
   "/remember": (arg) => ({ name: "memory_save", input: { text: arg } }),
+  "/vault-list": () => ({ name: "vault_list", input: {} }),
+  "/vault-request": (arg) => {
+    const [name, kind, ...reason] = arg.split(" ");
+    return { name: "vault_request", input: { name, kind, reason: reason.join(" ") || "needed" } };
+  },
   "/browse": (arg) => {
     const space = arg.indexOf(" ");
     const action = space < 0 ? arg : arg.slice(0, space);
@@ -103,9 +110,8 @@ const COMMANDS: Record<string, (arg: string) => { name: string; input: Record<st
 function parseCommand(text: string): { name: string; input: Record<string, unknown> } | null {
   if (text === "/bots") return { name: "list_bots", input: {} };
   const space = text.indexOf(" ");
-  if (space < 0) return null;
-  const make = COMMANDS[text.slice(0, space)];
-  return make ? make(text.slice(space + 1).trim()) : null;
+  const make = COMMANDS[space < 0 ? text : text.slice(0, space)];
+  return make ? make(space < 0 ? "" : text.slice(space + 1).trim()) : null;
 }
 
 function lastUserText(messages: ConversationMessage[]): string {

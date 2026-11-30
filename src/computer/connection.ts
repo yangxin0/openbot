@@ -11,11 +11,12 @@ import {
   parseJson,
   type ServerToComputer,
 } from "../shared/protocol.ts";
+import { Redactor } from "../shared/redact.ts";
 import type { AcpManager } from "./acp.ts";
 import type { BrowserManager } from "./browser.ts";
 import type { ComputerConfig } from "./config.ts";
 import type { Desktop } from "./desktop.ts";
-import { runTool } from "./tools.ts";
+import { runTool, type ToolOutcome } from "./tools.ts";
 
 export type Log = (line: string) => void;
 
@@ -139,21 +140,28 @@ export class Connection {
       case "tool.call": {
         const abort = new AbortController();
         this.running.set(msg.id, abort);
-        this.log(`[${msg.context.botName}] ${msg.tool}${describe(msg.input)}`);
+        const redactor = new Redactor(Array.isArray(msg.redact) ? msg.redact : []);
+        this.log(redactor.text(`[${msg.context.botName}] ${msg.tool}${describe(msg.input)}`));
         void runTool({
           tool: msg.tool,
           input: msg.input,
           context: msg.context,
           timeoutSeconds: msg.timeoutSeconds,
           signal: abort.signal,
-          onOutput: (chunk) => this.send({ t: "tool.output", id: msg.id, chunk }),
+          onOutput: (chunk) => {
+            const text = redactor.push(chunk);
+            if (text) this.send({ t: "tool.output", id: msg.id, chunk: text });
+          },
           requestApproval: (req) => this.requestApproval(msg.id, req, abort.signal),
           acp: this.acp,
           browser: this.browser,
           desktop: this.desktop,
         }).then((result) => {
           this.running.delete(msg.id);
-          this.send({ t: "tool.result", id: msg.id, isError: result.isError, content: result.content, meta: result.meta });
+          const rest = redactor.flush();
+          if (rest) this.send({ t: "tool.output", id: msg.id, chunk: rest });
+          const clean = redactResult(redactor, result);
+          this.send({ t: "tool.result", id: msg.id, isError: clean.isError, content: clean.content, meta: clean.meta });
         });
         return;
       }
@@ -189,6 +197,22 @@ export class Connection {
     if (this.heartbeat) clearInterval(this.heartbeat);
     this.heartbeat = null;
   }
+}
+
+/** The text parts of a result with vault values hidden. */
+export function redactResult(redactor: Redactor, result: ToolOutcome): ToolOutcome {
+  if (!redactor.active) return result;
+  return {
+    ...result,
+    content: result.content.map((c) => (c.type === "text" ? { ...c, text: redactor.text(c.text) } : c)),
+    meta: result.meta
+      ? {
+          ...result.meta,
+          url: result.meta.url && redactor.text(result.meta.url),
+          title: result.meta.title && redactor.text(result.meta.title),
+        }
+      : result.meta,
+  };
 }
 
 function describe(input: Record<string, unknown>): string {

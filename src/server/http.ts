@@ -36,7 +36,18 @@ import {
   type UserRow,
   type VaultItemRow,
 } from "./db.ts";
-import { approvalDTO, botDTO, computerDTO, inboxDTO, memoryDTO, messageDTO, templateContentOf, templateDTO, userDTO } from "./dto.ts";
+import {
+  approvalDTO,
+  botDTO,
+  computerDTO,
+  inboxDTO,
+  memoryDTO,
+  messageDTO,
+  templateContentOf,
+  templateDTO,
+  userDTO,
+  vaultRequestDTO,
+} from "./dto.ts";
 import { RoutineError } from "./routines.ts";
 import {
   checkContent,
@@ -871,19 +882,71 @@ route("POST", "/api/vault", async (ctx) => {
   if (!secret) throw new HttpError(400, `A ${input.kind} needs a ${field}.`);
   if (input.kind !== "login" && (input.url || input.username)) throw new HttpError(400, "Only logins have a URL and a username.");
   checkVaultBots(ctx, input.botIds);
+  const item = saveVaultItem(ctx.app, ctx.user.id, { ...input, secret, botIds: input.botIds ?? [] });
+  return created(vaultItemDTO(ctx.app, item), `/api/vault/${item.id}`);
+});
+
+function saveVaultItem(
+  app: App,
+  userId: string,
+  f: {
+    name: string;
+    kind: VaultItemRow["kind"];
+    url?: string | null;
+    username?: string | null;
+    policy?: "ask" | "allow";
+    secret: string;
+    botIds: string[];
+  },
+): VaultItemRow {
   const id = newId("vlt");
-  const item = ctx.app.store.createVaultItem({
+  const item = app.store.createVaultItem({
     id,
-    user_id: ctx.user.id,
-    name: input.name,
-    kind: input.kind,
-    url: input.url ?? null,
-    username: input.username ?? null,
-    policy: input.policy ?? "ask",
-    ...ctx.app.vault.seal(id, { [field]: secret }),
+    user_id: userId,
+    name: f.name,
+    kind: f.kind,
+    url: f.url ?? null,
+    username: f.username ?? null,
+    policy: f.policy ?? "ask",
+    ...app.vault.seal(id, { [SECRET_FIELD[f.kind]]: f.secret }),
   });
-  ctx.app.store.setVaultAccess(id, input.botIds ?? []);
-  return created(vaultItemDTO(ctx.app, item), `/api/vault/${id}`);
+  app.store.setVaultAccess(id, f.botIds);
+  return item;
+}
+
+// A bot asked for a missing secret (vault_request); the answer saves it to the
+// vault, shared with that bot, without it ever entering the conversation.
+route("GET", "/api/vault-requests", (ctx) => json(ctx.app.store.pendingVaultRequests(ctx.user.id).map(vaultRequestDTO)));
+
+route("PATCH", "/api/vault-requests/:requestId", async (ctx) => {
+  const r = ctx.app.store.vaultRequest(ctx.params.requestId);
+  if (!r || r.user_id !== ctx.user.id) throw new HttpError(404, "No such request.");
+  const input = await body(
+    ctx.req,
+    z.object({
+      status: z.enum(["fulfilled", "declined"]),
+      value: z.string().min(1).max(20_000).optional(),
+      username: z.string().max(200).nullable().optional(),
+    }),
+  );
+  if (r.status !== "pending" || !ctx.app.runner.waitsForVaultRequest(r.id, r.bot_id)) {
+    if (r.status === "pending") ctx.app.store.resolveVaultRequest(r.id, "expired");
+    throw new HttpError(409, "This request is no longer waiting.");
+  }
+  if (input.status === "fulfilled") {
+    if (!input.value) throw new HttpError(400, "Type the value to save.");
+    if (ctx.app.store.vaultItemByName(ctx.user.id, r.name)) throw new HttpError(409, `A vault item named "${r.name}" exists already.`);
+    saveVaultItem(ctx.app, ctx.user.id, {
+      name: r.name,
+      kind: r.kind,
+      url: r.url,
+      username: r.kind === "login" ? (input.username ?? r.username) : null,
+      secret: input.value,
+      botIds: [r.bot_id],
+    });
+  }
+  ctx.app.runner.finishVaultRequest(r.id, r.bot_id, input.status);
+  return json({ ...vaultRequestDTO(r), status: input.status });
 });
 
 route("GET", "/api/vault/:itemId", (ctx) => json(vaultItemDTO(ctx.app, ownVaultItem(ctx))));
@@ -1095,6 +1158,10 @@ route("GET", "/api/approvals", (ctx) => {
 // Answer a card: allow once, allow always (sets the bot's permission), or deny.
 route("PATCH", "/api/approvals/:approvalId", async (ctx) => {
   const { decision } = await body(ctx.req, z.object({ decision: z.enum(["allow", "run", "site", "always", "deny"]) }));
+  // A vault item that should not ask is set to "allow" on the Vault page instead.
+  if (ctx.app.store.approval(ctx.params.approvalId)?.perm_group === "vault" && (decision === "always" || decision === "site")) {
+    throw new HttpError(400, "Vault use can be allowed once or for this task.");
+  }
   if (!ctx.app.runner.resolveApproval(ctx.user.id, ctx.params.approvalId, decision)) {
     throw new HttpError(409, "This approval is no longer waiting.");
   }

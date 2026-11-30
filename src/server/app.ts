@@ -56,6 +56,7 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
   runner.addThreadHandler(calls);
   const groups = new Groups(store, runner, events);
   runner.addThreadHandler(groups);
+  runner.vault = vault;
 
   const app = { config, store, events, hub, models, runner, routines, calls, groups, vault } as App;
 

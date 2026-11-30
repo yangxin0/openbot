@@ -7,11 +7,13 @@
 import { z } from "zod";
 import type { RunState } from "../../shared/api.ts";
 import type { ApprovalRequestMessage } from "../../shared/protocol.ts";
+import { type Redaction, Redactor } from "../../shared/redact.ts";
 import { BROWSER_HALT_TEXT, COMPUTER_HALT_TEXT } from "../../shared/toolsets.ts";
-import { type BotRow, type InboxRow, MAIN_THREAD, type MessageRole, type Store } from "../db.ts";
-import { approvalDTO, inboxDTO, messageDTO } from "../dto.ts";
+import { type BotRow, type InboxRow, MAIN_THREAD, type MessageRole, type Store, type VaultItemRow } from "../db.ts";
+import { approvalDTO, inboxDTO, messageDTO, vaultRequestDTO } from "../dto.ts";
 import type { Events } from "../events.ts";
 import { errorResult, type Hub, type ToolResult } from "../hub.ts";
+import { type Vault, VaultError } from "../vault.ts";
 import type { Calls } from "./calls.ts";
 import { contextNote, systemPrompt } from "./context.ts";
 import type { Models } from "./providers/index.ts";
@@ -27,6 +29,7 @@ import {
   toolSpecs,
   toolsFor,
 } from "./tools.ts";
+import { findPlaceholders, SECRET_FIELDS, substitute, VAULT_FIELDS, type VaultRef } from "./vault-use.ts";
 
 /** Model turns allowed in one run before the bot stops and reports. */
 const MAX_STEPS = 200;
@@ -84,7 +87,13 @@ interface ActiveRun {
   approvals: Map<string, (outcome: Outcome) => void>;
   /** Permissions granted for this run only. */
   grants: Set<string>;
+  /** Vault items the user allowed for the rest of this run. */
+  vaultGrants: Set<string>;
+  /** Open vault requests (masked cards), by id. */
+  vaultRequests: Map<string, (outcome: VaultRequestOutcome) => void>;
 }
+
+type VaultRequestOutcome = "fulfilled" | "declined" | "expired" | "cancelled";
 
 export class Runner {
   private runs = new Map<string, ActiveRun>();
@@ -94,6 +103,7 @@ export class Runner {
   private browserUrls = new Map<string, string>();
   routines: RoutineService | null = null;
   calls: Calls | null = null;
+  vault: Vault | null = null;
 
   constructor(
     private store: Store,
@@ -118,6 +128,7 @@ export class Runner {
   /** Called once at startup: repairs interrupted runs and resumes queued input. */
   start() {
     this.store.expireStaleApprovals();
+    this.store.expireStaleVaultRequests();
     for (const bot of this.store.allBots()) {
       for (const threadId of this.store.threadsOf(bot.id)) this.repair(bot.id, threadId);
     }
@@ -208,6 +219,8 @@ export class Runner {
       automated: false,
       approvals: new Map(),
       grants: new Set(),
+      vaultGrants: new Set(),
+      vaultRequests: new Map(),
     };
     this.runs.set(botId, run);
     this.loop(run)
@@ -215,6 +228,7 @@ export class Runner {
       .finally(() => {
         // Cards still open (a tool finished without waiting for them) can no longer matter.
         for (const finish of [...run.approvals.values()]) finish("cancelled");
+        for (const finish of [...run.vaultRequests.values()]) finish("cancelled");
         this.runs.delete(botId);
         this.setState(run, "idle");
         for (const resolve of this.idleWaiters.get(botId) ?? []) resolve();
@@ -436,7 +450,7 @@ export class Runner {
     let bot = this.store.bot(run.botId);
     if (!bot) return result(errorResult("The bot was deleted."));
 
-    if (def.where === "server") return result(await this.serverTool(run, bot, def, input));
+    if (def.where === "server") return result(await this.serverTool(run, bot, def, input, toolUse.id));
 
     if (!bot.computer_id) return result(errorResult(NO_COMPUTER));
     if (!this.hub.isOnline(bot.computer_id)) {
@@ -455,7 +469,79 @@ export class Runner {
       bot = this.store.bot(run.botId);
       if (!bot?.computer_id) return result(errorResult(NO_COMPUTER));
     }
-    return result(await this.callComputer(run, bot, toolUse.id, def, input));
+
+    // Vault placeholders are filled in after approval, in a copy for the computer only.
+    const refs = findPlaceholders(input);
+    if (refs.length === 0) return result(await this.callComputer(run, bot, toolUse.id, def, input));
+    if (def.name === "code_agent") {
+      return result(errorResult("Vault values cannot be given to a coding agent: it is another model and would see them."));
+    }
+    const filled = await this.fillVault(run, bot, toolUse.id, def.name, input, refs);
+    if ("error" in filled) return result(errorResult(filled.error));
+    return result(await this.callComputer(run, bot, toolUse.id, def, input, filled.input, filled.redact));
+  }
+
+  /**
+   * Checks each placeholder (the item exists and is shared with this bot),
+   * asks the user for items whose policy is "ask", logs every use, and
+   * returns the input with values filled in and the values to hide.
+   */
+  private async fillVault(
+    run: ActiveRun,
+    bot: BotRow,
+    toolUseId: string,
+    tool: string,
+    input: Record<string, unknown>,
+    refs: VaultRef[],
+  ): Promise<{ input: Record<string, unknown>; redact: Redaction[] } | { error: string }> {
+    if (!this.vault) return { error: "The vault is not available on this server." };
+    const items = new Map<string, VaultItemRow>();
+    for (const ref of refs) {
+      const item = items.get(ref.name) ?? this.store.vaultItemByName(bot.user_id, ref.name);
+      if (!item) {
+        return {
+          error: `There is no vault item "${ref.name}". Call vault_list to see the items you may use, or vault_request to ask the user for it.`,
+        };
+      }
+      if (!this.store.vaultAccess(item.id).includes(bot.id)) {
+        return { error: `The vault item "${ref.name}" is not shared with you. Ask the user to allow you on the Vault page.` };
+      }
+      if (ref.field && !VAULT_FIELDS[item.kind].includes(ref.field)) {
+        return { error: `The vault item "${ref.name}" is a ${item.kind}; its fields are ${VAULT_FIELDS[item.kind].join(", ")}.` };
+      }
+      items.set(ref.name, item);
+    }
+    const log = (item: VaultItemRow, outcome: string) =>
+      this.store.addVaultUse({ item_id: item.id, bot_id: bot.id, bot_name: bot.name, thread_id: run.threadId, tool, outcome });
+
+    const toAsk = [...items.values()].filter((i) => i.policy === "ask" && !run.vaultGrants.has(i.id));
+    if (toAsk.length) {
+      const title = `use ${toAsk.map((i) => i.name).join(", ")} from the vault in ${tool}`;
+      const outcome = await this.askApproval(run, bot, toolUseId, tool, input, "vault", { title });
+      const refused = refusal(outcome);
+      if (refused) {
+        for (const i of toAsk) log(i, "denied");
+        return { error: refused };
+      }
+      if (outcome === "run") for (const i of toAsk) run.vaultGrants.add(i.id);
+    }
+
+    const values = new Map<string, string>();
+    const redact: Redaction[] = [];
+    try {
+      for (const ref of refs) {
+        const item = items.get(ref.name)!;
+        const field = ref.field ?? VAULT_FIELDS[item.kind][0];
+        const value =
+          field === "username" ? (item.username ?? "") : field === "url" ? (item.url ?? "") : (this.vault.open(item)[field] ?? "");
+        values.set(ref.raw, value);
+        if (SECRET_FIELDS.has(field)) redact.push({ value, label: ref.raw });
+      }
+    } catch (err) {
+      return { error: err instanceof VaultError ? `The vault could not be read: ${err.message}` : String(err) };
+    }
+    for (const item of items.values()) log(item, item.policy === "allow" ? "allowed" : "approved");
+    return { input: substitute(input, values), redact };
   }
 
   /**
@@ -477,6 +563,101 @@ export class Runner {
       out.push(block);
     }
     return out;
+  }
+
+  /** Every secret value in a user's vault, with its placeholder as the label. */
+  private allVaultValues(userId: string): Redaction[] {
+    if (!this.vault) return [];
+    const out: Redaction[] = [];
+    for (const item of this.store.vaultItems(userId)) {
+      try {
+        const field = VAULT_FIELDS[item.kind][0];
+        const value = this.vault.open(item)[field];
+        if (value) out.push({ value, label: item.kind === "login" ? `{{vault:${item.name}.password}}` : `{{vault:${item.name}}}` });
+      } catch {
+        // An item this server cannot decrypt cannot leak from it either.
+      }
+    }
+    return out;
+  }
+
+  /** The vault items shared with a bot, as placeholders; never values. */
+  private vaultList(bot: BotRow): string {
+    const items = this.store.vaultItems(bot.user_id).filter((i) => this.store.vaultAccess(i.id).includes(bot.id));
+    if (items.length === 0) return "No vault items are shared with you. Use vault_request to ask the user for one.";
+    const lines = items.map((i) => {
+      const where = i.kind === "login" ? `, ${[i.url, i.username ? `username ${i.username}` : ""].filter(Boolean).join(", ")}` : "";
+      const uses = VAULT_FIELDS[i.kind].map((f, n) => (n === 0 ? `{{vault:${i.name}}}` : `{{vault:${i.name}.${f}}}`)).join(", ");
+      return `- ${i.name} (${i.kind}${where}): ${uses}; ${i.policy === "ask" ? "each use needs the user's approval" : "allowed without asking"}`;
+    });
+    return [
+      "Vault items you may use. You never see the values: put a placeholder in a computer tool's input and the value is filled in when the tool runs.",
+      ...lines,
+      'For shell, pass values as environment variables: env {"TOKEN": "{{vault:github-token}}"} and $TOKEN in the command. Vault values cannot go to code_agent.',
+    ].join("\n");
+  }
+
+  /** Asks the user to type a missing secret into a masked card; it goes straight to the vault. */
+  private vaultRequest(run: ActiveRun, bot: BotRow, toolUseId: string, input: Record<string, any>): Promise<ToolResult> {
+    const name = String(input.name);
+    if (this.store.vaultItemByName(bot.user_id, name)) {
+      return Promise.resolve(
+        errorResult(`The vault already has an item "${name}". If you cannot use it, ask the user to share it with you on the Vault page.`),
+      );
+    }
+    const ttl = run.automated ? APPROVAL_TTL_AUTOMATED_MS : APPROVAL_TTL_CHAT_MS;
+    const row = this.store.createVaultRequest({
+      user_id: bot.user_id,
+      bot_id: bot.id,
+      thread_id: run.threadId,
+      tool_use_id: toolUseId,
+      name,
+      kind: input.kind,
+      url: input.url ?? null,
+      username: input.username ?? null,
+      reason: String(input.reason),
+      expires_at: Date.now() + ttl,
+    });
+    this.events.toUser(bot.user_id, { type: "vault.request", request: vaultRequestDTO(row) });
+    this.setState(run, "waiting_approval");
+    return new Promise<ToolResult>((resolve) => {
+      const finish = (outcome: VaultRequestOutcome) => {
+        if (!run.vaultRequests.delete(row.id)) return;
+        clearTimeout(timer);
+        run.abort.signal.removeEventListener("abort", onAbort);
+        this.store.resolveVaultRequest(row.id, outcome === "cancelled" ? "expired" : outcome);
+        this.events.toUser(bot.user_id, { type: "vault.request.resolved", botId: bot.id, requestId: row.id, status: outcome });
+        if (run.approvals.size === 0 && run.vaultRequests.size === 0 && !run.abort.signal.aborted) this.setState(run, "running");
+        const placeholder = row.kind === "login" ? `{{vault:${name}.password}}` : `{{vault:${name}}}`;
+        resolve(
+          outcome === "fulfilled"
+            ? {
+                isError: false,
+                content: [
+                  { type: "text", text: `The user saved "${name}" to the vault for you. Use ${placeholder} in a computer tool's input.` },
+                ],
+              }
+            : errorResult(outcome === "declined" ? "The user declined to add it." : "No answer; the request expired."),
+        );
+      };
+      const onAbort = () => finish("cancelled");
+      const timer = setTimeout(() => finish("expired"), ttl);
+      run.abort.signal.addEventListener("abort", onAbort, { once: true });
+      run.vaultRequests.set(row.id, finish);
+    });
+  }
+
+  /** The user answered a vault request (the HTTP layer saved the item first). */
+  finishVaultRequest(requestId: string, botId: string, outcome: "fulfilled" | "declined"): boolean {
+    const finish = this.runs.get(botId)?.vaultRequests.get(requestId);
+    if (!finish) return false;
+    finish(outcome);
+    return true;
+  }
+
+  /** Whether a run still waits for this vault request. */
+  waitsForVaultRequest(requestId: string, botId: string): boolean {
+    return this.runs.get(botId)?.vaultRequests.has(requestId) ?? false;
   }
 
   private grantsOf(run: ActiveRun, bot: BotRow): Grants {
@@ -514,25 +695,41 @@ export class Runner {
     return { allow: true, scope: outcome === "always" ? "always" : outcome === "run" ? "run" : "once" };
   }
 
+  /**
+   * `sent` is what the computer gets (vault values filled in); `redact` lists
+   * those values. The computer hides them, and so does the server, before
+   * anything reaches the web app or the stored conversation.
+   */
   private async callComputer(
     run: ActiveRun,
     bot: BotRow,
     toolUseId: string,
     def: ToolDef,
     input: Record<string, unknown>,
+    sent: Record<string, unknown> = input,
+    redact: Redaction[] = [],
   ): Promise<ToolResult> {
     if (def.where !== "computer" || !bot.computer_id) return errorResult(NO_COMPUTER);
-    const result = await this.hub.call({
+    // The computer hides the values of this call; the server hides every value
+    // in the owner's vault, so a value that comes back some other way (a file
+    // read back, a page that shows it) is caught too.
+    const redactor = new Redactor([...redact, ...this.allVaultValues(bot.user_id)]);
+    const emit = (chunk: string) => {
+      if (chunk) this.events.toUser(bot.user_id, { type: "tool.output", botId: bot.id, threadId: run.threadId, toolUseId, chunk });
+    };
+    const raw = await this.hub.call({
       computerId: bot.computer_id,
       tool: def.name,
-      input: def.toComputer ? def.toComputer(input) : input,
+      input: def.toComputer ? def.toComputer(sent) : sent,
+      ...(redact.length ? { redact } : {}),
       context: { botId: bot.id, botName: bot.name, workspace: bot.workspace },
       timeoutSeconds: def.timeoutSeconds(input),
-      onOutput: (chunk) =>
-        this.events.toUser(bot.user_id, { type: "tool.output", botId: bot.id, threadId: run.threadId, toolUseId, chunk }),
+      onOutput: (chunk) => emit(redactor.push(chunk)),
       onApproval: (req) => this.computerApproval(run, bot.id, toolUseId, req),
       signal: run.abort.signal,
     });
+    emit(redactor.flush());
+    const result = redactor.active ? redactResult(redactor, raw) : raw;
     if (result.meta?.url) this.browserUrls.set(bot.id, result.meta.url);
     return result;
   }
@@ -570,7 +767,7 @@ export class Runner {
         this.applyGrant(run, bot, group, outcome, extra.site ?? null);
         this.store.resolveApproval(row.id, status);
         this.events.toUser(bot.user_id, { type: "approval.resolved", botId: bot.id, approvalId: row.id, status });
-        if (run.approvals.size === 0 && !run.abort.signal.aborted) this.setState(run, "running");
+        if (run.approvals.size === 0 && run.vaultRequests.size === 0 && !run.abort.signal.aborted) this.setState(run, "running");
         resolve(outcome);
       };
       const onAbort = () => finish("cancelled");
@@ -582,6 +779,7 @@ export class Runner {
 
   /** Remembers what the user allowed beyond this one action. */
   private applyGrant(run: ActiveRun, bot: BotRow, group: PermissionGroup, outcome: Outcome, site: string | null) {
+    if (group === "vault") return; // vault grants are per item (fillVault)
     if (outcome === "run") run.grants.add(group);
     else if (outcome === "site" && site) this.store.addSiteGrant(bot.id, site);
     else if (outcome === "site") run.grants.add(group);
@@ -592,9 +790,13 @@ export class Runner {
     }
   }
 
-  private async serverTool(run: ActiveRun, bot: BotRow, def: ToolDef, input: Record<string, any>): Promise<ToolResult> {
+  private async serverTool(run: ActiveRun, bot: BotRow, def: ToolDef, input: Record<string, any>, toolUseId: string): Promise<ToolResult> {
     const ok = (text: string): ToolResult => ({ isError: false, content: [{ type: "text", text }] });
     switch (def.name) {
+      case "vault_list":
+        return ok(this.vaultList(bot));
+      case "vault_request":
+        return this.vaultRequest(run, bot, toolUseId, input);
       case "list_bots":
         return this.calls ? ok(this.calls.listBots(bot)) : errorResult("Calls between bots are not available on this server.");
       case "ask_bot":
@@ -715,4 +917,23 @@ function describeSources(metas: InputMeta[]): string {
 function describeError(err: unknown): string {
   if (err instanceof Error) return err.message || err.name;
   return String(err);
+}
+
+/** A tool result with vault values hidden in its text, page titles and URLs. */
+function redactResult(r: Redactor, result: ToolResult): ToolResult {
+  return {
+    ...result,
+    content: result.content.map((c) =>
+      c.type === "text"
+        ? { ...c, text: r.text(c.text) }
+        : c.type === "browser_state"
+          ? { ...c, tabs: c.tabs.map((t) => ({ ...t, title: r.text(t.title), url: r.text(t.url) })) }
+          : c,
+    ),
+    meta: result.meta && {
+      ...result.meta,
+      url: result.meta.url && r.text(result.meta.url),
+      title: result.meta.title && r.text(result.meta.title),
+    },
+  };
 }

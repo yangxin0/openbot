@@ -9,9 +9,10 @@ import type {
   TemplateContent,
   TemplateDTO,
   UserDTO,
+  VaultRequestDTO,
 } from "../shared/api.ts";
 import { BASIC_CAPABILITIES } from "../shared/protocol.ts";
-import type { ApprovalRow, BotRow, ComputerRow, InboxRow, MemoryRow, MessageRow, TemplateRow, UserRow } from "./db.ts";
+import type { ApprovalRow, BotRow, ComputerRow, InboxRow, MemoryRow, MessageRow, TemplateRow, UserRow, VaultRequestRow } from "./db.ts";
 
 const parse = (json: string | null) => (json ? JSON.parse(json) : null);
 
@@ -32,6 +33,20 @@ export const botDTO = (b: BotRow, state: RunState, activeThread: string | null =
   activeThread,
   template: b.template_name ? { id: b.template_id, name: b.template_name } : null,
   createdAt: b.created_at,
+});
+
+export const vaultRequestDTO = (r: VaultRequestRow): VaultRequestDTO => ({
+  id: r.id,
+  botId: r.bot_id,
+  threadId: r.thread_id,
+  toolUseId: r.tool_use_id,
+  name: r.name,
+  kind: r.kind,
+  url: r.url,
+  username: r.username,
+  reason: r.reason,
+  createdAt: r.created_at,
+  expiresAt: r.expires_at,
 });
 
 export const templateContentOf = (t: TemplateRow): TemplateContent => JSON.parse(t.content_json) as TemplateContent;

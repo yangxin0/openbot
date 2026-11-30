@@ -109,6 +109,21 @@ export interface VaultItemDTO {
   updatedAt: number;
 }
 
+/** A bot asks you to put a missing secret into the vault; you answer in a masked card. */
+export interface VaultRequestDTO {
+  id: string;
+  botId: string;
+  threadId: string;
+  toolUseId: string;
+  name: string;
+  kind: VaultKind;
+  url: string | null;
+  username: string | null;
+  reason: string;
+  createdAt: number;
+  expiresAt: number;
+}
+
 export interface VaultUseDTO {
   id: number;
   botId: string | null;
@@ -145,7 +160,7 @@ export interface InboxDTO {
   createdAt: number;
 }
 
-export type PermissionGroup = "shell" | "write" | "browser" | "desktop";
+export type PermissionGroup = "shell" | "write" | "browser" | "desktop" | "vault";
 export type Decision = "allow" | "run" | "site" | "always" | "deny";
 
 export interface ApprovalDTO {
@@ -241,6 +256,8 @@ export type ServerEvent =
   | { type: "tool.output"; botId: string; threadId: string; toolUseId: string; chunk: string }
   | { type: "approval"; approval: ApprovalDTO }
   | { type: "approval.resolved"; botId: string; approvalId: string; status: string }
+  | { type: "vault.request"; request: VaultRequestDTO }
+  | { type: "vault.request.resolved"; botId: string; requestId: string; status: string }
   | { type: "memories.changed"; botId: string }
   | { type: "routines.changed"; botId: string }
   | { type: "chats.changed" }

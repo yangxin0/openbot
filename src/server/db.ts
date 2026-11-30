@@ -86,6 +86,23 @@ export interface VaultItemRow {
   updated_at: number;
 }
 
+/** A bot asking its owner to put a missing secret into the vault. */
+export interface VaultRequestRow {
+  id: string;
+  user_id: string;
+  bot_id: string;
+  thread_id: string;
+  tool_use_id: string;
+  name: string;
+  kind: VaultKind;
+  url: string | null;
+  username: string | null;
+  reason: string;
+  status: "pending" | "fulfilled" | "declined" | "expired";
+  created_at: number;
+  expires_at: number;
+}
+
 export interface VaultUseRow {
   id: number;
   item_id: string;
@@ -155,8 +172,8 @@ export interface RoutineRow {
   created_at: number;
 }
 
-/** What an approval is about: commands, file changes, browser actions, desktop control. */
-export type PermissionGroup = "shell" | "write" | "browser" | "desktop";
+/** What an approval is about: commands, file changes, browser actions, desktop control, vault use. */
+export type PermissionGroup = "shell" | "write" | "browser" | "desktop" | "vault";
 
 export interface ApprovalRow {
   id: string;
@@ -423,6 +440,26 @@ export const MIGRATIONS: { version: number; sql: string }[] = [
         created_at INTEGER NOT NULL
       );
       CREATE INDEX vault_uses_item ON vault_uses(item_id, id);
+    `,
+  },
+  {
+    version: 10,
+    sql: `
+      CREATE TABLE vault_requests (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+        thread_id TEXT NOT NULL,
+        tool_use_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        url TEXT,
+        username TEXT,
+        reason TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending',
+        created_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL
+      );
     `,
   },
 ];
@@ -878,6 +915,36 @@ export class Store {
 
   vaultUses(itemId: string, limit = 100): VaultUseRow[] {
     return this.db.query("SELECT * FROM vault_uses WHERE item_id = ? ORDER BY id DESC LIMIT ?").all(itemId, limit) as VaultUseRow[];
+  }
+
+  createVaultRequest(row: Omit<VaultRequestRow, "id" | "status" | "created_at">): VaultRequestRow {
+    const full: VaultRequestRow = { ...row, id: newId("vrq"), status: "pending", created_at: now() };
+    this.db
+      .query(
+        `INSERT INTO vault_requests (id, user_id, bot_id, thread_id, tool_use_id, name, kind, url, username, reason, status, created_at, expires_at)
+         VALUES ($id, $user_id, $bot_id, $thread_id, $tool_use_id, $name, $kind, $url, $username, $reason, $status, $created_at, $expires_at)`,
+      )
+      .run({ ...full });
+    return full;
+  }
+
+  vaultRequest(id: string): VaultRequestRow | null {
+    return (this.db.query("SELECT * FROM vault_requests WHERE id = ?").get(id) as VaultRequestRow | null) ?? null;
+  }
+
+  pendingVaultRequests(userId: string): VaultRequestRow[] {
+    return this.db
+      .query("SELECT * FROM vault_requests WHERE user_id = ? AND status = 'pending' ORDER BY created_at")
+      .all(userId) as VaultRequestRow[];
+  }
+
+  resolveVaultRequest(id: string, status: Exclude<VaultRequestRow["status"], "pending">) {
+    this.db.query("UPDATE vault_requests SET status = ? WHERE id = ? AND status = 'pending'").run(status, id);
+  }
+
+  /** At startup nothing waits for an answer any more. */
+  expireStaleVaultRequests() {
+    this.db.query("UPDATE vault_requests SET status = 'expired' WHERE status = 'pending'").run();
   }
 
   lastVaultUse(itemId: string): number | null {

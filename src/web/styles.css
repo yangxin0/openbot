@@ -1934,3 +1934,21 @@ a.button.small {
     grid-template-columns: 1fr;
   }
 }
+
+.vault-request {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--line);
+  background: var(--amber-tint);
+}
+
+.vault-request-reason {
+  margin: 0;
+  font-size: 13px;
+}
+
+.vault-request .mono {
+  font-family: var(--mono);
+}

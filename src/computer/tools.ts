@@ -122,6 +122,14 @@ function shellCommand(command: string): [string, string[]] {
   return [userShell, ["-lc", command]];
 }
 
+/** Environment variables a shell call asks for (vault values usually go here). */
+function extraEnv(env: unknown): Record<string, string> {
+  if (typeof env !== "object" || env === null) return {};
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(env)) if (/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(k) && typeof v === "string") out[k] = v;
+  return out;
+}
+
 async function shell(run: ToolRun, workspace: string): Promise<ToolOutcome> {
   if (run.signal.aborted) return fail("Cancelled before it started.");
   const cwd = run.input.cwd ? resolvePath(workspace, run.input.cwd) : workspace;
@@ -136,7 +144,7 @@ async function shell(run: ToolRun, workspace: string): Promise<ToolOutcome> {
 
   const child: ChildProcess = spawn(file, args, {
     cwd,
-    env: { ...process.env, OPENBOT_BOT: run.context.botName, OPENBOT_WORKSPACE: workspace, TERM: "dumb" },
+    env: { ...process.env, ...extraEnv(run.input.env), OPENBOT_BOT: run.context.botName, OPENBOT_WORKSPACE: workspace, TERM: "dumb" },
     stdio: ["ignore", "pipe", "pipe"],
     detached: process.platform !== "win32", // own process group, so a timeout kills the whole tree
   });

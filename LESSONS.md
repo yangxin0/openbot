@@ -3,6 +3,14 @@
 Things that cost time or caused bugs. Read before working here; add to it when you learn
 something new. Newest first.
 
+## Vault
+
+- **Hide every vault value, not only the ones in the current call.** The end-to-end test wrote
+  a value to a file with a placeholder, then read the file back: the read call had no
+  placeholder, so nothing was hidden and the value reached the conversation. The server now
+  hides all of the owner's values in every computer result; the computer still gets only the
+  values of its own call.
+
 ## Tests
 
 - **Xvfb resets when its last client disconnects.** Each `xdotool` call is a new client, so

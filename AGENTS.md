@@ -87,6 +87,11 @@ Use the Bun version in `.bun-version`.
   desktop permission. Desktop actions on one computer run one at a time.
 - Secrets: store only hashes of session tokens, computer tokens and pairing codes. Never log
   tokens, API keys or passwords.
+- Vault values never reach a model. Placeholders (`{{vault:name}}`) are filled in only after
+  approval, in the copy of the input sent to the computer (never `code_agent`); the stored
+  tool_use keeps the placeholder. The computer hides the call's values in its log and output;
+  the server hides every value of the owner's vault in results and live output before storing
+  or sending them. Responses never carry values.
 
 ## HTTP API
 
