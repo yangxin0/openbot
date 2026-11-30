@@ -8,7 +8,11 @@
 //   /routine <cron> | <text> create a schedule routine
 //   /ask <bot> <message>     ask another bot (ask_bot)
 //   /bots                    list the other bots
+//   /say <text>              reply with exactly this text (for group chats)
 //   anything else            echoed back
+//
+// In group chats a line looks like "Name: text"; the name and leading
+// @mentions are skipped, so "alex (user): @Ops /sh uptime" runs the command.
 
 import type { ModelOption } from "../../../shared/api.ts";
 import { stripContext } from "../context.ts";
@@ -40,6 +44,7 @@ export class MockProvider implements ModelProvider {
     const text = lastUserText(req.messages);
     const id = `toolu_mock_${crypto.randomUUID().slice(0, 8)}`;
 
+    if (text.startsWith("/say ")) return this.say(req, text.slice(5));
     const call = parseCommand(text);
     if (call) {
       await tick(req);
@@ -90,7 +95,11 @@ function lastUserText(messages: ConversationMessage[]): string {
     if (m.role !== "user") continue;
     const texts = m.content.filter((b) => b.type === "text").map((b) => stripContext(b.text));
     const joined = texts.join("\n").trim();
-    if (joined) return joined.split("\n").pop()!.trim();
+    if (!joined) continue;
+    let line = joined.split("\n").pop()!.trim();
+    // Group chat input: the last line is "Name: text".
+    if (joined.startsWith("[Group chat ")) line = line.replace(/^[^:]{1,80}: /, "");
+    return line.replace(/^(@\S+\s+)+(?=\/)/, "");
   }
   return "";
 }

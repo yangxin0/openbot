@@ -72,6 +72,25 @@ export interface ApprovalDTO {
   expiresAt: number;
 }
 
+export interface ChatDTO {
+  id: string;
+  title: string;
+  leadBotId: string | null;
+  memberIds: string[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface ChatMessageDTO {
+  id: number;
+  chatId: string;
+  author: { kind: "user" | "bot" | "notice"; botId: string | null; name: string };
+  text: string;
+  /** Ids of the bots the message addresses. */
+  mentions: string[];
+  createdAt: number;
+}
+
 export interface ThreadDTO {
   id: string;
   kind: "main" | "chat" | "call";
@@ -132,4 +151,6 @@ export type ServerEvent =
   | { type: "approval.resolved"; botId: string; approvalId: string; status: string }
   | { type: "memories.changed"; botId: string }
   | { type: "routines.changed"; botId: string }
+  | { type: "chats.changed" }
+  | { type: "chat.message"; chatId: string; message: ChatMessageDTO }
   | { type: "error"; botId: string; message: string };

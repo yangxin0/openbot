@@ -243,6 +243,38 @@ export const MIGRATIONS: { version: number; sql: string }[] = [
       CREATE INDEX bot_calls_callee ON bot_calls(callee_bot_id, created_at);
     `,
   },
+  {
+    version: 4,
+    sql: `
+      CREATE TABLE chats (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        title TEXT NOT NULL,
+        lead_bot_id TEXT,
+        round_id INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      CREATE TABLE chat_members (
+        chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+        bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+        added_at INTEGER NOT NULL,
+        last_seen_id INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (chat_id, bot_id)
+      );
+      CREATE TABLE chat_messages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+        author_kind TEXT NOT NULL,
+        author_bot_id TEXT,
+        text TEXT NOT NULL,
+        mentions_json TEXT NOT NULL DEFAULT '[]',
+        round_id INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL
+      );
+      CREATE INDEX chat_messages_chat ON chat_messages(chat_id, id);
+    `,
+  },
 ];
 
 export interface BotCallRow {
@@ -258,6 +290,36 @@ export interface BotCallRow {
   depth: number;
   created_at: number;
   finished_at: number | null;
+}
+
+export interface ChatRow {
+  id: string;
+  user_id: string;
+  title: string;
+  lead_bot_id: string | null;
+  /** Id of the user message that started the current round of bot replies. */
+  round_id: number;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface ChatMemberRow {
+  chat_id: string;
+  bot_id: string;
+  added_at: number;
+  /** The last chat message this bot has been shown. */
+  last_seen_id: number;
+}
+
+export interface ChatMessageRow {
+  id: number;
+  chat_id: string;
+  author_kind: "user" | "bot" | "notice";
+  author_bot_id: string | null;
+  text: string;
+  mentions_json: string;
+  round_id: number;
+  created_at: number;
 }
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;
@@ -676,6 +738,116 @@ export class Store {
     this.db
       .query("UPDATE bot_calls SET status = 'failed', error = 'the server restarted', finished_at = ? WHERE status = 'running'")
       .run(now());
+  }
+
+  // ---------- group chats ----------
+
+  createChat(userId: string, title: string, botIds: string[], leadBotId: string): ChatRow {
+    const row: ChatRow = {
+      id: newId("chat", 12),
+      user_id: userId,
+      title,
+      lead_bot_id: leadBotId,
+      round_id: 0,
+      created_at: now(),
+      updated_at: now(),
+    };
+    this.db.transaction(() => {
+      this.db
+        .query(
+          `INSERT INTO chats (id, user_id, title, lead_bot_id, round_id, created_at, updated_at)
+           VALUES ($id, $user_id, $title, $lead_bot_id, $round_id, $created_at, $updated_at)`,
+        )
+        .run({ ...row });
+      for (const botId of botIds) this.addChatMember(row.id, botId);
+    })();
+    return row;
+  }
+
+  chat(id: string): ChatRow | null {
+    return this.db.query("SELECT * FROM chats WHERE id = ?").get(id) as ChatRow | null;
+  }
+
+  chatsOf(userId: string): ChatRow[] {
+    return this.db.query("SELECT * FROM chats WHERE user_id = ? ORDER BY updated_at DESC").all(userId) as ChatRow[];
+  }
+
+  updateChat(id: string, patch: Partial<Pick<ChatRow, "title" | "lead_bot_id" | "round_id">>) {
+    const keys = Object.keys(patch).filter((k) => (patch as Record<string, unknown>)[k] !== undefined);
+    if (keys.length === 0) return;
+    const sets = keys.map((k) => `${k} = $${k}`).join(", ");
+    this.db.query(`UPDATE chats SET ${sets}, updated_at = $updated_at WHERE id = $id`).run({
+      ...(patch as Record<string, string | number | null>),
+      updated_at: now(),
+      id,
+    });
+  }
+
+  deleteChat(id: string) {
+    this.db.query("DELETE FROM chats WHERE id = ?").run(id);
+  }
+
+  chatMembers(chatId: string): ChatMemberRow[] {
+    return this.db.query("SELECT * FROM chat_members WHERE chat_id = ? ORDER BY added_at, rowid").all(chatId) as ChatMemberRow[];
+  }
+
+  addChatMember(chatId: string, botId: string) {
+    // New members see only what is said after they join.
+    const last = this.db.query("SELECT COALESCE(MAX(id), 0) AS id FROM chat_messages WHERE chat_id = ?").get(chatId) as { id: number };
+    this.db
+      .query("INSERT OR IGNORE INTO chat_members (chat_id, bot_id, added_at, last_seen_id) VALUES (?, ?, ?, ?)")
+      .run(chatId, botId, now(), last.id);
+  }
+
+  removeChatMember(chatId: string, botId: string) {
+    this.db.query("DELETE FROM chat_members WHERE chat_id = ? AND bot_id = ?").run(chatId, botId);
+  }
+
+  setLastSeen(chatId: string, botId: string, messageId: number) {
+    this.db
+      .query("UPDATE chat_members SET last_seen_id = MAX(last_seen_id, ?) WHERE chat_id = ? AND bot_id = ?")
+      .run(messageId, chatId, botId);
+  }
+
+  addChatMessage(fields: Omit<ChatMessageRow, "id" | "created_at">): ChatMessageRow {
+    const created_at = now();
+    const res = this.db
+      .query(
+        `INSERT INTO chat_messages (chat_id, author_kind, author_bot_id, text, mentions_json, round_id, created_at)
+         VALUES ($chat_id, $author_kind, $author_bot_id, $text, $mentions_json, $round_id, $created_at)`,
+      )
+      .run({ ...fields, created_at });
+    this.db.query("UPDATE chats SET updated_at = ? WHERE id = ?").run(created_at, fields.chat_id);
+    return { ...fields, id: Number(res.lastInsertRowid), created_at };
+  }
+
+  chatMessages(chatId: string, opts: { afterId?: number; beforeId?: number; limit?: number } = {}): ChatMessageRow[] {
+    if (opts.beforeId) {
+      return (
+        this.db
+          .query("SELECT * FROM chat_messages WHERE chat_id = ? AND id < ? ORDER BY id DESC LIMIT ?")
+          .all(chatId, opts.beforeId, opts.limit ?? 100) as ChatMessageRow[]
+      ).reverse();
+    }
+    if (opts.limit) {
+      return (
+        this.db
+          .query("SELECT * FROM chat_messages WHERE chat_id = ? AND id > ? ORDER BY id DESC LIMIT ?")
+          .all(chatId, opts.afterId ?? 0, opts.limit) as ChatMessageRow[]
+      ).reverse();
+    }
+    return this.db
+      .query("SELECT * FROM chat_messages WHERE chat_id = ? AND id > ? ORDER BY id")
+      .all(chatId, opts.afterId ?? 0) as ChatMessageRow[];
+  }
+
+  /** Bot replies posted since the round's user message. */
+  countRoundReplies(chatId: string, roundId: number): number {
+    return (
+      this.db
+        .query("SELECT COUNT(*) AS n FROM chat_messages WHERE chat_id = ? AND round_id = ? AND author_kind = 'bot'")
+        .get(chatId, roundId) as { n: number }
+    ).n;
   }
 
   // ---------- approvals ----------

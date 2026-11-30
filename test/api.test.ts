@@ -288,6 +288,42 @@ describe("calls between bots", () => {
   });
 });
 
+describe("group chats over HTTP", () => {
+  test("create a chat, talk in it, change its lead and members, delete it", async () => {
+    const mk = async (name: string) => (await api("POST", "/api/bots", { name })).body as BotDTO;
+    const [planner, builder, tester] = [await mk("Planner"), await mk("Builder"), await mk("Tester")];
+
+    expect((await api("POST", "/api/chats", { title: "Solo", botIds: [planner.id] })).status).toBe(400);
+    const res = await api("POST", "/api/chats", { title: "Release", botIds: [planner.id, builder.id] });
+    expect(res.status).toBe(201);
+    const chat = res.body;
+    expect(chat).toMatchObject({ title: "Release", leadBotId: planner.id, memberIds: [planner.id, builder.id] });
+    expect((await api("GET", "/api/chats")).body.map((c: any) => c.id)).toContain(chat.id);
+
+    const posted = await api("POST", `/api/chats/${chat.id}/messages`, { text: "kick off" });
+    expect(posted.status).toBe(202);
+    expect(posted.body.author).toMatchObject({ kind: "user", name: "alice" });
+    const page = await waitFor(async () => {
+      const p = (await api("GET", `/api/chats/${chat.id}/messages`)).body;
+      return p.messages.length >= 2 ? p : undefined;
+    });
+    expect(page.messages[1]).toMatchObject({ author: { kind: "bot", botId: planner.id, name: "Planner" }, text: "Echo: kick off" });
+
+    expect((await api("PATCH", `/api/chats/${chat.id}`, { leadBotId: tester.id })).status).toBe(400); // not a member
+    expect((await api("POST", `/api/chats/${chat.id}/members`, { botId: tester.id })).status).toBe(201);
+    expect((await api("PATCH", `/api/chats/${chat.id}`, { leadBotId: tester.id })).body.leadBotId).toBe(tester.id);
+    expect((await api("DELETE", `/api/chats/${chat.id}/members/${planner.id}`)).status).toBe(204);
+    expect((await api("GET", `/api/chats/${chat.id}`)).body.memberIds).toEqual([builder.id, tester.id]);
+
+    const threads = (await api("GET", `/api/bots/${planner.id}/threads`)).body;
+    expect(threads.find((t: any) => t.kind === "chat").title).toBe("Group: Release");
+
+    expect((await api("DELETE", `/api/chats/${chat.id}/run`)).status).toBe(404);
+    expect((await api("DELETE", `/api/chats/${chat.id}`)).status).toBe(204);
+    expect((await api("GET", `/api/chats/${chat.id}`)).status).toBe(404);
+  });
+});
+
 describe("agent installer", () => {
   test("serves install.sh and binaries only when binaries exist", async () => {
     const { mkdtempSync, writeFileSync } = await import("node:fs");

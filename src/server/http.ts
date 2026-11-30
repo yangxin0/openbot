@@ -7,8 +7,9 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import type { ConfigDTO, ThreadDTO } from "../shared/api.ts";
+import type { ChatDTO, ConfigDTO, ThreadDTO } from "../shared/api.ts";
 import { VERSION } from "../shared/version.ts";
+import { GroupError } from "./agent/groups.ts";
 import type { App } from "./app.ts";
 import {
   checkPassword,
@@ -22,7 +23,7 @@ import {
   sessionUser,
   validateCredentials,
 } from "./auth.ts";
-import { type BotRow, MAIN_THREAD, newSecret, type Permission, sha256, type UserRow } from "./db.ts";
+import { type BotRow, type ChatRow, MAIN_THREAD, newSecret, type Permission, sha256, type UserRow } from "./db.ts";
 import { approvalDTO, botDTO, computerDTO, inboxDTO, memoryDTO, messageDTO, userDTO } from "./dto.ts";
 import { RoutineError } from "./routines.ts";
 
@@ -88,7 +89,7 @@ export async function handleHttp(app: App, req: Request, url: URL, ip: string): 
       return await r.handler({ app, req, url, ip, params, user: user as UserRow });
     } catch (err) {
       if (err instanceof HttpError) return fail(err.status, err.message);
-      if (err instanceof RoutineError) return fail(400, err.message);
+      if (err instanceof RoutineError || err instanceof GroupError) return fail(400, err.message);
       console.error(`[http] ${req.method} ${url.pathname}:`, err);
       return fail(500, "Internal error.");
     }
@@ -626,6 +627,90 @@ route(
   },
   { auth: false },
 );
+
+// ---------- group chats ----------
+
+function chatDTO(app: App, c: ChatRow): ChatDTO {
+  return {
+    id: c.id,
+    title: c.title,
+    leadBotId: app.groups.lead(c)?.id ?? null,
+    memberIds: app.groups.members(c).map((b) => b.id),
+    createdAt: c.created_at,
+    updatedAt: c.updated_at,
+  };
+}
+
+function ownChat(ctx: Ctx): ChatRow {
+  const chat = ctx.app.store.chat(ctx.params.chatId);
+  if (!chat || chat.user_id !== ctx.user.id) throw new HttpError(404, "No such group chat.");
+  return chat;
+}
+
+route("GET", "/api/chats", (ctx) => json(ctx.app.store.chatsOf(ctx.user.id).map((c) => chatDTO(ctx.app, c))));
+
+route("POST", "/api/chats", async (ctx) => {
+  const input = await body(
+    ctx.req,
+    z.object({ title: z.string().max(100).default(""), botIds: z.array(z.string()).min(1).max(10), leadBotId: z.string().optional() }),
+  );
+  const chat = ctx.app.groups.create(ctx.user.id, input.title, input.botIds, input.leadBotId);
+  return created(chatDTO(ctx.app, chat), `/api/chats/${chat.id}`);
+});
+
+route("GET", "/api/chats/:chatId", (ctx) => json(chatDTO(ctx.app, ownChat(ctx))));
+
+route("PATCH", "/api/chats/:chatId", async (ctx) => {
+  const chat = ownChat(ctx);
+  const input = await body(ctx.req, z.object({ title: z.string().trim().min(1).max(100).optional(), leadBotId: z.string().optional() }));
+  if (input.leadBotId && !ctx.app.groups.members(chat).some((b) => b.id === input.leadBotId)) {
+    throw new HttpError(400, "The lead must be a member.");
+  }
+  ctx.app.store.updateChat(chat.id, { title: input.title, lead_bot_id: input.leadBotId });
+  ctx.app.events.toUser(ctx.user.id, { type: "chats.changed" });
+  return json(chatDTO(ctx.app, ctx.app.store.chat(chat.id)!));
+});
+
+route("DELETE", "/api/chats/:chatId", (ctx) => {
+  const chat = ownChat(ctx);
+  ctx.app.groups.stop(chat);
+  ctx.app.groups.delete(chat);
+  return noContent();
+});
+
+route("POST", "/api/chats/:chatId/members", async (ctx) => {
+  const chat = ownChat(ctx);
+  const { botId } = await body(ctx.req, z.object({ botId: z.string() }));
+  ctx.app.groups.addMember(chat, botId);
+  return created(chatDTO(ctx.app, chat), `/api/chats/${chat.id}/members/${botId}`);
+});
+
+route("DELETE", "/api/chats/:chatId/members/:botId", (ctx) => {
+  ctx.app.groups.removeMember(ownChat(ctx), ctx.params.botId);
+  return noContent();
+});
+
+route("GET", "/api/chats/:chatId/messages", (ctx) => {
+  const chat = ownChat(ctx);
+  const limitN = Math.min(Number(ctx.url.searchParams.get("limit") ?? 100) || 100, 500);
+  const before = Number(ctx.url.searchParams.get("before") ?? 0);
+  const rows = ctx.app.store.chatMessages(chat.id, before > 0 ? { beforeId: before, limit: limitN } : { limit: limitN });
+  return json({ messages: rows.map((m) => ctx.app.groups.dto(m)), hasMore: rows.length === limitN });
+});
+
+// Writing in the group: the addressed bots answer later, so 202.
+route("POST", "/api/chats/:chatId/messages", async (ctx) => {
+  const chat = ownChat(ctx);
+  const { text } = await body(ctx.req, z.object({ text: z.string().trim().min(1).max(100_000) }));
+  const msg = ctx.app.groups.post(chat, text);
+  return json(ctx.app.groups.dto(msg), 202, { location: `/api/chats/${chat.id}/messages/${msg.id}` });
+});
+
+// Stop the bots working in this chat.
+route("DELETE", "/api/chats/:chatId/run", (ctx) => {
+  if (!ctx.app.groups.stop(ownChat(ctx))) throw new HttpError(404, "No bot is working in this chat.");
+  return noContent();
+});
 
 // ---------- approvals ----------
 

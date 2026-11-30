@@ -114,7 +114,7 @@ can hold bots spread over three machines.
     context block and system prompt per thread; thread REST resources; tests.
 20. [x] Bot-to-bot calls: `list_bots` and `ask_bot`, call threads, `bot_calls`, depth, cycle
     and time limits, mock-model commands for tests; unit and API tests.
-21. [ ] Group chats on the server: tables, REST resources, mention routing and the lead,
+21. [x] Group chats on the server: tables, REST resources, mention routing and the lead,
     unseen-message catch-up, posting replies, the 12-reply limit, live events; tests.
 22. [ ] Web UI: group chats in the sidebar, the group chat view (shared transcript, members with
     their computers, folded tool activity and approvals, @mention completion), new-group

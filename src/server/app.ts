@@ -2,6 +2,7 @@
 
 import type { Server, ServerWebSocket } from "bun";
 import { Calls } from "./agent/calls.ts";
+import { Groups } from "./agent/groups.ts";
 import { Models } from "./agent/providers/index.ts";
 import { Runner } from "./agent/runner.ts";
 import { bearerToken, sameOrigin, sessionUser } from "./auth.ts";
@@ -23,6 +24,7 @@ export interface App {
   runner: Runner;
   routines: Routines;
   calls: Calls;
+  groups: Groups;
   server: Server<SocketData>;
   /** Base URL the server listens on, for example http://127.0.0.1:8080. */
   url: string;
@@ -49,8 +51,10 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
   const calls = new Calls(store, runner, hub, events);
   runner.calls = calls;
   runner.addThreadHandler(calls);
+  const groups = new Groups(store, runner, events);
+  runner.addThreadHandler(groups);
 
-  const app = { config, store, events, hub, models, runner, routines, calls } as App;
+  const app = { config, store, events, hub, models, runner, routines, calls, groups } as App;
 
   const server = Bun.serve<SocketData>({
     hostname: config.host,
