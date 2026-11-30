@@ -1,0 +1,3 @@
+# The server's tests live in test/; the desktop app runs its own (apps/desktop/test).
+[test]
+root = "test"

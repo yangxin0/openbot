@@ -1,0 +1,100 @@
+name: Desktop
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/desktop/**"
+      - "src/web/**"
+      - "src/server/notifier.ts"
+      - "src/shared/api.ts"
+      - ".github/workflows/desktop.yml"
+  pull_request:
+    paths:
+      - "apps/desktop/**"
+      - "src/web/**"
+      - "src/server/notifier.ts"
+      - "src/shared/api.ts"
+      - ".github/workflows/desktop.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Type check, tests, smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      # Playwright drives Electron from Node (it cannot attach under Bun).
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: bun install --frozen-lockfile
+      - name: Install the desktop app's dependencies
+        working-directory: apps/desktop
+        run: |
+          bun install --frozen-lockfile
+          # Electron downloads its binary on first use; fetch it now.
+          node node_modules/electron/install.js
+      - run: bun run typecheck
+        working-directory: apps/desktop
+      - run: bun run build
+        working-directory: apps/desktop
+      - run: bun test ./test
+        working-directory: apps/desktop
+      - name: Smoke test under Xvfb
+        working-directory: apps/desktop
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libnss3 libgbm1 libasound2t64
+          xvfb-run -a -s "-screen 0 1280x800x24" node --test test/smoke.e2e.mts
+
+  package:
+    name: Package (${{ matrix.os }})
+    needs: check
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Install
+        working-directory: apps/desktop
+        run: bun install --frozen-lockfile
+      - name: Build
+        working-directory: apps/desktop
+        run: bun run build
+      # Unsigned here; the release workflow signs when the certificates are set.
+      - name: Package
+        working-directory: apps/desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: npx electron-builder --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openbot-desktop-${{ matrix.os }}
+          path: |
+            apps/desktop/release/*.dmg
+            apps/desktop/release/*.zip
+            apps/desktop/release/*.exe
+            apps/desktop/release/*.AppImage
+            apps/desktop/release/*.deb
+          if-no-files-found: error
+          retention-days: 7

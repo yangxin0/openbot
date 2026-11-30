@@ -1,0 +1,189 @@
+// The desktop app against a real OpenBot server, driven by Playwright's
+// Electron support: picking a server, signing in, a live notification, the
+// waiting count, deep links, links to other sites, and the sign-in kept when
+// the app starts again. Runs under Node (`node --test`): Playwright attaches
+// to Electron over a WebSocket that fails under Bun (see LESSONS.md). The
+// server runs as a Bun process. On Linux CI it runs under Xvfb.
+
+import assert from "node:assert/strict";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { createRequire } from "node:module";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { after, before, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { _electron, type ElectronApplication } from "playwright-core";
+
+const desktopDir = join(dirname(fileURLToPath(import.meta.url)), "..");
+const root = join(desktopDir, "..", "..");
+const electronPath = createRequire(import.meta.url)("electron") as string;
+const BUN = process.env.BUN ?? "bun";
+const PASSWORD = "correct-horse-battery";
+
+let data: string;
+let serverUrl: string;
+let server: ChildProcess;
+let desktop: ElectronApplication | null = null;
+
+const freePort = () =>
+  new Promise<number>((resolve) => {
+    const s = createServer().listen(0, "127.0.0.1", () => {
+      const { port } = s.address() as { port: number };
+      s.close(() => resolve(port));
+    });
+  });
+
+async function waitFor<T>(
+  what: string,
+  fn: () => Promise<T | null | undefined | false> | T | null | undefined | false,
+  ms = 15_000,
+): Promise<T> {
+  const end = Date.now() + ms;
+  for (;;) {
+    const v = await fn();
+    if (v) return v;
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}
+
+/** Signs in through the API; returns the session cookie. */
+async function signIn(username: string): Promise<string> {
+  const res = await fetch(`${serverUrl}/api/session`, {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: serverUrl },
+    body: JSON.stringify({ username, password: PASSWORD }),
+  });
+  assert.equal(res.status, 201);
+  return (res.headers.get("set-cookie") ?? "").split(";")[0];
+}
+
+async function api(cookie: string, method: string, path: string, body?: unknown) {
+  const res = await fetch(serverUrl + path, {
+    method,
+    headers: { "content-type": "application/json", cookie, origin: serverUrl },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  return res.json();
+}
+
+async function launch(): Promise<ElectronApplication> {
+  desktop = await _electron.launch({
+    executablePath: electronPath,
+    args: [desktopDir, ...(process.platform === "linux" ? ["--no-sandbox"] : [])],
+    env: { ...process.env, OPENBOT_DESKTOP_TEST: "1", OPENBOT_DESKTOP_DATA: join(data, "desktop") } as Record<string, string>,
+    timeout: 30_000,
+  });
+  return desktop;
+}
+
+/** The main process's test probe (OPENBOT_DESKTOP_TEST=1). */
+const probe = <T,>(app: ElectronApplication, key: string): Promise<T> =>
+  app.evaluate((_electron, k) => {
+    const p = (globalThis as any).openbotDesktop;
+    return typeof p[k] === "function" ? p[k]() : p[k];
+  }, key);
+
+before(async () => {
+  data = mkdtempSync(join(tmpdir(), "openbot-desktop-smoke-"));
+  const env = {
+    ...process.env,
+    OPENBOT_DATA: join(data, "server"),
+    OPENBOT_HOST: "127.0.0.1",
+    OPENBOT_MOCK_MODEL: "1",
+    OPENBOT_DEFAULT_MODEL: "mock/scripted",
+  };
+  for (const name of ["alice", "bob"]) {
+    const r = spawnSync(BUN, ["src/server/main.ts", "user", "add", name, "--password-stdin"], {
+      cwd: root,
+      env,
+      input: PASSWORD,
+      encoding: "utf8",
+    });
+    assert.equal(r.status, 0, r.stderr);
+  }
+  const port = await freePort();
+  serverUrl = `http://127.0.0.1:${port}`;
+  server = spawn(BUN, ["src/server/main.ts", "serve"], { cwd: root, env: { ...env, OPENBOT_PORT: String(port) }, stdio: "ignore" });
+  await waitFor("the server", () =>
+    fetch(`${serverUrl}/healthz`)
+      .then((r) => r.ok)
+      .catch(() => false),
+  );
+});
+
+after(async () => {
+  await desktop?.close().catch(() => {});
+  server?.kill("SIGTERM");
+  rmSync(data, { recursive: true, force: true });
+});
+
+test("pick a server, sign in, and use the app", async () => {
+  const app = await launch();
+  const picker = await app.firstWindow();
+  await picker.getByLabel("Server address").fill("http://127.0.0.1:9");
+  await picker.getByRole("button", { name: "Connect" }).click();
+  await picker.getByText("No OpenBot server answers at http://127.0.0.1:9.").waitFor();
+
+  // Connecting opens the server's web app in a new window with that server's session.
+  const opened = app.waitForEvent("window");
+  await picker.getByLabel("Server address").fill(serverUrl);
+  await picker.getByRole("button", { name: "Connect" }).click();
+  const page = await opened;
+  await page.getByLabel("Username").fill("alice");
+  await page.getByLabel("Password").fill(PASSWORD);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("button", { name: "New bot" }).waitFor();
+  assert.equal(await probe(app, "current"), serverUrl);
+
+  // The page gets the bridge, never Node.
+  assert.deepEqual(await page.evaluate(() => [typeof (window as any).openbotDesktop?.notify, typeof (window as any).require]), [
+    "function",
+    "undefined",
+  ]);
+
+  // The web app reports what waits for approval; the tray shows the count.
+  await waitFor("a waiting report", async () => (await probe<number>(app, "waitingReports")) > 0);
+  await page.evaluate(() => (window as any).openbotDesktop.setWaiting(3));
+  await waitFor("the count", async () => (await probe<number>(app, "waiting")) === 3);
+
+  // Bob invites Alice to a chat: the server's live notification becomes a native one
+  // (the window is hidden in tests, so it is shown).
+  const bob = await signIn("bob");
+  const one = await api(bob, "POST", "/api/bots", { name: "One" });
+  const two = await api(bob, "POST", "/api/bots", { name: "Two" });
+  const chat = await api(bob, "POST", "/api/chats", { title: "Plans", botIds: [one.id, two.id] });
+  await api(bob, "POST", `/api/chats/${chat.id}/people`, { username: "alice" });
+  const notes = await waitFor("the notification", async () => {
+    const n = await probe<{ title: string; body: string; shown: boolean }[]>(app, "notifications");
+    return n.length ? n : null;
+  });
+  assert.deepEqual(notes[0], { title: "bob invites you to “Plans”", body: "Open OpenBot to join or decline.", shown: true });
+
+  // openbot:// links open pages of the web app.
+  await app.evaluate((_electron, link) => (globalThis as any).openbotDesktop.openLink(link), "openbot://settings");
+  await page.getByRole("heading", { name: "Settings" }).waitFor();
+
+  // Other sites open in the browser, not in the app.
+  await page.evaluate(() => window.open("https://example.com/docs"));
+  await page.evaluate(() => {
+    location.href = "https://example.com/elsewhere";
+  });
+  await waitFor("external links", async () => (await probe<string[]>(app, "external")).length === 2);
+  assert.deepEqual(await probe(app, "external"), ["https://example.com/docs", "https://example.com/elsewhere"]);
+  assert.equal(new URL(page.url()).origin, serverUrl);
+
+  await app.close();
+  desktop = null;
+});
+
+test("starting again opens the same server, still signed in", async () => {
+  const app = await launch();
+  const page = await app.firstWindow();
+  await page.getByRole("button", { name: "New bot" }).waitFor({ timeout: 15_000 });
+  assert.equal(new URL(page.url()).origin, serverUrl);
+  await app.close();
+  desktop = null;
+});

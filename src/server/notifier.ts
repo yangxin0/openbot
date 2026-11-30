@@ -22,7 +22,13 @@ export class Notifier {
   ) {
     events.listen((userId, event) => {
       const found = this.message(userId, event);
-      if (found) void this.push.notify(userId, found.kind, found.msg).catch(() => {});
+      if (!found) return;
+      // Open desktop apps show it natively when their window is not in front.
+      const { title, body, url, tag } = found.msg;
+      this.events.toUser(userId, { type: "notification", kind: found.kind, title, body, url, tag });
+      // Replies reach phones only when no OpenBot window is open.
+      if (found.kind === "replies" && this.events.hasViewers(userId)) return;
+      void this.push.notify(userId, found.kind, found.msg).catch(() => {});
     });
   }
 
@@ -74,7 +80,7 @@ export class Notifier {
           m.meta?.stopReason === "end_turn" &&
           m.threadId === "main" &&
           m.content.some((b: any) => b.type === "text" && b.text);
-        if (!replied || this.events.hasViewers(userId)) return null;
+        if (!replied) return null;
         const bot = this.store.bot(e.botId);
         return {
           kind: "replies",
@@ -88,7 +94,7 @@ export class Notifier {
       }
       case "chat.message": {
         const m = e.message;
-        if (m.author.kind !== "bot" || this.events.hasViewers(userId)) return null;
+        if (m.author.kind !== "bot") return null;
         const chat = this.store.chat(e.chatId);
         return {
           kind: "replies",

@@ -3,6 +3,19 @@
 Things that cost time or caused bugs. Read before working here; add to it when you learn
 something new. Newest first.
 
+## Desktop app
+
+- **Playwright cannot attach to Electron under Bun (1.3.11).** `_electron.launch` connects to
+  Electron's Node inspector over a WebSocket, and under Bun that handshake fails with "unexpected
+  response 101 Switching Protocols" (Playwright's browser launch works because it uses pipes).
+  The smoke test runs with `node --test` and starts the OpenBot server as a Bun process.
+- **Bun's bundler writes `__dirname` as the source folder's absolute path.** The bundled main
+  process looked for its preload in `src/`, so the page had no bridge (and a packaged app would
+  have broken the same way). Use `app.getAppPath()` for files of the app.
+- **Electron 45 downloads its binary on first use**, not at install; CI runs
+  `node node_modules/electron/install.js`. A test window that is never closed keeps the
+  single-instance lock, and the next launch quits at once with exit code 0.
+
 ## Agent loop
 
 - **A throwing ThreadHandler hook ends the run quietly.** Group chats' `onState` began calling

@@ -1,0 +1,22 @@
+// The bridge between the page and the app: the server's web app reports
+// notifications and how many things wait for you; the server picker adds a
+// server. Nothing else of Electron or Node reaches the page.
+
+import { contextBridge, ipcRenderer } from "electron";
+
+contextBridge.exposeInMainWorld("openbotDesktop", {
+  platform: process.platform,
+  /** A notification from the server's live events; shown when the window is not in front. */
+  notify: (n: { title: string; body: string; url?: string; tag?: string }) => ipcRenderer.send("openbot:notify", n),
+  /** Approvals and vault requests waiting for you: the tray and the dock badge show the count. */
+  setWaiting: (count: number) => ipcRenderer.send("openbot:waiting", count),
+  /** Server picker only: checks an address and opens that server. */
+  addServer: (url: string): Promise<{ error?: string }> => ipcRenderer.invoke("openbot:add-server", url),
+  /** Server picker only: the servers this app knows. */
+  servers: (): Promise<{ url: string; name: string }[]> => ipcRenderer.invoke("openbot:servers"),
+});
+
+// A deep link or a notification click opens a page of the web app.
+ipcRenderer.on("openbot:navigate", (_e, route: string) => {
+  location.hash = `#/${route}`;
+});

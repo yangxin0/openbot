@@ -381,4 +381,6 @@ export type ServerEvent =
   | { type: "channels.changed"; botId: string }
   | { type: "chat.bot"; chatId: string; botId: string; state: RunState; waitingFor: string | null }
   | { type: "chat.message"; chatId: string; message: ChatMessageDTO }
-  | { type: "error"; botId: string; message: string };
+  | { type: "error"; botId: string; message: string }
+  /** What a push notification would say; the desktop app shows it natively (browsers ignore it). */
+  | { type: "notification"; kind: string; title: string; body: string; url: string; tag: string };

@@ -35,6 +35,8 @@ src/computer/    the computer agent (runs on each of the user's computers)
   acp.ts         ACP client for coding agents; browser.ts: Playwright
   desktop.ts     computer use; drivers/ per OS (macOS Swift helper, xdotool, Windows C#)
 src/web/         the web UI (React, bundled by Bun)
+apps/desktop/    the desktop app (Electron, its own package.json): main.ts (window, tray,
+                 links), preload.ts (the bridge), profiles.ts (servers and their sessions)
 test/            bun tests (unit and end-to-end)
 scripts/         build scripts
 ```
@@ -48,6 +50,15 @@ bun run typecheck   # tsc --noEmit (TypeScript 7)
 bun run test        # bun test
 bun run check       # all three; CI runs the same
 bun run dev         # server with hot reload on http://localhost:8080
+```
+
+The desktop app has its own dependencies and CI workflow (`.github/workflows/desktop.yml`):
+
+```sh
+cd apps/desktop
+bun install && node node_modules/electron/install.js
+bun run typecheck && bun run build
+bun run test        # unit tests with bun, then the smoke test with node (Playwright + Electron)
 ```
 
 Use the Bun version in `.bun-version`.
@@ -119,6 +130,10 @@ Use the Bun version in `.bun-version`.
   replies as requests (`federation/chats.ts`), store the home server's messages by its id, and
   run their own bots. Bots and their tool work never leave their server. `Groups.view()` lists
   everyone; use it (not `members()`) for names, limits and mentions.
+- The desktop app shows only the chosen server's web app (other links open in the browser; only
+  that server may ask for permissions). The page gets nothing of Node or Electron except the
+  small bridge in `preload.ts`; check every bridge message in the main process. Each server
+  has its own persistent session partition.
 - Vault values never reach a model. Placeholders (`{{vault:name}}`) are filled in only after
   approval, in the copy of the input sent to the computer (never `code_agent`); the stored
   tool_use keeps the placeholder. The computer hides the call's values in its log and output;

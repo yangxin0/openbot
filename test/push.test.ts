@@ -163,14 +163,25 @@ describe("notifications", () => {
     expect(JSON.stringify(msg)).not.toContain("private");
   });
 
-  test("with an OpenBot tab open, replies do not notify", async () => {
+  test("with an OpenBot tab open, replies do not notify; the open app gets the notification live", async () => {
     const ws = new WebSocket(`${app.url.replace("http", "ws")}/api/ws`, { headers: { cookie, origin: app.url } } as any);
+    const live: any[] = [];
+    ws.onmessage = (ev) => live.push(JSON.parse(String(ev.data)));
     await new Promise((r) => (ws.onopen = r));
     received.length = 0;
     await api("POST", `/api/bots/${bot.id}/inbox`, { text: "while watching" });
     await app.runner.idle(bot.id);
     await Bun.sleep(150);
     expect(received).toEqual([]);
+    // The desktop app shows this natively when its window is not in front.
+    expect(live.find((e) => e.type === "notification")).toEqual({
+      type: "notification",
+      kind: "replies",
+      title: "Pal replied",
+      body: "Open OpenBot to read it.",
+      url: `#/bots/${bot.id}`,
+      tag: `reply-${bot.id}`,
+    });
     ws.close();
     await Bun.sleep(50);
   });

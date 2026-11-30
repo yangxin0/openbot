@@ -479,7 +479,7 @@ package.json), `apps/ios` (Swift) and `apps/android` (Kotlin).
 
 ### Steps
 
-54. [ ] The desktop app: Electron project, server picker, the server's web app with a preload
+54. [x] The desktop app: Electron project, server picker, the server's web app with a preload
     bridge, sign-in kept per profile, deep links, native notifications from live events, tray or
     menu bar with waiting approvals, global shortcut, start at login; electron-builder builds for
     macOS, Windows and Linux in CI; a smoke test with Playwright's Electron support under Xvfb.

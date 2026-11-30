@@ -113,6 +113,28 @@ encrypted for your browser with this server's own key, and never contain secrets
 or the text of replies. Settings also lists your signed-in devices; signing one out stops its
 notifications.
 
+## On your desktop
+
+The desktop app (`apps/desktop`, Electron) puts your OpenBot server in a window on macOS,
+Windows and Linux:
+
+- Pick your server once (or several: each keeps its own sign-in), then sign in as in the
+  browser. The window shows only your server; other links open in your browser.
+- Native notifications for approvals, vault requests, invitations and replies while the window
+  is not in front, and a tray or menu bar icon with the number of approvals waiting for you.
+- `Ctrl+Shift+O` (`Cmd+Shift+O` on a Mac) opens OpenBot from anywhere; it can start at login,
+  in the tray; closing the window keeps it running there.
+- `openbot://` links open pages of OpenBot, for example `openbot://settings`.
+
+Build it from source (packages come from CI for now; signed releases are planned):
+
+```sh
+cd apps/desktop
+bun install
+node node_modules/electron/install.js   # Electron downloads its binary on first use
+bun run start                           # or: bun run dist, for an installer in release/
+```
+
 ## Channels: Telegram, Slack and email
 
 Talk to a bot from Telegram, Slack or email as well as in the web app. Add a channel in the
@@ -471,8 +493,8 @@ and Windows, and the server image at `ghcr.io/yangxin0/openbot`.
 
 ## Not yet
 
-Native apps for macOS, Windows, Linux, iOS and Android (planned in PLAN.md), and Wayland
-desktops.
+The desktop app as one of your computers, signed desktop releases, iOS and Android apps (all
+planned in PLAN.md), and Wayland desktops.
 
 ## License
 

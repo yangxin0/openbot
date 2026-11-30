@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self'" />
+    <title>OpenBot</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #f6f7f9;
+        --panel: #fff;
+        --ink: #1b1f24;
+        --ink-2: #5b6470;
+        --line: #d8dde3;
+        --cobalt: #2f45d6;
+        --red: #c2362f;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #15181c;
+          --panel: #1d2126;
+          --ink: #e8eaed;
+          --ink-2: #9aa3ad;
+          --line: #353b43;
+          --cobalt: #8b9cff;
+          --red: #ff8a80;
+        }
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        background: var(--bg);
+        color: var(--ink);
+        font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Ubuntu, sans-serif;
+      }
+      main {
+        width: min(420px, calc(100vw - 48px));
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 28px;
+      }
+      h1 {
+        margin: 0 0 4px;
+        font-size: 20px;
+      }
+      p {
+        margin: 0 0 18px;
+        color: var(--ink-2);
+        font-size: 13.5px;
+      }
+      label {
+        display: block;
+        font-size: 13px;
+        font-weight: 600;
+        margin-bottom: 6px;
+      }
+      input {
+        width: 100%;
+        box-sizing: border-box;
+        font: inherit;
+        padding: 8px 10px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: var(--bg);
+        color: var(--ink);
+      }
+      input:focus {
+        outline: 2px solid var(--cobalt);
+        outline-offset: -1px;
+      }
+      button {
+        margin-top: 14px;
+        width: 100%;
+        font: inherit;
+        font-weight: 600;
+        padding: 9px;
+        border: 0;
+        border-radius: 6px;
+        background: var(--cobalt);
+        color: #fff;
+        cursor: pointer;
+      }
+      button:disabled {
+        opacity: 0.6;
+      }
+      .error {
+        color: var(--red);
+        font-size: 13px;
+        margin: 10px 0 0;
+        min-height: 1em;
+      }
+      ul {
+        list-style: none;
+        padding: 0;
+        margin: 18px 0 0;
+        border-top: 1px solid var(--line);
+      }
+      li button {
+        background: none;
+        color: var(--cobalt);
+        text-align: left;
+        padding: 8px 0 0;
+        font-weight: 500;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Connect to your OpenBot server</h1>
+      <p>OpenBot runs on a server you or your team host. Enter its address; you sign in on the next screen.</p>
+      <form id="form">
+        <label for="url">Server address</label>
+        <input id="url" name="url" placeholder="bots.example.com" autocomplete="url" required />
+        <button id="go" type="submit">Connect</button>
+        <p class="error" id="error" role="alert"></p>
+      </form>
+      <ul id="known" hidden></ul>
+    </main>
+    <script>
+      const form = document.getElementById("form");
+      const input = document.getElementById("url");
+      const go = document.getElementById("go");
+      const error = document.getElementById("error");
+      // The only thing to do on this screen.
+      input.focus();
+      const connect = async (url) => {
+        go.disabled = true;
+        error.textContent = "";
+        const res = await window.openbotDesktop.addServer(url);
+        if (res.error) {
+          error.textContent = res.error;
+          go.disabled = false;
+        }
+      };
+      form.addEventListener("submit", (e) => {
+        e.preventDefault();
+        void connect(input.value);
+      });
+      window.openbotDesktop.servers().then((list) => {
+        const known = document.getElementById("known");
+        for (const s of list) {
+          const li = document.createElement("li");
+          const b = document.createElement("button");
+          b.type = "button";
+          b.textContent = `Back to ${s.name}`;
+          b.addEventListener("click", () => connect(s.url));
+          li.append(b);
+          known.append(li);
+        }
+        known.hidden = list.length === 0;
+      });
+    </script>
+  </body>
+</html>

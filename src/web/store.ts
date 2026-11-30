@@ -258,8 +258,29 @@ async function resync() {
 
 const EMPTY: Streaming = { text: "", thinking: "" };
 
+/** The desktop app's bridge (apps/desktop/src/preload.ts), when OpenBot runs inside it. */
+interface DesktopBridge {
+  notify(n: { title: string; body: string; url?: string; tag?: string }): void;
+  setWaiting(count: number): void;
+}
+const desktop = (window as unknown as { openbotDesktop?: DesktopBridge }).openbotDesktop;
+
+// The desktop app's tray and badge show how many approvals and vault requests wait.
+if (desktop) {
+  let last = -1;
+  listeners.add(() => {
+    const count = state.approvals.length + state.vaultRequests.length;
+    if (count === last) return;
+    last = count;
+    desktop.setWaiting(count);
+  });
+}
+
 function apply(e: ServerEvent) {
   switch (e.type) {
+    case "notification":
+      desktop?.notify({ title: e.title, body: e.body, url: e.url, tag: e.tag });
+      return;
     case "computer.status":
       setState((s) => ({
         computers: s.computers.map((c) => (c.id === e.computerId ? { ...c, online: e.online, lastSeen: e.lastSeen } : c)),

@@ -1,0 +1,76 @@
+{
+  "name": "openbot-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "OpenBot for macOS, Windows and Linux: your OpenBot server's web app in a window, with native notifications and a tray.",
+  "license": "MIT",
+  "main": "dist/main.cjs",
+  "scripts": {
+    "build": "bun build.ts",
+    "start": "bun build.ts && electron .",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test ./test && node --test test/smoke.e2e.mts",
+    "dist": "bun build.ts && electron-builder --publish never",
+    "test:unit": "bun test ./test",
+    "test:smoke": "bun build.ts && node --test test/smoke.e2e.mts"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "@types/node": "^26.6.11",
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0"
+  },
+  "homepage": "https://github.com/yangxin0/openbot",
+  "author": {
+    "name": "OpenBot contributors",
+    "email": "noreply@openbot.invalid"
+  },
+  "build": {
+    "appId": "dev.openbot.desktop",
+    "productName": "OpenBot",
+    "directories": {
+      "output": "release",
+      "buildResources": "assets"
+    },
+    "files": [
+      "dist/**",
+      "assets/**",
+      "package.json"
+    ],
+    "protocols": [
+      {
+        "name": "OpenBot",
+        "schemes": [
+          "openbot"
+        ]
+      }
+    ],
+    "mac": {
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "category": "public.app-category.productivity",
+      "icon": "assets/icon.png"
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "assets/icon.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Network",
+      "icon": "assets/icon.png",
+      "maintainer": "OpenBot contributors <noreply@openbot.invalid>"
+    }
+  }
+}
