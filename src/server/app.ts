@@ -1,0 +1,107 @@
+// Wires the server together: storage, hub, runner, routines and Bun.serve.
+
+import type { Server, ServerWebSocket } from "bun";
+import { Models } from "./agent/providers/index.ts";
+import { Runner } from "./agent/runner.ts";
+import { bearerToken, sameOrigin, sessionUser } from "./auth.ts";
+import type { Config } from "./config.ts";
+import { Store } from "./db.ts";
+import { type BrowserSocketData, Events, topicFor } from "./events.ts";
+import { handleHttp } from "./http.ts";
+import { type ComputerSocketData, Hub } from "./hub.ts";
+import { Routines } from "./routines.ts";
+
+type SocketData = ComputerSocketData | BrowserSocketData;
+
+export interface App {
+  config: Config;
+  store: Store;
+  events: Events;
+  hub: Hub;
+  models: Models;
+  runner: Runner;
+  routines: Routines;
+  server: Server<SocketData>;
+  /** Base URL the server listens on, for example http://127.0.0.1:8080. */
+  url: string;
+  stop(): Promise<void>;
+}
+
+export interface StartOptions {
+  /** Extra routes for Bun.serve (the web UI adds its HTML bundle here). */
+  routes?: Record<string, any>;
+  /** Replace the configured model providers (tests). */
+  models?: Models;
+  development?: boolean;
+}
+
+export async function startApp(config: Config, opts: StartOptions = {}): Promise<App> {
+  const store = new Store(config.dbPath);
+  const events = new Events();
+  const hub = new Hub(store, events);
+  const models = opts.models ?? new Models(config);
+  await models.refresh();
+  const runner = new Runner(store, hub, events, models);
+  const routines = new Routines(store, runner, events);
+  runner.routines = routines;
+
+  const app = { config, store, events, hub, models, runner, routines } as App;
+
+  const server = Bun.serve<SocketData>({
+    hostname: config.host,
+    port: config.port,
+    tls: config.tlsCert && config.tlsKey ? { cert: Bun.file(config.tlsCert), key: Bun.file(config.tlsKey) } : undefined,
+    maxRequestBodySize: 4 * 1024 * 1024,
+    development: opts.development ?? false,
+    routes: opts.routes,
+    async fetch(req, srv) {
+      const url = new URL(req.url);
+
+      if (url.pathname === "/api/computer/ws") {
+        const token = bearerToken(req);
+        const computer = token ? store.computerByToken(token) : null;
+        if (!computer) return new Response("Unknown computer token", { status: 401 });
+        if (srv.upgrade(req, { data: { kind: "computer", computerId: computer.id, userId: computer.user_id } })) return undefined;
+        return new Response("WebSocket upgrade expected", { status: 426 });
+      }
+
+      if (url.pathname === "/api/ws") {
+        const user = sessionUser(store, req);
+        if (!user || !sameOrigin(req)) return new Response("Sign in first", { status: 401 });
+        if (srv.upgrade(req, { data: { kind: "browser", userId: user.id } })) return undefined;
+        return new Response("WebSocket upgrade expected", { status: 426 });
+      }
+
+      return handleHttp(app, req, url, srv.requestIP(req)?.address ?? "unknown");
+    },
+    websocket: {
+      idleTimeout: 120,
+      open(ws: ServerWebSocket<SocketData>) {
+        if (ws.data.kind === "computer") hub.open(ws as ServerWebSocket<ComputerSocketData>);
+        else ws.subscribe(topicFor(ws.data.userId));
+      },
+      message(ws: ServerWebSocket<SocketData>, message) {
+        if (ws.data.kind === "computer") hub.message(ws as ServerWebSocket<ComputerSocketData>, message);
+        // Browsers only listen.
+      },
+      close(ws: ServerWebSocket<SocketData>) {
+        if (ws.data.kind === "computer") hub.close(ws as ServerWebSocket<ComputerSocketData>);
+      },
+    },
+  });
+
+  events.attach(server as Server<unknown>);
+  runner.start();
+  routines.start();
+
+  app.server = server;
+  app.url = `${config.tlsCert ? "https" : "http"}://${config.host === "0.0.0.0" ? "127.0.0.1" : config.host}:${server.port}`;
+  app.stop = async () => {
+    routines.stop();
+    runner.stopAll();
+    hub.stop();
+    await server.stop(true);
+    store.close();
+  };
+  return app;
+}

@@ -47,7 +47,7 @@ Each step is one commit, and every commit passes `bun run check` (lint, type che
 9. [x] Agent runner: one run at a time per bot, inbox for messages that arrive mid-run,
    stop button, history repair after a crash.
 10. [x] Routines: cron schedules with time zones, webhook triggers.
-11. [ ] HTTP API, WebSocket endpoints, server CLI (`serve`, `user add`, `user passwd`).
+11. [x] HTTP API, WebSocket endpoints, server CLI (`serve`, `user add`, `user passwd`).
 12. [ ] Computer agent: `join` with a pairing code, `run` (persistent socket, heartbeat,
     reconnect), tool execution, `install-service` (launchd / systemd).
 13. [ ] Web UI: sign-in, bot list, chat with live tool output, approval cards, computers page

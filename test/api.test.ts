@@ -1,0 +1,234 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { type App, startApp } from "../src/server/app.ts";
+import { loadConfig } from "../src/server/config.ts";
+import type { BotDTO, MessageDTO, ServerEvent } from "../src/shared/api.ts";
+import { PROTOCOL_VERSION, type ServerToComputer } from "../src/shared/protocol.ts";
+
+let app: App;
+let cookie = "";
+
+async function api(method: string, path: string, data?: unknown, headers: Record<string, string> = {}) {
+  const res = await fetch(app.url + path, {
+    method,
+    headers: { "content-type": "application/json", cookie, ...headers },
+    body: data === undefined ? undefined : JSON.stringify(data),
+  });
+  const setCookie = res.headers.get("set-cookie");
+  if (setCookie) cookie = setCookie.split(";")[0];
+  const text = await res.text();
+  return { status: res.status, body: text ? JSON.parse(text) : null };
+}
+
+/** A fake computer agent: answers shell calls with a fixed marker. */
+async function fakeComputer(token: string, marker: string) {
+  const ws = new WebSocket(`${app.url.replace("http", "ws")}/api/computer/ws`, { headers: { authorization: `Bearer ${token}` } } as any);
+  const calls: ServerToComputer[] = [];
+  ws.onmessage = (ev) => {
+    const msg = JSON.parse(String(ev.data)) as ServerToComputer;
+    calls.push(msg);
+    if (msg.t === "tool.call") {
+      ws.send(JSON.stringify({ t: "tool.output", id: msg.id, chunk: "working..." }));
+      ws.send(
+        JSON.stringify({
+          t: "tool.result",
+          id: msg.id,
+          isError: false,
+          content: [{ type: "text", text: `${marker}:${msg.input.command}` }],
+        }),
+      );
+    }
+  };
+  await new Promise((resolve, reject) => {
+    ws.onopen = resolve;
+    ws.onerror = reject;
+  });
+  ws.send(
+    JSON.stringify({
+      t: "hello",
+      protocol: PROTOCOL_VERSION,
+      info: {
+        hostname: marker,
+        platform: "linux",
+        arch: "x64",
+        release: "6",
+        username: "u",
+        homedir: "/home/u",
+        shell: "/bin/bash",
+        agentVersion: "test",
+      },
+    }),
+  );
+  while (!calls.some((c) => c.t === "welcome")) await Bun.sleep(5);
+  return { ws, calls };
+}
+
+async function waitFor<T>(fn: () => Promise<T | undefined> | T | undefined, ms = 3000): Promise<T> {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    const v = await fn();
+    if (v !== undefined && v !== null && v !== false) return v as T;
+    await Bun.sleep(20);
+  }
+  throw new Error("timed out");
+}
+
+beforeAll(async () => {
+  app = await startApp({
+    ...loadConfig({}),
+    port: 0,
+    host: "127.0.0.1",
+    dbPath: ":memory:",
+    mockModel: true,
+    defaultModel: "mock/scripted",
+  });
+});
+
+afterAll(async () => {
+  await app.stop();
+});
+
+describe("accounts", () => {
+  test("the first account signs up and becomes admin; then sign-up closes", async () => {
+    expect((await api("GET", "/api/session")).body).toEqual({ user: null, signupOpen: true });
+    const res = await api("POST", "/api/signup", { username: "alice", password: "correct horse" });
+    expect(res.status).toBe(201);
+    expect(res.body.user).toMatchObject({ username: "alice", isAdmin: true });
+    const saved = cookie;
+    cookie = "";
+    expect((await api("POST", "/api/signup", { username: "eve", password: "12345678" })).status).toBe(403);
+    expect((await api("POST", "/api/login", { username: "alice", password: "wrong pass" })).status).toBe(401);
+    cookie = saved;
+  });
+
+  test("requests need a session, JSON and the same origin", async () => {
+    expect((await api("GET", "/api/bots", undefined, { cookie: "" })).status).toBe(401);
+    expect((await api("POST", "/api/bots", { name: "x" }, { origin: "https://evil.example" })).status).toBe(403);
+    expect((await api("POST", "/api/bots", { name: "x" }, { "content-type": "text/plain" })).status).toBe(415);
+  });
+});
+
+describe("computers and bots", () => {
+  const tokens: string[] = [];
+  const computerIds: string[] = [];
+
+  test("two computers enroll with pairing codes", async () => {
+    for (const name of ["laptop", "server"]) {
+      const pair = await api("POST", "/api/computers/pair", { name });
+      expect(pair.body.code).toMatch(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/);
+      const enroll = await api("POST", "/api/computers/enroll", { code: pair.body.code.toLowerCase() }, { cookie: "" });
+      expect(enroll.status).toBe(201);
+      expect(enroll.body.name).toBe(name);
+      tokens.push(enroll.body.token);
+      computerIds.push(enroll.body.computerId);
+      // A code works once.
+      expect((await api("POST", "/api/computers/enroll", { code: pair.body.code }, { cookie: "" })).status).toBe(403);
+    }
+    const list = await api("GET", "/api/computers");
+    expect(list.body.map((c: any) => [c.name, c.online])).toEqual([
+      ["laptop", false],
+      ["server", false],
+    ]);
+  });
+
+  test("each bot runs its tools on its own computer, and rebinding moves it", async () => {
+    const laptop = await fakeComputer(tokens[0], "LAPTOP");
+    const server = await fakeComputer(tokens[1], "SERVER");
+    const list = await api("GET", "/api/computers");
+    expect(list.body.every((c: any) => c.online)).toBe(true);
+    expect(list.body[0].hostname).toBe("LAPTOP");
+
+    const bots: BotDTO[] = [];
+    for (const [name, computerId] of [
+      ["Writer", computerIds[0]],
+      ["Ops", computerIds[1]],
+    ]) {
+      const res = await api("POST", "/api/bots", { name, computerId, permissions: { shell: "allow" } });
+      expect(res.status).toBe(201);
+      expect(res.body.workspace).toBe(`~/OpenBot/${name.toLowerCase()}`);
+      bots.push(res.body);
+    }
+
+    const lastAssistant = async (botId: string) => {
+      const res = await api("GET", `/api/bots/${botId}/messages`);
+      const msgs = res.body.messages as MessageDTO[];
+      const last = msgs[msgs.length - 1];
+      return res.body.state === "idle" && last?.role === "assistant" && last.content[0].text ? last.content[0].text : undefined;
+    };
+
+    await api("POST", `/api/bots/${bots[0].id}/messages`, { text: "/sh whoami" });
+    await api("POST", `/api/bots/${bots[1].id}/messages`, { text: "/sh uptime" });
+    expect(await waitFor(() => lastAssistant(bots[0].id))).toContain("LAPTOP:whoami");
+    expect(await waitFor(() => lastAssistant(bots[1].id))).toContain("SERVER:uptime");
+
+    const call = laptop.calls.find((c) => c.t === "tool.call");
+    expect(call).toMatchObject({ tool: "shell", context: { botName: "Writer", workspace: "~/OpenBot/writer" } });
+
+    // Rebind the writer to the server computer.
+    expect((await api("PATCH", `/api/bots/${bots[0].id}`, { computerId: computerIds[1] })).status).toBe(200);
+    await api("POST", `/api/bots/${bots[0].id}/messages`, { text: "/sh hostname" });
+    expect(
+      await waitFor(async () => ((await lastAssistant(bots[0].id))?.includes("hostname") ? lastAssistant(bots[0].id) : undefined)),
+    ).toContain("SERVER:hostname");
+
+    laptop.ws.close();
+    server.ws.close();
+    await waitFor(async () => (await api("GET", "/api/computers")).body.every((c: any) => !c.online));
+  });
+
+  test("a bot cannot bind another user's computer", async () => {
+    const saved = cookie;
+    cookie = "";
+    app.store.createUser("mallory", "x", false);
+    // Sign in as mallory through a session created directly.
+    const mallory = app.store.userByName("mallory")!;
+    cookie = `openbot_session=${app.store.createSession(mallory.id, 60_000)}`;
+    const res = await api("POST", "/api/bots", { name: "Thief", computerId: computerIds[0] });
+    expect(res.status).toBe(404);
+    expect((await api("GET", "/api/computers")).body).toEqual([]);
+    cookie = saved;
+  });
+
+  test("approval cards: allow once, then always", async () => {
+    const comp = await fakeComputer(tokens[0], "LAPTOP");
+    const seen: ServerEvent[] = [];
+    const off = app.events.listen((_u, e) => seen.push(e));
+    const bot = (await api("POST", "/api/bots", { name: "Careful", computerId: computerIds[0] })).body as BotDTO;
+    expect(bot.permissions.shell).toBe("ask");
+
+    await api("POST", `/api/bots/${bot.id}/messages`, { text: "/sh ls" });
+    const approval = await waitFor(async () => (await api("GET", "/api/approvals")).body[0]);
+    expect(approval).toMatchObject({ botId: bot.id, tool: "shell", input: { command: "ls" } });
+    expect((await api("GET", "/api/bots")).body.find((b: BotDTO) => b.id === bot.id).state).toBe("waiting_approval");
+
+    expect((await api("POST", `/api/approvals/${approval.id}`, { decision: "always" })).status).toBe(200);
+    await app.runner.idle(bot.id);
+    expect((await api("GET", "/api/bots")).body.find((b: BotDTO) => b.id === bot.id).permissions.shell).toBe("allow");
+    expect(seen.some((e) => e.type === "tool.output" && e.chunk === "working...")).toBe(true);
+
+    // Answering the same card again fails.
+    expect((await api("POST", `/api/approvals/${approval.id}`, { decision: "allow" })).status).toBe(409);
+    off();
+    comp.ws.close();
+  });
+
+  test("an unknown computer token is refused", async () => {
+    const res = await fetch(`${app.url}/api/computer/ws`, { headers: { authorization: "Bearer nope", upgrade: "websocket" } });
+    expect(res.status).toBe(401);
+  });
+});
+
+describe("routines over HTTP", () => {
+  test("a webhook routine runs its bot", async () => {
+    const bot = (await api("POST", "/api/bots", { name: "Hooked" })).body as BotDTO;
+    const r = await api("POST", `/api/bots/${bot.id}/routines`, { name: "Ping", kind: "webhook", prompt: "Say hi." });
+    expect(r.status).toBe(201);
+    const hook = await fetch(r.body.webhookUrl.replace(/^https?:\/\/[^/]+/, app.url), { method: "POST", body: "hello" });
+    expect(hook.status).toBe(202);
+    await waitFor(async () => {
+      const res = await api("GET", `/api/bots/${bot.id}/messages`);
+      return res.body.messages.some((m: MessageDTO) => m.role === "assistant") || undefined;
+    });
+    const bad = await api("POST", `/api/bots/${bot.id}/routines`, { name: "Bad", kind: "schedule", cron: "nope", prompt: "x" });
+    expect(bad.status).toBe(400);
+  });
+});
