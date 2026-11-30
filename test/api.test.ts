@@ -249,6 +249,33 @@ describe("REST conventions", () => {
   });
 });
 
+describe("agent installer", () => {
+  test("serves install.sh and binaries only when binaries exist", async () => {
+    const { mkdtempSync, writeFileSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const dist = mkdtempSync(join(tmpdir(), "openbot-dist-"));
+    app.config.distDir = dist;
+    expect((await fetch(`${app.url}/install.sh`)).status).toBe(404);
+    expect((await api("GET", "/api/config")).body.installer).toBe(false);
+
+    writeFileSync(join(dist, "openbot-computer-linux-x64"), "BINARY");
+    expect((await api("GET", "/api/config")).body.installer).toBe(true);
+    const script = await (await fetch(`${app.url}/install.sh`)).text();
+    expect(script).toContain(`SERVER="${app.url}"`);
+    expect(script).not.toContain("__SERVER__");
+    const bin = await fetch(`${app.url}/download/openbot-computer-linux-x64`);
+    expect(await bin.text()).toBe("BINARY");
+    expect((await fetch(`${app.url}/download/..%2Fopenbot.db`)).status).toBe(404);
+    expect((await fetch(`${app.url}/download/openbot-computer-darwin-arm64`)).status).toBe(404);
+  });
+
+  test("the install script is valid sh", async () => {
+    const proc = Bun.spawn(["sh", "-n", "src/server/assets/install.sh"], { stderr: "pipe" });
+    expect(await proc.exited).toBe(0);
+  });
+});
+
 describe("routines over HTTP", () => {
   test("a webhook routine runs its bot", async () => {
     const bot = (await api("POST", "/api/bots", { name: "Hooked" })).body as BotDTO;

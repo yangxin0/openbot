@@ -1,0 +1,222 @@
+# OpenBot
+
+Self-hosted, open-source AI bots that do real work on your own computers.
+
+OpenBot is an alternative to xAI's Grok Bot with one difference: **a user can connect many
+computers, and each bot is bound to one of them.** Your writing bot can live on your Mac, your
+ops bot on a VPS, and your research bot on a cloud VM, all in one place.
+
+![A bot working on a Mac, with bots grouped by the computer they are bound to](docs/chat.png)
+
+## How it differs from Grok Bot
+
+|             | Grok Bot                                         | OpenBot                                                            |
+| ----------- | ------------------------------------------------ | ------------------------------------------------------------------ |
+| Computers   | One cloud computer per user, shared by all bots  | As many as you like: laptop, home server, VPS, cloud VM            |
+| Binding     | Every bot works on the same computer             | Each bot is bound to one computer; move it to another at any time  |
+| Hosting     | xAI's cloud                                      | Your own server                                                    |
+| Models      | Grok                                             | Claude, OpenAI (Responses or Chat Completions), Grok, Ollama, ...  |
+
+## What a bot can do
+
+- **Work on its computer**: run shell commands, read, write and edit files, list folders and
+  take screenshots, in its own working folder (`~/OpenBot/<bot>` by default).
+- **Keep one long conversation** with you. With Claude, server-side compaction summarizes old
+  turns so the conversation never runs out of room.
+- **Remember** facts you ask it to keep; memories appear in its instructions from then on.
+- **Run routines** on a cron schedule in your time zone, or when a secret webhook URL is called
+  (for example from GitHub). Bots can create their own routines.
+- **Search and read the web** (with Claude models).
+- **Ask before acting.** Per bot, commands and file changes are either "Ask" or "Allow". With
+  "Ask", the bot shows an approval card in the chat: allow once, always allow, or deny.
+- **Take new instructions mid-task.** A message sent while the bot works reaches it right after
+  the current tool calls finish.
+
+![An approval card for a command on a VPS](docs/approval.png)
+
+## How it works
+
+```
+ browser (web app) ──https/wss──▶  OpenBot server  ◀──wss: one persistent socket each── agent on your Mac
+                                   - accounts, bots, chats                               agent on a VPS
+                                   - the agent loop (model calls)                        agent on ...
+                                   - routines, approvals, memory
+```
+
+- The **server** runs each bot's loop: it calls the model and sends tool calls to the bot's
+  bound computer.
+- The **computer agent** (`openbot-computer`) runs on each of your computers. It keeps one
+  WebSocket to the server (heartbeat every 15 s, reconnects on its own), never accepts incoming
+  connections, and runs the tool calls it receives.
+- A tool call to an offline computer fails at once with a clear message, and the bot tells you.
+
+## Quick start
+
+### 1. Run the server
+
+From source ([Bun](https://bun.sh) 1.3 or later):
+
+```sh
+git clone https://github.com/yangxin0/openbot.git
+cd openbot
+bun install
+bun run build:computer          # optional: lets the server hand out agent binaries
+ANTHROPIC_API_KEY=sk-ant-... bun start
+```
+
+With Docker (the image includes the agent binaries):
+
+```sh
+docker run -d --name openbot -p 8080:8080 -v openbot-data:/data \
+  -e ANTHROPIC_API_KEY=sk-ant-... \
+  -e OPENBOT_PUBLIC_URL=https://bots.example.com \
+  ghcr.io/yangxin0/openbot:latest
+```
+
+Open http://localhost:8080 and create the first account; it becomes the admin. To try OpenBot
+without an API key, start the server with `OPENBOT_MOCK_MODEL=1` and pick the "Mock" model.
+
+Put the server behind HTTPS before you connect computers over the internet (a reverse proxy
+such as Caddy, or `OPENBOT_TLS_CERT` and `OPENBOT_TLS_KEY`).
+
+### 2. Add a computer
+
+In the web app, open **Computers → Add a computer**. You get a one-time code and a command to
+run on the computer you want to add:
+
+```sh
+curl -fsSL https://bots.example.com/install.sh | sh -s -- ABCD-EFGH
+```
+
+The installer downloads the agent to `~/.openbot/bin`, joins your account, and starts the agent
+at login (launchd on macOS, a systemd user service on Linux). Without the installer:
+
+```sh
+openbot-computer join https://bots.example.com ABCD-EFGH   # or: bun src/computer/main.ts join ...
+openbot-computer install-service                            # keep it running
+```
+
+On Linux servers, run `sudo loginctl enable-linger $USER` so the agent keeps running when you
+are logged out. Run the agent as a normal user, not root: bots act as that user.
+
+![Computers page](docs/computers.png)
+
+### 3. Create a bot
+
+Click **New bot**, choose the computer it works on, a model, and optionally its role. Then tell
+it what to do. You can move it to another computer in its settings at any time.
+
+## Configuration
+
+The server reads environment variables.
+
+| Variable                | Default                       | Meaning                                                            |
+| ----------------------- | ----------------------------- | ------------------------------------------------------------------ |
+| `OPENBOT_PORT`          | `8080`                        | Port to listen on                                                  |
+| `OPENBOT_HOST`          | `0.0.0.0`                     | Address to listen on                                               |
+| `OPENBOT_DATA`          | `./data`                      | Folder for the SQLite database                                     |
+| `OPENBOT_PUBLIC_URL`    | from each request             | Public address, used in install commands and webhook URLs          |
+| `OPENBOT_SIGNUP`        | `first`                       | `first`: only the first account signs up; `open`: anyone can       |
+| `OPENBOT_TLS_CERT/_KEY` |                               | Serve HTTPS directly with this certificate and key                 |
+| `OPENBOT_DEFAULT_MODEL` | `anthropic/claude-opus-5-5`   | Model for new bots                                                 |
+| `OPENBOT_MODELS`        |                               | Extra model ids to offer, comma separated                          |
+| `OPENBOT_MOCK_MODEL`    |                               | `1` adds a scripted model that needs no API key                    |
+| `OPENBOT_DIST`          | `./dist`                      | Folder with agent binaries for `/install.sh` and `/download`       |
+
+### Model providers
+
+Model ids look like `<provider>/<model>`, for example `anthropic/claude-opus-5-5` or
+`openai/gpt-5`. OpenBot speaks three APIs:
+
+| Provider type      | API                                 | Set up with                                                    |
+| ------------------ | ----------------------------------- | -------------------------------------------------------------- |
+| `anthropic`        | Anthropic Messages API (official SDK) | `ANTHROPIC_API_KEY` (or an `ant auth login` profile), `ANTHROPIC_BASE_URL` |
+| `openai-responses` | OpenAI Responses API                | `OPENAI_API_KEY`, `OPENAI_BASE_URL` (default for OpenAI)       |
+| `openai-chat`      | OpenAI Chat Completions API         | `OPENAI_API=chat`, or `XAI_API_KEY` for xAI Grok               |
+
+Add any number of other endpoints with `OPENBOT_PROVIDERS`, a JSON array. Keys can come from
+other environment variables:
+
+```sh
+OPENBOT_PROVIDERS='[
+  {"id": "ollama", "type": "openai-chat", "baseUrl": "http://localhost:11434/v1", "models": ["qwen3"]},
+  {"id": "openrouter", "type": "openai-chat", "baseUrl": "https://openrouter.ai/api/v1", "apiKeyEnv": "OPENROUTER_API_KEY"},
+  {"id": "azure", "type": "openai-responses", "baseUrl": "https://my-resource.openai.azure.com/openai/v1", "apiKeyEnv": "AZURE_KEY"}
+]'
+```
+
+With Claude models, OpenBot turns on adaptive thinking, server-side compaction, the web search
+and web fetch tools (billed per use by Anthropic), and server-side refusal fallbacks
+(`fallbacks: "default"`, which retries a declined request on another model). With OpenAI
+reasoning models it sets the reasoning effort from the bot's settings. A bot can switch models
+in the middle of a conversation.
+
+### Accounts
+
+The first person to open the web app creates the admin account. Create more accounts on the
+server:
+
+```sh
+bun src/server/main.ts user add alice        # prints a generated password
+bun src/server/main.ts user passwd alice
+bun src/server/main.ts user list
+```
+
+## Security
+
+- **A bot can do whatever the agent's user can do on that computer.** Run the agent as a normal
+  user, use a separate account or VM for risky work, and keep "Ask" for commands and file
+  changes until you trust a bot.
+- The agent only dials out. Its token is stored in `~/.openbot/computer.json` with mode 600;
+  the server stores only hashes of computer tokens, session tokens and pairing codes.
+- Use HTTPS. Without it, tokens and commands cross the network in clear text.
+- Bots are told to treat text from web pages, files and command output as data, not
+  instructions. That lowers the risk of prompt injection but does not remove it, which is
+  another reason to keep approvals on.
+- Webhook URLs are secrets: anyone who has one can start the routine.
+
+## HTTP API
+
+The web app uses a RESTful JSON API; you can script against it with a session cookie.
+
+| Resource                                   | Methods                 |
+| ------------------------------------------ | ----------------------- |
+| `/api/session`                             | GET, POST (sign in), DELETE (sign out) |
+| `/api/users`, `/api/users/me`              | POST (sign up); GET, PATCH (password) |
+| `/api/computers`, `/api/computers/:id`     | GET, POST (enroll with a pairing code); GET, PATCH, DELETE |
+| `/api/pairing-codes`                       | POST                    |
+| `/api/bots`, `/api/bots/:id`               | GET, POST; GET, PATCH, DELETE |
+| `/api/bots/:id/messages`                   | GET, DELETE (clear chat) |
+| `/api/bots/:id/inbox`, `.../inbox/:id`     | GET, POST (talk to the bot); DELETE |
+| `/api/bots/:id/run`                        | DELETE (stop the bot)   |
+| `/api/bots/:id/memories`, `.../:id`        | GET, POST; DELETE       |
+| `/api/bots/:id/routines`, `/api/routines/:id` | GET, POST; GET, PATCH, DELETE |
+| `/api/routines/:id/runs`                   | POST (run now)          |
+| `/api/approvals`, `/api/approvals/:id`     | GET; PATCH (allow, always, deny) |
+| `/hooks/:token`                            | POST (webhook routine)  |
+
+Live updates arrive over the WebSocket at `/api/ws`.
+
+## Development
+
+```sh
+bun install
+bun run dev          # server with hot reload
+bun run check        # lint (Biome), type check, tests; CI runs the same
+bun run computer -- join http://localhost:8080 <code> --home /tmp/agent-test
+```
+
+`AGENTS.md` describes the layout, design rules and workflow; `LESSONS.md` lists mistakes worth
+not repeating; `PLAN.md` shows how the first version was built.
+
+Releases: push a `v*` tag. The release workflow publishes the agent binaries for Linux, macOS
+and Windows, and the server image at `ghcr.io/yangxin0/openbot`.
+
+## Not yet
+
+Group chats, bot-to-bot calls, Slack, Telegram and email channels, phone apps, a live screen
+view, shareable bot templates, and a password vault.
+
+## License
+
+[MIT](LICENSE)

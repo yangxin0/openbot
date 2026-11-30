@@ -4,6 +4,8 @@
 // or 202 when the work happens later), PATCH updates, DELETE removes (204).
 // Errors are { "error": "<message>" } with a matching status code.
 
+import { existsSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import { z } from "zod";
 import type { ConfigDTO } from "../shared/api.ts";
 import { VERSION } from "../shared/version.ts";
@@ -262,7 +264,7 @@ route("GET", "/api/config", (ctx) => {
     providers: ctx.app.models.providerIds,
     publicUrl: baseUrl(ctx),
     version: VERSION,
-    installer: false,
+    installer: agentBinaries(ctx.app.config.distDir).length > 0,
   };
   return json(cfg);
 });
@@ -580,6 +582,49 @@ route("PATCH", "/api/approvals/:approvalId", async (ctx) => {
   const row = ctx.app.store.approval(ctx.params.approvalId)!;
   return json({ ...approvalDTO(row), status: row.status });
 });
+
+// ---------- computer agent downloads ----------
+
+const BINARY_RE = /^openbot-computer-(linux|darwin|windows)-(x64|arm64)(\.exe)?$/;
+const INSTALL_SCRIPT = await Bun.file(new URL("./assets/install.sh", import.meta.url)).text();
+
+/** Agent binaries in the dist folder (built with `bun run build:computer`). */
+function agentBinaries(distDir: string): string[] {
+  if (!existsSync(distDir)) return [];
+  return readdirSync(distDir).filter((f) => BINARY_RE.test(f));
+}
+
+route(
+  "GET",
+  "/install.sh",
+  (ctx) => {
+    if (agentBinaries(ctx.app.config.distDir).length === 0) {
+      return new Response("This server has no agent binaries. Build them with: bun run build:computer\n", { status: 404 });
+    }
+    // The server URL is quoted inside the script; refuse anything that could break out of the quotes.
+    const server = baseUrl(ctx);
+    if (!/^https?:\/\/[\w.:[\]-]+(\/[\w./-]*)?$/.test(server)) return new Response("Set OPENBOT_PUBLIC_URL.\n", { status: 500 });
+    return new Response(INSTALL_SCRIPT.replaceAll("__SERVER__", server), {
+      headers: { "content-type": "text/x-shellscript; charset=utf-8" },
+    });
+  },
+  { auth: false },
+);
+
+route(
+  "GET",
+  "/download/:file",
+  (ctx) => {
+    const name = ctx.params.file;
+    if (!BINARY_RE.test(name)) return new Response("Not found", { status: 404 });
+    const path = join(ctx.app.config.distDir, name);
+    if (!existsSync(path)) return new Response("Not found", { status: 404 });
+    return new Response(Bun.file(path), {
+      headers: { "content-type": "application/octet-stream", "content-disposition": `attachment; filename="${name}"` },
+    });
+  },
+  { auth: false },
+);
 
 // ---------- health ----------
 
