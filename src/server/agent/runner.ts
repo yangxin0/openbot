@@ -5,7 +5,7 @@
 
 import { z } from "zod";
 import type { RunState } from "../../shared/api.ts";
-import type { BotRow, InboxRow, MessageRole, Store } from "../db.ts";
+import { type BotRow, type InboxRow, MAIN_THREAD, type MessageRole, type Store } from "../db.ts";
 import { approvalDTO, inboxDTO, messageDTO } from "../dto.ts";
 import type { Events } from "../events.ts";
 import { errorResult, type Hub, type ToolResult } from "../hub.ts";
@@ -364,6 +364,7 @@ export class Runner {
     const ttl = run.automated ? APPROVAL_TTL_AUTOMATED_MS : APPROVAL_TTL_CHAT_MS;
     const row = this.store.createApproval({
       bot_id: bot.id,
+      thread_id: MAIN_THREAD,
       tool_use_id: toolUseId,
       tool,
       input_json: JSON.stringify(input),

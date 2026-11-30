@@ -108,7 +108,7 @@ can hold bots spread over three machines.
 
 ### Steps
 
-18. [ ] Schema migrations and threads: `user_version` migrations; `thread_id` on messages,
+18. [x] Schema migrations and threads: `user_version` migrations; `thread_id` on messages,
     inbox and approvals; the 1:1 chat becomes thread `main`. No behavior change; tests.
 19. [ ] Runner per thread: one run per bot, picking the thread with the oldest input; history,
     context block and system prompt per thread; thread REST resources; tests.

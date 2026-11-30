@@ -43,6 +43,7 @@ export interface BotDTO {
 /** Content blocks are stored in the Anthropic Messages format. */
 export interface MessageDTO {
   id: number;
+  threadId: string;
   /** "notice" messages are status lines (errors, "Stopped.") that the model never sees. */
   role: "user" | "assistant" | "notice";
   content: any[];
@@ -52,6 +53,7 @@ export interface MessageDTO {
 
 export interface InboxDTO {
   id: number;
+  threadId: string;
   text: string;
   meta: Record<string, unknown> | null;
   createdAt: number;
@@ -60,6 +62,7 @@ export interface InboxDTO {
 export interface ApprovalDTO {
   id: string;
   botId: string;
+  threadId: string;
   toolUseId: string;
   tool: string;
   input: Record<string, unknown>;

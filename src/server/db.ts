@@ -58,9 +58,16 @@ export interface MemoryRow {
 /** "notice" rows are shown in the chat but never sent to the model. */
 export type MessageRole = "user" | "assistant" | "notice";
 
+/**
+ * A bot has several conversations ("threads"): "main" is the 1:1 chat with its
+ * user, "chat:<chatId>" a group chat, "call:<botId>" requests from another bot.
+ */
+export const MAIN_THREAD = "main";
+
 export interface MessageRow {
   id: number;
   bot_id: string;
+  thread_id: string;
   role: MessageRole;
   content_json: string;
   meta_json: string | null;
@@ -70,6 +77,7 @@ export interface MessageRow {
 export interface InboxRow {
   id: number;
   bot_id: string;
+  thread_id: string;
   text: string;
   meta_json: string | null;
   created_at: number;
@@ -92,6 +100,7 @@ export interface RoutineRow {
 export interface ApprovalRow {
   id: string;
   bot_id: string;
+  thread_id: string;
   tool_use_id: string;
   tool: string;
   input_json: string;
@@ -101,7 +110,8 @@ export interface ApprovalRow {
   resolved_at: number | null;
 }
 
-const SCHEMA = `
+/** Version 1: the first release's schema. */
+const SCHEMA_V1 = `
 CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
   username TEXT NOT NULL UNIQUE COLLATE NOCASE,
@@ -195,6 +205,41 @@ CREATE TABLE IF NOT EXISTS approvals (
 );
 `;
 
+/**
+ * Ordered schema changes. Each runs once, in a transaction, and bumps
+ * PRAGMA user_version. Never edit a released migration; add a new one.
+ */
+export const MIGRATIONS: { version: number; sql: string }[] = [
+  // CREATE TABLE IF NOT EXISTS: also safe on databases made before versioning.
+  { version: 1, sql: SCHEMA_V1 },
+  {
+    version: 2,
+    sql: `
+      ALTER TABLE messages ADD COLUMN thread_id TEXT NOT NULL DEFAULT 'main';
+      ALTER TABLE inbox ADD COLUMN thread_id TEXT NOT NULL DEFAULT 'main';
+      ALTER TABLE approvals ADD COLUMN thread_id TEXT NOT NULL DEFAULT 'main';
+      DROP INDEX IF EXISTS messages_bot;
+      CREATE INDEX messages_thread ON messages(bot_id, thread_id, id);
+    `,
+  },
+];
+
+export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;
+
+export function migrate(db: Database) {
+  const current = (db.query("PRAGMA user_version").get() as { user_version: number }).user_version;
+  if (current > SCHEMA_VERSION) {
+    throw new Error(`The database has schema version ${current}, newer than this OpenBot (${SCHEMA_VERSION}). Update OpenBot.`);
+  }
+  for (const m of MIGRATIONS) {
+    if (m.version <= current) continue;
+    db.transaction(() => {
+      db.exec(m.sql);
+      db.exec(`PRAGMA user_version = ${m.version}`);
+    })();
+  }
+}
+
 const ID_ALPHABET = "abcdefghijkmnpqrstuvwxyz23456789";
 
 export function newId(prefix: string, length = 14): string {
@@ -221,7 +266,7 @@ export class Store {
     if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
     this.db = new Database(path, { create: true, strict: true });
     this.db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
-    this.db.exec(SCHEMA);
+    migrate(this.db);
   }
 
   close() {
@@ -408,73 +453,84 @@ export class Store {
 
   // ---------- messages ----------
 
-  addMessage(botId: string, role: MessageRole, content: unknown, meta?: Record<string, unknown>): MessageRow {
+  addMessage(
+    botId: string,
+    role: MessageRole,
+    content: unknown,
+    meta?: Record<string, unknown>,
+    threadId: string = MAIN_THREAD,
+  ): MessageRow {
     const created_at = now();
     const content_json = JSON.stringify(content);
     const meta_json = meta ? JSON.stringify(meta) : null;
     const res = this.db
-      .query("INSERT INTO messages (bot_id, role, content_json, meta_json, created_at) VALUES (?, ?, ?, ?, ?)")
-      .run(botId, role, content_json, meta_json, created_at);
-    return { id: Number(res.lastInsertRowid), bot_id: botId, role, content_json, meta_json, created_at };
+      .query("INSERT INTO messages (bot_id, thread_id, role, content_json, meta_json, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+      .run(botId, threadId, role, content_json, meta_json, created_at);
+    return { id: Number(res.lastInsertRowid), bot_id: botId, thread_id: threadId, role, content_json, meta_json, created_at };
   }
 
-  messages(botId: string, opts: { afterId?: number; limit?: number } = {}): MessageRow[] {
+  messages(botId: string, opts: { afterId?: number; limit?: number; threadId?: string } = {}): MessageRow[] {
+    const thread = opts.threadId ?? MAIN_THREAD;
     if (opts.limit) {
       const rows = this.db
-        .query("SELECT * FROM messages WHERE bot_id = ? AND id > ? ORDER BY id DESC LIMIT ?")
-        .all(botId, opts.afterId ?? 0, opts.limit) as MessageRow[];
+        .query("SELECT * FROM messages WHERE bot_id = ? AND thread_id = ? AND id > ? ORDER BY id DESC LIMIT ?")
+        .all(botId, thread, opts.afterId ?? 0, opts.limit) as MessageRow[];
       return rows.reverse();
     }
-    return this.db.query("SELECT * FROM messages WHERE bot_id = ? AND id > ? ORDER BY id").all(botId, opts.afterId ?? 0) as MessageRow[];
+    return this.db
+      .query("SELECT * FROM messages WHERE bot_id = ? AND thread_id = ? AND id > ? ORDER BY id")
+      .all(botId, thread, opts.afterId ?? 0) as MessageRow[];
   }
 
-  messagesBefore(botId: string, beforeId: number, limit: number): MessageRow[] {
+  messagesBefore(botId: string, beforeId: number, limit: number, threadId: string = MAIN_THREAD): MessageRow[] {
     const rows = this.db
-      .query("SELECT * FROM messages WHERE bot_id = ? AND id < ? ORDER BY id DESC LIMIT ?")
-      .all(botId, beforeId, limit) as MessageRow[];
+      .query("SELECT * FROM messages WHERE bot_id = ? AND thread_id = ? AND id < ? ORDER BY id DESC LIMIT ?")
+      .all(botId, threadId, beforeId, limit) as MessageRow[];
     return rows.reverse();
   }
 
-  /** The last message the model sees (notices excluded). */
-  lastConversationMessage(botId: string): MessageRow | null {
+  /** The last message the model sees in a thread (notices excluded). */
+  lastConversationMessage(botId: string, threadId: string = MAIN_THREAD): MessageRow | null {
     return this.db
-      .query("SELECT * FROM messages WHERE bot_id = ? AND role != 'notice' ORDER BY id DESC LIMIT 1")
-      .get(botId) as MessageRow | null;
+      .query("SELECT * FROM messages WHERE bot_id = ? AND thread_id = ? AND role != 'notice' ORDER BY id DESC LIMIT 1")
+      .get(botId, threadId) as MessageRow | null;
   }
 
   /**
    * The messages sent to the model: everything from the latest server-side
    * compaction block on (the API ignores what came before it).
    */
-  conversation(botId: string): MessageRow[] {
+  conversation(botId: string, threadId: string = MAIN_THREAD): MessageRow[] {
     const from = this.db
       .query(
-        `SELECT MAX(id) AS id FROM messages WHERE bot_id = ? AND role = 'assistant'
+        `SELECT MAX(id) AS id FROM messages WHERE bot_id = ? AND thread_id = ? AND role = 'assistant'
          AND content_json LIKE '%"type":"compaction"%'`,
       )
-      .get(botId) as { id: number | null };
+      .get(botId, threadId) as { id: number | null };
     return this.db
-      .query("SELECT * FROM messages WHERE bot_id = ? AND role != 'notice' AND id >= ? ORDER BY id")
-      .all(botId, from.id ?? 0) as MessageRow[];
+      .query("SELECT * FROM messages WHERE bot_id = ? AND thread_id = ? AND role != 'notice' AND id >= ? ORDER BY id")
+      .all(botId, threadId, from.id ?? 0) as MessageRow[];
   }
 
-  clearMessages(botId: string) {
-    this.db.query("DELETE FROM messages WHERE bot_id = ?").run(botId);
+  clearMessages(botId: string, threadId: string = MAIN_THREAD) {
+    this.db.query("DELETE FROM messages WHERE bot_id = ? AND thread_id = ?").run(botId, threadId);
   }
 
   // ---------- inbox (inputs waiting for the bot) ----------
 
-  addInbox(botId: string, text: string, meta: Record<string, unknown>): InboxRow {
+  addInbox(botId: string, text: string, meta: Record<string, unknown>, threadId: string = MAIN_THREAD): InboxRow {
     const created_at = now();
     const meta_json = JSON.stringify(meta);
     const res = this.db
-      .query("INSERT INTO inbox (bot_id, text, meta_json, created_at) VALUES (?, ?, ?, ?)")
-      .run(botId, text, meta_json, created_at);
-    return { id: Number(res.lastInsertRowid), bot_id: botId, text, meta_json, created_at };
+      .query("INSERT INTO inbox (bot_id, thread_id, text, meta_json, created_at) VALUES (?, ?, ?, ?, ?)")
+      .run(botId, threadId, text, meta_json, created_at);
+    return { id: Number(res.lastInsertRowid), bot_id: botId, thread_id: threadId, text, meta_json, created_at };
   }
 
-  inbox(botId: string): InboxRow[] {
-    return this.db.query("SELECT * FROM inbox WHERE bot_id = ? ORDER BY id").all(botId) as InboxRow[];
+  /** Queued input of one thread, or of all the bot's threads when none is given. */
+  inbox(botId: string, threadId?: string): InboxRow[] {
+    if (threadId === undefined) return this.db.query("SELECT * FROM inbox WHERE bot_id = ? ORDER BY id").all(botId) as InboxRow[];
+    return this.db.query("SELECT * FROM inbox WHERE bot_id = ? AND thread_id = ? ORDER BY id").all(botId, threadId) as InboxRow[];
   }
 
   botsWithInbox(): string[] {
@@ -534,8 +590,8 @@ export class Store {
     const row: ApprovalRow = { ...fields, id: newId("apr", 10), status: "pending", created_at: now(), resolved_at: null };
     this.db
       .query(
-        `INSERT INTO approvals (id, bot_id, tool_use_id, tool, input_json, status, created_at, expires_at, resolved_at)
-         VALUES ($id, $bot_id, $tool_use_id, $tool, $input_json, $status, $created_at, $expires_at, $resolved_at)`,
+        `INSERT INTO approvals (id, bot_id, thread_id, tool_use_id, tool, input_json, status, created_at, expires_at, resolved_at)
+         VALUES ($id, $bot_id, $thread_id, $tool_use_id, $tool, $input_json, $status, $created_at, $expires_at, $resolved_at)`,
       )
       .run({ ...row });
     return row;

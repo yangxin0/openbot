@@ -37,17 +37,25 @@ export const computerDTO = (c: ComputerRow, online: boolean, lastSeen: number | 
 
 export const messageDTO = (m: MessageRow): MessageDTO => ({
   id: m.id,
+  threadId: m.thread_id,
   role: m.role,
   content: JSON.parse(m.content_json),
   meta: parse(m.meta_json),
   createdAt: m.created_at,
 });
 
-export const inboxDTO = (i: InboxRow): InboxDTO => ({ id: i.id, text: i.text, meta: parse(i.meta_json), createdAt: i.created_at });
+export const inboxDTO = (i: InboxRow): InboxDTO => ({
+  id: i.id,
+  threadId: i.thread_id,
+  text: i.text,
+  meta: parse(i.meta_json),
+  createdAt: i.created_at,
+});
 
 export const approvalDTO = (a: ApprovalRow): ApprovalDTO => ({
   id: a.id,
   botId: a.bot_id,
+  threadId: a.thread_id,
   toolUseId: a.tool_use_id,
   tool: a.tool,
   input: JSON.parse(a.input_json),
