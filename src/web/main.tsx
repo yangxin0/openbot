@@ -14,6 +14,28 @@ import { VaultPage } from "./views/Vault.tsx";
 
 const readRoute = () => location.hash.replace(/^#\/?/, "");
 
+/**
+ * Makes the web app installable: the manifest, icons and theme color (added
+ * here, not in index.html, because Bun's bundler would try to bundle them),
+ * and the service worker, which needs HTTPS or localhost.
+ */
+function installable() {
+  const add = (tag: string, attrs: Record<string, string>) => {
+    const el = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+    document.head.appendChild(el);
+  };
+  add("link", { rel: "manifest", href: "/manifest.webmanifest" });
+  add("link", { rel: "apple-touch-icon", href: "/icons/apple-touch-icon.png" });
+  add("meta", { name: "theme-color", content: "#3047d1" });
+  add("meta", { name: "apple-mobile-web-app-capable", content: "yes" });
+  add("meta", { name: "apple-mobile-web-app-title", content: "OpenBot" });
+  if ("serviceWorker" in navigator && (location.protocol === "https:" || ["localhost", "127.0.0.1"].includes(location.hostname))) {
+    navigator.serviceWorker.register("/sw.js").catch(() => {});
+  }
+}
+installable();
+
 /** Hash routes: #/bots/<id>, #/computers, #/settings. */
 function useRoute(): string {
   const read = readRoute;
@@ -34,6 +56,10 @@ function App() {
   const route = useRoute();
   const [newBot, setNewBot] = useState(false);
   const [newGroup, setNewGroup] = useState(false);
+  // On phones the sidebar is a drawer; it closes when you go somewhere.
+  const [drawer, setDrawer] = useState(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: close on every route change
+  useEffect(() => setDrawer(false), [route]);
 
   useEffect(() => {
     loadSession().catch((err) => toast(errorText(err)));
@@ -64,8 +90,25 @@ function App() {
   else main = <Welcome hasComputers={computers.length > 0} onNewBot={() => setNewBot(true)} />;
 
   return (
-    <div className="app">
-      <Sidebar route={route} onNewBot={() => setNewBot(true)} onNewGroup={() => setNewGroup(true)} />
+    <div className={drawer ? "app drawer-open" : "app"}>
+      <header className="phone-bar">
+        <button type="button" className="ghost" aria-label="Open the menu" aria-expanded={drawer} onClick={() => setDrawer(true)}>
+          ☰
+        </button>
+        <span className="wordmark">OpenBot</span>
+      </header>
+      <Sidebar
+        route={route}
+        onNewBot={() => {
+          setDrawer(false);
+          setNewBot(true);
+        }}
+        onNewGroup={() => {
+          setDrawer(false);
+          setNewGroup(true);
+        }}
+      />
+      {drawer ? <button type="button" className="drawer-backdrop" aria-label="Close the menu" onClick={() => setDrawer(false)} /> : null}
       <main className="main">{main}</main>
       {newBot ? <NewBot onClose={() => setNewBot(false)} /> : null}
       {newGroup ? <NewGroup onClose={() => setNewGroup(false)} /> : null}

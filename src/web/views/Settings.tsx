@@ -1,4 +1,4 @@
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { api, errorText } from "../api.ts";
 import { disconnectLive, setState, toast, useStore } from "../store.ts";
 import { Field } from "../ui.tsx";
@@ -76,6 +76,8 @@ export function Settings() {
         </form>
       </section>
 
+      <InstallApp />
+
       <section className="panel">
         <h2>This server</h2>
         <dl className="facts">
@@ -91,5 +93,54 @@ export function Settings() {
         <p className="field-hint">The server admin sets API keys and providers with environment variables (see the README).</p>
       </section>
     </div>
+  );
+}
+
+/** The browser's install prompt, kept from the moment it is offered. */
+let installPrompt: (Event & { prompt(): Promise<void> }) | null = null;
+window.addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  installPrompt = e as typeof installPrompt;
+});
+
+function InstallApp() {
+  const [canPrompt, setCanPrompt] = useState(installPrompt !== null);
+  const installed = window.matchMedia("(display-mode: standalone)").matches;
+  useEffect(() => {
+    const on = () => setCanPrompt(true);
+    window.addEventListener("beforeinstallprompt", on);
+    return () => window.removeEventListener("beforeinstallprompt", on);
+  }, []);
+  if (installed) return null;
+  const secure = location.protocol === "https:" || ["localhost", "127.0.0.1"].includes(location.hostname);
+  return (
+    <section className="panel">
+      <h2>Install OpenBot</h2>
+      <p className="muted">Put OpenBot on your phone's home screen or your computer's dock, like an app.</p>
+      {canPrompt ? (
+        <div>
+          <button
+            type="button"
+            className="primary"
+            onClick={async () => {
+              await installPrompt?.prompt();
+              installPrompt = null;
+              setCanPrompt(false);
+            }}
+          >
+            Install OpenBot
+          </button>
+        </div>
+      ) : null}
+      <dl className="facts">
+        <dt>iPhone, iPad</dt>
+        <dd>In Safari, tap Share, then Add to Home Screen.</dd>
+        <dt>Android</dt>
+        <dd>In Chrome, open the menu and tap Install app (or Add to Home screen).</dd>
+        <dt>Computer</dt>
+        <dd>In Chrome or Edge, use the install icon in the address bar. In Safari on a Mac, choose File, then Add to Dock.</dd>
+      </dl>
+      {secure ? null : <p className="error-text small-text">Installing needs this server on HTTPS.</p>}
+    </section>
   );
 }

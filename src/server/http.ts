@@ -1410,6 +1410,63 @@ route("PATCH", "/api/approvals/:approvalId", async (ctx) => {
   return json({ ...approvalDTO(row), status: row.status });
 });
 
+// ---------- installable web app ----------
+
+const ICONS = new Map(
+  ["icon-192.png", "icon-512.png", "maskable-512.png", "apple-touch-icon.png", "icon.svg"].map((f) => [
+    f,
+    Bun.file(new URL(`./assets/icons/${f}`, import.meta.url)),
+  ]),
+);
+const SERVICE_WORKER = await Bun.file(new URL("./assets/sw.js", import.meta.url)).text();
+
+route(
+  "GET",
+  "/manifest.webmanifest",
+  () =>
+    json(
+      {
+        name: "OpenBot",
+        short_name: "OpenBot",
+        description: "Bots that work on your own computers.",
+        start_url: "/",
+        scope: "/",
+        display: "standalone",
+        background_color: "#eef1f5",
+        theme_color: "#3047d1",
+        icons: [
+          { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+          { src: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
+          { src: "/icons/maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
+        ],
+      },
+      200,
+      { "content-type": "application/manifest+json" },
+    ),
+  { auth: false },
+);
+
+route(
+  "GET",
+  "/sw.js",
+  () =>
+    new Response(SERVICE_WORKER, {
+      headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-cache", "service-worker-allowed": "/" },
+    }),
+  { auth: false },
+);
+
+route(
+  "GET",
+  "/icons/:file",
+  (ctx) => {
+    const file = ICONS.get(ctx.params.file);
+    if (!file) throw new HttpError(404, "No such icon.");
+    return new Response(file, { headers: { "cache-control": "public, max-age=86400" } });
+  },
+  { auth: false },
+);
+
 // ---------- computer agent downloads ----------
 
 const BINARY_RE = /^openbot-computer-(linux|darwin|windows)-(x64|arm64)(\.exe)?$/;

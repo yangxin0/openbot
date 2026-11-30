@@ -2101,3 +2101,110 @@ a.button.small {
   grid-template-columns: 2fr 1fr 1.4fr;
   gap: 8px;
 }
+
+/* ---------- phones ---------- */
+
+.phone-bar,
+.drawer-backdrop {
+  display: none;
+}
+
+@media (max-width: 680px) {
+  .app {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto 1fr;
+  }
+
+  .phone-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: calc(6px + env(safe-area-inset-top)) 10px 6px;
+    border-bottom: 1px solid var(--line);
+    background: var(--canvas);
+  }
+
+  .phone-bar .ghost {
+    font-size: 20px;
+    line-height: 1;
+    padding: 6px 10px;
+  }
+
+  /* The sidebar slides in from the left. */
+  .sidebar {
+    position: fixed;
+    inset: 0 auto 0 0;
+    width: min(300px, 86vw);
+    max-height: none;
+    z-index: 20;
+    background: var(--canvas);
+    border-bottom: 0;
+    border-right: 1px solid var(--line);
+    padding-top: calc(14px + env(safe-area-inset-top));
+    transform: translateX(-105%);
+    transition: transform 0.2s ease;
+  }
+
+  .app.drawer-open .sidebar {
+    transform: none;
+    box-shadow: 10px 0 30px rgb(15 20 30 / 0.25);
+  }
+
+  .drawer-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 15;
+    border: 0;
+    border-radius: 0;
+    background: rgb(15 20 30 / 0.35);
+  }
+
+  .main {
+    border-left: 0;
+  }
+
+  /* Settings cover the screen. */
+  .chat.with-settings .settings {
+    width: 100vw;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .composer {
+    padding-bottom: calc(12px + env(safe-area-inset-bottom));
+  }
+
+  /* iOS zooms into fields with text smaller than 16px. */
+  input,
+  textarea,
+  select {
+    font-size: 16px;
+  }
+
+  .modal {
+    width: calc(100vw - 16px);
+    max-height: calc(100dvh - 16px);
+  }
+
+  .page {
+    padding: 16px 14px;
+  }
+
+  .page-head {
+    flex-direction: column;
+  }
+
+  .approval-bar {
+    flex-wrap: wrap;
+  }
+
+  .field-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 680px) and (prefers-reduced-motion: reduce) {
+  .sidebar {
+    transition: none;
+  }
+}
