@@ -4,6 +4,7 @@ import { useSyncExternalStore } from "react";
 import type {
   ApprovalDTO,
   BotDTO,
+  ChannelDTO,
   ChatDTO,
   ChatMessageDTO,
   ComputerDTO,
@@ -56,6 +57,8 @@ export interface State {
   vaultRequests: VaultRequestDTO[];
   /** Invitations to other people's group chats. */
   invitations: InvitationDTO[];
+  /** Channels per bot, loaded when its settings open. */
+  channels: Record<string, ChannelDTO[]>;
   live: boolean;
   toast: { text: string; kind: "error" | "info" } | null;
 }
@@ -81,6 +84,7 @@ let state: State = {
   templates: [],
   vaultRequests: [],
   invitations: [],
+  channels: {},
   live: false,
   toast: null,
 };
@@ -194,6 +198,11 @@ export async function loadOlderChat(chatId: string) {
     chatMessages: { ...s.chatMessages, [chatId]: [...page.messages, ...(s.chatMessages[chatId] ?? [])] },
     chatHasMore: { ...s.chatHasMore, [chatId]: page.hasMore },
   }));
+}
+
+export async function loadChannels(botId: string) {
+  const list = await api.get<ChannelDTO[]>(`/api/bots/${botId}/channels`);
+  setState((s) => ({ channels: { ...s.channels, [botId]: list } }));
 }
 
 export async function loadMemories(botId: string) {
@@ -345,6 +354,9 @@ function apply(e: ServerEvent) {
       return;
     case "memories.changed":
       if (state.memories[e.botId]) void loadMemories(e.botId);
+      return;
+    case "channels.changed":
+      if (state.channels[e.botId]) void loadChannels(e.botId);
       return;
     case "routines.changed":
       if (state.routines[e.botId]) void loadRoutines(e.botId);

@@ -89,6 +89,27 @@ the mouse and keyboard.
 Each computer reports what it offers (coding agents, a browser, a desktop) when it connects;
 the computers page shows it, and bots get only the tools their computer supports.
 
+## Channels: Telegram, Slack and email
+
+Talk to a bot from Telegram, Slack or email as well as in the web app. Add a channel in the
+bot's settings; the dialog walks you through creating the Telegram bot, the Slack app or the
+mailbox. The server only dials out (Telegram long polling, Slack Socket Mode, IMAP), so it needs
+no public address for this.
+
+- **Only people you link can talk to the bot.** Press "Link my account" and send the one-time
+  code from your Telegram, Slack or email account. "Invite a guest" makes a code for someone
+  else: the bot answers them, but anything it does for them waits for your approval. Everyone
+  else is ignored without an answer.
+- Each outside conversation (a Telegram chat, a Slack thread, an email thread) is a thread of
+  the bot. Replies go back there; photos and image attachments reach the model.
+- Approval buttons appear in Telegram and Slack (only your linked account can press them); email
+  points you to the web app.
+- Email trusts a sender only when your mail server's `Authentication-Results` header shows DKIM,
+  SPF or DMARC passing for the From address, never answers automatic mail, and trims quoted
+  history from replies.
+- Tokens and passwords are encrypted with the vault key and never shown again.
+- In groups, a Telegram bot answers when mentioned or replied to; in Slack, when mentioned.
+
 ## Templates
 
 A template is a bot blueprint: instructions, a suggested model and effort, a working-folder
@@ -251,6 +272,8 @@ The server reads environment variables.
 | `OPENBOT_HOST`          | `0.0.0.0`                     | Address to listen on                                               |
 | `OPENBOT_DATA`          | `./data`                      | Folder for the SQLite database and the vault key (`vault.key`)     |
 | `OPENBOT_VAULT_KEY`     | the key file                  | Vault key (32 bytes, base64 or hex) instead of `vault.key`         |
+| `OPENBOT_TELEGRAM_API`  | `https://api.telegram.org`    | Another Telegram Bot API server (self-hosted)                      |
+| `OPENBOT_SLACK_API`     | `https://slack.com/api`       | Another Slack Web API address                                      |
 | `OPENBOT_PUBLIC_URL`    | from each request             | Public address, used in install commands and webhook URLs          |
 | `OPENBOT_SIGNUP`        | `first`                       | `first`: only the first account signs up; `open`: anyone can       |
 | `OPENBOT_TLS_CERT/_KEY` |                               | Serve HTTPS directly with this certificate and key                 |
@@ -361,6 +384,9 @@ The web app uses a RESTful JSON API; you can script against it with a session co
 | `/api/templates`, `/api/templates/:id`     | GET, POST (from a bot, a file, or fields); GET, PATCH, DELETE |
 | `/api/templates/:id/file`                  | GET (the `openbot-template` file) |
 | `/api/templates/:id/shares`, `.../shares/:id` | GET, POST (a share link); DELETE (revoke) |
+| `/api/channel-kinds`, `/api/bots/:id/channels`, `/api/channels/:id` | GET; GET, POST; GET, PATCH, DELETE (credentials are write-only) |
+| `/api/channels/:id/senders`, `.../senders/:externalId` | GET, POST; DELETE |
+| `/api/channels/:id/link-codes`             | POST (a one-time code to link an account) |
 | `/api/vault`, `/api/vault/:id`             | GET, POST; GET, PATCH (replace a value), DELETE; values are never returned |
 | `/api/vault/:id/uses`                      | GET (the use log)       |
 | `/api/shared-templates/:token`             | GET (the preview behind a share link; no account needed) |
@@ -385,8 +411,8 @@ and Windows, and the server image at `ghcr.io/yangxin0/openbot`.
 
 ## Not yet
 
-Slack, Telegram and email channels, phone apps, a live screen view, chats across OpenBot
-servers (all planned in PLAN.md), and Wayland desktops.
+Phone and desktop apps, a live screen view, chats across OpenBot servers (all planned in
+PLAN.md), and Wayland desktops.
 
 ## License
 

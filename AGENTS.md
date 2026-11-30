@@ -25,6 +25,8 @@ src/server/      the OpenBot server (Bun)
   agent/         agent loop (runner.ts), tools, model providers,
                  calls between bots (calls.ts), group chats (groups.ts)
   routines.ts    cron and webhook routines
+  channels/      Telegram, Slack and email adapters behind one manager (manager.ts)
+  vault.ts       encryption of vault items and channel credentials
 src/computer/    the computer agent (runs on each of the user's computers)
   capabilities.ts  what this computer offers (ACP agents, browser, desktop)
   acp.ts         ACP client for coding agents; browser.ts: Playwright
@@ -92,6 +94,12 @@ Use the Bun version in `.bun-version`.
   desktop permission. Desktop actions on one computer run one at a time.
 - Secrets: store only hashes of session tokens, computer tokens and pairing codes. Never log
   tokens, API keys or passwords.
+- Channels (`src/server/channels/`): adapters only dial out and never queue for an offline
+  service. A sender must be on the channel's allowlist (owner linked by a one-time code);
+  everyone else is ignored without an answer. Non-owner senders carry `directedBy`, so the
+  shared-chat authority rules apply. Credentials are sealed with the vault key; email trusts a
+  From address only with passing Authentication-Results. Tests use fake service servers,
+  never the real services.
 - Vault values never reach a model. Placeholders (`{{vault:name}}`) are filled in only after
   approval, in the copy of the input sent to the computer (never `code_agent`); the stored
   tool_use keeps the placeholder. The computer hides the call's values in its log and output;

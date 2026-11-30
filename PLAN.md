@@ -353,7 +353,7 @@ IMAP), so it works behind NAT, like the computers do.
     linking; tests against a fake Slack API and socket.
 42. [x] Email: IMAP IDLE with a polling fallback, SMTP, threading by Message-ID, sender
     authentication, quoted text trimmed; tests with fake IMAP and SMTP servers.
-43. [ ] Web app (channels on the bot page, a setup guide per service, linking, senders,
+43. [x] Web app (channels on the bot page, a setup guide per service, linking, senders,
     status), README and AGENTS.md.
 
 ## Version 0.6: phone apps

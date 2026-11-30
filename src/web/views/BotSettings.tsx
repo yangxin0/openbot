@@ -3,6 +3,7 @@ import type { BotDTO, Effort, Permission, RoutineDTO } from "../../shared/api.ts
 import { api, errorText } from "../api.ts";
 import { loadMemories, loadRoutines, toast, useStore } from "../store.ts";
 import { copy, Field, Modal, timeAgo } from "../ui.tsx";
+import { BotChannels } from "./Channels.tsx";
 import { SaveAsTemplate } from "./Templates.tsx";
 
 async function patchBot(bot: BotDTO, patch: Record<string, unknown>) {
@@ -158,6 +159,7 @@ export function BotSettings({ bot, onClose }: { bot: BotDTO; onClose: () => void
         {saving ? <SaveAsTemplate bot={bot} onClose={() => setSaving(false)} /> : null}
       </section>
 
+      <BotChannels bot={bot} />
       <Memories bot={bot} />
       <Routines bot={bot} />
 
