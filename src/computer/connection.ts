@@ -1,0 +1,149 @@
+// The computer's one persistent WebSocket to the server: heartbeat, tool
+// calls, and reconnect with backoff.
+
+import {
+  type ComputerInfo,
+  type ComputerToServer,
+  HEARTBEAT_INTERVAL_SECONDS,
+  HEARTBEAT_TIMEOUT_SECONDS,
+  PROTOCOL_VERSION,
+  parseJson,
+  type ServerToComputer,
+} from "../shared/protocol.ts";
+import type { ComputerConfig } from "./config.ts";
+import { runTool } from "./tools.ts";
+
+export type Log = (line: string) => void;
+
+/** Close codes after which reconnecting cannot help. */
+const FATAL_CLOSE: Record<number, string> = {
+  4001: "This computer was removed from OpenBot. Run join again with a new pairing code.",
+  4002: "The server speaks a different protocol version. Update the OpenBot computer agent.",
+};
+
+export class Connection {
+  private ws: WebSocket | null = null;
+  private heartbeat: ReturnType<typeof setInterval> | null = null;
+  private lastHeard = 0;
+  private attempt = 0;
+  private stopped = false;
+  private running = new Map<string, AbortController>();
+  private onFatal: (reason: string) => void;
+
+  constructor(
+    private config: ComputerConfig,
+    private info: ComputerInfo,
+    private log: Log,
+    onFatal: (reason: string) => void,
+  ) {
+    this.onFatal = onFatal;
+  }
+
+  start() {
+    this.connect();
+  }
+
+  stop() {
+    this.stopped = true;
+    for (const c of this.running.values()) c.abort();
+    this.clearHeartbeat();
+    this.ws?.close(1000, "agent stopping");
+  }
+
+  private connect() {
+    if (this.stopped) return;
+    const url = `${this.config.server.replace(/^http/, "ws")}/api/computer/ws`;
+    // Bun's WebSocket accepts headers, which keeps the token out of URLs and logs.
+    const ws = new WebSocket(url, { headers: { authorization: `Bearer ${this.config.token}` } } as unknown as string[]);
+    this.ws = ws;
+
+    ws.onopen = () => {
+      this.lastHeard = Date.now();
+      this.send({ t: "hello", protocol: PROTOCOL_VERSION, info: this.info });
+      this.clearHeartbeat();
+      this.heartbeat = setInterval(() => {
+        if (Date.now() - this.lastHeard > HEARTBEAT_TIMEOUT_SECONDS * 1000) {
+          this.log("No reply from the server; reconnecting.");
+          ws.close(4003, "heartbeat timeout");
+          return;
+        }
+        this.send({ t: "ping" });
+      }, HEARTBEAT_INTERVAL_SECONDS * 1000);
+    };
+
+    ws.onmessage = (ev) => {
+      this.lastHeard = Date.now();
+      const msg = parseJson<ServerToComputer>(typeof ev.data === "string" ? ev.data : new Uint8Array(ev.data as ArrayBuffer));
+      if (msg) this.handle(msg);
+    };
+
+    ws.onclose = (ev) => {
+      if (this.ws !== ws) return;
+      this.clearHeartbeat();
+      // Running tools keep going only while their result can be delivered.
+      for (const c of this.running.values()) c.abort();
+      this.running.clear();
+      if (this.stopped) return;
+      const fatal = FATAL_CLOSE[ev.code];
+      if (fatal) {
+        this.stopped = true;
+        this.onFatal(fatal);
+        return;
+      }
+      const delay = Math.min(30_000, 1000 * 2 ** Math.min(this.attempt, 5)) * (0.7 + Math.random() * 0.6);
+      this.attempt++;
+      this.log(`Disconnected (${ev.code}${ev.reason ? `: ${ev.reason}` : ""}); retrying in ${Math.round(delay / 1000)} s.`);
+      setTimeout(() => this.connect(), delay);
+    };
+
+    ws.onerror = () => {
+      // onclose follows and handles the retry.
+    };
+  }
+
+  private handle(msg: ServerToComputer) {
+    switch (msg.t) {
+      case "welcome":
+        this.attempt = 0;
+        this.log(`Connected to ${this.config.server} as "${msg.name}".`);
+        return;
+      case "pong":
+        return;
+      case "tool.cancel":
+        this.running.get(msg.id)?.abort();
+        return;
+      case "tool.call": {
+        const abort = new AbortController();
+        this.running.set(msg.id, abort);
+        this.log(`[${msg.context.botName}] ${msg.tool}${describe(msg.input)}`);
+        void runTool({
+          tool: msg.tool,
+          input: msg.input,
+          context: msg.context,
+          timeoutSeconds: msg.timeoutSeconds,
+          signal: abort.signal,
+          onOutput: (chunk) => this.send({ t: "tool.output", id: msg.id, chunk }),
+        }).then((result) => {
+          this.running.delete(msg.id);
+          this.send({ t: "tool.result", id: msg.id, isError: result.isError, content: result.content });
+        });
+        return;
+      }
+    }
+  }
+
+  private send(msg: ComputerToServer) {
+    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg));
+  }
+
+  private clearHeartbeat() {
+    if (this.heartbeat) clearInterval(this.heartbeat);
+    this.heartbeat = null;
+  }
+}
+
+function describe(input: Record<string, unknown>): string {
+  const main = input.command ?? input.path;
+  if (typeof main !== "string") return "";
+  return `: ${main.length > 200 ? `${main.slice(0, 200)}…` : main}`;
+}
