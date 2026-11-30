@@ -1,0 +1,539 @@
+import { Database } from "bun:sqlite";
+import { mkdirSync } from "node:fs";
+import { dirname } from "node:path";
+import type { ComputerInfo } from "../shared/protocol.ts";
+
+export type Permission = "ask" | "allow";
+export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
+
+export interface UserRow {
+  id: string;
+  username: string;
+  password_hash: string;
+  is_admin: number;
+  created_at: number;
+}
+
+export interface ComputerRow {
+  id: string;
+  user_id: string;
+  name: string;
+  token_hash: string;
+  hostname: string | null;
+  platform: string | null;
+  arch: string | null;
+  release: string | null;
+  username: string | null;
+  homedir: string | null;
+  shell: string | null;
+  agent_version: string | null;
+  created_at: number;
+  last_seen_at: number | null;
+}
+
+export interface BotRow {
+  id: string;
+  user_id: string;
+  name: string;
+  color: string;
+  instructions: string;
+  model: string;
+  effort: Effort;
+  computer_id: string | null;
+  workspace: string;
+  perm_shell: Permission;
+  perm_write: Permission;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface MemoryRow {
+  id: string;
+  bot_id: string;
+  text: string;
+  created_at: number;
+}
+
+export interface MessageRow {
+  id: number;
+  bot_id: string;
+  role: "user" | "assistant";
+  content_json: string;
+  meta_json: string | null;
+  created_at: number;
+}
+
+export interface InboxRow {
+  id: number;
+  bot_id: string;
+  text: string;
+  meta_json: string | null;
+  created_at: number;
+}
+
+export interface RoutineRow {
+  id: string;
+  bot_id: string;
+  name: string;
+  kind: "schedule" | "webhook";
+  cron: string | null;
+  timezone: string | null;
+  prompt: string;
+  webhook_token: string | null;
+  enabled: number;
+  last_run_at: number | null;
+  created_at: number;
+}
+
+export interface ApprovalRow {
+  id: string;
+  bot_id: string;
+  tool_use_id: string;
+  tool: string;
+  input_json: string;
+  status: "pending" | "approved" | "denied" | "expired";
+  created_at: number;
+  expires_at: number;
+  resolved_at: number | null;
+}
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS users (
+  id TEXT PRIMARY KEY,
+  username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  password_hash TEXT NOT NULL,
+  is_admin INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS computers (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  token_hash TEXT NOT NULL UNIQUE,
+  hostname TEXT, platform TEXT, arch TEXT, release TEXT,
+  username TEXT, homedir TEXT, shell TEXT, agent_version TEXT,
+  created_at INTEGER NOT NULL,
+  last_seen_at INTEGER
+);
+CREATE TABLE IF NOT EXISTS pairing_codes (
+  code_hash TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT,
+  expires_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS bots (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  color TEXT NOT NULL,
+  instructions TEXT NOT NULL DEFAULT '',
+  model TEXT NOT NULL,
+  effort TEXT NOT NULL DEFAULT 'high',
+  computer_id TEXT REFERENCES computers(id) ON DELETE SET NULL,
+  workspace TEXT NOT NULL,
+  perm_shell TEXT NOT NULL DEFAULT 'ask',
+  perm_write TEXT NOT NULL DEFAULT 'ask',
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS memories (
+  id TEXT PRIMARY KEY,
+  bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+  text TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+  role TEXT NOT NULL,
+  content_json TEXT NOT NULL,
+  meta_json TEXT,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS messages_bot ON messages(bot_id, id);
+CREATE TABLE IF NOT EXISTS inbox (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+  text TEXT NOT NULL,
+  meta_json TEXT,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS routines (
+  id TEXT PRIMARY KEY,
+  bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  cron TEXT,
+  timezone TEXT,
+  prompt TEXT NOT NULL,
+  webhook_token TEXT UNIQUE,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  last_run_at INTEGER,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS approvals (
+  id TEXT PRIMARY KEY,
+  bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+  tool_use_id TEXT NOT NULL,
+  tool TEXT NOT NULL,
+  input_json TEXT NOT NULL,
+  status TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  resolved_at INTEGER
+);
+`;
+
+const ID_ALPHABET = "abcdefghijkmnpqrstuvwxyz23456789";
+
+export function newId(prefix: string, length = 14): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(length));
+  let out = "";
+  for (const b of bytes) out += ID_ALPHABET[b % ID_ALPHABET.length];
+  return `${prefix}_${out}`;
+}
+
+export function newSecret(bytes = 32): string {
+  return Buffer.from(crypto.getRandomValues(new Uint8Array(bytes))).toString("base64url");
+}
+
+export function sha256(text: string): string {
+  return new Bun.CryptoHasher("sha256").update(text).digest("hex");
+}
+
+export const now = () => Date.now();
+
+export class Store {
+  readonly db: Database;
+
+  constructor(path: string) {
+    if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
+    this.db = new Database(path, { create: true, strict: true });
+    this.db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
+    this.db.exec(SCHEMA);
+  }
+
+  close() {
+    this.db.close();
+  }
+
+  // ---------- users & sessions ----------
+
+  countUsers(): number {
+    return (this.db.query("SELECT COUNT(*) AS n FROM users").get() as { n: number }).n;
+  }
+
+  createUser(username: string, passwordHash: string, isAdmin: boolean): UserRow {
+    const row: UserRow = {
+      id: newId("usr"),
+      username,
+      password_hash: passwordHash,
+      is_admin: isAdmin ? 1 : 0,
+      created_at: now(),
+    };
+    this.db
+      .query(
+        "INSERT INTO users (id, username, password_hash, is_admin, created_at) VALUES ($id, $username, $password_hash, $is_admin, $created_at)",
+      )
+      .run({ ...row });
+    return row;
+  }
+
+  userByName(username: string): UserRow | null {
+    return this.db.query("SELECT * FROM users WHERE username = ?").get(username) as UserRow | null;
+  }
+
+  userById(id: string): UserRow | null {
+    return this.db.query("SELECT * FROM users WHERE id = ?").get(id) as UserRow | null;
+  }
+
+  setPassword(userId: string, passwordHash: string) {
+    this.db.query("UPDATE users SET password_hash = ? WHERE id = ?").run(passwordHash, userId);
+  }
+
+  createSession(userId: string, ttlMs: number): string {
+    const token = newSecret();
+    this.db
+      .query("INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)")
+      .run(sha256(token), userId, now(), now() + ttlMs);
+    return token;
+  }
+
+  userBySession(token: string): UserRow | null {
+    return this.db
+      .query("SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?")
+      .get(sha256(token), now()) as UserRow | null;
+  }
+
+  deleteSession(token: string) {
+    this.db.query("DELETE FROM sessions WHERE token_hash = ?").run(sha256(token));
+  }
+
+  // ---------- computers ----------
+
+  createPairingCode(userId: string, name: string | null, ttlMs: number): string {
+    // Short, typeable, and unambiguous: 4-4 groups from ID_ALPHABET.
+    const raw = newId("x", 8).slice(2).toUpperCase();
+    const code = `${raw.slice(0, 4)}-${raw.slice(4)}`;
+    this.db.query("DELETE FROM pairing_codes WHERE expires_at < ?").run(now());
+    this.db
+      .query("INSERT INTO pairing_codes (code_hash, user_id, name, expires_at) VALUES (?, ?, ?, ?)")
+      .run(sha256(normalizeCode(code)), userId, name, now() + ttlMs);
+    return code;
+  }
+
+  /** Consumes a pairing code. Returns null when it is unknown or expired. */
+  takePairingCode(code: string): { user_id: string; name: string | null } | null {
+    const hash = sha256(normalizeCode(code));
+    const row = this.db.query("SELECT user_id, name FROM pairing_codes WHERE code_hash = ? AND expires_at > ?").get(hash, now()) as {
+      user_id: string;
+      name: string | null;
+    } | null;
+    this.db.query("DELETE FROM pairing_codes WHERE code_hash = ?").run(hash);
+    return row;
+  }
+
+  createComputer(userId: string, name: string, tokenHash: string): ComputerRow {
+    const id = newId("cmp");
+    this.db
+      .query("INSERT INTO computers (id, user_id, name, token_hash, created_at) VALUES (?, ?, ?, ?, ?)")
+      .run(id, userId, name, tokenHash, now());
+    return this.computer(id)!;
+  }
+
+  computer(id: string): ComputerRow | null {
+    return this.db.query("SELECT * FROM computers WHERE id = ?").get(id) as ComputerRow | null;
+  }
+
+  computerByToken(token: string): ComputerRow | null {
+    return this.db.query("SELECT * FROM computers WHERE token_hash = ?").get(sha256(token)) as ComputerRow | null;
+  }
+
+  computersOf(userId: string): ComputerRow[] {
+    return this.db.query("SELECT * FROM computers WHERE user_id = ? ORDER BY created_at").all(userId) as ComputerRow[];
+  }
+
+  updateComputerInfo(id: string, info: ComputerInfo) {
+    this.db
+      .query(
+        `UPDATE computers SET hostname = ?, platform = ?, arch = ?, release = ?, username = ?, homedir = ?,
+         shell = ?, agent_version = ?, last_seen_at = ? WHERE id = ?`,
+      )
+      .run(info.hostname, info.platform, info.arch, info.release, info.username, info.homedir, info.shell, info.agentVersion, now(), id);
+  }
+
+  touchComputer(id: string, at: number) {
+    this.db.query("UPDATE computers SET last_seen_at = ? WHERE id = ?").run(at, id);
+  }
+
+  renameComputer(id: string, name: string) {
+    this.db.query("UPDATE computers SET name = ? WHERE id = ?").run(name, id);
+  }
+
+  deleteComputer(id: string) {
+    this.db.query("DELETE FROM computers WHERE id = ?").run(id);
+  }
+
+  // ---------- bots ----------
+
+  createBot(fields: Omit<BotRow, "id" | "created_at" | "updated_at">): BotRow {
+    const row: BotRow = { ...fields, id: newId("bot"), created_at: now(), updated_at: now() };
+    this.db
+      .query(
+        `INSERT INTO bots (id, user_id, name, color, instructions, model, effort, computer_id, workspace, perm_shell, perm_write, created_at, updated_at)
+         VALUES ($id, $user_id, $name, $color, $instructions, $model, $effort, $computer_id, $workspace, $perm_shell, $perm_write, $created_at, $updated_at)`,
+      )
+      .run({ ...row });
+    return row;
+  }
+
+  bot(id: string): BotRow | null {
+    return this.db.query("SELECT * FROM bots WHERE id = ?").get(id) as BotRow | null;
+  }
+
+  botsOf(userId: string): BotRow[] {
+    return this.db.query("SELECT * FROM bots WHERE user_id = ? ORDER BY created_at").all(userId) as BotRow[];
+  }
+
+  allBots(): BotRow[] {
+    return this.db.query("SELECT * FROM bots").all() as BotRow[];
+  }
+
+  updateBot(id: string, patch: Partial<Omit<BotRow, "id" | "user_id" | "created_at">>) {
+    const keys = Object.keys(patch).filter((k) => (patch as Record<string, unknown>)[k] !== undefined);
+    if (keys.length === 0) return;
+    const sets = keys.map((k) => `${k} = $${k}`).join(", ");
+    this.db.query(`UPDATE bots SET ${sets}, updated_at = $updated_at WHERE id = $id`).run({
+      ...(patch as Record<string, string | number | null>),
+      updated_at: now(),
+      id,
+    });
+  }
+
+  deleteBot(id: string) {
+    this.db.query("DELETE FROM bots WHERE id = ?").run(id);
+  }
+
+  // ---------- memories ----------
+
+  memories(botId: string): MemoryRow[] {
+    return this.db.query("SELECT * FROM memories WHERE bot_id = ? ORDER BY created_at").all(botId) as MemoryRow[];
+  }
+
+  addMemory(botId: string, text: string): MemoryRow {
+    const row: MemoryRow = { id: newId("mem", 8), bot_id: botId, text, created_at: now() };
+    this.db.query("INSERT INTO memories (id, bot_id, text, created_at) VALUES ($id, $bot_id, $text, $created_at)").run({ ...row });
+    return row;
+  }
+
+  deleteMemory(botId: string, id: string): boolean {
+    return this.db.query("DELETE FROM memories WHERE bot_id = ? AND id = ?").run(botId, id).changes > 0;
+  }
+
+  // ---------- messages ----------
+
+  addMessage(botId: string, role: "user" | "assistant", content: unknown, meta?: Record<string, unknown>): MessageRow {
+    const created_at = now();
+    const content_json = JSON.stringify(content);
+    const meta_json = meta ? JSON.stringify(meta) : null;
+    const res = this.db
+      .query("INSERT INTO messages (bot_id, role, content_json, meta_json, created_at) VALUES (?, ?, ?, ?, ?)")
+      .run(botId, role, content_json, meta_json, created_at);
+    return { id: Number(res.lastInsertRowid), bot_id: botId, role, content_json, meta_json, created_at };
+  }
+
+  messages(botId: string, opts: { afterId?: number; limit?: number } = {}): MessageRow[] {
+    if (opts.limit) {
+      const rows = this.db
+        .query("SELECT * FROM messages WHERE bot_id = ? AND id > ? ORDER BY id DESC LIMIT ?")
+        .all(botId, opts.afterId ?? 0, opts.limit) as MessageRow[];
+      return rows.reverse();
+    }
+    return this.db.query("SELECT * FROM messages WHERE bot_id = ? AND id > ? ORDER BY id").all(botId, opts.afterId ?? 0) as MessageRow[];
+  }
+
+  messagesBefore(botId: string, beforeId: number, limit: number): MessageRow[] {
+    const rows = this.db
+      .query("SELECT * FROM messages WHERE bot_id = ? AND id < ? ORDER BY id DESC LIMIT ?")
+      .all(botId, beforeId, limit) as MessageRow[];
+    return rows.reverse();
+  }
+
+  lastMessage(botId: string): MessageRow | null {
+    return this.db.query("SELECT * FROM messages WHERE bot_id = ? ORDER BY id DESC LIMIT 1").get(botId) as MessageRow | null;
+  }
+
+  clearMessages(botId: string) {
+    this.db.query("DELETE FROM messages WHERE bot_id = ?").run(botId);
+  }
+
+  // ---------- inbox (inputs waiting for the bot) ----------
+
+  addInbox(botId: string, text: string, meta: Record<string, unknown>): InboxRow {
+    const created_at = now();
+    const meta_json = JSON.stringify(meta);
+    const res = this.db
+      .query("INSERT INTO inbox (bot_id, text, meta_json, created_at) VALUES (?, ?, ?, ?)")
+      .run(botId, text, meta_json, created_at);
+    return { id: Number(res.lastInsertRowid), bot_id: botId, text, meta_json, created_at };
+  }
+
+  inbox(botId: string): InboxRow[] {
+    return this.db.query("SELECT * FROM inbox WHERE bot_id = ? ORDER BY id").all(botId) as InboxRow[];
+  }
+
+  botsWithInbox(): string[] {
+    return (this.db.query("SELECT DISTINCT bot_id FROM inbox").all() as { bot_id: string }[]).map((r) => r.bot_id);
+  }
+
+  deleteInbox(ids: number[]) {
+    const q = this.db.query("DELETE FROM inbox WHERE id = ?");
+    this.db.transaction(() => {
+      for (const id of ids) q.run(id);
+    })();
+  }
+
+  // ---------- routines ----------
+
+  createRoutine(fields: Omit<RoutineRow, "id" | "created_at" | "last_run_at">): RoutineRow {
+    const row: RoutineRow = { ...fields, id: newId("rtn", 10), created_at: now(), last_run_at: null };
+    this.db
+      .query(
+        `INSERT INTO routines (id, bot_id, name, kind, cron, timezone, prompt, webhook_token, enabled, last_run_at, created_at)
+         VALUES ($id, $bot_id, $name, $kind, $cron, $timezone, $prompt, $webhook_token, $enabled, $last_run_at, $created_at)`,
+      )
+      .run({ ...row });
+    return row;
+  }
+
+  routine(id: string): RoutineRow | null {
+    return this.db.query("SELECT * FROM routines WHERE id = ?").get(id) as RoutineRow | null;
+  }
+
+  routineByWebhook(token: string): RoutineRow | null {
+    return this.db.query("SELECT * FROM routines WHERE webhook_token = ?").get(token) as RoutineRow | null;
+  }
+
+  routinesOf(botId: string): RoutineRow[] {
+    return this.db.query("SELECT * FROM routines WHERE bot_id = ? ORDER BY created_at").all(botId) as RoutineRow[];
+  }
+
+  allRoutines(): RoutineRow[] {
+    return this.db.query("SELECT * FROM routines").all() as RoutineRow[];
+  }
+
+  updateRoutine(id: string, patch: Partial<Pick<RoutineRow, "name" | "cron" | "timezone" | "prompt" | "enabled" | "last_run_at">>) {
+    const keys = Object.keys(patch).filter((k) => (patch as Record<string, unknown>)[k] !== undefined);
+    if (keys.length === 0) return;
+    const sets = keys.map((k) => `${k} = $${k}`).join(", ");
+    this.db.query(`UPDATE routines SET ${sets} WHERE id = $id`).run({ ...(patch as Record<string, string | number | null>), id });
+  }
+
+  deleteRoutine(id: string) {
+    this.db.query("DELETE FROM routines WHERE id = ?").run(id);
+  }
+
+  // ---------- approvals ----------
+
+  createApproval(fields: Omit<ApprovalRow, "id" | "created_at" | "status" | "resolved_at">): ApprovalRow {
+    const row: ApprovalRow = { ...fields, id: newId("apr", 10), status: "pending", created_at: now(), resolved_at: null };
+    this.db
+      .query(
+        `INSERT INTO approvals (id, bot_id, tool_use_id, tool, input_json, status, created_at, expires_at, resolved_at)
+         VALUES ($id, $bot_id, $tool_use_id, $tool, $input_json, $status, $created_at, $expires_at, $resolved_at)`,
+      )
+      .run({ ...row });
+    return row;
+  }
+
+  approval(id: string): ApprovalRow | null {
+    return this.db.query("SELECT * FROM approvals WHERE id = ?").get(id) as ApprovalRow | null;
+  }
+
+  pendingApprovals(botIds: string[]): ApprovalRow[] {
+    if (botIds.length === 0) return [];
+    const marks = botIds.map(() => "?").join(",");
+    return this.db
+      .query(`SELECT * FROM approvals WHERE status = 'pending' AND bot_id IN (${marks}) ORDER BY created_at`)
+      .all(...botIds) as ApprovalRow[];
+  }
+
+  resolveApproval(id: string, status: ApprovalRow["status"]) {
+    this.db.query("UPDATE approvals SET status = ?, resolved_at = ? WHERE id = ? AND status = 'pending'").run(status, now(), id);
+  }
+
+  /** Approvals left pending by a previous server process can never be answered. */
+  expireStaleApprovals() {
+    this.db.query("UPDATE approvals SET status = 'expired', resolved_at = ? WHERE status = 'pending'").run(now());
+  }
+}
+
+export function normalizeCode(code: string): string {
+  return code.replace(/[^a-z0-9]/gi, "").toUpperCase();
+}

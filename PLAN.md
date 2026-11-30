@@ -34,7 +34,7 @@ Each step is one commit, and every commit passes `bun run check` (lint, type che
    push and pull request) and release workflow (computer-agent binaries on `v*` tags),
    AGENTS.md, CLAUDE.md, LESSONS.md, license.
 2. [x] Shared protocol between server and computer agent (messages, heartbeat).
-3. [ ] Server storage: SQLite schema and queries (users, sessions, computers, pairing codes,
+3. [x] Server storage: SQLite schema and queries (users, sessions, computers, pairing codes,
    bots, memories, messages, inbox, routines, approvals).
 4. [ ] Live events to browsers (one WebSocket per tab, per-user topics) and the API shapes the
    web UI receives.
