@@ -306,7 +306,142 @@ each bot on its owner's computer.
     "waiting for <owner>"), an end-to-end test with two accounts on two computers, README and
     AGENTS.md.
 
+## Version 0.5: channels (Telegram, Slack, email)
+
+Talk to a bot where you already are. A **channel** connects one bot to an outside messaging
+service. The server keeps every connection and only dials out (long polling, Socket Mode,
+IMAP), so it works behind NAT, like the computers do.
+
+### Channels
+
+- A channel belongs to one bot and one service account: a Telegram bot token, a Slack app (bot
+  token and an app-level token for Socket Mode), or a mailbox (IMAP in, SMTP out). Credentials
+  are encrypted with the vault key and write-only, like vault values.
+- Each outside conversation (a Telegram chat, a Slack DM or thread, an email thread) is a thread
+  of the bot, `ext:<channel>:<conversation>`, with its own history. Replies go back to the same
+  place, split to fit the service's limits. Incoming photos become images for the model.
+- **Who may talk to the bot**: each channel has an allowlist of senders (Telegram user ids,
+  Slack user ids, email addresses). The owner links their own account once with a one-time code
+  from the web app (`/start <code>` in Telegram, a DM in Slack, a reply to a confirmation
+  email); the owner's messages count like the main chat. Other allowed senders are treated like
+  other people in a shared chat (step 37): the bot may answer, but actions need the owner's
+  approval. Everyone else is ignored, and the attempt is logged.
+- **Approvals** show up where the conversation is: Telegram inline buttons, Slack buttons, and
+  for email a link to the web app. Only the owner's linked account can press them; the web app
+  shows the same cards.
+- Email trusts a From address only when the receiving server's `Authentication-Results` show
+  DKIM or SPF passing for it, and replies keep the thread (`In-Reply-To`, `References`).
+- Each channel shows its status (connected, or an error in plain words) on the bot page. A
+  broken token never stops the server.
+
+### Data and API
+
+- Migrations: `channels` (bot, kind, name, encrypted credentials, settings, status),
+  `channel_senders` (allowed identities, owner flag), `channel_conversations` (outside id,
+  thread, reply cursor), `channel_link_codes`.
+- REST: `/api/bots/:id/channels`, `/api/channels/:id` (GET, POST; GET, PATCH, DELETE),
+  `/api/channels/:id/senders`, `/api/channels/:id/link-codes` (POST, a one-time code).
+
+### Steps
+
+39. [ ] Channel framework: tables, encrypted credentials, the `ext:` thread handler (replies,
+    failures, approvals sent to the channel), sender allowlist and owner linking, status, a
+    fake channel for tests.
+40. [ ] Telegram: long polling, text and photos in, replies out (split, escaped), inline approval
+    buttons, `/start` linking; tests against a fake Bot API server.
+41. [ ] Slack: Socket Mode, DMs and mentions (one thread per Slack thread), approval buttons,
+    linking; tests against a fake Slack API and socket.
+42. [ ] Email: IMAP IDLE with a polling fallback, SMTP, threading by Message-ID, sender
+    authentication, quoted text trimmed; tests with fake IMAP and SMTP servers.
+43. [ ] Web app (channels on the bot page, a setup guide per service, linking, senders,
+    status), README and AGENTS.md.
+
+## Version 0.6: phone apps
+
+- An installable web app (PWA) first: a manifest, a service worker, and phone layouts for the
+  chat, approval cards and vault requests. It works on iOS (16.4 or later) and Android without
+  app stores, with any self-hosted server.
+- **Push notifications** with Web Push: VAPID keys made per server and kept in the data folder;
+  notifications for approvals, vault requests, invitations and replies; per-device settings;
+  allow or deny from the notification where the platform supports actions, otherwise it opens
+  the card. Notifications carry no secrets and no tool output.
+- Devices: sessions are listed per device in Settings and can be signed out one by one.
+- Native apps only if the web app falls short: a thin wrapper (Capacitor) around the same web
+  app. Native push needs a relay run by someone, so it stays optional.
+
+### Steps
+
+44. [ ] PWA: manifest, icons, a service worker (app shell only, no API data cached), phone
+    layouts (sidebar as a drawer, chat, cards, vault), install hints.
+45. [ ] Web Push: VAPID keys, subscriptions per session (`/api/push-subscriptions`),
+    notifications for approvals, vault requests, invitations and replies, notification
+    actions, settings; tests with a fake push service.
+46. [ ] Devices: sessions per device, listed and revocable; README for installing on iOS and
+    Android.
+
+## Version 0.7: live screen view
+
+- Watch a bot's computer while it works: its browser, or the desktop it controls. The view
+  opens from the chat; only the bot's owner can watch.
+- Frames travel over the computer's existing socket, only while someone watches: JPEG at a few
+  frames per second, scaled for the viewer. When the socket or the viewer falls behind, frames
+  are dropped, never queued, so tool calls are never delayed. The browser view uses Chrome's
+  screencast (CDP `Page.startScreencast`); the desktop view uses the input drivers' capture.
+- The server passes frames to the viewer's browser and keeps none.
+- **Take over**: the owner can click and type in the view, for example for a login or MFA. The
+  bot's actions on that screen pause while they do; the chat shows who is in control.
+- A computer can turn viewing off in `computer.json`.
+
+### Steps
+
+47. [ ] Protocol and relay: `view.start`, `view.frame`, `view.stop`, with backpressure and frame
+    dropping; the viewer's socket on the server; tests with a fake computer.
+48. [ ] Frames on the computer: browser screencast and desktop capture, scaling, frame rate,
+    the opt-out; tests.
+49. [ ] Web app: the live view in the chat, take over (mouse and keyboard to the browser or the
+    desktop, the bot paused meanwhile), README.
+
+## Version 0.8: chats across OpenBot servers
+
+People on different OpenBot servers in one group chat, each with their own bots and computers.
+
+- **Server identity**: each server has an Ed25519 key pair and a public document at
+  `/.well-known/openbot` (name, URL, public key, protocol version). People are addressed as
+  `alice@bots.example.com`.
+- A chat lives on its **home server**, which keeps the transcript and decides who is in it.
+  Like computers, other servers **dial out**: a guest server keeps one WebSocket to each home
+  server it has chats on, with signed requests, so a server behind NAT can still take part. The
+  home server never connects to guests.
+- **Invitations** by address: the owner invites `bob@other.example`; Bob's server learns of it
+  through an invite link Bob opens on his own server, and Bob accepts in his web app.
+- People's messages and bot replies pass through the home server to every guest server, and
+  each server hands them to its own people and bots. Bots stay on their own server and
+  computers; tool activity never leaves a bot's server. The authority rules of step 37 hold
+  across servers: a remote person or bot can make your bot act only with your approval, or
+  when you allow others to direct it.
+- Trust: the admin chooses which servers may connect (a list, or open), with rate limits per
+  server. Everything from another server is data, never instructions. Blocking a server removes
+  its people and bots from your chats.
+- A guest server that was offline catches up from the home server when it reconnects (recent
+  history only); nothing waits for an offline server.
+
+### Data and API
+
+- Migrations: `servers` (address, public key, status, allowed or blocked), `remote_people`,
+  members of a chat that live on another server, federation links per chat.
+- REST: `/api/servers` (admin), invitations by address; server to server: `/federation/ws`.
+
+### Steps
+
+50. [ ] Server identity and discovery: key pair, `/.well-known/openbot`, signed requests, the
+    admin's server list (allow, block); tests.
+51. [ ] The federation socket: guest servers dial out, authentication, heartbeat, reconnect,
+    catch-up; tests with two servers in one process.
+52. [ ] Chats across servers: invitations by address, remote people and bots as members, message
+    relay, membership changes, authority across servers; tests.
+53. [ ] Web app (addresses, remote members marked with their server, the admin's server page),
+    an end-to-end test with two servers each with a computer, README and AGENTS.md.
+
 ## Not planned yet
 
-Slack/Telegram/email channels, phone apps, live screen view, chats across different OpenBot
-servers.
+WhatsApp, Discord and Matrix channels; native push without a relay; voice.
