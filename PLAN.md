@@ -40,7 +40,7 @@ Each step is one commit, and every commit passes `bun run check` (lint, type che
    web UI receives.
 5. [x] Hub: registry of connected computers, tool-call dispatch, heartbeat sweep.
 6. [x] Auth: password hashing, sessions, sign-up policy (first user, then admin-created users).
-7. [ ] Model providers: Anthropic (streaming, adaptive thinking, server-side compaction,
+7. [x] Model providers: Anthropic (streaming, adaptive thinking, server-side compaction,
    refusal fallbacks), OpenAI-compatible (xAI Grok, OpenAI, Ollama), mock (tests and demo).
 8. [ ] Tools and approvals: computer tools (shell, read/write/edit/list files, screenshot),
    server tools (memory, routines), per-bot "ask / allow" permissions.

@@ -1,0 +1,166 @@
+import Anthropic from "@anthropic-ai/sdk";
+import type { ModelOption } from "../../../shared/api.ts";
+import {
+  type ConversationMessage,
+  type ModelProvider,
+  ProviderError,
+  type StopReason,
+  type TurnRequest,
+  type TurnResult,
+} from "./types.ts";
+
+// Models that run the preserved-thinking conversation check. For these we send
+// `block_binding.prefix_mismatch_behavior: "drop_block"`, so an edit to the
+// system prompt (new memory, changed instructions) drops stale thinking blocks
+// instead of failing the request.
+const CHECKED_THINKING = /^claude-(opus-5-5|sonnet-5-5|haiku-5-5|fable-5-[12]|mythos-5-[12])\b/;
+// Models that accept adaptive thinking and `output_config.effort`.
+const ADAPTIVE = /^claude-(opus-(5-5|5|4-[678])|sonnet-(5-5|5|4-6)|haiku-5-5|fable-5(-[12])?|mythos-5(-[12])?)\b/;
+// Server-side compaction (beta) keeps a bot's single long conversation inside the context window.
+const COMPACTION = ADAPTIVE;
+// Server-side refusal fallbacks ("default" routing).
+const FALLBACKS = /^claude-(fable-5-[12]|mythos-5-[12]|opus-5-5|opus-5|sonnet-5-5)\b/;
+// Web search / fetch with dynamic filtering.
+const WEB_TOOLS = /^claude-(opus-(5-5|5|4-[678])|sonnet-(5-5|5|4-6)|fable-5(-[12])?|mythos-5(-[12])?)\b/;
+
+const DEFAULT_MODELS: ModelOption[] = [
+  { id: "anthropic/claude-opus-5-5", label: "Claude Opus 5.5" },
+  { id: "anthropic/claude-sonnet-5-5", label: "Claude Sonnet 5.5" },
+  { id: "anthropic/claude-haiku-5-5", label: "Claude Haiku 5.5" },
+  { id: "anthropic/claude-fable-5-2", label: "Claude Fable 5.2" },
+];
+
+const MAX_TOKENS = 64000;
+const COMPACTED_STUB = "(Earlier conversation was compacted; see the summary that follows.)";
+
+export class AnthropicProvider implements ModelProvider {
+  readonly id = "anthropic";
+  readonly label = "Anthropic";
+  private client: Anthropic;
+
+  constructor(opts: { apiKey?: string; baseURL?: string } = {}) {
+    // With no key given, the SDK reads ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN
+    // or an `ant auth login` profile.
+    this.client = new Anthropic({ apiKey: opts.apiKey, baseURL: opts.baseURL, maxRetries: 3 });
+  }
+
+  async listModels(): Promise<ModelOption[]> {
+    return DEFAULT_MODELS;
+  }
+
+  async turn(req: TurnRequest): Promise<TurnResult> {
+    const model = req.model;
+    const betas: Anthropic.Beta.AnthropicBeta[] = [];
+    const params: Anthropic.Beta.MessageCreateParamsStreaming = {
+      model,
+      max_tokens: MAX_TOKENS,
+      system: [{ type: "text", text: req.system, cache_control: { type: "ephemeral" } }],
+      messages: replayable(req.messages) as Anthropic.Beta.BetaMessageParam[],
+      tools: [
+        ...req.tools.map(
+          (t): Anthropic.Beta.BetaTool => ({
+            name: t.name,
+            description: t.description,
+            input_schema: t.input_schema as Anthropic.Beta.BetaTool.InputSchema,
+            eager_input_streaming: true,
+          }),
+        ),
+        ...(WEB_TOOLS.test(model)
+          ? ([
+              { type: "web_search_20260209", name: "web_search", max_uses: 5 },
+              { type: "web_fetch_20260209", name: "web_fetch", max_uses: 5 },
+            ] as Anthropic.Beta.BetaToolUnion[])
+          : []),
+      ],
+      // Cache the growing conversation prefix between turns.
+      cache_control: { type: "ephemeral" },
+      stream: true,
+    };
+
+    if (ADAPTIVE.test(model)) {
+      params.thinking = { type: "adaptive", display: "summarized" };
+      params.output_config = { effort: req.effort };
+    }
+    if (CHECKED_THINKING.test(model)) {
+      betas.push("thinking-binding-controls-2026-08-01");
+      params.thinking = { type: "adaptive", display: "summarized", block_binding: { prefix_mismatch_behavior: "drop_block" } };
+    }
+    if (COMPACTION.test(model)) {
+      betas.push("compact-2026-01-12");
+      params.context_management = {
+        edits: [
+          {
+            type: "compact_20260112",
+            instructions:
+              "Keep the user's goals and preferences, decisions made, open tasks, file paths, commands that worked, " +
+              "and anything the user asked to remember.",
+          },
+        ],
+      };
+    }
+    if (FALLBACKS.test(model)) {
+      betas.push("server-side-fallback-2026-07-01");
+      params.fallbacks = "default";
+    }
+    if (betas.length) params.betas = betas;
+
+    // An unparseable streamed tool input or a dropped connection is retried;
+    // API errors are not (the SDK already retried the retryable ones).
+    for (let attempt = 0; ; attempt++) {
+      const stream = this.client.beta.messages.stream(params, { signal: req.signal });
+      stream.on("text", (delta) => req.onText(delta));
+      stream.on("thinking", (delta) => req.onThinking(delta));
+      let message: Anthropic.Beta.BetaMessage;
+      try {
+        message = await stream.finalMessage();
+      } catch (err) {
+        if (req.signal.aborted) throw err;
+        if (err instanceof Anthropic.AuthenticationError) {
+          throw new ProviderError("Anthropic rejected the API key. Set ANTHROPIC_API_KEY on the OpenBot server.");
+        }
+        if (err instanceof Anthropic.APIError || attempt >= 2) throw err;
+        req.onReset();
+        continue;
+      }
+      return { content: message.content, stopReason: mapStop(message.stop_reason), note: refusalNote(message) };
+    }
+  }
+}
+
+/** Replays the conversation from the latest compaction block on. */
+export function replayable(messages: ConversationMessage[]): ConversationMessage[] {
+  for (let i = messages.length - 1; i > 0; i--) {
+    const m = messages[i];
+    if (m.role === "assistant" && m.content.some((b) => b?.type === "compaction")) {
+      // The API ignores everything before the compaction block, but the
+      // request must still start with a user turn.
+      return [{ role: "user", content: [{ type: "text", text: COMPACTED_STUB }] }, ...messages.slice(i)];
+    }
+  }
+  return messages;
+}
+
+function mapStop(reason: string | null): StopReason {
+  switch (reason) {
+    case "end_turn":
+    case "stop_sequence":
+      return "end_turn";
+    case "tool_use":
+      return "tool_use";
+    case "max_tokens":
+    case "model_context_window_exceeded":
+      return "max_tokens";
+    case "refusal":
+      return "refusal";
+    case "pause_turn":
+      return "pause_turn";
+    default:
+      return "other";
+  }
+}
+
+function refusalNote(message: Anthropic.Beta.BetaMessage): string | undefined {
+  if (message.stop_reason !== "refusal") return undefined;
+  const details = (message as { stop_details?: { category?: string | null; explanation?: string | null } | null }).stop_details;
+  return `The model declined this request${details?.category ? ` (${details.category})` : ""}.${details?.explanation ? ` ${details.explanation}` : ""}`;
+}
