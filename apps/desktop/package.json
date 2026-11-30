@@ -90,6 +90,16 @@
         }
       ],
       "executableName": "openbot"
-    }
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "yangxin0",
+        "repo": "openbot"
+      }
+    ]
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
   }
 }

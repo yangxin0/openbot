@@ -137,6 +137,9 @@ Use the Bun version in `.bun-version`.
   has its own persistent session partition. The computer agent runs as the app's child process
   (`agent.ts`): the same `openbot-computer` program, bundled from `scripts/build-computer.ts`,
   one settings folder per server, stopped before the app quits.
+- Notifications go where you are: a desktop app reports `{ type: "presence", active }` on its
+  live socket (the only message event sockets accept); while one is active, the notifier sends
+  phones no replies and holds the rest 3 minutes, then sends only what still waits.
 - Vault values never reach a model. Placeholders (`{{vault:name}}`) are filled in only after
   approval, in the copy of the input sent to the computer (never `code_agent`); the stored
   tool_use keeps the placeholder. The computer hides the call's values in its log and output;

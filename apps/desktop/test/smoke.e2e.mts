@@ -8,6 +8,7 @@
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
+import { createServer as createHttpServer } from "node:http";
 import { createRequire } from "node:module";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -28,6 +29,16 @@ let data: string;
 let serverUrl: string;
 let server: ChildProcess;
 let desktop: ElectronApplication | null = null;
+/** A local update feed for packaged builds: it offers the version they already have. */
+let feedUrl = "";
+const feed = createHttpServer((req, res) => {
+  // electron-updater adds ?noCache=… to the file name.
+  if (!/^\/latest.*\.yml$/.test(new URL(req.url ?? "/", "http://x").pathname)) return void res.writeHead(404).end();
+  res.writeHead(200, { "content-type": "text/yaml" });
+  res.end(
+    "version: 0.1.0\nfiles:\n  - url: OpenBot.zip\n    sha512: none\n    size: 1\npath: OpenBot.zip\nsha512: none\nreleaseDate: '2026-11-30T00:00:00.000Z'\n",
+  );
+});
 
 const freePort = () =>
   new Promise<number>((resolve) => {
@@ -75,7 +86,12 @@ async function launch(): Promise<ElectronApplication> {
   desktop = await _electron.launch({
     executablePath: packaged ?? electronPath,
     args: [...(packaged ? [] : [desktopDir]), ...(process.platform === "linux" ? ["--no-sandbox"] : [])],
-    env: { ...process.env, OPENBOT_DESKTOP_TEST: "1", OPENBOT_DESKTOP_DATA: join(data, "desktop") } as Record<string, string>,
+    env: {
+      ...process.env,
+      OPENBOT_DESKTOP_TEST: "1",
+      OPENBOT_DESKTOP_DATA: join(data, "desktop"),
+      ...(packaged ? { OPENBOT_UPDATE_URL: feedUrl } : {}),
+    } as Record<string, string>,
     timeout: 30_000,
   });
   return desktop;
@@ -90,6 +106,8 @@ const probe = <T,>(app: ElectronApplication, key: string): Promise<T> =>
 
 before(async () => {
   data = mkdtempSync(join(tmpdir(), "openbot-desktop-smoke-"));
+  await new Promise<void>((r) => feed.listen(0, "127.0.0.1", r));
+  feedUrl = `http://127.0.0.1:${(feed.address() as { port: number }).port}/`;
   const env = {
     ...process.env,
     OPENBOT_DATA: join(data, "server"),
@@ -119,6 +137,7 @@ before(async () => {
 after(async () => {
   await desktop?.close().catch(() => {});
   server?.kill("SIGTERM");
+  feed.close();
   rmSync(data, { recursive: true, force: true });
 });
 
@@ -139,6 +158,13 @@ test("pick a server, sign in, and use the app", async () => {
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.getByRole("button", { name: "New bot" }).waitFor();
   assert.equal(await probe(app, "current"), serverUrl);
+
+  // A packaged build checks for updates (here against the local feed); a development build does not.
+  // (On Linux only AppImages update, so the unpacked test build does not check.)
+  if (!packaged) assert.equal(await probe(app, "updates"), null);
+  else if (process.platform !== "linux") {
+    await waitFor("the update check", async () => (await probe<{ status: string } | null>(app, "updates"))?.status === "none");
+  }
 
   // The page gets the bridge, never Node.
   assert.deepEqual(await page.evaluate(() => [typeof (window as any).openbotDesktop?.notify, typeof (window as any).require]), [

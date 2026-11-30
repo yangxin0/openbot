@@ -485,7 +485,7 @@ package.json), `apps/ios` (Swift) and `apps/android` (Kotlin).
     macOS, Windows and Linux in CI; a smoke test with Playwright's Electron support under Xvfb.
 55. [x] The computer agent inside the desktop app: the agent as one binary, pairing from the app,
     running and stopping it, permissions owned by the app on macOS, status in the tray; tests.
-56. [ ] Notifications go where you are (desktop in use holds phone pushes for 3 minutes), signed
+56. [x] Notifications go where you are (desktop in use holds phone pushes for 3 minutes), signed
     self-updates of the desktop app; tests.
 57. [ ] iOS and Android: native apps around the phone layout, server picker and sign-in, share into
     a bot, biometric unlock, app shortcuts, push through APNs and FCM when configured

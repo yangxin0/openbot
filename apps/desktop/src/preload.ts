@@ -16,6 +16,10 @@ contextBridge.exposeInMainWorld("openbotDesktop", {
   onComputer: (fn: (s: { enabled: boolean; status: string; detail: string }) => void) => {
     ipcRenderer.on("openbot:computer", (_e, s) => fn(s));
   },
+  /** Whether you are at this computer; the web app passes it to the server over its live socket. */
+  onPresence: (fn: (active: boolean) => void) => {
+    ipcRenderer.on("openbot:presence", (_e, active: boolean) => fn(active));
+  },
   /** Server picker only: checks an address and opens that server. */
   addServer: (url: string): Promise<{ error?: string }> => ipcRenderer.invoke("openbot:add-server", url),
   /** Server picker only: the servers this app knows. */

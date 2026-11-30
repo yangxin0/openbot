@@ -228,6 +228,7 @@ function connectLive() {
     const reconnect = retry > 0;
     retry = 0;
     setState({ live: true });
+    sendPresence();
     // Events may have been missed while disconnected.
     if (reconnect) void resync();
   };
@@ -262,6 +263,7 @@ const EMPTY: Streaming = { text: "", thinking: "" };
 interface DesktopBridge {
   notify(n: { title: string; body: string; url?: string; tag?: string }): void;
   setWaiting(count: number): void;
+  onPresence?(fn: (active: boolean) => void): void;
 }
 const desktop = (window as unknown as { openbotDesktop?: DesktopBridge }).openbotDesktop;
 
@@ -275,6 +277,16 @@ if (desktop) {
     desktop.setWaiting(count);
   });
 }
+
+// The desktop app says whether you are at the computer; the server then holds phone pushes.
+let presence: boolean | null = null;
+function sendPresence() {
+  if (presence !== null && socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "presence", active: presence }));
+}
+desktop?.onPresence?.((active) => {
+  presence = active;
+  sendPresence();
+});
 
 function apply(e: ServerEvent) {
   switch (e.type) {

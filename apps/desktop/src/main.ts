@@ -17,6 +17,7 @@ import {
   type MenuItemConstructorOptions,
   Notification,
   nativeImage,
+  powerMonitor,
   session,
   shell,
   systemPreferences,
@@ -25,6 +26,7 @@ import {
 import { type AgentState, agentCommand, ComputerAgent } from "./agent.ts";
 import { autostartEnabled, HIDDEN_FLAG, setAutostart } from "./autostart.ts";
 import { normalizeServer, type Profile, Profiles, routeOfLink } from "./profiles.ts";
+import { Updates } from "./updates.ts";
 
 const SHORTCUT = "CommandOrControl+Shift+O";
 /** Tests: hidden windows, no system integration, and hooks to look inside. */
@@ -43,6 +45,9 @@ let quitting = false;
 /** A page to open once the server's web app is loaded (from a link that started the app). */
 let pendingRoute: string | null = null;
 
+/** Packaged builds update themselves from GitHub releases (not in tests or with OPENBOT_NO_UPDATES=1). */
+let updates: Updates | null = null;
+
 /** One computer agent per server profile ("Let bots use this computer"). */
 const agents = new Map<string, ComputerAgent>();
 let agentsStopped = false;
@@ -57,6 +62,7 @@ const probe = {
   current: () => profiles.current?.url ?? null,
   setComputer: (on: boolean) => setComputer(on),
   computer: () => computerState(),
+  updates: () => updates?.state ?? null,
 };
 if (TEST) (globalThis as Record<string, unknown>).openbotDesktop = probe;
 
@@ -273,6 +279,21 @@ async function stopAgents() {
   await Promise.all([...agents.values()].map((a) => a.stop()));
 }
 
+// ---------- where you are ----------
+
+/** Seconds without keyboard or mouse after which you count as away from the computer. */
+const AWAY_AFTER_S = 120;
+let locked = false;
+
+/**
+ * Tells the server (through the page's live socket) whether you are at this
+ * computer; while you are, phones get no replies and other pushes later.
+ */
+function reportPresence() {
+  const active = !locked && powerMonitor.getSystemIdleTime() < AWAY_AFTER_S;
+  win?.webContents.send("openbot:presence", active);
+}
+
 // ---------- tray and menus ----------
 
 function serverItems(): MenuItemConstructorOptions[] {
@@ -346,6 +367,15 @@ function refreshMenus() {
         enabled: !TEST,
         click: (item) => setAutostart(app, item.checked),
       },
+      ...(updates
+        ? [
+            {
+              label: updates.label(),
+              enabled: !["checking", "downloading"].includes(updates.state.status),
+              click: () => (updates?.state.status === "ready" ? updates.install() : void updates?.check()),
+            },
+          ]
+        : []),
       { type: "separator" },
       { label: "Quit OpenBot", click: () => app.quit() },
     ]),
@@ -461,5 +491,26 @@ if (!app.requestSingleInstanceLock()) {
     createTray();
     createWindow(!process.argv.includes(HIDDEN_FLAG));
     for (const p of profiles.list()) if (p.computer) runAgent(p);
+
+    setInterval(reportPresence, 30_000);
+    powerMonitor.on("lock-screen", () => {
+      locked = true;
+      reportPresence();
+    });
+    powerMonitor.on("unlock-screen", () => {
+      locked = false;
+      reportPresence();
+    });
+    app.on("web-contents-created", (_e, wc) => wc.on("did-finish-load", reportPresence));
+
+    // A test feed (OPENBOT_UPDATE_URL) lets tests of a packaged build check updates without the internet.
+    const feed = process.env.OPENBOT_UPDATE_URL;
+    if (app.isPackaged && process.env.OPENBOT_NO_UPDATES !== "1" && (!TEST || feed)) {
+      // Loaded only here: it reads the app's update settings, which development builds lack.
+      const { autoUpdater } = require("electron-updater") as typeof import("electron-updater");
+      if (feed) autoUpdater.setFeedURL({ provider: "generic", url: feed });
+      updates = new Updates(autoUpdater, () => refreshMenus());
+      updates.start();
+    }
   });
 }

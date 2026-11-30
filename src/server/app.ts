@@ -58,6 +58,8 @@ export interface StartOptions {
   routes?: Record<string, any>;
   /** Replace the configured model providers (tests). */
   models?: Models;
+  /** How long phone pushes wait while a desktop app is in use (tests make it short). */
+  notifyHoldMs?: number;
   /** Shorter heartbeats and retries for chats across servers (tests). */
   federationTiming?: { hub?: Partial<HubTiming>; links?: Partial<LinkTiming> };
   development?: boolean;
@@ -112,7 +114,7 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
     links: federation.links,
     insecure: config.federationInsecure,
   });
-  new Notifier(store, events, push);
+  const notifier = new Notifier(store, events, push, { holdMs: opts.notifyHoldMs });
 
   const app = {
     config,
@@ -197,12 +199,14 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
         if (ws.data.kind === "computer") hub.message(ws as ServerWebSocket<ComputerSocketData>, message);
         else if (ws.data.kind === "viewer") views.message(ws as ServerWebSocket<ViewerSocketData>, message);
         else if (ws.data.kind === "federation") federation.hub.message(ws as ServerWebSocket<FederationSocketData>, message);
-        // Event sockets only listen.
+        // Event sockets listen; desktop apps also say whether their person is at the computer.
+        else if (ws.data.kind === "browser") events.message(ws, ws.data.userId, message);
       },
       close(ws: ServerWebSocket<SocketData>) {
         if (ws.data.kind === "computer") hub.close(ws as ServerWebSocket<ComputerSocketData>);
         else if (ws.data.kind === "viewer") views.close(ws as ServerWebSocket<ViewerSocketData>);
         else if (ws.data.kind === "federation") federation.hub.close(ws as ServerWebSocket<FederationSocketData>);
+        else events.socketClosed(ws);
       },
     },
   });
@@ -218,6 +222,7 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
   app.url = `${config.tlsCert ? "https" : "http"}://${config.host === "0.0.0.0" ? "127.0.0.1" : config.host}:${server.port}`;
   fedChats.start();
   app.stop = async () => {
+    notifier.stop();
     federation.links.stopAll();
     federation.hub.stop();
     await channels.stopAll();

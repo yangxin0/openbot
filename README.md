@@ -122,6 +122,11 @@ Windows and Linux:
   browser. The window shows only your server; other links open in your browser.
 - Native notifications for approvals, vault requests, invitations and replies while the window
   is not in front, and a tray or menu bar icon with the number of approvals waiting for you.
+- **Notifications go where you are.** While the app is open and you are at that computer, your
+  phone gets no replies, and approvals, vault requests and invitations only if you have not
+  answered them within 3 minutes.
+- Installed builds update themselves from GitHub releases (macOS needs a signed build for that;
+  "Check for updates" in the tray says why when it cannot).
 - `Ctrl+Shift+O` (`Cmd+Shift+O` on a Mac) opens OpenBot from anywhere; it can start at login,
   in the tray; closing the window keeps it running there.
 - `openbot://` links open pages of OpenBot, for example `openbot://settings`.

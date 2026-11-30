@@ -11,6 +11,9 @@ export interface BrowserSocketData {
 
 export type EventListener = (userId: string, event: ServerEvent) => void;
 
+/** A desktop app counts as in use this long after it last said so (it says so every 30 seconds). */
+const PRESENCE_MS = 90_000;
+
 export class Events {
   private server: Server<unknown> | null = null;
   private listeners = new Set<EventListener>();
@@ -26,6 +29,36 @@ export class Events {
   }
 
   /** Whether the user has an OpenBot tab open right now. */
+  /** Desktop apps whose person is at the computer: per socket, until when that holds. */
+  private presence = new Map<object, { userId: string; until: number }>();
+
+  /**
+   * A message from a browser socket. Only one: the desktop app saying
+   * whether its person is at the computer ({ type: "presence", active }).
+   */
+  message(socket: object, userId: string, raw: string | Buffer) {
+    let msg: { type?: unknown; active?: unknown };
+    try {
+      msg = JSON.parse(String(raw));
+    } catch {
+      return;
+    }
+    if (msg?.type !== "presence" || typeof msg.active !== "boolean") return;
+    if (msg.active) this.presence.set(socket, { userId, until: Date.now() + PRESENCE_MS });
+    else this.presence.delete(socket);
+  }
+
+  socketClosed(socket: object) {
+    this.presence.delete(socket);
+  }
+
+  /** A desktop app of this person is open and they are at the computer. */
+  desktopInUse(userId: string): boolean {
+    const now = Date.now();
+    for (const p of this.presence.values()) if (p.userId === userId && p.until > now) return true;
+    return false;
+  }
+
   hasViewers(userId: string): boolean {
     return (this.server?.subscriberCount(topicFor(userId)) ?? 0) > 0;
   }
