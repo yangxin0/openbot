@@ -27,6 +27,29 @@ jobs:
       - run: bun run typecheck
       - run: bun run test
 
+  commits:
+    name: Commit messages
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - name: Check the new commits
+        env:
+          BEFORE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          AFTER: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+        run: |
+          # A new branch or a force push has no usable "before"; check the last commit then.
+          if [ -z "$BEFORE" ] || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            bun scripts/check-commits.ts "$AFTER~1..$AFTER"
+          else
+            bun scripts/check-commits.ts "$BEFORE..$AFTER"
+          fi
+
   agent:
     name: Build the computer agent
     runs-on: ubuntu-latest

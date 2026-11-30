@@ -26,6 +26,12 @@ something new. Newest first.
   for links on a dark background is too light under white button text (`--cobalt` vs
   `--cobalt-fill`).
 
+## Git
+
+- **`git commit -m "<long body>"` makes one unwrapped line.** Two plan commits went out with
+  300-character body lines. Write the message to a file, wrap it at 72 characters, and commit
+  with `git commit -F`; `scripts/check-commits.ts` and CI check it.
+
 ## Tooling
 
 - **TypeScript 7 is the native compiler.** `typescript-eslint` depends on the old TypeScript

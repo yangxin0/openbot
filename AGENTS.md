@@ -104,5 +104,9 @@ The API is RESTful. Keep it that way when you add endpoints:
 - Work in the steps listed in `PLAN.md`, in order. Commit after each step, and tick the step in
   `PLAN.md` in the same commit.
 - Every commit must pass `bun run check`.
+- Commit messages: a subject of at most 72 characters (aim for 50), a blank line, then a body
+  wrapped at 72 characters. `bun scripts/check-commits.ts <range>` checks this, and CI checks
+  the commits of every push and pull request. To check before each commit:
+  `git config core.hooksPath .githooks`.
 - Record anything that surprised you or cost time in `LESSONS.md`, so the next agent does not
   repeat it.
