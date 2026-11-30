@@ -38,7 +38,9 @@ export interface BotDTO {
   effort: Effort;
   computerId: string | null;
   workspace: string;
-  permissions: { shell: Permission; write: Permission };
+  permissions: { shell: Permission; write: Permission; browser: Permission; desktop: Permission };
+  /** Sites where browser actions are always allowed. */
+  allowedSites: string[];
   state: RunState;
   /** The thread the bot works on now ("main", "chat:<id>", "call:<bot>"), or null. */
   activeThread: string | null;
@@ -64,10 +66,18 @@ export interface InboxDTO {
   createdAt: number;
 }
 
+export type PermissionGroup = "shell" | "write" | "browser" | "desktop";
+export type Decision = "allow" | "run" | "site" | "always" | "deny";
+
 export interface ApprovalDTO {
   id: string;
   botId: string;
   threadId: string;
+  group: PermissionGroup;
+  /** Set when the computer asked, for example a coding agent's permission request. */
+  title: string | null;
+  /** The site of a browser action. */
+  site: string | null;
   toolUseId: string;
   tool: string;
   input: Record<string, unknown>;

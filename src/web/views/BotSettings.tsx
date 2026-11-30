@@ -71,7 +71,42 @@ export function BotSettings({ bot, onClose }: { bot: BotDTO; onClose: () => void
           onChange={(v) => patchBot(bot, { permissions: { shell: v } })}
         />
         <PermissionRow label="Change files" value={bot.permissions.write} onChange={(v) => patchBot(bot, { permissions: { write: v } })} />
-        <p className="field-hint">Reading files is always allowed. With “Ask”, the bot waits for your approval in the chat.</p>
+        <PermissionRow
+          label="Click and type in the browser"
+          value={bot.permissions.browser}
+          onChange={(v) => patchBot(bot, { permissions: { browser: v } })}
+        />
+        <PermissionRow
+          label="Control the desktop (mouse and keyboard)"
+          value={bot.permissions.desktop}
+          onChange={(v) => patchBot(bot, { permissions: { desktop: v } })}
+        />
+        {bot.allowedSites.length ? (
+          <div className="allowed-sites">
+            <span className="field-label">Browser actions always allowed on</span>
+            <ul className="memory-list">
+              {bot.allowedSites.map((site) => (
+                <li key={site}>
+                  <span>{site}</span>
+                  <button
+                    type="button"
+                    className="icon"
+                    aria-label={`Stop allowing ${site}`}
+                    onClick={() =>
+                      api.del(`/api/bots/${bot.id}/site-grants/${encodeURIComponent(site)}`).catch((err) => toast(errorText(err)))
+                    }
+                  >
+                    ×
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        <p className="field-hint">
+          Reading files and web pages is always allowed. With “Ask”, the bot waits for your approval in the chat, where you can allow once,
+          for the rest of the task, or always.
+        </p>
       </section>
 
       <section>

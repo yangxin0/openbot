@@ -113,9 +113,42 @@ export interface ToolResultMessage {
   id: string;
   isError: boolean;
   content: ToolResultContent[];
+  /** Browser tools report the active tab, so the server knows the site for approvals. */
+  meta?: { url?: string; title?: string };
 }
 
-export type ComputerToServer = HelloMessage | CapabilitiesMessage | PingMessage | ToolOutputMessage | ToolResultMessage;
+/** What a computer-side approval is about. "read" needs no approval. */
+export type ApprovalGroup = "shell" | "write" | "browser" | "desktop" | "read";
+
+/**
+ * A running tool asks the user for permission, for example a coding agent
+ * that wants to run a command. The server answers with approval.response.
+ */
+export interface ApprovalRequestMessage {
+  t: "approval.request";
+  id: string;
+  callId: string;
+  group: ApprovalGroup;
+  title: string;
+  detail?: string;
+  site?: string;
+}
+
+export interface ApprovalResponseMessage {
+  t: "approval.response";
+  id: string;
+  allow: boolean;
+  /** "always" lets the computer tell the tool not to ask again for this kind of action. */
+  scope: "once" | "run" | "always";
+}
+
+export type ComputerToServer =
+  | HelloMessage
+  | CapabilitiesMessage
+  | PingMessage
+  | ToolOutputMessage
+  | ToolResultMessage
+  | ApprovalRequestMessage;
 
 // ---------- server -> computer ----------
 
@@ -144,7 +177,7 @@ export interface ToolCancelMessage {
   id: string;
 }
 
-export type ServerToComputer = WelcomeMessage | PongMessage | ToolCallMessage | ToolCancelMessage;
+export type ServerToComputer = WelcomeMessage | PongMessage | ToolCallMessage | ToolCancelMessage | ApprovalResponseMessage;
 
 export function parseJson<T>(raw: string | Buffer | ArrayBuffer | Uint8Array): T | null {
   try {

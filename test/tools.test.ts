@@ -14,6 +14,8 @@ const bot = (perm: Partial<Pick<BotRow, "perm_shell" | "perm_write">> = {}): Bot
   workspace: "~/OpenBot/test",
   perm_shell: "ask",
   perm_write: "ask",
+  perm_browser: "ask",
+  perm_desktop: "ask",
   created_at: 0,
   updated_at: 0,
   ...perm,

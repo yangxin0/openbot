@@ -1,13 +1,9 @@
 import { z } from "zod";
 import type { ComputerCapabilities, ComputerToolName } from "../../shared/protocol.ts";
-import type { BotRow } from "../db.ts";
+import type { BotRow, PermissionGroup } from "../db.ts";
 import type { ToolSpec } from "./providers/types.ts";
 
-/**
- * "shell" covers commands and screenshots, "write" covers file changes.
- * Reads never need approval.
- */
-export type PermissionGroup = "shell" | "write" | null;
+export type { PermissionGroup };
 
 interface BaseTool {
   name: string;
@@ -17,10 +13,15 @@ interface BaseTool {
   requires?: (caps: ComputerCapabilities) => boolean;
 }
 
+/**
+ * Which permission a tool needs: "shell" for commands and screenshots, "write"
+ * for file changes, "browser" for clicks and typing in the browser, "desktop"
+ * for mouse and keyboard control. null: reads, which never need approval.
+ */
 export interface ComputerTool extends BaseTool {
   where: "computer";
   name: ComputerToolName;
-  permission: PermissionGroup;
+  permission: PermissionGroup | null;
   timeoutSeconds: (input: any) => number;
 }
 
@@ -188,7 +189,22 @@ export function toolSpecs(defs: ToolDef[] = TOOLS): ToolSpec[] {
   });
 }
 
-export function needsApproval(bot: BotRow, tool: ToolDef): boolean {
+export function permissionOf(bot: BotRow, group: PermissionGroup): "ask" | "allow" {
+  return { shell: bot.perm_shell, write: bot.perm_write, browser: bot.perm_browser, desktop: bot.perm_desktop }[group];
+}
+
+/** Permissions granted beyond the bot's settings: for this run, or for a site. */
+export interface Grants {
+  run: Set<string>; // "shell", "browser", "browser:example.com", ...
+  sites: string[];
+}
+
+export function groupAllowed(bot: BotRow, group: PermissionGroup, grants: Grants, site?: string | null): boolean {
+  if (permissionOf(bot, group) === "allow" || grants.run.has(group)) return true;
+  return group === "browser" && !!site && (grants.run.has(`browser:${site}`) || grants.sites.includes(site));
+}
+
+export function needsApproval(bot: BotRow, tool: ToolDef, grants: Grants = { run: new Set(), sites: [] }, site?: string | null): boolean {
   if (tool.where !== "computer" || tool.permission === null) return false;
-  return (tool.permission === "shell" ? bot.perm_shell : bot.perm_write) !== "allow";
+  return !groupAllowed(bot, tool.permission, grants, site);
 }

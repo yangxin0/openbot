@@ -4,6 +4,8 @@
 
 import type { ServerWebSocket } from "bun";
 import {
+  type ApprovalRequestMessage,
+  type ApprovalResponseMessage,
   BASIC_CAPABILITIES,
   type ComputerCapabilities,
   type ComputerToolName,
@@ -27,7 +29,10 @@ export interface ComputerSocketData {
 export interface ToolResult {
   isError: boolean;
   content: ToolResultContent[];
+  meta?: { url?: string; title?: string };
 }
+
+export type ApprovalHandler = (req: ApprovalRequestMessage) => Promise<Pick<ApprovalResponseMessage, "allow" | "scope">>;
 
 interface Connection {
   ws: ServerWebSocket<ComputerSocketData>;
@@ -39,6 +44,7 @@ interface PendingCall {
   computerId: string;
   resolve: (r: ToolResult) => void;
   onOutput?: (chunk: string) => void;
+  onApproval?: ApprovalHandler;
   timer: ReturnType<typeof setTimeout>;
 }
 
@@ -120,7 +126,26 @@ export class Hub {
       case "tool.result": {
         const p = this.pending.get(msg.id);
         if (!p || p.computerId !== ws.data.computerId) return;
-        this.finish(msg.id, { isError: Boolean(msg.isError), content: Array.isArray(msg.content) ? msg.content : [] });
+        const meta =
+          msg.meta && typeof msg.meta === "object"
+            ? { url: str(msg.meta.url, 2000) || undefined, title: str(msg.meta.title) || undefined }
+            : undefined;
+        this.finish(msg.id, { isError: Boolean(msg.isError), content: Array.isArray(msg.content) ? msg.content : [], meta });
+        return;
+      }
+      case "approval.request": {
+        const p = this.pending.get(msg.callId);
+        const answer = (allow: boolean, scope: ApprovalResponseMessage["scope"] = "once") =>
+          this.send(ws, { t: "approval.response", id: String(msg.id), allow, scope });
+        if (!p || p.computerId !== ws.data.computerId || !p.onApproval) return answer(false);
+        p.onApproval({
+          ...msg,
+          title: str(msg.title, 500),
+          detail: str(msg.detail, 4000) || undefined,
+          site: str(msg.site, 300) || undefined,
+        })
+          .then((r) => answer(r.allow, r.scope))
+          .catch(() => answer(false));
         return;
       }
     }
@@ -154,6 +179,7 @@ export class Hub {
     context: ToolCallContext;
     timeoutSeconds: number;
     onOutput?: (chunk: string) => void;
+    onApproval?: ApprovalHandler;
     signal?: AbortSignal;
   }): Promise<ToolResult> {
     const conn = this.conns.get(opts.computerId);
@@ -179,7 +205,7 @@ export class Hub {
         },
         (opts.timeoutSeconds + 15) * 1000,
       );
-      this.pending.set(id, { computerId: opts.computerId, resolve, onOutput: opts.onOutput, timer });
+      this.pending.set(id, { computerId: opts.computerId, resolve, onOutput: opts.onOutput, onApproval: opts.onApproval, timer });
       opts.signal?.addEventListener(
         "abort",
         () => {

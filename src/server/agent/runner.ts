@@ -6,6 +6,7 @@
 
 import { z } from "zod";
 import type { RunState } from "../../shared/api.ts";
+import type { ApprovalRequestMessage } from "../../shared/protocol.ts";
 import { type BotRow, type InboxRow, MAIN_THREAD, type MessageRole, type Store } from "../db.ts";
 import { approvalDTO, inboxDTO, messageDTO } from "../dto.ts";
 import type { Events } from "../events.ts";
@@ -14,7 +15,16 @@ import type { Calls } from "./calls.ts";
 import { contextNote, systemPrompt } from "./context.ts";
 import type { Models } from "./providers/index.ts";
 import type { ConversationMessage } from "./providers/types.ts";
-import { needsApproval, TOOL_BY_NAME, type ToolDef, toolSpecs, toolsFor } from "./tools.ts";
+import {
+  type Grants,
+  groupAllowed,
+  needsApproval,
+  type PermissionGroup,
+  TOOL_BY_NAME,
+  type ToolDef,
+  toolSpecs,
+  toolsFor,
+} from "./tools.ts";
 
 /** Model turns allowed in one run before the bot stops and reports. */
 const MAX_STEPS = 200;
@@ -32,7 +42,8 @@ export interface InputMeta {
   [key: string]: unknown;
 }
 
-export type Decision = "allow" | "always" | "deny";
+/** allow: once; run: for the rest of this run; site: always on this site (browser); always: change the bot's permission. */
+export type Decision = "allow" | "run" | "site" | "always" | "deny";
 type Outcome = Decision | "expired" | "cancelled";
 
 /** Implemented by the routine scheduler; lets bots manage their own routines. */
@@ -69,12 +80,16 @@ interface ActiveRun {
   state: RunState;
   automated: boolean;
   approvals: Map<string, (outcome: Outcome) => void>;
+  /** Permissions granted for this run only. */
+  grants: Set<string>;
 }
 
 export class Runner {
   private runs = new Map<string, ActiveRun>();
   private idleWaiters = new Map<string, (() => void)[]>();
   private handlers: ThreadHandler[] = [];
+  /** The page each bot's browser shows, from the last browser result (for per-site approvals). */
+  private browserUrls = new Map<string, string>();
   routines: RoutineService | null = null;
   calls: Calls | null = null;
 
@@ -190,11 +205,14 @@ export class Runner {
       state: "running",
       automated: false,
       approvals: new Map(),
+      grants: new Set(),
     };
     this.runs.set(botId, run);
     this.loop(run)
       .catch((err) => console.error(`[runner] ${botId}:`, err))
       .finally(() => {
+        // Cards still open (a tool finished without waiting for them) can no longer matter.
+        for (const finish of [...run.approvals.values()]) finish("cancelled");
         this.runs.delete(botId);
         this.setState(run, "idle");
         for (const resolve of this.idleWaiters.get(botId) ?? []) resolve();
@@ -415,22 +433,11 @@ export class Runner {
       return toolResultBlock(toolUse.id, await this.callComputer(run, bot, toolUse.id, def, input));
     }
 
-    if (needsApproval(bot, def)) {
-      const outcome = await this.askApproval(run, bot, toolUse.id, def.name, input);
-      if (outcome === "deny") {
-        return toolResultBlock(
-          toolUse.id,
-          errorResult("The user denied this action. Do not try it again; ask the user what to do instead."),
-        );
-      }
-      if (outcome === "expired") {
-        return toolResultBlock(toolUse.id, errorResult("Nobody approved this action in time, so it did not run."));
-      }
-      if (outcome === "cancelled") return toolResultBlock(toolUse.id, errorResult("Cancelled by the user."));
-      if (outcome === "always") {
-        this.store.updateBot(bot.id, def.permission === "shell" ? { perm_shell: "allow" } : { perm_write: "allow" });
-        this.events.toUser(bot.user_id, { type: "bots.changed" });
-      }
+    const site = def.permission === "browser" ? siteOf(this.browserUrls.get(bot.id)) : null;
+    if (def.permission && needsApproval(bot, def, this.grantsOf(run, bot), site)) {
+      const outcome = await this.askApproval(run, bot, toolUse.id, def.name, input, def.permission, { site });
+      const refused = refusal(outcome);
+      if (refused) return toolResultBlock(toolUse.id, errorResult(refused));
       // The user may have rebound the bot while the card was open.
       bot = this.store.bot(run.botId);
       if (!bot?.computer_id) return toolResultBlock(toolUse.id, errorResult(NO_COMPUTER));
@@ -438,9 +445,50 @@ export class Runner {
     return toolResultBlock(toolUse.id, await this.callComputer(run, bot, toolUse.id, def, input));
   }
 
-  private callComputer(run: ActiveRun, bot: BotRow, toolUseId: string, def: ToolDef, input: Record<string, unknown>): Promise<ToolResult> {
-    if (def.where !== "computer" || !bot.computer_id) return Promise.resolve(errorResult(NO_COMPUTER));
-    return this.hub.call({
+  private grantsOf(run: ActiveRun, bot: BotRow): Grants {
+    return { run: run.grants, sites: this.store.siteGrants(bot.id) };
+  }
+
+  /**
+   * A running tool on the computer asks for permission (a coding agent wants
+   * to run a command or edit a file). Same rules and cards as the bot's own calls.
+   */
+  private async computerApproval(
+    run: ActiveRun,
+    botId: string,
+    toolUseId: string,
+    req: ApprovalRequestMessage,
+  ): Promise<{ allow: boolean; scope: "once" | "run" | "always" }> {
+    const bot = this.store.bot(botId);
+    if (!bot) return { allow: false, scope: "once" };
+    if (req.group === "read") return { allow: true, scope: "once" };
+    const site = req.site ?? null;
+    if (groupAllowed(bot, req.group, this.grantsOf(run, bot), site)) return { allow: true, scope: "once" };
+    const outcome = await this.askApproval(
+      run,
+      bot,
+      toolUseId,
+      "computer_request",
+      { title: req.title, detail: req.detail ?? null },
+      req.group,
+      {
+        title: req.title,
+        site,
+      },
+    );
+    if (refusal(outcome)) return { allow: false, scope: "once" };
+    return { allow: true, scope: outcome === "always" ? "always" : outcome === "run" ? "run" : "once" };
+  }
+
+  private async callComputer(
+    run: ActiveRun,
+    bot: BotRow,
+    toolUseId: string,
+    def: ToolDef,
+    input: Record<string, unknown>,
+  ): Promise<ToolResult> {
+    if (def.where !== "computer" || !bot.computer_id) return errorResult(NO_COMPUTER);
+    const result = await this.hub.call({
       computerId: bot.computer_id,
       tool: def.name,
       input,
@@ -448,15 +496,29 @@ export class Runner {
       timeoutSeconds: def.timeoutSeconds(input),
       onOutput: (chunk) =>
         this.events.toUser(bot.user_id, { type: "tool.output", botId: bot.id, threadId: run.threadId, toolUseId, chunk }),
+      onApproval: (req) => this.computerApproval(run, bot.id, toolUseId, req),
       signal: run.abort.signal,
     });
+    if (result.meta?.url) this.browserUrls.set(bot.id, result.meta.url);
+    return result;
   }
 
-  private askApproval(run: ActiveRun, bot: BotRow, toolUseId: string, tool: string, input: Record<string, unknown>): Promise<Outcome> {
+  private askApproval(
+    run: ActiveRun,
+    bot: BotRow,
+    toolUseId: string,
+    tool: string,
+    input: Record<string, unknown>,
+    group: PermissionGroup,
+    extra: { title?: string; site?: string | null } = {},
+  ): Promise<Outcome> {
     const ttl = run.automated ? APPROVAL_TTL_AUTOMATED_MS : APPROVAL_TTL_CHAT_MS;
     const row = this.store.createApproval({
       bot_id: bot.id,
       thread_id: run.threadId,
+      perm_group: group,
+      title: extra.title ?? null,
+      site: extra.site ?? null,
       tool_use_id: toolUseId,
       tool,
       input_json: JSON.stringify(input),
@@ -470,7 +532,8 @@ export class Runner {
         if (!run.approvals.delete(row.id)) return;
         clearTimeout(timer);
         run.abort.signal.removeEventListener("abort", onAbort);
-        const status = outcome === "allow" || outcome === "always" ? "approved" : outcome === "expired" ? "expired" : "denied";
+        const status = refusal(outcome) === null ? "approved" : outcome === "expired" ? "expired" : "denied";
+        this.applyGrant(run, bot, group, outcome, extra.site ?? null);
         this.store.resolveApproval(row.id, status);
         this.events.toUser(bot.user_id, { type: "approval.resolved", botId: bot.id, approvalId: row.id, status });
         if (run.approvals.size === 0 && !run.abort.signal.aborted) this.setState(run, "running");
@@ -481,6 +544,18 @@ export class Runner {
       run.approvals.set(row.id, finish);
       run.abort.signal.addEventListener("abort", onAbort, { once: true });
     });
+  }
+
+  /** Remembers what the user allowed beyond this one action. */
+  private applyGrant(run: ActiveRun, bot: BotRow, group: PermissionGroup, outcome: Outcome, site: string | null) {
+    if (outcome === "run") run.grants.add(group);
+    else if (outcome === "site" && site) this.store.addSiteGrant(bot.id, site);
+    else if (outcome === "site") run.grants.add(group);
+    else if (outcome === "always") {
+      const field = { shell: "perm_shell", write: "perm_write", browser: "perm_browser", desktop: "perm_desktop" }[group] as "perm_shell";
+      this.store.updateBot(bot.id, { [field]: "allow" });
+      this.events.toUser(bot.user_id, { type: "bots.changed" });
+    }
   }
 
   private async serverTool(run: ActiveRun, bot: BotRow, def: ToolDef, input: Record<string, any>): Promise<ToolResult> {
@@ -547,6 +622,24 @@ export class Runner {
   private setState(run: ActiveRun, state: RunState) {
     run.state = state;
     this.events.toUser(run.userId, { type: "bot.state", botId: run.botId, state, threadId: state === "idle" ? null : run.threadId });
+  }
+}
+
+/** The tool-result text for an approval that did not allow the action, or null when it did. */
+function refusal(outcome: Outcome): string | null {
+  if (outcome === "deny") return "The user denied this action. Do not try it again; ask the user what to do instead.";
+  if (outcome === "expired") return "Nobody approved this action in time, so it did not run.";
+  if (outcome === "cancelled") return "Cancelled by the user.";
+  return null;
+}
+
+/** "github.com" for "https://github.com/x"; null when unknown. */
+export function siteOf(url: string | undefined): string | null {
+  if (!url) return null;
+  try {
+    return new URL(url).host || null;
+  } catch {
+    return null;
   }
 }
 

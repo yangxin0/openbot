@@ -1,0 +1,195 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import type { ModelProvider, TurnRequest, TurnResult } from "../src/server/agent/providers/types.ts";
+import { groupAllowed } from "../src/server/agent/tools.ts";
+import { type App, startApp } from "../src/server/app.ts";
+import { loadConfig } from "../src/server/config.ts";
+import type { BotRow } from "../src/server/db.ts";
+import type { ApprovalDTO, BotDTO, MessageDTO, ModelOption } from "../src/shared/api.ts";
+import { PROTOCOL_VERSION, type ServerToComputer } from "../src/shared/protocol.ts";
+
+let app: App;
+let cookie = "";
+let computerId = "";
+let ws: WebSocket;
+/** What the fake computer does with each tool call. */
+let onCall: (msg: Extract<ServerToComputer, { t: "tool.call" }>) => void = () => {};
+const responses: Extract<ServerToComputer, { t: "approval.response" }>[] = [];
+
+async function api(method: string, path: string, body?: unknown) {
+  const res = await fetch(app.url + path, {
+    method,
+    headers: { "content-type": "application/json", cookie },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const sc = res.headers.get("set-cookie");
+  if (sc) cookie = sc.split(";")[0];
+  const text = await res.text();
+  return { status: res.status, body: text ? JSON.parse(text) : null };
+}
+
+async function waitFor<T>(fn: () => Promise<T | undefined | null | false>, ms = 5000): Promise<T> {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    const v = await fn();
+    if (v) return v;
+    await Bun.sleep(20);
+  }
+  throw new Error("timed out");
+}
+
+/** Runs `shell` twice in one turn sequence, then ends. */
+class TwoCommands implements ModelProvider {
+  readonly id = "two";
+  readonly label = "Two";
+  async listModels(): Promise<ModelOption[]> {
+    return [];
+  }
+  async turn(req: TurnRequest): Promise<TurnResult> {
+    const done = req.messages.flatMap((m) => m.content).filter((b: any) => b.type === "tool_result").length;
+    if (done >= 2) return { content: [{ type: "text", text: "both done" }], stopReason: "end_turn" };
+    return {
+      content: [{ type: "tool_use", id: `toolu_two_${done}_${Date.now()}`, name: "shell", input: { command: `echo ${done}` } }],
+      stopReason: "tool_use",
+    };
+  }
+}
+
+beforeAll(async () => {
+  app = await startApp({
+    ...loadConfig({}),
+    port: 0,
+    host: "127.0.0.1",
+    dbPath: ":memory:",
+    mockModel: true,
+    defaultModel: "mock/scripted",
+  });
+  app.models.add(new TwoCommands());
+  await api("POST", "/api/users", { username: "owner", password: "password123" });
+  const { body: pair } = await api("POST", "/api/pairing-codes", {});
+  const { body: enrolled } = await api("POST", "/api/computers", { code: pair.code });
+  computerId = enrolled.computerId;
+  ws = new WebSocket(`${app.url.replace("http", "ws")}/api/computer/ws`, { headers: { authorization: `Bearer ${enrolled.token}` } } as any);
+  ws.onmessage = (ev) => {
+    const msg = JSON.parse(String(ev.data)) as ServerToComputer;
+    if (msg.t === "tool.call") onCall(msg);
+    if (msg.t === "approval.response") responses.push(msg);
+  };
+  await new Promise((r) => (ws.onopen = r));
+  ws.send(
+    JSON.stringify({
+      t: "hello",
+      protocol: PROTOCOL_VERSION,
+      info: {
+        hostname: "box",
+        platform: "linux",
+        arch: "x64",
+        release: "6",
+        username: "u",
+        homedir: "/home/u",
+        shell: "/bin/sh",
+        agentVersion: "t",
+      },
+    }),
+  );
+  await waitFor(async () => (await api("GET", "/api/computers")).body[0]?.online);
+});
+
+afterAll(async () => {
+  ws.close();
+  await app.stop();
+});
+
+const reply = (id: string, text: string) =>
+  ws.send(JSON.stringify({ t: "tool.result", id, isError: false, content: [{ type: "text", text }] }));
+const pending = async () => (await api("GET", "/api/approvals")).body as ApprovalDTO[];
+const results = async (botId: string) =>
+  ((await api("GET", `/api/bots/${botId}/messages`)).body.messages as MessageDTO[])
+    .flatMap((m) => m.content)
+    .filter((b: any) => b.type === "tool_result")
+    .map((b: any) => b.content.map((c: any) => c.text).join(""));
+
+describe("approval scopes", () => {
+  test("“for this task” covers the rest of the run, and only that run", async () => {
+    onCall = (msg) => reply(msg.id, `ran ${msg.input.command}`);
+    const bot = (await api("POST", "/api/bots", { name: "Runner", computerId, model: "two/x" })).body as BotDTO;
+    await api("POST", `/api/bots/${bot.id}/inbox`, { text: "go" });
+    const [card] = await waitFor(async () => {
+      const p = await pending();
+      return p.length ? p : undefined;
+    });
+    expect(card).toMatchObject({ group: "shell", tool: "shell" });
+    await api("PATCH", `/api/approvals/${card.id}`, { decision: "run" });
+    // The second command runs without a new card.
+    await waitFor(async () => (await results(bot.id)).length === 2 || undefined);
+    expect(await results(bot.id)).toEqual(["ran echo 0", "ran echo 1"]);
+    expect((await api("GET", `/api/bots/${bot.id}`)).body.permissions.shell).toBe("ask");
+
+    // A new run asks again.
+    await app.runner.idle(bot.id);
+    await api("DELETE", `/api/bots/${bot.id}/messages`);
+    await api("POST", `/api/bots/${bot.id}/inbox`, { text: "again" });
+    const again = await waitFor(async () => (await pending())[0]);
+    await api("PATCH", `/api/approvals/${again.id}`, { decision: "always" });
+    await waitFor(async () => (await results(bot.id)).length === 2 || undefined);
+    expect((await api("GET", `/api/bots/${bot.id}`)).body.permissions.shell).toBe("allow");
+  });
+
+  test("a tool on the computer can ask for approval and gets the answer", async () => {
+    onCall = (msg) => {
+      ws.send(JSON.stringify({ t: "approval.request", id: "req1", callId: msg.id, group: "read", title: "Read package.json" }));
+      ws.send(
+        JSON.stringify({ t: "approval.request", id: "req2", callId: msg.id, group: "write", title: "Edit src/app.ts", detail: "+1 -1" }),
+      );
+      // Like an ACP agent, finish only after the answer arrives.
+      void waitFor(async () => responses.find((r) => r.id === "req2")).then(() => reply(msg.id, "agent finished"));
+    };
+    const bot = (await api("POST", "/api/bots", { name: "Coder", computerId, permissions: { shell: "allow" } })).body as BotDTO;
+    // The mock runs this as a shell command; the fake computer turns it into two approval requests.
+    await api("POST", `/api/bots/${bot.id}/inbox`, { text: "/sh code" });
+    const card = await waitFor(async () => (await pending()).find((a) => a.botId === bot.id));
+    expect(card).toMatchObject({ group: "write", title: "Edit src/app.ts", tool: "computer_request" });
+    expect(responses.find((r) => r.id === "req1")).toEqual({ t: "approval.response", id: "req1", allow: true, scope: "once" });
+    await api("PATCH", `/api/approvals/${card.id}`, { decision: "always" });
+    const r2 = await waitFor(async () => responses.find((r) => r.id === "req2"));
+    expect(r2).toMatchObject({ allow: true, scope: "always" });
+    expect((await api("GET", `/api/bots/${bot.id}`)).body.permissions.write).toBe("allow");
+  });
+
+  test("a denied computer request is answered with allow: false", async () => {
+    onCall = (msg) => {
+      ws.send(JSON.stringify({ t: "approval.request", id: "req3", callId: msg.id, group: "shell", title: "Run rm -rf build" }));
+    };
+    const bot = (await api("POST", "/api/bots", { name: "Careful", computerId })).body as BotDTO;
+    await api("PATCH", `/api/bots/${bot.id}`, { permissions: { shell: "allow" } });
+    // The tool call itself is allowed; the agent's own command still asks... unless shell is allowed.
+    await api("PATCH", `/api/bots/${bot.id}`, { permissions: { shell: "ask" } });
+    await api("POST", `/api/bots/${bot.id}/inbox`, { text: "/sh code" });
+    const first = await waitFor(async () => (await pending()).find((a) => a.botId === bot.id && a.tool === "shell"));
+    await api("PATCH", `/api/approvals/${first.id}`, { decision: "allow" });
+    const second = await waitFor(async () => (await pending()).find((a) => a.botId === bot.id && a.tool === "computer_request"));
+    await api("PATCH", `/api/approvals/${second.id}`, { decision: "deny" });
+    expect(await waitFor(async () => responses.find((r) => r.id === "req3"))).toMatchObject({ allow: false });
+    await api("DELETE", `/api/bots/${bot.id}/run`);
+  });
+});
+
+describe("site grants", () => {
+  test("allowed sites are listed and can be removed", async () => {
+    const bot = (await api("POST", "/api/bots", { name: "Browser" })).body as BotDTO;
+    app.store.addSiteGrant(bot.id, "github.com");
+    expect((await api("GET", `/api/bots/${bot.id}`)).body.allowedSites).toEqual(["github.com"]);
+    expect((await api("GET", `/api/bots/${bot.id}/site-grants`)).body).toEqual(["github.com"]);
+    expect((await api("DELETE", `/api/bots/${bot.id}/site-grants/github.com`)).status).toBe(204);
+    expect((await api("DELETE", `/api/bots/${bot.id}/site-grants/github.com`)).status).toBe(404);
+  });
+
+  test("browser actions are allowed by the bot's setting, a run grant, or a site grant", () => {
+    const bot = { perm_shell: "ask", perm_write: "ask", perm_browser: "ask", perm_desktop: "ask" } as BotRow;
+    const none = { run: new Set<string>(), sites: [] as string[] };
+    expect(groupAllowed(bot, "browser", none, "github.com")).toBe(false);
+    expect(groupAllowed(bot, "browser", { run: new Set(), sites: ["github.com"] }, "github.com")).toBe(true);
+    expect(groupAllowed(bot, "browser", { run: new Set(), sites: ["github.com"] }, "evil.example")).toBe(false);
+    expect(groupAllowed(bot, "browser", { run: new Set(["browser"]), sites: [] }, "evil.example")).toBe(true);
+    expect(groupAllowed({ ...bot, perm_desktop: "allow" }, "desktop", none)).toBe(true);
+  });
+});

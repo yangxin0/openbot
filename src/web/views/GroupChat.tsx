@@ -91,7 +91,7 @@ export function GroupChat({ chatId }: { chatId: string }) {
                   <div className="group-approval-head">
                     {bot ? <BotMark name={bot.name} color={bot.color} size={16} /> : null}
                     <strong>{bot?.name ?? "A bot"}</strong> wants to run
-                    <span className={a.tool === "shell" ? "tool-title mono" : "tool-title"}>{toolTitle(a.tool, a.input)}</span>
+                    <span className={a.tool === "shell" ? "tool-title mono" : "tool-title"}>{a.title ?? toolTitle(a.tool, a.input)}</span>
                   </div>
                   <ApprovalBar approval={a} />
                 </div>

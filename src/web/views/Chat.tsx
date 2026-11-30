@@ -1,5 +1,5 @@
 import { type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { ApprovalDTO, BotDTO, InboxDTO, MessageDTO, ThreadDTO } from "../../shared/api.ts";
+import type { ApprovalDTO, BotDTO, Decision, InboxDTO, MessageDTO, ThreadDTO } from "../../shared/api.ts";
 import { api, errorText } from "../api.ts";
 import { Markdown } from "../markdown.tsx";
 import { loadOlder, loadThread, loadThreads, MAIN, type Streaming, tkey, toast, useStore } from "../store.ts";
@@ -456,9 +456,16 @@ export function ToolCard({
   );
 }
 
+const GROUP_LABEL: Record<ApprovalDTO["group"], string> = {
+  shell: "commands and screenshots",
+  write: "file changes",
+  browser: "browser actions",
+  desktop: "desktop control",
+};
+
 export function ApprovalBar({ approval }: { approval: ApprovalDTO }) {
   const [busy, setBusy] = useState(false);
-  const decide = async (decision: "allow" | "always" | "deny") => {
+  const decide = async (decision: Decision) => {
     setBusy(true);
     try {
       await api.patch(`/api/approvals/${approval.id}`, { decision });
@@ -467,15 +474,24 @@ export function ApprovalBar({ approval }: { approval: ApprovalDTO }) {
       setBusy(false);
     }
   };
-  const group = approval.tool === "shell" || approval.tool === "screenshot" ? "commands and screenshots" : "file changes";
   return (
     <div className="approval-bar">
-      <span className="approval-text">Allow this?</span>
+      <span className="approval-text">
+        {approval.title ? `Allow: ${approval.title}?` : approval.site ? `Allow on ${approval.site}?` : "Allow this?"}
+      </span>
       <button type="button" className="primary small" disabled={busy} onClick={() => decide("allow")}>
         Allow once
       </button>
+      {approval.group === "browser" && approval.site ? (
+        <button type="button" className="small" disabled={busy} onClick={() => decide("site")}>
+          Always on {approval.site}
+        </button>
+      ) : null}
+      <button type="button" className="small" disabled={busy} onClick={() => decide("run")} title="Until the bot finishes this task">
+        For this task
+      </button>
       <button type="button" className="small" disabled={busy} onClick={() => decide("always")}>
-        Always allow {group}
+        Always allow {GROUP_LABEL[approval.group]}
       </button>
       <button type="button" className="danger-outline small" disabled={busy} onClick={() => decide("deny")}>
         Deny

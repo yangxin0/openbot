@@ -45,6 +45,8 @@ export interface BotRow {
   workspace: string;
   perm_shell: Permission;
   perm_write: Permission;
+  perm_browser: Permission;
+  perm_desktop: Permission;
   created_at: number;
   updated_at: number;
 }
@@ -98,10 +100,18 @@ export interface RoutineRow {
   created_at: number;
 }
 
+/** What an approval is about: commands, file changes, browser actions, desktop control. */
+export type PermissionGroup = "shell" | "write" | "browser" | "desktop";
+
 export interface ApprovalRow {
   id: string;
   bot_id: string;
   thread_id: string;
+  perm_group: PermissionGroup;
+  /** Set when the computer asked (for example a coding agent's permission request). */
+  title: string | null;
+  /** The site of a browser action. */
+  site: string | null;
   tool_use_id: string;
   tool: string;
   input_json: string;
@@ -279,6 +289,22 @@ export const MIGRATIONS: { version: number; sql: string }[] = [
   {
     version: 5,
     sql: `ALTER TABLE computers ADD COLUMN capabilities_json TEXT;`,
+  },
+  {
+    version: 6,
+    sql: `
+      ALTER TABLE bots ADD COLUMN perm_browser TEXT NOT NULL DEFAULT 'ask';
+      ALTER TABLE bots ADD COLUMN perm_desktop TEXT NOT NULL DEFAULT 'ask';
+      ALTER TABLE approvals ADD COLUMN perm_group TEXT NOT NULL DEFAULT 'shell';
+      ALTER TABLE approvals ADD COLUMN title TEXT;
+      ALTER TABLE approvals ADD COLUMN site TEXT;
+      CREATE TABLE bot_site_grants (
+        bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+        site TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (bot_id, site)
+      );
+    `,
   },
 ];
 
@@ -512,15 +538,34 @@ export class Store {
 
   // ---------- bots ----------
 
-  createBot(fields: Omit<BotRow, "id" | "created_at" | "updated_at">): BotRow {
-    const row: BotRow = { ...fields, id: newId("bot"), created_at: now(), updated_at: now() };
+  createBot(
+    fields: Omit<BotRow, "id" | "created_at" | "updated_at" | "perm_browser" | "perm_desktop"> &
+      Partial<Pick<BotRow, "perm_browser" | "perm_desktop">>,
+  ): BotRow {
+    const row: BotRow = { perm_browser: "ask", perm_desktop: "ask", ...fields, id: newId("bot"), created_at: now(), updated_at: now() };
     this.db
       .query(
-        `INSERT INTO bots (id, user_id, name, color, instructions, model, effort, computer_id, workspace, perm_shell, perm_write, created_at, updated_at)
-         VALUES ($id, $user_id, $name, $color, $instructions, $model, $effort, $computer_id, $workspace, $perm_shell, $perm_write, $created_at, $updated_at)`,
+        `INSERT INTO bots (id, user_id, name, color, instructions, model, effort, computer_id, workspace, perm_shell, perm_write,
+           perm_browser, perm_desktop, created_at, updated_at)
+         VALUES ($id, $user_id, $name, $color, $instructions, $model, $effort, $computer_id, $workspace, $perm_shell, $perm_write,
+           $perm_browser, $perm_desktop, $created_at, $updated_at)`,
       )
       .run({ ...row });
     return row;
+  }
+
+  siteGrants(botId: string): string[] {
+    return (this.db.query("SELECT site FROM bot_site_grants WHERE bot_id = ? ORDER BY site").all(botId) as { site: string }[]).map(
+      (r) => r.site,
+    );
+  }
+
+  addSiteGrant(botId: string, site: string) {
+    this.db.query("INSERT OR IGNORE INTO bot_site_grants (bot_id, site, created_at) VALUES (?, ?, ?)").run(botId, site, now());
+  }
+
+  removeSiteGrant(botId: string, site: string): boolean {
+    return this.db.query("DELETE FROM bot_site_grants WHERE bot_id = ? AND site = ?").run(botId, site).changes > 0;
   }
 
   bot(id: string): BotRow | null {
@@ -873,8 +918,8 @@ export class Store {
     const row: ApprovalRow = { ...fields, id: newId("apr", 10), status: "pending", created_at: now(), resolved_at: null };
     this.db
       .query(
-        `INSERT INTO approvals (id, bot_id, thread_id, tool_use_id, tool, input_json, status, created_at, expires_at, resolved_at)
-         VALUES ($id, $bot_id, $thread_id, $tool_use_id, $tool, $input_json, $status, $created_at, $expires_at, $resolved_at)`,
+        `INSERT INTO approvals (id, bot_id, thread_id, perm_group, title, site, tool_use_id, tool, input_json, status, created_at, expires_at, resolved_at)
+         VALUES ($id, $bot_id, $thread_id, $perm_group, $title, $site, $tool_use_id, $tool, $input_json, $status, $created_at, $expires_at, $resolved_at)`,
       )
       .run({ ...row });
     return row;

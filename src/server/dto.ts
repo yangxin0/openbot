@@ -6,7 +6,7 @@ const parse = (json: string | null) => (json ? JSON.parse(json) : null);
 
 export const userDTO = (u: UserRow): UserDTO => ({ id: u.id, username: u.username, isAdmin: u.is_admin === 1 });
 
-export const botDTO = (b: BotRow, state: RunState, activeThread: string | null = null): BotDTO => ({
+export const botDTO = (b: BotRow, state: RunState, activeThread: string | null = null, allowedSites: string[] = []): BotDTO => ({
   id: b.id,
   name: b.name,
   color: b.color,
@@ -15,7 +15,8 @@ export const botDTO = (b: BotRow, state: RunState, activeThread: string | null =
   effort: b.effort,
   computerId: b.computer_id,
   workspace: b.workspace,
-  permissions: { shell: b.perm_shell, write: b.perm_write },
+  permissions: { shell: b.perm_shell, write: b.perm_write, browser: b.perm_browser, desktop: b.perm_desktop },
+  allowedSites,
   state,
   activeThread,
   createdAt: b.created_at,
@@ -59,6 +60,9 @@ export const approvalDTO = (a: ApprovalRow): ApprovalDTO => ({
   id: a.id,
   botId: a.bot_id,
   threadId: a.thread_id,
+  group: a.perm_group,
+  title: a.title,
+  site: a.site,
   toolUseId: a.tool_use_id,
   tool: a.tool,
   input: JSON.parse(a.input_json),

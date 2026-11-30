@@ -349,7 +349,7 @@ const botFields = z.object({
     .max(500)
     .refine((s) => !/[\n\r\0]/.test(s), "The working folder must be one line."),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/),
-  permissions: z.object({ shell: permission, write: permission }).partial(),
+  permissions: z.object({ shell: permission, write: permission, browser: permission, desktop: permission }).partial(),
 });
 
 function checkBinding(ctx: Ctx, computerId: string | null | undefined) {
@@ -366,7 +366,11 @@ function checkModel(app: App, model: string | undefined) {
 }
 
 route("GET", "/api/bots", (ctx) =>
-  json(ctx.app.store.botsOf(ctx.user.id).map((b) => botDTO(b, ctx.app.runner.state(b.id), ctx.app.runner.activeThread(b.id)))),
+  json(
+    ctx.app.store
+      .botsOf(ctx.user.id)
+      .map((b) => botDTO(b, ctx.app.runner.state(b.id), ctx.app.runner.activeThread(b.id), ctx.app.store.siteGrants(b.id))),
+  ),
 );
 
 route("POST", "/api/bots", async (ctx) => {
@@ -387,6 +391,8 @@ route("POST", "/api/bots", async (ctx) => {
     workspace: input.workspace ?? `~/OpenBot/${slug(input.name)}`,
     perm_shell: (input.permissions?.shell ?? "ask") as Permission,
     perm_write: (input.permissions?.write ?? "ask") as Permission,
+    perm_browser: (input.permissions?.browser ?? "ask") as Permission,
+    perm_desktop: (input.permissions?.desktop ?? "ask") as Permission,
   });
   ctx.app.events.toUser(ctx.user.id, { type: "bots.changed" });
   ctx.app.events.toUser(ctx.user.id, { type: "computers.changed" });
@@ -395,7 +401,7 @@ route("POST", "/api/bots", async (ctx) => {
 
 route("GET", "/api/bots/:id", (ctx) => {
   const bot = ownBot(ctx);
-  return json(botDTO(bot, ctx.app.runner.state(bot.id), ctx.app.runner.activeThread(bot.id)));
+  return json(botDTO(bot, ctx.app.runner.state(bot.id), ctx.app.runner.activeThread(bot.id), ctx.app.store.siteGrants(bot.id)));
 });
 
 route("PATCH", "/api/bots/:id", async (ctx) => {
@@ -413,11 +419,13 @@ route("PATCH", "/api/bots/:id", async (ctx) => {
     color: input.color,
     perm_shell: input.permissions?.shell,
     perm_write: input.permissions?.write,
+    perm_browser: input.permissions?.browser,
+    perm_desktop: input.permissions?.desktop,
   });
   ctx.app.events.toUser(ctx.user.id, { type: "bots.changed" });
   if (input.computerId !== undefined) ctx.app.events.toUser(ctx.user.id, { type: "computers.changed" });
   const updated = ctx.app.store.bot(bot.id)!;
-  return json(botDTO(updated, ctx.app.runner.state(bot.id), ctx.app.runner.activeThread(bot.id)));
+  return json(botDTO(updated, ctx.app.runner.state(bot.id), ctx.app.runner.activeThread(bot.id), ctx.app.store.siteGrants(bot.id)));
 });
 
 route("DELETE", "/api/bots/:id", async (ctx) => {
@@ -539,6 +547,16 @@ route("DELETE", "/api/bots/:id/inbox/:inboxId", (ctx) => {
 route("DELETE", "/api/bots/:id/run", (ctx) => {
   const bot = ownBot(ctx);
   if (!ctx.app.runner.stop(bot.id)) throw new HttpError(404, "The bot is not running.");
+  return noContent();
+});
+
+// Sites where a bot's browser actions are always allowed.
+route("GET", "/api/bots/:id/site-grants", (ctx) => json(ctx.app.store.siteGrants(ownBot(ctx).id)));
+
+route("DELETE", "/api/bots/:id/site-grants/:site", (ctx) => {
+  const bot = ownBot(ctx);
+  if (!ctx.app.store.removeSiteGrant(bot.id, ctx.params.site)) throw new HttpError(404, "That site is not allowed.");
+  ctx.app.events.toUser(ctx.user.id, { type: "bots.changed" });
   return noContent();
 });
 
@@ -722,7 +740,7 @@ route("GET", "/api/approvals", (ctx) => {
 
 // Answer a card: allow once, allow always (sets the bot's permission), or deny.
 route("PATCH", "/api/approvals/:approvalId", async (ctx) => {
-  const { decision } = await body(ctx.req, z.object({ decision: z.enum(["allow", "always", "deny"]) }));
+  const { decision } = await body(ctx.req, z.object({ decision: z.enum(["allow", "run", "site", "always", "deny"]) }));
   if (!ctx.app.runner.resolveApproval(ctx.user.id, ctx.params.approvalId, decision)) {
     throw new HttpError(409, "This approval is no longer waiting.");
   }
