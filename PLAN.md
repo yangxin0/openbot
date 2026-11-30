@@ -490,7 +490,7 @@ package.json), `apps/ios` (Swift) and `apps/android` (Kotlin).
 57. [x] iOS and Android: native apps around the phone layout, server picker and sign-in, share into
     a bot, biometric unlock, app shortcuts, push through APNs and FCM when configured
     (device tokens as push subscriptions); CI builds an iOS simulator build and an Android APK.
-58. [ ] Releases and docs: release workflow for all apps (signed when the secrets exist, unsigned
+58. [x] Releases and docs: release workflow for all apps (signed when the secrets exist, unsigned
     otherwise), README per platform, AGENTS.md.
 
 ## Not planned yet

@@ -3,6 +3,16 @@
 Things that cost time or caused bugs. Read before working here; add to it when you learn
 something new. Newest first.
 
+## Phone apps
+
+- **The Android app is only built in CI here** (no Android SDK locally: installing it means
+  accepting Google's license for the developer). AGP 9 compiles Kotlin itself; do not add the
+  Kotlin Android plugin. `androidx.core` 1.19 needs `compileSdk` 37 (the first CI build failed
+  on that); read the Gradle output of the Mobile workflow after changing dependencies.
+- **macOS runners can queue for a long time.** A Desktop or Mobile job that never got a runner
+  shows as cancelled with no steps; rerun it (`gh run rerun <id> --failed`) instead of
+  looking for a bug.
+
 ## Desktop app
 
 - **Playwright cannot attach to Electron under Bun (1.3.11).** `_electron.launch` connects to

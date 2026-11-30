@@ -162,6 +162,20 @@ node node_modules/electron/install.js   # Electron downloads its binary on first
 bun run start                           # or: bun run dist, for an installer in release/
 ```
 
+## Getting the apps
+
+Each release (GitHub, "Releases") has the apps; build your own from `apps/` (each has a README
+on building, signing and releasing).
+
+| Platform | What to install | Notes |
+| --- | --- | --- |
+| macOS | `OpenBot-<version>-arm64.dmg` | Unsigned builds: allow it once in System Settings, Privacy & Security; only signed builds update themselves |
+| Windows | `OpenBot-Setup-<version>.exe` | Unsigned builds: SmartScreen asks once ("More info", "Run anyway") |
+| Linux | `OpenBot-<version>-x86_64.AppImage` or the `.deb` | The AppImage updates itself |
+| Android | `OpenBot-<version>.apk` | Allow installing apps from your browser or file manager |
+| iPhone, iPad | TestFlight, when the maintainers sign it | Otherwise build it with Xcode (`apps/ios`) |
+| Any browser | the web app | Installable on phones and computers (see above) |
+
 ## Channels: Telegram, Slack and email
 
 Talk to a bot from Telegram, Slack or email as well as in the web app. Add a channel in the

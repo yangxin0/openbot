@@ -1,8 +1,11 @@
 name: Release
 
 # Push a tag such as v0.1.0. This publishes:
-# - a GitHub release with the computer agent for every platform, and
-# - the server image ghcr.io/<owner>/openbot:<version> and :latest (amd64 and arm64).
+# - a GitHub release with the computer agent for every platform,
+# - the server image ghcr.io/<owner>/openbot:<version> and :latest (amd64 and arm64),
+# - the desktop app for macOS, Windows and Linux (with the update feeds the app reads),
+# - the Android APK, and the iOS app to TestFlight.
+# Apps are signed when their secrets are set (see apps/*/README.md), unsigned otherwise.
 on:
   push:
     tags: ["v*"]
@@ -64,3 +67,169 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  version:
+    name: Version from the tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      code: ${{ steps.v.outputs.code }}
+    steps:
+      - id: v
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          IFS=. read -r major minor patch <<< "${v%%-*}"
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "code=$((major * 10000 + minor * 100 + ${patch//[^0-9]/}))" >> "$GITHUB_OUTPUT"
+
+  desktop:
+    name: Desktop (${{ matrix.os }})
+    needs: [binaries, version]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            agent: darwin-arm64
+          - os: windows-latest
+            agent: windows-x64
+          - os: ubuntu-latest
+            agent: linux-x64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: bun install --frozen-lockfile
+      - run: bun scripts/build-computer.ts ${{ matrix.agent }}
+      - name: Install, set the version, build
+        working-directory: apps/desktop
+        shell: bash
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          bun install --frozen-lockfile
+          node -e 'const fs = require("fs"); const p = JSON.parse(fs.readFileSync("package.json", "utf8")); p.version = process.env.VERSION; fs.writeFileSync("package.json", JSON.stringify(p, null, 2) + "\n");'
+          bun run build
+      - name: Package (signed and notarized when the certificates are set)
+        working-directory: apps/desktop
+        shell: bash
+        env:
+          CSC_LINK: ${{ runner.os == 'macOS' && secrets.MAC_CERTIFICATE || runner.os == 'Windows' && secrets.WINDOWS_CERTIFICATE || '' }}
+          CSC_KEY_PASSWORD: ${{ runner.os == 'macOS' && secrets.MAC_CERTIFICATE_PASSWORD || runner.os == 'Windows' && secrets.WINDOWS_CERTIFICATE_PASSWORD || '' }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -z "$CSC_LINK" ]; then
+            unset CSC_LINK CSC_KEY_PASSWORD
+            export CSC_IDENTITY_AUTO_DISCOVERY=false
+          fi
+          [ -n "$APPLE_ID" ] || unset APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID
+          npx electron-builder --publish never
+      - name: Upload to the release
+        working-directory: apps/desktop/release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          shopt -s nullglob
+          files=(*.dmg *.zip *.exe *.AppImage *.deb *.blockmap latest*.yml)
+          gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber
+
+  android:
+    name: Android
+    needs: [binaries, version]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.9.3"
+      - name: Build the release APK (signed when the keystore is set)
+        working-directory: apps/android
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE }}
+          OPENBOT_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          OPENBOT_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          OPENBOT_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          OPENBOT_FCM_PROJECT_ID: ${{ secrets.FCM_PROJECT_ID }}
+          OPENBOT_FCM_APP_ID: ${{ secrets.FCM_APP_ID }}
+          OPENBOT_FCM_API_KEY: ${{ secrets.FCM_API_KEY }}
+          OPENBOT_FCM_SENDER_ID: ${{ secrets.FCM_SENDER_ID }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            export OPENBOT_KEYSTORE="$RUNNER_TEMP/release.jks"
+          fi
+          gradle --no-daemon :app:assembleRelease \
+            -Popenbot.version=${{ needs.version.outputs.version }} -Popenbot.versionCode=${{ needs.version.outputs.code }}
+      - name: Upload to the release
+        working-directory: apps/android/app/build/outputs/apk/release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          if [ -f app-release.apk ]; then cp app-release.apk "OpenBot-$VERSION.apk"; else cp app-release-unsigned.apk "OpenBot-$VERSION-unsigned.apk"; fi
+          gh release upload "$GITHUB_REF_NAME" OpenBot-*.apk --clobber
+
+  ios:
+    name: iOS
+    needs: [binaries, version]
+    runs-on: macos-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    env:
+      HAS_APP_STORE_KEY: ${{ secrets.ASC_KEY_P8 != '' }}
+    steps:
+      - uses: actions/checkout@v5
+      - run: brew install xcodegen
+      - name: Generate the Xcode project
+        working-directory: apps/ios
+        run: xcodegen generate
+      # Signed in the cloud with an App Store Connect API key, then uploaded to TestFlight.
+      - name: Archive and upload to TestFlight
+        if: env.HAS_APP_STORE_KEY == 'true'
+        working-directory: apps/ios
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          printf '%s' "$ASC_KEY_P8" > "$RUNNER_TEMP/asc.p8"
+          auth=(-allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/asc.p8" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
+          xcodebuild -project OpenBot.xcodeproj -scheme OpenBot -configuration Release -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/OpenBot.xcarchive" archive "${auth[@]}" \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" MARKETING_VERSION=${{ needs.version.outputs.version }} CURRENT_PROJECT_VERSION=${{ needs.version.outputs.code }}
+          plutil -insert teamID -string "$APPLE_TEAM_ID" ExportOptions.plist
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/OpenBot.xcarchive" -exportOptionsPlist ExportOptions.plist \
+            -exportPath "$RUNNER_TEMP/export" "${auth[@]}"
+      # Without the key: the unsigned simulator build, for trying the app in Xcode's simulator.
+      - name: Simulator build
+        if: env.HAS_APP_STORE_KEY != 'true'
+        working-directory: apps/ios
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          xcodebuild -project OpenBot.xcodeproj -scheme OpenBot -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO MARKETING_VERSION="$VERSION" build
+          (cd build/Build/Products/Debug-iphonesimulator && zip -qry "$RUNNER_TEMP/OpenBot-$VERSION-ios-simulator.zip" OpenBot.app)
+          gh release upload "$GITHUB_REF_NAME" "$RUNNER_TEMP/OpenBot-$VERSION-ios-simulator.zip" --clobber

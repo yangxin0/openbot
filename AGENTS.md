@@ -68,7 +68,9 @@ bun run test        # unit tests with bun, then the smoke test with node (Playwr
 
 The phone apps build in the Mobile workflow (`.github/workflows/mobile.yml`): iOS with
 `xcodegen generate` and `xcodebuild` (simulator, unsigned), Android with `gradle :app:assembleDebug`.
-Both get the web app's pages only from the chosen server and talk to it through `window.openbotApp`
+Releases: a `v*` tag runs `.github/workflows/release.yml`; the apps take their version from
+the tag and are signed only when their secrets exist (listed in `apps/*/README.md`), so the
+workflow must keep working without any secret. Both phone apps get the web app's pages only from the chosen server and talk to it through `window.openbotApp`
 (bots for shortcuts, the app's settings); push tokens are push subscriptions with an `apns:` or
 `fcm:` endpoint.
 

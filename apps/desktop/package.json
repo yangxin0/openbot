@@ -57,7 +57,11 @@
           "from": "../../dist/openbot-computer-darwin-${arch}",
           "to": "openbot-computer"
         }
-      ]
+      ],
+      "hardenedRuntime": true,
+      "entitlements": "assets/entitlements.mac.plist",
+      "entitlementsInherit": "assets/entitlements.mac.plist",
+      "artifactName": "OpenBot-${version}-${arch}.${ext}"
     },
     "win": {
       "target": [
@@ -73,7 +77,8 @@
     },
     "nsis": {
       "oneClick": true,
-      "perMachine": false
+      "perMachine": false,
+      "artifactName": "OpenBot-Setup-${version}.${ext}"
     },
     "linux": {
       "target": [
@@ -89,7 +94,8 @@
           "to": "openbot-computer"
         }
       ],
-      "executableName": "openbot"
+      "executableName": "openbot",
+      "artifactName": "OpenBot-${version}-${arch}.${ext}"
     },
     "publish": [
       {
