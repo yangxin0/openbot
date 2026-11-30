@@ -7,7 +7,16 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import type { ChatDTO, ConfigDTO, InvitationDTO, TemplateContent, ThreadDTO, VaultItemDTO, VaultUseDTO } from "../shared/api.ts";
+import type {
+  ChannelDTO,
+  ChatDTO,
+  ConfigDTO,
+  InvitationDTO,
+  TemplateContent,
+  ThreadDTO,
+  VaultItemDTO,
+  VaultUseDTO,
+} from "../shared/api.ts";
 import { VERSION } from "../shared/version.ts";
 import { GroupError } from "./agent/groups.ts";
 import type { App } from "./app.ts";
@@ -23,8 +32,10 @@ import {
   sessionUser,
   validateCredentials,
 } from "./auth.ts";
+import { ChannelError } from "./channels/manager.ts";
 import {
   type BotRow,
+  type ChannelRow,
   type ChatInvitationRow,
   type ChatRow,
   MAIN_THREAD,
@@ -128,6 +139,7 @@ export async function handleHttp(app: App, req: Request, url: URL, ip: string): 
       if (err instanceof GroupError) return fail(err.status, err.message);
       if (err instanceof RoutineError || err instanceof TemplateError) return fail(400, err.message);
       if (err instanceof VaultError) return fail(500, err.message);
+      if (err instanceof ChannelError) return fail(400, err.message);
       console.error(`[http] ${req.method} ${url.pathname}:`, err);
       return fail(500, "Internal error.");
     }
@@ -575,7 +587,7 @@ route("GET", "/api/bots/:id/threads", (ctx) => {
     const st = stats.find((t) => t.thread_id === id);
     return {
       id,
-      kind: id === MAIN_THREAD ? "main" : id.startsWith("chat:") ? "chat" : "call",
+      kind: id === MAIN_THREAD ? "main" : id.startsWith("chat:") ? "chat" : id.startsWith("ext:") ? "channel" : "call",
       title: ctx.app.runner.threadTitle(bot, id),
       messageCount: st?.n ?? 0,
       lastMessageAt: st?.last ?? null,
@@ -1001,6 +1013,134 @@ route("GET", "/api/vault/:itemId/uses", (ctx) =>
     ),
   ),
 );
+
+// ---------- channels ----------
+
+function ownChannel(ctx: Ctx): ChannelRow {
+  const ch = ctx.app.store.channel(ctx.params.channelId);
+  const bot = ch ? ctx.app.store.bot(ch.bot_id) : null;
+  if (!ch || !bot || bot.user_id !== ctx.user.id) throw new HttpError(404, "No such channel.");
+  return ch;
+}
+
+function channelDTO(app: App, ch: ChannelRow): ChannelDTO {
+  return {
+    id: ch.id,
+    botId: ch.bot_id,
+    kind: ch.kind as ChannelDTO["kind"],
+    name: ch.name,
+    enabled: ch.enabled === 1,
+    status: ch.enabled === 1 ? ch.status : "stopped",
+    statusDetail: ch.enabled === 1 ? ch.status_detail : null,
+    settings: JSON.parse(ch.settings_json),
+    senders: app.store.channelSenders(ch.id).map((s) => ({ externalId: s.external_id, label: s.label, isOwner: s.is_owner === 1 })),
+    createdAt: ch.created_at,
+    updatedAt: ch.updated_at,
+  };
+}
+
+// The kinds this server offers (Telegram, Slack, email).
+route("GET", "/api/channel-kinds", (ctx) => json(ctx.app.channels.kinds()));
+
+route("GET", "/api/bots/:id/channels", (ctx) => json(ctx.app.store.channelsOf(ownBot(ctx).id).map((c) => channelDTO(ctx.app, c))));
+
+// Credentials go in and never come out, like vault values.
+route("POST", "/api/bots/:id/channels", async (ctx) => {
+  const bot = ownBot(ctx);
+  const input = await body(
+    ctx.req,
+    z.object({
+      kind: z.string(),
+      name: z.string().trim().min(1).max(64),
+      credentials: z.record(z.string(), z.unknown()),
+      settings: z.record(z.string(), z.unknown()).default({}),
+      enabled: z.boolean().default(true),
+    }),
+  );
+  if (ctx.app.store.channelsOf(bot.id).length >= 10) throw new HttpError(400, "A bot has at most 10 channels.");
+  const checked = ctx.app.channels.factory(input.kind).check(input.credentials, input.settings);
+  const id = newId("chn");
+  const ch = ctx.app.store.createChannel({
+    id,
+    bot_id: bot.id,
+    kind: input.kind,
+    name: input.name,
+    settings_json: JSON.stringify(checked.settings),
+    enabled: input.enabled ? 1 : 0,
+    ...ctx.app.vault.seal(id, checked.credentials),
+  });
+  await ctx.app.channels.start(ch.id);
+  return created(channelDTO(ctx.app, ctx.app.store.channel(id)!), `/api/channels/${id}`);
+});
+
+route("GET", "/api/channels/:channelId", (ctx) => json(channelDTO(ctx.app, ownChannel(ctx))));
+
+route("PATCH", "/api/channels/:channelId", async (ctx) => {
+  const ch = ownChannel(ctx);
+  const input = await body(
+    ctx.req,
+    z.object({
+      name: z.string().trim().min(1).max(64).optional(),
+      enabled: z.boolean().optional(),
+      credentials: z.record(z.string(), z.unknown()).optional(),
+      settings: z.record(z.string(), z.unknown()).optional(),
+    }),
+  );
+  const f = ctx.app.channels.factory(ch.kind);
+  const current = ctx.app.vault.open(ch);
+  // New credentials replace the old ones; settings merge.
+  const checked =
+    input.credentials || input.settings
+      ? f.check(input.credentials ?? current, { ...JSON.parse(ch.settings_json), ...(input.settings ?? {}) })
+      : null;
+  ctx.app.store.updateChannel(ch.id, {
+    name: input.name,
+    enabled: input.enabled === undefined ? undefined : input.enabled ? 1 : 0,
+    settings_json: checked ? JSON.stringify(checked.settings) : undefined,
+    ...(checked && input.credentials ? ctx.app.vault.seal(ch.id, checked.credentials) : {}),
+  });
+  if (checked || input.enabled !== undefined) {
+    const fresh = ctx.app.store.channel(ch.id)!;
+    if (fresh.enabled) await ctx.app.channels.start(ch.id);
+    else await ctx.app.channels.stop(ch.id);
+  }
+  return json(channelDTO(ctx.app, ctx.app.store.channel(ch.id)!));
+});
+
+route("DELETE", "/api/channels/:channelId", async (ctx) => {
+  const ch = ownChannel(ctx);
+  await ctx.app.channels.stop(ch.id);
+  ctx.app.store.deleteChannel(ch.id);
+  return noContent();
+});
+
+route("GET", "/api/channels/:channelId/senders", (ctx) => json(channelDTO(ctx.app, ownChannel(ctx)).senders));
+
+// Allow someone by their id on the service (a link code is easier: see link-codes).
+route("POST", "/api/channels/:channelId/senders", async (ctx) => {
+  const ch = ownChannel(ctx);
+  const input = await body(ctx.req, z.object({ externalId: z.string().trim().min(1).max(200), label: z.string().trim().min(1).max(100) }));
+  const externalId = ch.kind === "email" ? input.externalId.toLowerCase() : input.externalId;
+  ctx.app.store.addChannelSender(ch.id, externalId, input.label, false);
+  return created(
+    channelDTO(ctx.app, ch).senders.find((s) => s.externalId === externalId),
+    `/api/channels/${ch.id}/senders/${encodeURIComponent(externalId)}`,
+  );
+});
+
+route("DELETE", "/api/channels/:channelId/senders/:externalId", (ctx) => {
+  const ch = ownChannel(ctx);
+  if (!ctx.app.store.removeChannelSender(ch.id, decodeURIComponent(ctx.params.externalId))) throw new HttpError(404, "No such sender.");
+  return noContent();
+});
+
+// A one-time code to send from the service: "owner" links your own account, "guest" someone you trust.
+route("POST", "/api/channels/:channelId/link-codes", async (ctx) => {
+  const ch = ownChannel(ctx);
+  const { role } = await body(ctx.req, z.object({ role: z.enum(["owner", "guest"]).default("owner") }));
+  const link = ctx.app.channels.linkCode(ch, role);
+  return json({ ...link, role }, 201);
+});
 
 // ---------- routines ----------
 

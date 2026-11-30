@@ -5,7 +5,7 @@
 // works is seen right after the current tool calls finish.
 
 import { z } from "zod";
-import type { RunState } from "../../shared/api.ts";
+import type { ApprovalDTO, RunState } from "../../shared/api.ts";
 import type { ApprovalRequestMessage } from "../../shared/protocol.ts";
 import { type Redaction, Redactor } from "../../shared/redact.ts";
 import { BROWSER_HALT_TEXT, COMPUTER_HALT_TEXT } from "../../shared/toolsets.ts";
@@ -37,7 +37,7 @@ const MAX_STEPS = 200;
 const APPROVAL_TTL_CHAT_MS = 12 * 3600 * 1000;
 const APPROVAL_TTL_AUTOMATED_MS = 30 * 60 * 1000;
 
-export type InputSource = "chat" | "routine" | "webhook" | "call" | "group";
+export type InputSource = "chat" | "routine" | "webhook" | "call" | "group" | "channel";
 
 export interface InputMeta {
   source: InputSource;
@@ -83,6 +83,9 @@ export interface ThreadHandler {
   allowOthers?(bot: BotRow, threadId: string): void;
   /** The bot's state changed while it works on this thread. */
   onState?(bot: BotRow, threadId: string, state: RunState): void;
+  /** An approval card was opened for work on this thread (channels show it as buttons). */
+  onApproval?(bot: BotRow, threadId: string, approval: ApprovalDTO): void;
+  onApprovalResolved?(bot: BotRow, threadId: string, approvalId: string, status: string): void;
 }
 
 interface ActiveRun {
@@ -384,9 +387,18 @@ export class Runner {
       source: describeSources(metas),
       timezone: metas.find((m) => m.timezone)?.timezone ?? this.store.userById(bot.user_id)?.timezone,
     });
-    const blocks = [{ type: "text", text: note }, ...items.map((i) => ({ type: "text", text: i.text }))];
+    // Channel input may carry photos; they become images for the model.
+    const images = metas.flatMap((m) =>
+      Array.isArray(m.images)
+        ? (m.images as { mediaType: string; data: string }[]).map((img) => ({
+            type: "image",
+            source: { type: "base64", media_type: img.mediaType, data: img.data },
+          }))
+        : [],
+    );
+    const blocks = [{ type: "text", text: note }, ...items.map((i) => ({ type: "text", text: i.text })), ...images];
     this.store.deleteInbox(items.map((i) => i.id));
-    this.addMessage(bot, threadId, "user", blocks, { inputs: metas });
+    this.addMessage(bot, threadId, "user", blocks, { inputs: metas.map(({ images: _images, ...m }) => m) });
     this.emitInbox(bot);
     return true;
   }
@@ -789,6 +801,7 @@ export class Runner {
       expires_at: Date.now() + ttl,
     });
     this.events.toUser(bot.user_id, { type: "approval", approval: approvalDTO(row) });
+    this.handlerFor(run.threadId)?.onApproval?.(bot, run.threadId, approvalDTO(row));
     this.setState(run, "waiting_approval");
 
     return new Promise<Outcome>((resolve) => {
@@ -800,6 +813,7 @@ export class Runner {
         this.applyGrant(run, bot, group, outcome, extra.site ?? null);
         this.store.resolveApproval(row.id, status);
         this.events.toUser(bot.user_id, { type: "approval.resolved", botId: bot.id, approvalId: row.id, status });
+        this.handlerFor(run.threadId)?.onApprovalResolved?.(bot, run.threadId, row.id, status);
         if (run.approvals.size === 0 && run.vaultRequests.size === 0 && !run.abort.signal.aborted) this.setState(run, "running");
         resolve(outcome);
       };
@@ -950,7 +964,13 @@ export function toolResultBlock(toolUseId: string, result: ToolResult, toolsetNa
 
 function describeSources(metas: InputMeta[]): string {
   const parts = metas.map((m) =>
-    m.source === "chat" ? "chat" : m.routineName || m.routineId ? `${m.source} "${m.routineName ?? m.routineId}"` : m.source,
+    m.source === "chat"
+      ? "chat"
+      : m.source === "channel"
+        ? `${m.channelKind} from ${m.sender}`
+        : m.routineName || m.routineId
+          ? `${m.source} "${m.routineName ?? m.routineId}"`
+          : m.source,
   );
   return [...new Set(parts)].join(", ");
 }

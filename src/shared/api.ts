@@ -134,6 +134,25 @@ export interface VaultUseDTO {
   createdAt: number;
 }
 
+export type ChannelKind = "telegram" | "slack" | "email" | "fake";
+
+/** A bot's connection to an outside service; credentials are write-only and never returned. */
+export interface ChannelDTO {
+  id: string;
+  botId: string;
+  kind: ChannelKind;
+  name: string;
+  enabled: boolean;
+  /** "starting", "connected", "error" or "stopped". */
+  status: string;
+  statusDetail: string | null;
+  settings: Record<string, unknown>;
+  /** Who may talk to the bot here; isOwner marks the bot's owner. */
+  senders: { externalId: string; label: string; isOwner: boolean }[];
+  createdAt: number;
+  updatedAt: number;
+}
+
 export interface TemplateShareDTO {
   id: string;
   /** The link to the read-only preview. */
@@ -234,7 +253,7 @@ export interface ChatMessageDTO {
 
 export interface ThreadDTO {
   id: string;
-  kind: "main" | "chat" | "call";
+  kind: "main" | "chat" | "call" | "channel";
   title: string;
   messageCount: number;
   lastMessageAt: number | null;
@@ -296,6 +315,7 @@ export type ServerEvent =
   | { type: "routines.changed"; botId: string }
   | { type: "chats.changed" }
   | { type: "invitations.changed" }
+  | { type: "channels.changed"; botId: string }
   | { type: "chat.bot"; chatId: string; botId: string; state: RunState; waitingFor: string | null }
   | { type: "chat.message"; chatId: string; message: ChatMessageDTO }
   | { type: "error"; botId: string; message: string };

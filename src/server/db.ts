@@ -115,6 +115,43 @@ export interface VaultUseRow {
   created_at: number;
 }
 
+/** A bot's connection to an outside service (Telegram, Slack, email). */
+export interface ChannelRow {
+  id: string;
+  bot_id: string;
+  kind: string;
+  name: string;
+  /** Credentials (JSON), encrypted with the vault key; the channel id is bound in. */
+  ciphertext: Uint8Array;
+  nonce: Uint8Array;
+  key_id: string;
+  settings_json: string;
+  enabled: number;
+  status: string;
+  status_detail: string | null;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface ChannelSenderRow {
+  channel_id: string;
+  external_id: string;
+  label: string;
+  /** 1: the bot's owner (their messages count like the main chat). */
+  is_owner: number;
+  created_at: number;
+}
+
+export interface ChannelConversationRow {
+  id: string;
+  channel_id: string;
+  external_id: string;
+  title: string;
+  reply_json: string;
+  created_at: number;
+  updated_at: number;
+}
+
 /** A revocable link to a read-only preview of a template. */
 export interface TemplateShareRow {
   id: string;
@@ -486,6 +523,50 @@ export const MIGRATIONS: { version: number; sql: string }[] = [
       ALTER TABLE chat_messages ADD COLUMN author_user_id TEXT;
       UPDATE chat_messages SET author_user_id = (SELECT user_id FROM chats WHERE chats.id = chat_messages.chat_id) WHERE author_kind = 'user';
       ALTER TABLE chat_members ADD COLUMN others_may_direct INTEGER NOT NULL DEFAULT 0;
+    `,
+  },
+  {
+    version: 12,
+    sql: `
+      CREATE TABLE channels (
+        id TEXT PRIMARY KEY,
+        bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL,
+        name TEXT NOT NULL,
+        ciphertext BLOB NOT NULL,
+        nonce BLOB NOT NULL,
+        key_id TEXT NOT NULL,
+        settings_json TEXT NOT NULL DEFAULT '{}',
+        enabled INTEGER NOT NULL DEFAULT 1,
+        status TEXT NOT NULL DEFAULT 'starting',
+        status_detail TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      CREATE TABLE channel_senders (
+        channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+        external_id TEXT NOT NULL,
+        label TEXT NOT NULL,
+        is_owner INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (channel_id, external_id)
+      );
+      CREATE TABLE channel_conversations (
+        id TEXT PRIMARY KEY,
+        channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+        external_id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        reply_json TEXT NOT NULL DEFAULT '{}',
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        UNIQUE (channel_id, external_id)
+      );
+      CREATE TABLE channel_link_codes (
+        code_hash TEXT PRIMARY KEY,
+        channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+        role TEXT NOT NULL,
+        expires_at INTEGER NOT NULL
+      );
     `,
   },
 ];
@@ -882,6 +963,128 @@ export class Store {
       this.db.query("UPDATE bots SET template_id = NULL WHERE template_id = ?").run(id);
       this.db.query("DELETE FROM templates WHERE id = ?").run(id);
     })();
+  }
+
+  // ---------- channels ----------
+
+  channelsOf(botId: string): ChannelRow[] {
+    return this.db.query("SELECT * FROM channels WHERE bot_id = ? ORDER BY created_at").all(botId) as ChannelRow[];
+  }
+
+  allChannels(): ChannelRow[] {
+    return this.db.query("SELECT * FROM channels ORDER BY created_at").all() as ChannelRow[];
+  }
+
+  channel(id: string): ChannelRow | null {
+    return (this.db.query("SELECT * FROM channels WHERE id = ?").get(id) as ChannelRow | null) ?? null;
+  }
+
+  createChannel(row: Omit<ChannelRow, "created_at" | "updated_at" | "status" | "status_detail">): ChannelRow {
+    const full: ChannelRow = { ...row, status: "starting", status_detail: null, created_at: now(), updated_at: now() };
+    this.db
+      .query(
+        `INSERT INTO channels (id, bot_id, kind, name, ciphertext, nonce, key_id, settings_json, enabled, status, status_detail, created_at, updated_at)
+         VALUES ($id, $bot_id, $kind, $name, $ciphertext, $nonce, $key_id, $settings_json, $enabled, $status, $status_detail, $created_at, $updated_at)`,
+      )
+      .run({ ...full } as Record<string, string | number | null | Uint8Array>);
+    return full;
+  }
+
+  updateChannel(
+    id: string,
+    patch: Partial<Pick<ChannelRow, "name" | "settings_json" | "enabled" | "status" | "status_detail" | "ciphertext" | "nonce" | "key_id">>,
+  ) {
+    const keys = Object.keys(patch).filter((k) => (patch as Record<string, unknown>)[k] !== undefined);
+    if (keys.length === 0) return;
+    const sets = keys.map((k) => `${k} = $${k}`).join(", ");
+    this.db
+      .query(`UPDATE channels SET ${sets}, updated_at = $updated_at WHERE id = $id`)
+      .run({ ...(patch as Record<string, string | number | null | Uint8Array>), updated_at: now(), id });
+  }
+
+  /** A new ciphertext under another key (key rotation); leaves updated_at alone. */
+  resealChannel(id: string, sealed: Pick<ChannelRow, "ciphertext" | "nonce" | "key_id">) {
+    this.db.query("UPDATE channels SET ciphertext = $ciphertext, nonce = $nonce, key_id = $key_id WHERE id = $id").run({ ...sealed, id });
+  }
+
+  deleteChannel(id: string) {
+    this.db.query("DELETE FROM channels WHERE id = ?").run(id);
+  }
+
+  channelSenders(channelId: string): ChannelSenderRow[] {
+    return this.db
+      .query("SELECT * FROM channel_senders WHERE channel_id = ? ORDER BY is_owner DESC, created_at")
+      .all(channelId) as ChannelSenderRow[];
+  }
+
+  channelSender(channelId: string, externalId: string): ChannelSenderRow | null {
+    return (
+      (this.db
+        .query("SELECT * FROM channel_senders WHERE channel_id = ? AND external_id = ?")
+        .get(channelId, externalId) as ChannelSenderRow | null) ?? null
+    );
+  }
+
+  addChannelSender(channelId: string, externalId: string, label: string, isOwner: boolean) {
+    this.db
+      .query(
+        `INSERT INTO channel_senders (channel_id, external_id, label, is_owner, created_at) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT (channel_id, external_id) DO UPDATE SET label = excluded.label, is_owner = MAX(is_owner, excluded.is_owner)`,
+      )
+      .run(channelId, externalId, label, isOwner ? 1 : 0, now());
+  }
+
+  removeChannelSender(channelId: string, externalId: string): boolean {
+    return this.db.query("DELETE FROM channel_senders WHERE channel_id = ? AND external_id = ?").run(channelId, externalId).changes > 0;
+  }
+
+  /** The conversation for an outside chat or thread, made on first use. */
+  channelConversation(channelId: string, externalId: string, title: string, replyJson: string): ChannelConversationRow {
+    const existing = this.db
+      .query("SELECT * FROM channel_conversations WHERE channel_id = ? AND external_id = ?")
+      .get(channelId, externalId) as ChannelConversationRow | null;
+    if (existing) {
+      this.db
+        .query("UPDATE channel_conversations SET reply_json = ?, title = ?, updated_at = ? WHERE id = ?")
+        .run(replyJson, title, now(), existing.id);
+      return { ...existing, reply_json: replyJson, title };
+    }
+    const row: ChannelConversationRow = {
+      id: newId("cnv"),
+      channel_id: channelId,
+      external_id: externalId,
+      title,
+      reply_json: replyJson,
+      created_at: now(),
+      updated_at: now(),
+    };
+    this.db
+      .query(
+        `INSERT INTO channel_conversations (id, channel_id, external_id, title, reply_json, created_at, updated_at)
+         VALUES ($id, $channel_id, $external_id, $title, $reply_json, $created_at, $updated_at)`,
+      )
+      .run({ ...row });
+    return row;
+  }
+
+  channelConversationById(id: string): ChannelConversationRow | null {
+    return (this.db.query("SELECT * FROM channel_conversations WHERE id = ?").get(id) as ChannelConversationRow | null) ?? null;
+  }
+
+  addLinkCode(channelId: string, codeHash: string, role: "owner" | "guest", expiresAt: number) {
+    this.db
+      .query("INSERT INTO channel_link_codes (code_hash, channel_id, role, expires_at) VALUES (?, ?, ?, ?)")
+      .run(codeHash, channelId, role, expiresAt);
+  }
+
+  /** Uses a link code once; null when unknown, expired or for another channel. */
+  takeLinkCode(channelId: string, codeHash: string): { role: "owner" | "guest" } | null {
+    const row = this.db.query("SELECT * FROM channel_link_codes WHERE code_hash = ? AND channel_id = ?").get(codeHash, channelId) as {
+      role: "owner" | "guest";
+      expires_at: number;
+    } | null;
+    this.db.query("DELETE FROM channel_link_codes WHERE code_hash = ? OR expires_at < ?").run(codeHash, now());
+    return row && row.expires_at >= now() ? { role: row.role } : null;
   }
 
   // ---------- vault ----------

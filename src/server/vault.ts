@@ -137,10 +137,16 @@ export function rotateKey(
   }
   const vault = new Vault(keys);
   const items = store.allVaultItems();
+  // Channel credentials are sealed with the same key.
+  const channels = store.allChannels();
   store.db.transaction(() => {
     for (const item of items) {
       if (item.key_id === next.id) continue;
       store.resealVaultItem(item.id, vault.seal(item.id, vault.open(item), next));
+    }
+    for (const ch of channels) {
+      if (ch.key_id === next.id) continue;
+      store.resealChannel(ch.id, vault.seal(ch.id, vault.open(ch), next));
     }
   })();
   if (keys.source === "file" && keys.file) {

@@ -344,7 +344,7 @@ IMAP), so it works behind NAT, like the computers do.
 
 ### Steps
 
-39. [ ] Channel framework: tables, encrypted credentials, the `ext:` thread handler (replies,
+39. [x] Channel framework: tables, encrypted credentials, the `ext:` thread handler (replies,
     failures, approvals sent to the channel), sender allowlist and owner linking, status, a
     fake channel for tests.
 40. [ ] Telegram: long polling, text and photos in, replies out (split, escaped), inline approval

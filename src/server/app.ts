@@ -6,6 +6,8 @@ import { Groups } from "./agent/groups.ts";
 import { Models } from "./agent/providers/index.ts";
 import { Runner } from "./agent/runner.ts";
 import { bearerToken, sameOrigin, sessionUser } from "./auth.ts";
+import { fakeFactory } from "./channels/fake.ts";
+import { type AdapterFactory, Channels } from "./channels/manager.ts";
 import type { Config } from "./config.ts";
 import { Store } from "./db.ts";
 import { type BrowserSocketData, Events, topicFor } from "./events.ts";
@@ -27,6 +29,7 @@ export interface App {
   calls: Calls;
   groups: Groups;
   vault: Vault;
+  channels: Channels;
   server: Server<SocketData>;
   /** Base URL the server listens on, for example http://127.0.0.1:8080. */
   url: string;
@@ -57,8 +60,12 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
   const groups = new Groups(store, runner, events);
   runner.addThreadHandler(groups);
   runner.vault = vault;
+  // The test channel exists only with the mock model (tests and demos).
+  const factories: AdapterFactory[] = [...(config.mockModel ? [fakeFactory] : [])];
+  const channels = new Channels(store, runner, events, vault, factories, () => config.publicUrl || "the web app");
+  runner.addThreadHandler(channels);
 
-  const app = { config, store, events, hub, models, runner, routines, calls, groups, vault } as App;
+  const app = { config, store, events, hub, models, runner, routines, calls, groups, vault, channels } as App;
 
   const server = Bun.serve<SocketData>({
     hostname: config.host,
@@ -107,10 +114,13 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
   calls.start();
   runner.start();
   routines.start();
+  // Channels connect in the background; a broken one shows its error and never blocks startup.
+  void channels.startAll();
 
   app.server = server;
   app.url = `${config.tlsCert ? "https" : "http"}://${config.host === "0.0.0.0" ? "127.0.0.1" : config.host}:${server.port}`;
   app.stop = async () => {
+    await channels.stopAll();
     routines.stop();
     runner.stopAll();
     hub.stop();
