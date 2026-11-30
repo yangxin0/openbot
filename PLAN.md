@@ -42,7 +42,7 @@ Each step is one commit, and every commit passes `bun run check` (lint, type che
 6. [x] Auth: password hashing, sessions, sign-up policy (first user, then admin-created users).
 7. [x] Model providers: Anthropic (streaming, adaptive thinking, server-side compaction,
    refusal fallbacks), OpenAI-compatible (xAI Grok, OpenAI, Ollama), mock (tests and demo).
-8. [ ] Tools and approvals: computer tools (shell, read/write/edit/list files, screenshot),
+8. [x] Tools and approvals: computer tools (shell, read/write/edit/list files, screenshot),
    server tools (memory, routines), per-bot "ask / allow" permissions.
 9. [ ] Agent runner: one run at a time per bot, inbox for messages that arrive mid-run,
    stop button, history repair after a crash.

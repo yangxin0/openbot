@@ -1,0 +1,160 @@
+import { z } from "zod";
+import type { ComputerToolName } from "../../shared/protocol.ts";
+import type { BotRow } from "../db.ts";
+import type { ToolSpec } from "./providers/types.ts";
+
+/**
+ * "shell" covers commands and screenshots, "write" covers file changes.
+ * Reads never need approval.
+ */
+export type PermissionGroup = "shell" | "write" | null;
+
+interface BaseTool {
+  name: string;
+  description: string;
+  schema: z.ZodObject<any>;
+}
+
+export interface ComputerTool extends BaseTool {
+  where: "computer";
+  name: ComputerToolName;
+  permission: PermissionGroup;
+  timeoutSeconds: (input: any) => number;
+}
+
+export interface ServerTool extends BaseTool {
+  where: "server";
+}
+
+export type ToolDef = ComputerTool | ServerTool;
+
+const path = z.string().min(1).describe("Absolute path, `~/...`, or a path relative to your working folder.");
+
+export const TOOLS: ToolDef[] = [
+  {
+    where: "computer",
+    name: "shell",
+    permission: "shell",
+    description:
+      "Run a shell command on your computer (bash or zsh on macOS/Linux, PowerShell on Windows). " +
+      "It starts in your working folder unless `cwd` is given. Output (stdout and stderr together) is returned, " +
+      "cut to about 30,000 characters. Each call is a new process: `cd` and variables do not persist. " +
+      "For long jobs, start them in the background and write output to a file.",
+    schema: z.object({
+      command: z.string().min(1).describe("The command to run."),
+      cwd: z.string().optional().describe("Folder to run in. Default: your working folder."),
+      timeout_seconds: z.number().int().min(1).max(3600).optional().describe("Default 120, at most 3600."),
+    }),
+    timeoutSeconds: (i) => i.timeout_seconds ?? 120,
+  },
+  {
+    where: "computer",
+    name: "read_file",
+    permission: null,
+    description:
+      "Read a text file on your computer, with line numbers. Images (png, jpg, gif, webp) are returned as images you can see. " +
+      "Use offset/limit for large files.",
+    schema: z.object({
+      path,
+      offset: z.number().int().min(1).optional().describe("First line to read (1-based)."),
+      limit: z.number().int().min(1).max(5000).optional().describe("Number of lines. Default 2000."),
+    }),
+    timeoutSeconds: () => 60,
+  },
+  {
+    where: "computer",
+    name: "write_file",
+    permission: "write",
+    description: "Create or overwrite a text file on your computer. Parent folders are created.",
+    schema: z.object({ path, content: z.string().describe("The full new content of the file.") }),
+    timeoutSeconds: () => 60,
+  },
+  {
+    where: "computer",
+    name: "edit_file",
+    permission: "write",
+    description:
+      "Replace text in a file on your computer. `old_text` must match exactly once unless `replace_all` is true. " +
+      "Read the file first so the match is exact.",
+    schema: z.object({
+      path,
+      old_text: z.string().min(1),
+      new_text: z.string(),
+      replace_all: z.boolean().optional(),
+    }),
+    timeoutSeconds: () => 60,
+  },
+  {
+    where: "computer",
+    name: "list_files",
+    permission: null,
+    description: "List files and folders on your computer (default: your working folder). Hidden entries and node_modules are skipped.",
+    schema: z.object({
+      path: path.optional(),
+      depth: z.number().int().min(1).max(5).optional().describe("How many levels deep. Default 2."),
+    }),
+    timeoutSeconds: () => 60,
+  },
+  {
+    where: "computer",
+    name: "screenshot",
+    permission: "shell",
+    description: "Take a screenshot of your computer's main screen and see it. Works only on computers with a desktop session.",
+    schema: z.object({}),
+    timeoutSeconds: () => 60,
+  },
+  {
+    where: "server",
+    name: "memory_save",
+    description:
+      "Save a short fact to your long-term memory (user preferences, recurring details, how to do a task). " +
+      "Saved memories appear in your instructions in every future conversation. Do not save secrets.",
+    schema: z.object({ text: z.string().min(1).max(2000) }),
+  },
+  {
+    where: "server",
+    name: "memory_forget",
+    description: "Delete a memory by its id (shown in brackets in your memory list).",
+    schema: z.object({ id: z.string().min(1) }),
+  },
+  {
+    where: "server",
+    name: "routine_create",
+    description:
+      "Create a routine: a prompt that is sent to you automatically on a schedule, so you can do recurring work " +
+      "(for example a daily report at 08:00). Use a 5-field cron expression (minute hour day month weekday) and an IANA time zone.",
+    schema: z.object({
+      name: z.string().min(1).max(100),
+      cron: z.string().min(1).describe('For example "0 8 * * *" for every day at 08:00, or "*/30 * * * *" for every 30 minutes.'),
+      timezone: z.string().optional().describe('IANA time zone such as "Europe/Rome". Default: the user\'s time zone if known, else UTC.'),
+      prompt: z.string().min(1).max(10000).describe("What you should do each time the routine runs."),
+    }),
+  },
+  {
+    where: "server",
+    name: "routine_list",
+    description: "List your routines with their schedules and next run times.",
+    schema: z.object({}),
+  },
+  {
+    where: "server",
+    name: "routine_delete",
+    description: "Delete one of your routines by id.",
+    schema: z.object({ id: z.string().min(1) }),
+  },
+];
+
+export const TOOL_BY_NAME = new Map(TOOLS.map((t) => [t.name, t]));
+
+export function toolSpecs(): ToolSpec[] {
+  return TOOLS.map((t) => {
+    const schema = z.toJSONSchema(t.schema) as Record<string, unknown>;
+    delete schema.$schema;
+    return { name: t.name, description: t.description, input_schema: schema };
+  });
+}
+
+export function needsApproval(bot: BotRow, tool: ToolDef): boolean {
+  if (tool.where !== "computer" || tool.permission === null) return false;
+  return (tool.permission === "shell" ? bot.perm_shell : bot.perm_write) !== "allow";
+}
