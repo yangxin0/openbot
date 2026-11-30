@@ -299,7 +299,7 @@ each bot on its owner's computer.
     an end-to-end test that the model never sees a value.
 36. [x] Shared group chats, people: owners, invitations, membership and naming rules, events
     to every participant; REST; tests.
-37. [ ] Shared group chats, authority: actions asked for by anyone other than a bot's owner
+37. [x] Shared group chats, authority: actions asked for by anyone other than a bot's owner
     need the owner's approval unless the owner allows it; approvals go to the owner; private
     "Show work"; system notes; tests.
 38. [ ] Web app for shared chats (invitations, people, the per-bot "others may direct" switch,

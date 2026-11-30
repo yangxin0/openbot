@@ -41,6 +41,8 @@ export type InputSource = "chat" | "routine" | "webhook" | "call" | "group";
 
 export interface InputMeta {
   source: InputSource;
+  /** Someone other than the bot's owner asked for this (a person or another owner's bot). */
+  directedBy?: string;
   routineId?: string;
   routineName?: string;
   timezone?: string;
@@ -75,6 +77,12 @@ export interface ThreadHandler {
   onReply?(bot: BotRow, threadId: string, text: string): void;
   /** The run ended without a reply (an error, or the user stopped the bot). */
   onFailure?(bot: BotRow, threadId: string, reason: string): void;
+  /** Whether people other than the bot's owner may make it act here without asking the owner. */
+  othersMayDirect?(bot: BotRow, threadId: string): boolean;
+  /** The owner answered "always" to a request from someone else: let others direct the bot here. */
+  allowOthers?(bot: BotRow, threadId: string): void;
+  /** The bot's state changed while it works on this thread. */
+  onState?(bot: BotRow, threadId: string, state: RunState): void;
 }
 
 interface ActiveRun {
@@ -89,6 +97,8 @@ interface ActiveRun {
   grants: Set<string>;
   /** Vault items the user allowed for the rest of this run. */
   vaultGrants: Set<string>;
+  /** Who other than the owner asked for the work on the current thread; every action needs the owner's approval. */
+  directedBy: string | null;
   /** Open vault requests (masked cards), by id. */
   vaultRequests: Map<string, (outcome: VaultRequestOutcome) => void>;
 }
@@ -221,6 +231,7 @@ export class Runner {
       grants: new Set(),
       vaultGrants: new Set(),
       vaultRequests: new Map(),
+      directedBy: null,
     };
     this.runs.set(botId, run);
     this.loop(run)
@@ -245,6 +256,8 @@ export class Runner {
       const next = this.store.inbox(run.botId).find((i) => !failed.has(i.thread_id));
       if (!next) break;
       run.threadId = next.thread_id;
+      run.directedBy = null;
+      run.grants.delete("others");
       this.setState(run, "running");
       if (!(await this.runThread(run, next.thread_id))) failed.add(next.thread_id);
     }
@@ -362,6 +375,7 @@ export class Runner {
     if (!bot) return false;
     const metas = items.map((i) => (i.meta_json ? JSON.parse(i.meta_json) : {})) as InputMeta[];
     run.automated = metas.every((m) => m.source !== "chat");
+    run.directedBy ??= metas.find((m) => m.directedBy)?.directedBy ?? null;
     const computer = bot.computer_id ? this.store.computer(bot.computer_id) : null;
     const note = contextNote({
       bot,
@@ -382,6 +396,7 @@ export class Runner {
     const items = this.store.inbox(run.botId, threadId);
     if (items.length === 0) return { blocks: [], meta: undefined };
     const metas = items.map((i) => (i.meta_json ? JSON.parse(i.meta_json) : {})) as InputMeta[];
+    run.directedBy ??= metas.find((m) => m.directedBy)?.directedBy ?? null;
     const blocks = items.map((i, n) => ({
       type: "text",
       text: metas[n].source === "chat" ? `[The user sent this while you were working]\n${i.text}` : i.text,
@@ -450,6 +465,23 @@ export class Runner {
     let bot = this.store.bot(run.botId);
     if (!bot) return result(errorResult("The bot was deleted."));
 
+    // Asked by someone other than the owner: every action needs the owner's approval first.
+    let ownerApproved = false;
+    if (run.directedBy && !run.grants.has("others") && !this.handlerFor(run.threadId)?.othersMayDirect?.(bot, run.threadId)) {
+      if (def.where === "computer" && (!bot.computer_id || !this.hub.isOnline(bot.computer_id))) {
+        return result(await this.callComputer(run, bot, toolUse.id, def, input)); // fails at once
+      }
+      const title = `${run.directedBy} asks ${bot.name} to use ${def.name}${describeInput(input)}`;
+      const outcome = await this.askApproval(run, bot, toolUse.id, def.name, input, "others", { title });
+      const refused = refusal(outcome);
+      if (refused) {
+        return result(errorResult(`${refused} (You were asked by ${run.directedBy}, not by your user, so your user decides.)`));
+      }
+      ownerApproved = outcome === "allow";
+      bot = this.store.bot(run.botId);
+      if (!bot) return result(errorResult("The bot was deleted."));
+    }
+
     if (def.where === "server") return result(await this.serverTool(run, bot, def, input, toolUse.id));
 
     if (!bot.computer_id) return result(errorResult(NO_COMPUTER));
@@ -460,7 +492,8 @@ export class Runner {
 
     const group = permissionFor(def, input);
     const site = group === "browser" ? siteOf(this.browserUrls.get(bot.id)) : null;
-    if (group && needsApproval(bot, def, this.grantsOf(run, bot), site, input)) {
+    // An owner who approved this very call (asked by someone else) is not asked twice.
+    if (group && !ownerApproved && needsApproval(bot, def, this.grantsOf(run, bot), site, input)) {
       const title = group === "desktop" ? `control the desktop (${String(input.action ?? "").replace(/_/g, " ")})` : undefined;
       const outcome = await this.askApproval(run, bot, toolUse.id, def.name, input, group, { site, title });
       const refused = refusal(outcome);
@@ -780,6 +813,11 @@ export class Runner {
   /** Remembers what the user allowed beyond this one action. */
   private applyGrant(run: ActiveRun, bot: BotRow, group: PermissionGroup, outcome: Outcome, site: string | null) {
     if (group === "vault") return; // vault grants are per item (fillVault)
+    if (group === "others") {
+      if (outcome === "run") run.grants.add("others");
+      else if (outcome === "always") this.handlerFor(run.threadId)?.allowOthers?.(bot, run.threadId);
+      return;
+    }
     if (outcome === "run") run.grants.add(group);
     else if (outcome === "site" && site) this.store.addSiteGrant(bot.id, site);
     else if (outcome === "site") run.grants.add(group);
@@ -858,6 +896,9 @@ export class Runner {
   private setState(run: ActiveRun, state: RunState) {
     run.state = state;
     this.events.toUser(run.userId, { type: "bot.state", botId: run.botId, state, threadId: state === "idle" ? null : run.threadId });
+    const handler = this.handlerFor(run.threadId);
+    const bot = handler?.onState ? this.store.bot(run.botId) : null;
+    if (bot) handler?.onState?.(bot, run.threadId, state);
   }
 }
 
@@ -936,4 +977,11 @@ function redactResult(r: Redactor, result: ToolResult): ToolResult {
       title: result.meta.title && r.text(result.meta.title),
     },
   };
+}
+
+/** A short look at a tool input for approval titles: the command, path, or other main field. */
+function describeInput(input: Record<string, unknown>): string {
+  const main = input.command ?? input.path ?? input.action ?? input.text ?? input.message ?? input.name ?? input.prompt;
+  if (typeof main !== "string" || !main) return "";
+  return `: ${main.length > 120 ? `${main.slice(0, 120)}…` : main}`;
 }

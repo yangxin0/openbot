@@ -160,7 +160,8 @@ export interface InboxDTO {
   createdAt: number;
 }
 
-export type PermissionGroup = "shell" | "write" | "browser" | "desktop" | "vault";
+/** "others": someone other than the bot's owner asked it to act (shared group chats). */
+export type PermissionGroup = "shell" | "write" | "browser" | "desktop" | "vault" | "others";
 export type Decision = "allow" | "run" | "site" | "always" | "deny";
 
 export interface ApprovalDTO {
@@ -205,6 +206,10 @@ export interface ChatBotDTO {
   mine: boolean;
   /** People other than its owner (and their bots) may make it act without asking the owner. */
   othersMayDirect: boolean;
+  /** What the bot is doing in this chat. */
+  state: RunState;
+  /** Set while it waits for its owner's approval: the owner's username. */
+  waitingFor: string | null;
 }
 
 /** An invitation to someone else's group chat. */
@@ -291,5 +296,6 @@ export type ServerEvent =
   | { type: "routines.changed"; botId: string }
   | { type: "chats.changed" }
   | { type: "invitations.changed" }
+  | { type: "chat.bot"; chatId: string; botId: string; state: RunState; waitingFor: string | null }
   | { type: "chat.message"; chatId: string; message: ChatMessageDTO }
   | { type: "error"; botId: string; message: string };

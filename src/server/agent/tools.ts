@@ -320,7 +320,7 @@ export function permissionFor(tool: ToolDef, input: unknown): PermissionGroup | 
 
 export function permissionOf(bot: BotRow, group: PermissionGroup): "ask" | "allow" {
   // Vault use is decided per item (its policy), never by a bot permission.
-  if (group === "vault") return "ask";
+  if (group === "vault" || group === "others") return "ask";
   return { shell: bot.perm_shell, write: bot.perm_write, browser: bot.perm_browser, desktop: bot.perm_desktop }[group];
 }
 

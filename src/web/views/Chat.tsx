@@ -557,6 +557,7 @@ const GROUP_LABEL: Record<ApprovalDTO["group"], string> = {
   browser: "browser actions",
   desktop: "desktop control",
   vault: "vault use",
+  others: "directions from others in this chat",
 };
 
 export function ApprovalBar({ approval }: { approval: ApprovalDTO }) {

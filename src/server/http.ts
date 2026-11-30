@@ -1092,6 +1092,11 @@ function chatDTO(app: App, c: ChatRow, viewerId: string): ChatDTO {
       ownerName: app.store.userById(b.user_id)?.username ?? "",
       mine: b.user_id === viewerId,
       othersMayDirect: members.get(b.id)?.others_may_direct === 1,
+      state: app.runner.activeThread(b.id) === app.groups.threadOf(c) ? app.runner.state(b.id) : "idle",
+      waitingFor:
+        app.runner.activeThread(b.id) === app.groups.threadOf(c) && app.runner.state(b.id) === "waiting_approval"
+          ? (app.store.userById(b.user_id)?.username ?? null)
+          : null,
     })),
     invitations:
       myRole === "owner"
@@ -1156,6 +1161,14 @@ route("POST", "/api/chats/:chatId/members", async (ctx) => {
   const { botId } = await body(ctx.req, z.object({ botId: z.string() }));
   ctx.app.groups.addMember(chat, botId, ctx.user.id);
   return created(chatDTO(ctx.app, chat, ctx.user.id), `/api/chats/${chat.id}/members/${botId}`);
+});
+
+// The bot's owner lets the others in the chat direct it (or not).
+route("PATCH", "/api/chats/:chatId/members/:botId", async (ctx) => {
+  const chat = myChat(ctx);
+  const { othersMayDirect } = await body(ctx.req, z.object({ othersMayDirect: z.boolean() }));
+  ctx.app.groups.setOthersMayDirect(chat, ctx.params.botId, ctx.user.id, othersMayDirect);
+  return json(chatDTO(ctx.app, ctx.app.store.chat(chat.id)!, ctx.user.id).bots.find((b) => b.id === ctx.params.botId));
 });
 
 // The bot's owner takes it out, or the chat's owner removes it.
@@ -1244,9 +1257,11 @@ route("GET", "/api/approvals", (ctx) => {
 route("PATCH", "/api/approvals/:approvalId", async (ctx) => {
   const { decision } = await body(ctx.req, z.object({ decision: z.enum(["allow", "run", "site", "always", "deny"]) }));
   // A vault item that should not ask is set to "allow" on the Vault page instead.
-  if (ctx.app.store.approval(ctx.params.approvalId)?.perm_group === "vault" && (decision === "always" || decision === "site")) {
+  const group = ctx.app.store.approval(ctx.params.approvalId)?.perm_group;
+  if (group === "vault" && (decision === "always" || decision === "site")) {
     throw new HttpError(400, "Vault use can be allowed once or for this task.");
   }
+  if (group === "others" && decision === "site") throw new HttpError(400, "That decision does not apply here.");
   if (!ctx.app.runner.resolveApproval(ctx.user.id, ctx.params.approvalId, decision)) {
     throw new HttpError(409, "This approval is no longer waiting.");
   }
