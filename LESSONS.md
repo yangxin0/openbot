@@ -13,6 +13,9 @@ something new. Newest first.
 
 ## Tests
 
+- **Never let a test reach the internet.** A provider test called `models.refresh()`, which
+  asked api.openai.com for its model list; it passed for weeks and then timed out on a slow
+  network. Point every provider in a test at the local fake server.
 - **Xvfb resets when its last client disconnects.** Each `xdotool` call is a new client, so
   under a bare `xvfb-run` the pointer jumped back to the screen center after every command
   and the X11 test failed while the driver was fine. CI starts Xvfb with `-noreset`. A real

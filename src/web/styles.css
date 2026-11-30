@@ -1952,3 +1952,78 @@ a.button.small {
 .vault-request .mono {
   font-family: var(--mono);
 }
+
+/* ---------- shared group chats ---------- */
+
+.turn.user.other {
+  align-self: flex-start;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+}
+
+.turn.user.other .bubble {
+  background: var(--sunk);
+  border: 1px solid var(--line);
+  color: var(--ink);
+}
+
+.person-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-2);
+  margin: 0 0 2px 2px;
+}
+
+.chat-people {
+  margin: 2px 0 0;
+}
+
+.person-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--sunk);
+  border: 1px solid var(--line);
+  font-size: 10px;
+  color: var(--ink-2);
+}
+
+.chat-bot-row {
+  flex-wrap: wrap;
+}
+
+.direct-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--ink-2);
+  margin-left: auto;
+}
+
+.direct-switch input {
+  width: auto;
+  margin: 0;
+}
+
+.invitations {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.invitations li {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: var(--radius-s);
+  background: var(--cobalt-tint);
+  font-size: 12.5px;
+}

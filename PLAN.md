@@ -302,7 +302,7 @@ each bot on its owner's computer.
 37. [x] Shared group chats, authority: actions asked for by anyone other than a bot's owner
     need the owner's approval unless the owner allows it; approvals go to the owner; private
     "Show work"; system notes; tests.
-38. [ ] Web app for shared chats (invitations, people, the per-bot "others may direct" switch,
+38. [x] Web app for shared chats (invitations, people, the per-bot "others may direct" switch,
     "waiting for <owner>"), an end-to-end test with two accounts on two computers, README and
     AGENTS.md.
 

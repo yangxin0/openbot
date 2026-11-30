@@ -20,6 +20,7 @@ const server = Bun.serve({
   async fetch(req) {
     lastAuth = req.headers.get("authorization");
     lastHeaders = req.headers;
+    if (req.method === "GET") return Response.json({ data: [{ id: "fake-model" }] });
     lastBody = await req.json();
     if (nextStatus !== 200) return Response.json({ error: { message: "bad key" } }, { status: nextStatus });
     const body = `${nextEvents.map((e) => `data: ${typeof e === "string" ? e : JSON.stringify(e)}\n\n`).join("")}`;
@@ -410,6 +411,8 @@ describe("provider configuration", () => {
     const models = new Models(
       loadConfig({
         OPENAI_API_KEY: "o",
+        // The local fake server, so listing models never waits on the network.
+        OPENAI_BASE_URL: base(),
         OPENBOT_PROVIDERS: '[{"id":"local","type":"openai-chat","baseUrl":"http://x/v1","models":["m1"]}]',
       }),
     );

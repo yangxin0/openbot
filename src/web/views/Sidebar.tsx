@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import type { BotDTO, ComputerDTO } from "../../shared/api.ts";
-import { useStore } from "../store.ts";
+import { api, errorText } from "../api.ts";
+import { toast, useStore } from "../store.ts";
 import { BotMark, Led, osLabel } from "../ui.tsx";
 
 interface Group {
@@ -13,6 +14,7 @@ export function Sidebar({ route, onNewBot, onNewGroup }: { route: string; onNewB
   const chats = useStore((s) => s.chats);
   const computers = useStore((s) => s.computers);
   const approvals = useStore((s) => s.approvals);
+  const invitations = useStore((s) => s.invitations);
   const live = useStore((s) => s.live);
 
   // Bots sit under the computer they are bound to; that binding is the point of OpenBot.
@@ -47,12 +49,46 @@ export function Sidebar({ route, onNewBot, onNewGroup }: { route: string; onNewB
               +
             </button>
           </div>
+          {invitations.length ? (
+            <ul className="invitations" aria-label="Invitations">
+              {invitations.map((i) => (
+                <li key={i.id}>
+                  <span>
+                    <strong>{i.invitedBy}</strong> invites you to “{i.chatTitle}”
+                  </span>
+                  <span className="row-buttons">
+                    <button
+                      type="button"
+                      className="primary small"
+                      onClick={() =>
+                        api
+                          .patch(`/api/invitations/${i.id}`, { status: "accepted" })
+                          .then(() => {
+                            location.hash = `#/chats/${i.chatId}`;
+                          })
+                          .catch((err) => toast(errorText(err)))
+                      }
+                    >
+                      Join
+                    </button>
+                    <button
+                      type="button"
+                      className="small"
+                      onClick={() => api.patch(`/api/invitations/${i.id}`, { status: "declined" }).catch((err) => toast(errorText(err)))}
+                    >
+                      Decline
+                    </button>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
           {chats.length ? (
             <ul className="bot-list group-list">
               {chats.map((c) => {
                 const active = route === `chats/${c.id}`;
-                const members = c.memberIds.map((id) => bots.find((b) => b.id === id)).filter((b): b is BotDTO => !!b);
-                const busy = members.some((b) => b.activeThread === `chat:${c.id}`);
+                const members = c.bots;
+                const busy = bots.some((b) => b.activeThread === `chat:${c.id}`) || c.bots.some((b) => !b.mine && b.state !== "idle");
                 const cards = approvals.filter((a) => a.threadId === `chat:${c.id}`).length;
                 return (
                   <li key={c.id}>

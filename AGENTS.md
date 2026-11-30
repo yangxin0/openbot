@@ -64,7 +64,12 @@ Use the Bun version in `.bun-version`.
 - Calls between bots must never leave two bots waiting for each other: `Calls` refuses a call
   that would close a cycle in the wait-for graph, and limits depth (3) and time (30 min).
 - Group chats: a message goes to mentioned members, else the lead; members catch up on unseen
-  messages when addressed; at most 12 bot replies per user message.
+  messages when addressed; at most 12 bot replies per person's message; 2 to 8 bots and at
+  most 8 people. Names are unique across a chat's people and bots.
+- Shared chats: a bot acts only for its owner. Input addressed to it by anyone else carries
+  `directedBy`, and then every tool call needs the owner's approval (group `others`) unless
+  the owner set `others_may_direct` for that bot in that chat. Tool events, threads and
+  approvals go to the bot's owner only; chat messages and `chat.bot` states go to everyone.
 - The database schema changes only through a new entry in `MIGRATIONS` (db.ts); never edit a
   released migration.
 - Conversations are stored in the Anthropic Messages format and are append-only. Thinking

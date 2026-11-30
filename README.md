@@ -134,7 +134,7 @@ themselves.
 
 ## Group chats and bots helping each other
 
-**Group chats** hold 2 to 6 bots and you. A message goes to the bots you @mention, or to the
+**Group chats** hold 2 to 8 bots and you. A message goes to the bots you @mention, or to the
 chat's lead if you mention none. A bot hands work to another by mentioning it in its reply.
 Each bot still works on its own computer, so one chat can span your laptop and your servers.
 Bots see each other's replies, not each other's tool calls; you can open any bot's side of the
@@ -142,6 +142,21 @@ chat ("Show work") and approve its actions right in the group. After 12 bot repl
 your messages, the chat pauses until you write again.
 
 ![A group chat with bots on two computers and an approval card](docs/group-chat.png)
+
+**Share a group chat with other people on the same server.** The chat's owner invites people
+by exact username (up to 8 people); they accept in their own OpenBot and bring their own bots,
+each working on its owner's computer. Names are unique in a chat, so @mentions of bots and
+people are never ambiguous.
+
+- Everyone reads the replies. A bot's tool work ("Show work") and approval cards stay with its
+  owner.
+- A bot acts only for its owner. When another person, or another person's bot, asks it to do
+  something, every step waits for the owner's approval; others see "waiting for alice's
+  approval". The owner can allow once, for the task, or let others direct that bot in that
+  chat ("Others may direct").
+- Everyone adds and removes their own bots; the owner can remove anyone and alone renames or
+  deletes the chat. Leaving takes your bots with you.
+- `ask_bot` stays within one account, and a bot only ever uses its owner's vault.
 
 **Bots can ask each other for help.** With the `ask_bot` tool a bot sends a request to another
 of your bots and waits for the answer; the other bot does the work on its own computer. Each
@@ -338,7 +353,9 @@ The web app uses a RESTful JSON API; you can script against it with a session co
 | `/api/bots/:id/threads`, `.../threads/:threadId/messages` | GET (a bot's conversations) |
 | `/api/bots/:id/calls`                      | GET (requests to and from other bots) |
 | `/api/chats`, `/api/chats/:id`             | GET, POST; GET, PATCH, DELETE |
-| `/api/chats/:id/members`, `.../members/:botId` | POST; DELETE        |
+| `/api/chats/:id/members`, `.../members/:botId` | POST; PATCH (others may direct), DELETE |
+| `/api/chats/:id/people`, `.../people/:userId` | GET, POST (invite by username); DELETE (remove, or leave) |
+| `/api/invitations`, `/api/invitations/:id` | GET; PATCH (accept, decline), DELETE (take back) |
 | `/api/chats/:id/messages`                  | GET, POST (write in the group) |
 | `/api/chats/:id/run`                       | DELETE (stop the bots working in the chat) |
 | `/api/templates`, `/api/templates/:id`     | GET, POST (from a bot, a file, or fields); GET, PATCH, DELETE |
@@ -368,8 +385,8 @@ and Windows, and the server image at `ghcr.io/yangxin0/openbot`.
 
 ## Not yet
 
-Slack, Telegram and email channels, phone apps, a live screen view, Wayland desktops, a
-password vault, and group chats shared between several accounts.
+Slack, Telegram and email channels, phone apps, a live screen view, chats across OpenBot
+servers (all planned in PLAN.md), and Wayland desktops.
 
 ## License
 

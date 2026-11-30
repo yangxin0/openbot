@@ -9,6 +9,7 @@ import type {
   ComputerDTO,
   ConfigDTO,
   InboxDTO,
+  InvitationDTO,
   MemoryDTO,
   MessageDTO,
   RoutineDTO,
@@ -53,6 +54,8 @@ export interface State {
   templates: TemplateDTO[];
   /** Bots waiting for you to put a secret into the vault. */
   vaultRequests: VaultRequestDTO[];
+  /** Invitations to other people's group chats. */
+  invitations: InvitationDTO[];
   live: boolean;
   toast: { text: string; kind: "error" | "info" } | null;
 }
@@ -77,6 +80,7 @@ let state: State = {
   routines: {},
   templates: [],
   vaultRequests: [],
+  invitations: [],
   live: false,
   toast: null,
 };
@@ -119,21 +123,23 @@ export async function loadSession() {
 }
 
 export async function loadAll() {
-  const [config, computers, bots, chats, approvals, vaultRequests] = await Promise.all([
+  const [config, computers, bots, chats, approvals, vaultRequests, invitations] = await Promise.all([
     api.get<ConfigDTO>("/api/config"),
     api.get<ComputerDTO[]>("/api/computers"),
     api.get<BotDTO[]>("/api/bots"),
     api.get<ChatDTO[]>("/api/chats"),
     api.get<ApprovalDTO[]>("/api/approvals"),
     api.get<VaultRequestDTO[]>("/api/vault-requests"),
+    api.get<InvitationDTO[]>("/api/invitations"),
   ]);
-  setState({ config, computers, bots, chats, approvals, vaultRequests });
+  setState({ config, computers, bots, chats, approvals, vaultRequests, invitations });
   connectLive();
 }
 
 export const refreshComputers = async () => setState({ computers: await api.get<ComputerDTO[]>("/api/computers") });
 export const refreshBots = async () => setState({ bots: await api.get<BotDTO[]>("/api/bots") });
 export const refreshChats = async () => setState({ chats: await api.get<ChatDTO[]>("/api/chats") });
+export const refreshInvitations = async () => setState({ invitations: await api.get<InvitationDTO[]>("/api/invitations") });
 export const refreshTemplates = async () => setState({ templates: await api.get<TemplateDTO[]>("/api/templates") });
 
 const threadPath = (botId: string, threadId: string) =>
@@ -258,6 +264,18 @@ function apply(e: ServerEvent) {
       return;
     case "chats.changed":
       void refreshChats();
+      return;
+    case "invitations.changed":
+      void refreshInvitations();
+      return;
+    case "chat.bot":
+      setState((s) => ({
+        chats: s.chats.map((c) =>
+          c.id === e.chatId
+            ? { ...c, bots: c.bots.map((b) => (b.id === e.botId ? { ...b, state: e.state, waitingFor: e.waitingFor } : b)) }
+            : c,
+        ),
+      }));
       return;
     case "bot.state":
       setState((s) => {

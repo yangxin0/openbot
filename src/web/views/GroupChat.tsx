@@ -1,10 +1,17 @@
 import { type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { BotDTO, ChatDTO, ChatMessageDTO, ComputerDTO } from "../../shared/api.ts";
+import type { BotDTO, ChatBotDTO, ChatDTO, ChatMessageDTO, ComputerDTO } from "../../shared/api.ts";
 import { api, errorText } from "../api.ts";
 import { Markdown } from "../markdown.tsx";
-import { loadChatMessages, loadOlderChat, tkey, toast, useStore } from "../store.ts";
+import { loadChatMessages, loadOlderChat, refreshChats, tkey, toast, useStore } from "../store.ts";
 import { BotMark, Field, Led, Modal } from "../ui.tsx";
 import { ApprovalBar, threadHref, toolTitle } from "./Chat.tsx";
+
+const MAX_BOTS = 8;
+
+/** A bot in the chat; `own` is set for your own bots, whose details you can see. */
+interface Member extends ChatBotDTO {
+  own: BotDTO | null;
+}
 
 export function GroupChat({ chatId }: { chatId: string }) {
   const chat = useStore((s) => s.chats.find((c) => c.id === chatId));
@@ -13,6 +20,7 @@ export function GroupChat({ chatId }: { chatId: string }) {
   const messages = useStore((s) => s.chatMessages[chatId]);
   const hasMore = useStore((s) => s.chatHasMore[chatId]);
   const allApprovals = useStore((s) => s.approvals);
+  const me = useStore((s) => s.user);
   const [showSettings, setShowSettings] = useState(false);
 
   useEffect(() => {
@@ -20,15 +28,17 @@ export function GroupChat({ chatId }: { chatId: string }) {
   }, [chatId]);
 
   const threadId = `chat:${chatId}`;
-  const members = useMemo(
-    () => (chat?.memberIds ?? []).map((id) => bots.find((b) => b.id === id)).filter((b): b is BotDTO => !!b),
+  const members = useMemo<Member[]>(
+    () => (chat?.bots ?? []).map((b) => ({ ...b, own: b.mine ? (bots.find((x) => x.id === b.id) ?? null) : null })),
     [chat, bots],
   );
   const approvals = useMemo(() => allApprovals.filter((a) => a.threadId === threadId), [allApprovals, threadId]);
-  if (!chat) return <div className="empty-main">This group chat does not exist anymore.</div>;
+  if (!chat || !me) return <div className="empty-main">This group chat does not exist anymore.</div>;
 
-  const working = members.filter((b) => b.state !== "idle" && b.activeThread === threadId);
-  const computerOf = (b: BotDTO) => computers.find((c) => c.id === b.computerId) ?? null;
+  const working = members.filter((m) => (m.own ? m.own.state !== "idle" && m.own.activeThread === threadId : m.state !== "idle"));
+  const computerOf = (m: Member): ComputerDTO | null => (m.own ? (computers.find((c) => c.id === m.own?.computerId) ?? null) : null);
+  const shared = chat.people.length > 1;
+  const canStop = working.some((m) => m.mine) || (chat.myRole === "owner" && working.length > 0);
 
   return (
     <div className={showSettings ? "chat with-settings" : "chat"}>
@@ -37,30 +47,56 @@ export function GroupChat({ chatId }: { chatId: string }) {
           <div className="chat-title">
             <h1>{chat.title}</h1>
             <ul className="member-chips" aria-label="Members">
-              {members.map((b) => {
-                const c = computerOf(b);
+              {members.map((m) => {
+                const c = computerOf(m);
+                const inner = (
+                  <>
+                    <BotMark name={m.name} color={m.color} size={16} />
+                    {m.name}
+                    {m.id === chat.leadBotId ? <span className="lead-tag">lead</span> : null}
+                    <span className="chip-computer">
+                      {m.mine ? (
+                        <>
+                          {c ? <Led on={c.online} /> : <span className="led none" aria-hidden="true" />}
+                          {c ? c.name : "no computer"}
+                        </>
+                      ) : (
+                        `${m.ownerName}'s`
+                      )}
+                    </span>
+                  </>
+                );
                 return (
-                  <li key={b.id}>
-                    <a
-                      href={`#/bots/${b.id}`}
-                      className="member-chip"
-                      title={c ? `${b.name} works on ${c.name}` : `${b.name} has no computer`}
-                    >
-                      <BotMark name={b.name} color={b.color} size={16} />
-                      {b.name}
-                      {b.id === chat.leadBotId ? <span className="lead-tag">lead</span> : null}
-                      <span className="chip-computer">
-                        {c ? <Led on={c.online} /> : <span className="led none" aria-hidden="true" />}
-                        {c ? c.name : "no computer"}
+                  <li key={m.id}>
+                    {m.mine ? (
+                      <a
+                        href={`#/bots/${m.id}`}
+                        className="member-chip"
+                        title={c ? `${m.name} works on ${c.name}` : `${m.name} has no computer`}
+                      >
+                        {inner}
+                      </a>
+                    ) : (
+                      <span className="member-chip" title={`${m.name} belongs to ${m.ownerName} and works on their computer`}>
+                        {inner}
                       </span>
-                    </a>
+                    )}
                   </li>
                 );
               })}
             </ul>
+            {shared ? (
+              <p className="chat-people muted small-text">
+                With{" "}
+                {chat.people
+                  .filter((p) => p.userId !== me.id)
+                  .map((p) => p.username)
+                  .join(", ")}
+              </p>
+            ) : null}
           </div>
           <div className="chat-actions">
-            {working.length ? (
+            {canStop ? (
               <button
                 type="button"
                 className="danger-outline"
@@ -80,7 +116,15 @@ export function GroupChat({ chatId }: { chatId: string }) {
           </div>
         </header>
 
-        <GroupTranscript chat={chat} members={members} messages={messages} hasMore={!!hasMore} working={working} computerOf={computerOf} />
+        <GroupTranscript
+          chat={chat}
+          meId={me.id}
+          members={members}
+          messages={messages}
+          hasMore={!!hasMore}
+          working={working}
+          computerOf={computerOf}
+        />
 
         {approvals.length ? (
           <div className="group-approvals">
@@ -90,8 +134,10 @@ export function GroupChat({ chatId }: { chatId: string }) {
                 <div key={a.id} className="tool approval">
                   <div className="group-approval-head">
                     {bot ? <BotMark name={bot.name} color={bot.color} size={16} /> : null}
-                    <strong>{bot?.name ?? "A bot"}</strong> wants to run
-                    <span className={a.tool === "shell" ? "tool-title mono" : "tool-title"}>{a.title ?? toolTitle(a.tool, a.input)}</span>
+                    <strong>{bot?.name ?? "A bot"}</strong> {a.group === "others" ? null : "wants to run"}
+                    <span className={a.tool === "shell" && a.group !== "others" ? "tool-title mono" : "tool-title"}>
+                      {a.title ?? toolTitle(a.tool, a.input)}
+                    </span>
                   </div>
                   <ApprovalBar approval={a} />
                 </div>
@@ -100,27 +146,28 @@ export function GroupChat({ chatId }: { chatId: string }) {
           </div>
         ) : null}
 
-        <GroupComposer chat={chat} members={members} />
+        <GroupComposer chat={chat} members={members} meId={me.id} />
       </section>
-      {showSettings ? <GroupSettings chat={chat} members={members} onClose={() => setShowSettings(false)} /> : null}
+      {showSettings ? <GroupSettings chat={chat} members={members} meId={me.id} onClose={() => setShowSettings(false)} /> : null}
     </div>
   );
 }
 
 function GroupTranscript(props: {
   chat: ChatDTO;
-  members: BotDTO[];
+  meId: string;
+  members: Member[];
   messages: ChatMessageDTO[] | undefined;
   hasMore: boolean;
-  working: BotDTO[];
-  computerOf: (b: BotDTO) => ComputerDTO | null;
+  working: Member[];
+  computerOf: (m: Member) => ComputerDTO | null;
 }) {
-  const { chat, members, messages, working, computerOf } = props;
+  const { chat, meId, members, messages, working, computerOf } = props;
   const streaming = useStore((s) => s.streaming);
-  const bots = useStore((s) => s.bots);
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
   const threadId = `chat:${chat.id}`;
+  const names = useMemo(() => [...members.map((m) => m.name), ...chat.people.map((p) => p.username)], [members, chat.people]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-run when content changes
   useLayoutEffect(() => {
@@ -151,7 +198,7 @@ function GroupTranscript(props: {
             Write to the group. Messages go to the bots you mention with @Name, or to the lead (
             {members.find((b) => b.id === chat.leadBotId)?.name ?? "the first bot"}).
           </p>
-          <p className="muted">Bots hand work to each other by mentioning one another. Each works on its own computer.</p>
+          <p className="muted">Bots hand work to each other by mentioning one another. Each works on its owner's computer.</p>
         </div>
       ) : null}
 
@@ -164,25 +211,31 @@ function GroupTranscript(props: {
           );
         }
         if (m.author.kind === "user") {
+          const mine = m.author.userId === meId;
           return (
-            <div key={m.id} className="turn user">
+            <div key={m.id} className={mine ? "turn user" : "turn user other"}>
+              {mine ? null : <span className="person-name">{m.author.name}</span>}
               <div className="bubble">
                 <p className="plain">
-                  <Mentions text={m.text} members={members} />
+                  <Mentions text={m.text} names={names} />
                 </p>
               </div>
             </div>
           );
         }
-        const bot = bots.find((b) => b.id === m.author.botId);
+        const bot = members.find((b) => b.id === m.author.botId);
         const c = bot ? computerOf(bot) : null;
         return (
           <div key={m.id} className="turn assistant group-reply">
             <div className="reply-head">
               {bot ? <BotMark name={bot.name} color={bot.color} size={20} /> : null}
               <strong>{m.author.name}</strong>
-              {c ? <span className="muted small-text">on {c.name}</span> : null}
-              {bot ? (
+              {c ? (
+                <span className="muted small-text">on {c.name}</span>
+              ) : bot && !bot.mine ? (
+                <span className="muted small-text">{bot.ownerName}'s bot</span>
+              ) : null}
+              {bot?.mine ? (
                 <a className="small-text show-work" href={threadHref(bot.id, threadId)}>
                   Show work
                 </a>
@@ -194,22 +247,29 @@ function GroupTranscript(props: {
       })}
 
       {working.map((b) => {
-        const live = streaming[tkey(b.id, threadId)];
+        const live = b.mine ? streaming[tkey(b.id, threadId)] : undefined;
         const c = computerOf(b);
+        const state = b.own?.state ?? b.state;
+        const status =
+          state === "waiting_approval"
+            ? b.mine
+              ? "is waiting for your approval"
+              : `is waiting for ${b.waitingFor ?? b.ownerName}'s approval`
+            : `is working${c ? ` on ${c.name}` : ""}`;
         return (
           <div key={b.id} className="turn assistant group-reply live">
             <div className="reply-head">
               <BotMark name={b.name} color={b.color} size={20} />
               <strong>{b.name}</strong>
-              <span className="muted small-text">
-                {b.state === "waiting_approval" ? "is waiting for your approval" : `is working${c ? ` on ${c.name}` : ""}`}
-              </span>
-              <a className="small-text show-work" href={threadHref(b.id, threadId)}>
-                Show work
-              </a>
+              <span className="muted small-text">{status}</span>
+              {b.mine ? (
+                <a className="small-text show-work" href={threadHref(b.id, threadId)}>
+                  Show work
+                </a>
+              ) : null}
             </div>
             {live?.text ? <Markdown text={live.text} /> : null}
-            {b.state === "waiting_approval" ? null : (
+            {state === "waiting_approval" ? null : (
               <p className="status-line">
                 <span className="working" aria-hidden="true" />
                 Working
@@ -222,11 +282,11 @@ function GroupTranscript(props: {
   );
 }
 
-/** Highlights @mentions of members in plain text. */
-function Mentions({ text, members }: { text: string; members: BotDTO[] }) {
-  if (members.length === 0) return <>{text}</>;
-  const names = [...members].sort((a, b) => b.name.length - a.name.length).map((b) => b.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  const parts = text.split(new RegExp(`(@(?:${names.join("|")}|all|everyone)\\b)`, "gi"));
+/** Highlights @mentions of bots and people in plain text. */
+function Mentions({ text, names }: { text: string; names: string[] }) {
+  if (names.length === 0) return <>{text}</>;
+  const escaped = [...names].sort((a, b) => b.length - a.length).map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const parts = text.split(new RegExp(`(@(?:${escaped.join("|")}|all|everyone)\\b)`, "gi"));
   return (
     <>
       {parts.map((p, i) =>
@@ -242,7 +302,13 @@ function Mentions({ text, members }: { text: string; members: BotDTO[] }) {
   );
 }
 
-function GroupComposer({ chat, members }: { chat: ChatDTO; members: BotDTO[] }) {
+interface Suggestion {
+  key: string;
+  name: string;
+  color: string | null;
+}
+
+function GroupComposer({ chat, members, meId }: { chat: ChatDTO; members: Member[]; meId: string }) {
   const [text, setText] = useState("");
   const [caret, setCaret] = useState(0);
   const [pick, setPick] = useState(0);
@@ -254,13 +320,17 @@ function GroupComposer({ chat, members }: { chat: ChatDTO; members: BotDTO[] }) 
     area.current?.focus();
   }, [chat.id]);
 
-  // "@fr" just before the caret: offer members whose names start with "fr".
+  // "@fr" just before the caret: offer bots and people whose names start with "fr".
   const fragment = /(^|\s)@([^\s@]*)$/.exec(text.slice(0, caret))?.[2];
+  const everyone: Suggestion[] = [
+    ...members.map((b) => ({ key: b.id, name: b.name, color: b.color })),
+    ...chat.people.filter((p) => p.userId !== meId).map((p) => ({ key: p.userId, name: p.username, color: null })),
+  ];
   const suggestions =
-    fragment === undefined ? [] : members.filter((b) => b.name.toLowerCase().startsWith(fragment.toLowerCase())).slice(0, 6);
+    fragment === undefined ? [] : everyone.filter((s) => s.name.toLowerCase().startsWith(fragment.toLowerCase())).slice(0, 6);
 
-  function complete(bot: BotDTO) {
-    const before = text.slice(0, caret).replace(/@([^\s@]*)$/, `@${bot.name} `);
+  function complete(s: Suggestion) {
+    const before = text.slice(0, caret).replace(/@([^\s@]*)$/, `@${s.name} `);
     const next = before + text.slice(caret);
     setText(next);
     setPick(0);
@@ -318,19 +388,19 @@ function GroupComposer({ chat, members }: { chat: ChatDTO; members: BotDTO[] }) 
       }}
     >
       {suggestions.length ? (
-        <ul className="mention-list" aria-label="Mention a bot">
-          {suggestions.map((b, i) => (
-            <li key={b.id}>
+        <ul className="mention-list" aria-label="Mention a bot or a person">
+          {suggestions.map((s, i) => (
+            <li key={s.key}>
               <button
                 type="button"
                 className={i === pick ? "on" : undefined}
                 aria-pressed={i === pick}
                 onMouseDown={(e) => {
                   e.preventDefault();
-                  complete(b);
+                  complete(s);
                 }}
               >
-                <BotMark name={b.name} color={b.color} size={16} /> {b.name}
+                {s.color ? <BotMark name={s.name} color={s.color} size={16} /> : <span className="person-mark">@</span>} {s.name}
               </button>
             </li>
           ))}
@@ -357,12 +427,31 @@ function GroupComposer({ chat, members }: { chat: ChatDTO; members: BotDTO[] }) 
   );
 }
 
-function GroupSettings({ chat, members, onClose }: { chat: ChatDTO; members: BotDTO[]; onClose: () => void }) {
+function GroupSettings({ chat, members, meId, onClose }: { chat: ChatDTO; members: Member[]; meId: string; onClose: () => void }) {
   const bots = useStore((s) => s.bots);
   const [title, setTitle] = useState(chat.title);
   const [adding, setAdding] = useState("");
-  const others = bots.filter((b) => !chat.memberIds.includes(b.id));
+  const [invitee, setInvitee] = useState("");
+  const owner = chat.myRole === "owner";
+  const mineToAdd = bots.filter((b) => !chat.memberIds.includes(b.id));
+  const shared = chat.people.length > 1;
   const act = (p: Promise<unknown>) => p.catch((err) => toast(errorText(err)));
+
+  const invite = async () => {
+    try {
+      await api.post(`/api/chats/${chat.id}/people`, { username: invitee.trim() });
+      setInvitee("");
+      toast(`Invited ${invitee.trim()}. They answer in their own OpenBot.`, "info");
+    } catch (err) {
+      toast(errorText(err));
+    }
+  };
+  const leave = async () => {
+    if (!confirm(`Leave “${chat.title}”? Your bots leave with you.`)) return;
+    await act(api.del(`/api/chats/${chat.id}/people/${meId}`));
+    await refreshChats();
+    location.hash = "#/";
+  };
 
   return (
     <aside className="settings" aria-label="Group chat settings">
@@ -373,48 +462,138 @@ function GroupSettings({ chat, members, onClose }: { chat: ChatDTO; members: Bot
       </div>
       <section>
         <h2>Group chat</h2>
-        <Field label="Name">
+        <Field label="Name" hint={owner ? undefined : "Only the owner changes the name and the lead."}>
           <input
             value={title}
+            disabled={!owner}
             onChange={(e) => setTitle(e.target.value)}
-            onBlur={() => title.trim() && title !== chat.title && act(api.patch(`/api/chats/${chat.id}`, { title }))}
+            onBlur={() => owner && title.trim() && title !== chat.title && act(api.patch(`/api/chats/${chat.id}`, { title }))}
           />
         </Field>
         <Field label="Lead" hint="Gets the messages that mention no bot.">
-          <select value={chat.leadBotId ?? ""} onChange={(e) => act(api.patch(`/api/chats/${chat.id}`, { leadBotId: e.target.value }))}>
+          <select
+            value={chat.leadBotId ?? ""}
+            disabled={!owner}
+            onChange={(e) => act(api.patch(`/api/chats/${chat.id}`, { leadBotId: e.target.value }))}
+          >
             {members.map((b) => (
               <option key={b.id} value={b.id}>
                 {b.name}
+                {b.mine ? "" : ` (${b.ownerName})`}
               </option>
             ))}
           </select>
         </Field>
       </section>
+
       <section>
-        <h2>Members</h2>
+        <h2>People</h2>
         <ul className="memory-list">
-          {members.map((b) => (
-            <li key={b.id}>
+          {chat.people.map((p) => (
+            <li key={p.userId}>
               <span className="member-row">
-                <BotMark name={b.name} color={b.color} size={16} /> {b.name}
+                {p.username}
+                {p.userId === meId ? " (you)" : ""}
+                {p.role === "owner" ? <span className="lead-tag">owner</span> : null}
               </span>
+              {owner && p.role !== "owner" ? (
+                <button
+                  type="button"
+                  className="icon"
+                  aria-label={`Remove ${p.username}`}
+                  onClick={() =>
+                    confirm(`Remove ${p.username} and their bots from this chat?`) &&
+                    act(api.del(`/api/chats/${chat.id}/people/${p.userId}`))
+                  }
+                >
+                  ×
+                </button>
+              ) : null}
+            </li>
+          ))}
+          {chat.invitations.map((i) => (
+            <li key={i.id}>
+              <span className="member-row muted">{i.username} (invited)</span>
               <button
                 type="button"
                 className="icon"
-                aria-label={`Remove ${b.name}`}
-                disabled={members.length <= 2}
-                onClick={() => act(api.del(`/api/chats/${chat.id}/members/${b.id}`))}
+                aria-label={`Take back the invitation for ${i.username}`}
+                onClick={() => act(api.del(`/api/invitations/${i.id}`))}
               >
                 ×
               </button>
             </li>
           ))}
         </ul>
-        {others.length && members.length < 6 ? (
+        {owner ? (
+          <form
+            className="inline-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (invitee.trim()) void invite();
+            }}
+          >
+            <input
+              value={invitee}
+              onChange={(e) => setInvitee(e.target.value)}
+              placeholder="Exact username"
+              aria-label="Username to invite"
+            />
+            <button type="submit" className="small" disabled={!invitee.trim()}>
+              Invite
+            </button>
+          </form>
+        ) : (
+          <button type="button" className="danger-outline small" onClick={leave}>
+            Leave chat
+          </button>
+        )}
+        <p className="field-hint">
+          People see the replies, never your bots' tool work. Your bots act only for you: when someone else asks one, you approve each step.
+        </p>
+      </section>
+
+      <section>
+        <h2>Bots</h2>
+        <ul className="memory-list">
+          {members.map((b) => (
+            <li key={b.id} className="chat-bot-row">
+              <span className="member-row">
+                <BotMark name={b.name} color={b.color} size={16} /> {b.name}
+                {b.mine ? null : <span className="muted small-text"> {b.ownerName}'s</span>}
+              </span>
+              {b.mine && shared ? (
+                <label
+                  className="direct-switch"
+                  title="Let the other people in this chat (and their bots) make this bot act without asking you"
+                >
+                  <input
+                    type="checkbox"
+                    checked={b.othersMayDirect}
+                    onChange={(e) => act(api.patch(`/api/chats/${chat.id}/members/${b.id}`, { othersMayDirect: e.target.checked }))}
+                  />
+                  Others may direct
+                </label>
+              ) : null}
+              {b.mine || owner ? (
+                <button
+                  type="button"
+                  className="icon"
+                  aria-label={`Remove ${b.name}`}
+                  disabled={members.length <= 2}
+                  onClick={() => act(api.del(`/api/chats/${chat.id}/members/${b.id}`))}
+                >
+                  ×
+                </button>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+        {mineToAdd.length && members.length < MAX_BOTS ? (
           <div className="inline-form">
             <select value={adding} onChange={(e) => setAdding(e.target.value)} aria-label="Bot to add">
-              <option value="">Add a bot…</option>
-              {others.map((b) => (
+              <option value="">Add one of your bots…</option>
+              {mineToAdd.map((b) => (
                 <option key={b.id} value={b.id}>
                   {b.name}
                 </option>
@@ -430,22 +609,25 @@ function GroupSettings({ chat, members, onClose }: { chat: ChatDTO; members: Bot
             </button>
           </div>
         ) : null}
-        <p className="field-hint">A group chat has 2 to 6 bots. A new member sees only what is said after it joins.</p>
+        <p className="field-hint">A group chat has 2 to 8 bots. A new member sees only what is said after it joins.</p>
       </section>
-      <section>
-        <h2>Delete</h2>
-        <button
-          type="button"
-          className="danger-outline small"
-          onClick={async () => {
-            if (!confirm(`Delete the group chat “${chat.title}”? The bots keep their memories.`)) return;
-            await act(api.del(`/api/chats/${chat.id}`));
-            location.hash = "#/";
-          }}
-        >
-          Delete group chat
-        </button>
-      </section>
+
+      {owner ? (
+        <section>
+          <h2>Delete</h2>
+          <button
+            type="button"
+            className="danger-outline small"
+            onClick={async () => {
+              if (!confirm(`Delete the group chat “${chat.title}” for everyone in it? The bots keep their memories.`)) return;
+              await act(api.del(`/api/chats/${chat.id}`));
+              location.hash = "#/";
+            }}
+          >
+            Delete group chat
+          </button>
+        </section>
+      ) : null}
     </aside>
   );
 }
@@ -458,7 +640,7 @@ export function NewGroup({ onClose }: { onClose: () => void }) {
   const [lead, setLead] = useState("");
   const [error, setError] = useState("");
 
-  const toggle = (id: string) => setChosen((c) => (c.includes(id) ? c.filter((x) => x !== id) : c.length < 6 ? [...c, id] : c));
+  const toggle = (id: string) => setChosen((c) => (c.includes(id) ? c.filter((x) => x !== id) : c.length < MAX_BOTS ? [...c, id] : c));
   const leadId = chosen.includes(lead) ? lead : chosen[0];
 
   const create = async () => {
@@ -478,7 +660,7 @@ export function NewGroup({ onClose }: { onClose: () => void }) {
           <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Release team" />
         </Field>
         <fieldset className="pick-bots">
-          <legend className="field-label">Bots (2 to 6)</legend>
+          <legend className="field-label">Bots (2 to 8)</legend>
           {bots.length < 2 ? <p className="field-hint">Create at least two bots first.</p> : null}
           {bots.map((b) => {
             const c = computers.find((x) => x.id === b.computerId);
