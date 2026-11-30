@@ -919,6 +919,229 @@ details[open] > summary .tool-title {
   max-height: 40vh;
 }
 
+/* ---------- threads ---------- */
+
+.thread-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--line);
+  overflow-x: auto;
+}
+
+.thread-tabs a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  color: var(--ink-2);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+}
+
+.thread-tabs a:hover {
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.thread-tabs a.active {
+  color: var(--ink);
+  border-bottom-color: var(--cobalt);
+}
+
+.thread-tabs .badge {
+  background: var(--sunk);
+  border: 1px solid var(--line);
+  color: var(--ink-2);
+}
+
+.thread-note {
+  padding: 12px 20px 16px;
+  border-top: 1px solid var(--line);
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+/* ---------- group chats ---------- */
+
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 4px;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.section-head .add {
+  font-size: 17px;
+  padding: 0 6px;
+}
+
+.stacked-marks {
+  display: inline-flex;
+  flex: none;
+}
+
+.stacked-marks .botmark + .botmark {
+  margin-left: -6px;
+  box-shadow: 0 0 0 2px var(--canvas);
+}
+
+.member-chips {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.member-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px 2px 3px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: var(--ink);
+  font-size: 12.5px;
+}
+
+.member-chip:hover {
+  text-decoration: none;
+  border-color: var(--line-strong);
+}
+
+.chip-computer {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ink-2);
+  padding-left: 6px;
+  border-left: 1px solid var(--line);
+}
+
+.lead-tag {
+  font-size: 11px;
+  color: var(--cobalt);
+  font-weight: 600;
+}
+
+.group-reply {
+  gap: 4px;
+}
+
+.reply-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.show-work {
+  margin-left: auto;
+}
+
+.mention {
+  color: var(--cobalt);
+  font-weight: 600;
+}
+
+.group-approvals {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 24px 8px;
+}
+
+.group-approval-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 8px 10px;
+  font-size: 13px;
+}
+
+.group-approval-head .tool-title {
+  flex: 1;
+}
+
+.composer {
+  position: relative;
+}
+
+.mention-list {
+  position: absolute;
+  bottom: calc(100% - 6px);
+  left: 20px;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-m);
+  box-shadow: 0 10px 30px rgb(15 20 30 / 0.18);
+  min-width: 200px;
+  z-index: 3;
+}
+
+.mention-list button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  padding: 5px 8px;
+}
+
+.mention-list button.on {
+  background: var(--cobalt-tint);
+}
+
+.pick-bots {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  cursor: pointer;
+}
+
+.pick.on {
+  border-color: var(--cobalt);
+  background: var(--cobalt-tint);
+}
+
+.pick input {
+  width: auto;
+}
+
+.pick-name {
+  flex: 1;
+}
+
+.member-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
 /* ---------- bot settings ---------- */
 
 .settings {

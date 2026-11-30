@@ -116,7 +116,7 @@ can hold bots spread over three machines.
     and time limits, mock-model commands for tests; unit and API tests.
 21. [x] Group chats on the server: tables, REST resources, mention routing and the lead,
     unseen-message catch-up, posting replies, the 12-reply limit, live events; tests.
-22. [ ] Web UI: group chats in the sidebar, the group chat view (shared transcript, members with
+22. [x] Web UI: group chats in the sidebar, the group chat view (shared transcript, members with
     their computers, folded tool activity and approvals, @mention completion), new-group
     dialog, and a thread switcher on the bot page (main, groups, calls).
 23. [ ] End-to-end test with real agents on two computers (a group chat where the lead hands

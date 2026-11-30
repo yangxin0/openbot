@@ -4,6 +4,7 @@ import { errorText } from "./api.ts";
 import { loadSession, toast, useStore } from "./store.ts";
 import { Chat } from "./views/Chat.tsx";
 import { Computers } from "./views/Computers.tsx";
+import { GroupChat, NewGroup } from "./views/GroupChat.tsx";
 import { Login } from "./views/Login.tsx";
 import { NewBot } from "./views/NewBot.tsx";
 import { Settings } from "./views/Settings.tsx";
@@ -30,6 +31,7 @@ function App() {
   const notice = useStore((s) => s.toast);
   const route = useRoute();
   const [newBot, setNewBot] = useState(false);
+  const [newGroup, setNewGroup] = useState(false);
 
   useEffect(() => {
     loadSession().catch((err) => toast(errorText(err)));
@@ -44,17 +46,22 @@ function App() {
   if (user === null) return <Login />;
 
   let main: React.ReactNode;
-  const botMatch = /^bots\/([\w-]+)$/.exec(route);
-  if (botMatch) main = <Chat key={botMatch[1]} botId={botMatch[1]} />;
+  const botMatch = /^bots\/([\w-]+)(?:\/threads\/([^/]+))?$/.exec(route);
+  const chatMatch = /^chats\/([\w-]+)$/.exec(route);
+  if (botMatch) {
+    const threadId = botMatch[2] ? decodeURIComponent(botMatch[2]) : "main";
+    main = <Chat key={`${botMatch[1]}|${threadId}`} botId={botMatch[1]} threadId={threadId} />;
+  } else if (chatMatch) main = <GroupChat key={chatMatch[1]} chatId={chatMatch[1]} />;
   else if (route === "computers") main = <Computers />;
   else if (route === "settings") main = <Settings />;
   else main = <Welcome hasComputers={computers.length > 0} onNewBot={() => setNewBot(true)} />;
 
   return (
     <div className="app">
-      <Sidebar route={route} onNewBot={() => setNewBot(true)} />
+      <Sidebar route={route} onNewBot={() => setNewBot(true)} onNewGroup={() => setNewGroup(true)} />
       <main className="main">{main}</main>
       {newBot ? <NewBot onClose={() => setNewBot(false)} /> : null}
+      {newGroup ? <NewGroup onClose={() => setNewGroup(false)} /> : null}
       {notice ? (
         <div className={`toast ${notice.kind}`} role="status">
           {notice.text}

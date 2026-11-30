@@ -16,6 +16,10 @@ something new. Newest first.
 - **Do not reuse a state class as a component class.** The tool card's state class `approval`
   also styled the approval button bar, so the whole card turned into a bar. State classes on
   `.tool` (`running`, `failed`, `approval`) must not match any standalone component class.
+- **Bun's HTML bundle URLs depend on the working folder (Bun 1.3.11).** Started from some
+  other folder, the server served `/../../<that folder>/chunk-….js`, which 404s and leaves a
+  blank page. `serve` resolves its settings, then `chdir`s to the project folder before Bun
+  bundles. Scripts that import `src/server/web.ts` must run from the project folder.
 - **The server bundles the UI once at startup** (`development: false`). Restart it after
   changing files in `src/web/`, or run `bun run dev`.
 - **Dark mode needs separate accent tokens for fills and for text.** A cobalt light enough

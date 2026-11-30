@@ -4,6 +4,8 @@ import { useSyncExternalStore } from "react";
 import type {
   ApprovalDTO,
   BotDTO,
+  ChatDTO,
+  ChatMessageDTO,
   ComputerDTO,
   ConfigDTO,
   InboxDTO,
@@ -11,14 +13,20 @@ import type {
   MessageDTO,
   RoutineDTO,
   ServerEvent,
+  ThreadDTO,
   UserDTO,
 } from "../shared/api.ts";
 import { api } from "./api.ts";
+
+export const MAIN = "main";
 
 export interface Streaming {
   text: string;
   thinking: string;
 }
+
+/** Messages and streams are kept per bot thread: "<botId>|<threadId>". */
+export const tkey = (botId: string, threadId: string) => `${botId}|${threadId}`;
 
 export interface State {
   user: UserDTO | null | undefined; // undefined: not checked yet
@@ -26,12 +34,17 @@ export interface State {
   config: ConfigDTO | null;
   computers: ComputerDTO[];
   bots: BotDTO[];
+  chats: ChatDTO[];
   approvals: ApprovalDTO[];
   messages: Record<string, MessageDTO[]>;
   hasMore: Record<string, boolean>;
+  /** Queued input per bot, all threads (each item names its thread). */
   inbox: Record<string, InboxDTO[]>;
   streaming: Record<string, Streaming>;
   toolOutput: Record<string, string>;
+  threads: Record<string, ThreadDTO[]>;
+  chatMessages: Record<string, ChatMessageDTO[]>;
+  chatHasMore: Record<string, boolean>;
   memories: Record<string, MemoryDTO[]>;
   routines: Record<string, RoutineDTO[]>;
   live: boolean;
@@ -44,12 +57,16 @@ let state: State = {
   config: null,
   computers: [],
   bots: [],
+  chats: [],
   approvals: [],
   messages: {},
   hasMore: {},
   inbox: {},
   streaming: {},
   toolOutput: {},
+  threads: {},
+  chatMessages: {},
+  chatHasMore: {},
   memories: {},
   routines: {},
   live: false,
@@ -94,38 +111,72 @@ export async function loadSession() {
 }
 
 export async function loadAll() {
-  const [config, computers, bots, approvals] = await Promise.all([
+  const [config, computers, bots, chats, approvals] = await Promise.all([
     api.get<ConfigDTO>("/api/config"),
     api.get<ComputerDTO[]>("/api/computers"),
     api.get<BotDTO[]>("/api/bots"),
+    api.get<ChatDTO[]>("/api/chats"),
     api.get<ApprovalDTO[]>("/api/approvals"),
   ]);
-  setState({ config, computers, bots, approvals });
+  setState({ config, computers, bots, chats, approvals });
   connectLive();
 }
 
 export const refreshComputers = async () => setState({ computers: await api.get<ComputerDTO[]>("/api/computers") });
 export const refreshBots = async () => setState({ bots: await api.get<BotDTO[]>("/api/bots") });
+export const refreshChats = async () => setState({ chats: await api.get<ChatDTO[]>("/api/chats") });
 
-export async function loadMessages(botId: string) {
+const threadPath = (botId: string, threadId: string) =>
+  threadId === MAIN ? `/api/bots/${botId}/messages` : `/api/bots/${botId}/threads/${encodeURIComponent(threadId)}/messages`;
+
+export async function loadThread(botId: string, threadId: string) {
   const [page, inbox] = await Promise.all([
-    api.get<{ messages: MessageDTO[]; hasMore: boolean }>(`/api/bots/${botId}/messages?limit=150`),
+    api.get<{ messages: MessageDTO[]; hasMore: boolean }>(`${threadPath(botId, threadId)}?limit=150`),
     api.get<InboxDTO[]>(`/api/bots/${botId}/inbox`),
   ]);
+  const k = tkey(botId, threadId);
   setState((s) => ({
-    messages: { ...s.messages, [botId]: page.messages },
-    hasMore: { ...s.hasMore, [botId]: page.hasMore },
-    inbox: { ...s.inbox, [botId]: inbox.filter((i) => i.threadId === MAIN) },
+    messages: { ...s.messages, [k]: page.messages },
+    hasMore: { ...s.hasMore, [k]: page.hasMore },
+    inbox: { ...s.inbox, [botId]: inbox },
   }));
 }
 
-export async function loadOlder(botId: string) {
-  const current = state.messages[botId] ?? [];
+export async function loadOlder(botId: string, threadId: string) {
+  const k = tkey(botId, threadId);
+  const current = state.messages[k] ?? [];
   if (!current.length) return;
-  const page = await api.get<{ messages: MessageDTO[]; hasMore: boolean }>(`/api/bots/${botId}/messages?limit=150&before=${current[0].id}`);
+  const page = await api.get<{ messages: MessageDTO[]; hasMore: boolean }>(
+    `${threadPath(botId, threadId)}?limit=150&before=${current[0].id}`,
+  );
   setState((s) => ({
-    messages: { ...s.messages, [botId]: [...page.messages, ...(s.messages[botId] ?? [])] },
-    hasMore: { ...s.hasMore, [botId]: page.hasMore },
+    messages: { ...s.messages, [k]: [...page.messages, ...(s.messages[k] ?? [])] },
+    hasMore: { ...s.hasMore, [k]: page.hasMore },
+  }));
+}
+
+export async function loadThreads(botId: string) {
+  const list = await api.get<ThreadDTO[]>(`/api/bots/${botId}/threads`);
+  setState((s) => ({ threads: { ...s.threads, [botId]: list } }));
+}
+
+export async function loadChatMessages(chatId: string) {
+  const page = await api.get<{ messages: ChatMessageDTO[]; hasMore: boolean }>(`/api/chats/${chatId}/messages?limit=150`);
+  setState((s) => ({
+    chatMessages: { ...s.chatMessages, [chatId]: page.messages },
+    chatHasMore: { ...s.chatHasMore, [chatId]: page.hasMore },
+  }));
+}
+
+export async function loadOlderChat(chatId: string) {
+  const current = state.chatMessages[chatId] ?? [];
+  if (!current.length) return;
+  const page = await api.get<{ messages: ChatMessageDTO[]; hasMore: boolean }>(
+    `/api/chats/${chatId}/messages?limit=150&before=${current[0].id}`,
+  );
+  setState((s) => ({
+    chatMessages: { ...s.chatMessages, [chatId]: [...page.messages, ...(s.chatMessages[chatId] ?? [])] },
+    chatHasMore: { ...s.chatHasMore, [chatId]: page.hasMore },
   }));
 }
 
@@ -141,7 +192,6 @@ export async function loadRoutines(botId: string) {
 
 // ---------- live events ----------
 
-const MAIN = "main";
 let socket: WebSocket | null = null;
 let retry = 0;
 
@@ -174,8 +224,14 @@ export function disconnectLive() {
 
 async function resync() {
   await loadAll().catch(() => {});
-  for (const botId of Object.keys(state.messages)) await loadMessages(botId).catch(() => {});
+  for (const k of Object.keys(state.messages)) {
+    const [botId, threadId] = k.split("|");
+    await loadThread(botId, threadId).catch(() => {});
+  }
+  for (const chatId of Object.keys(state.chatMessages)) await loadChatMessages(chatId).catch(() => {});
 }
+
+const EMPTY: Streaming = { text: "", thinking: "" };
 
 function apply(e: ServerEvent) {
   switch (e.type) {
@@ -190,47 +246,61 @@ function apply(e: ServerEvent) {
     case "bots.changed":
       void refreshBots();
       return;
-    case "bot.state":
-      setState((s) => ({
-        bots: s.bots.map((b) => (b.id === e.botId ? { ...b, state: e.state } : b)),
-        streaming: e.state === "idle" ? { ...s.streaming, [e.botId]: { text: "", thinking: "" } } : s.streaming,
-      }));
+    case "chats.changed":
+      void refreshChats();
       return;
-    case "message":
-      if (e.message.threadId !== MAIN) return; // other threads get their own views
+    case "bot.state":
       setState((s) => {
-        const list = s.messages[e.botId];
+        const prev = s.bots.find((b) => b.id === e.botId)?.activeThread;
+        const streaming = e.state === "idle" && prev ? { ...s.streaming, [tkey(e.botId, prev)]: EMPTY } : s.streaming;
+        return { bots: s.bots.map((b) => (b.id === e.botId ? { ...b, state: e.state, activeThread: e.threadId } : b)), streaming };
+      });
+      if (e.threadId && state.threads[e.botId] && !state.threads[e.botId].some((t) => t.id === e.threadId)) void loadThreads(e.botId);
+      return;
+    case "message": {
+      const k = tkey(e.botId, e.message.threadId);
+      setState((s) => {
+        const list = s.messages[k];
         if (!list || list.some((m) => m.id === e.message.id)) return {};
         return {
-          messages: { ...s.messages, [e.botId]: [...list, e.message] },
-          streaming: e.message.role === "assistant" ? { ...s.streaming, [e.botId]: { text: "", thinking: "" } } : s.streaming,
+          messages: { ...s.messages, [k]: [...list, e.message] },
+          streaming: e.message.role === "assistant" ? { ...s.streaming, [k]: EMPTY } : s.streaming,
         };
       });
       return;
-    case "messages.cleared":
-      if (e.threadId !== MAIN) return;
-      setState((s) => ({ messages: { ...s.messages, [e.botId]: [] }, hasMore: { ...s.hasMore, [e.botId]: false } }));
+    }
+    case "messages.cleared": {
+      const k = tkey(e.botId, e.threadId);
+      setState((s) => ({ messages: { ...s.messages, [k]: [] }, hasMore: { ...s.hasMore, [k]: false } }));
       return;
+    }
     case "inbox":
-      setState((s) => ({ inbox: { ...s.inbox, [e.botId]: e.inbox.filter((i) => i.threadId === MAIN) } }));
+      setState((s) => ({ inbox: { ...s.inbox, [e.botId]: e.inbox } }));
       return;
-    case "delta":
-      if (e.threadId !== MAIN) return;
+    case "delta": {
+      const k = tkey(e.botId, e.threadId);
       setState((s) => {
-        const cur = s.streaming[e.botId] ?? { text: "", thinking: "" };
+        const cur = s.streaming[k] ?? EMPTY;
         const next = e.kind === "text" ? { ...cur, text: cur.text + e.text } : { ...cur, thinking: cur.thinking + e.text };
-        return { streaming: { ...s.streaming, [e.botId]: next } };
+        return { streaming: { ...s.streaming, [k]: next } };
       });
       return;
+    }
     case "delta.reset":
-      if (e.threadId !== MAIN) return;
-      setState((s) => ({ streaming: { ...s.streaming, [e.botId]: { text: "", thinking: "" } } }));
+      setState((s) => ({ streaming: { ...s.streaming, [tkey(e.botId, e.threadId)]: EMPTY } }));
       return;
     case "tool.output":
       setState((s) => {
         const prev = s.toolOutput[e.toolUseId] ?? "";
         const joined = prev + e.chunk;
         return { toolOutput: { ...s.toolOutput, [e.toolUseId]: joined.length > 60_000 ? joined.slice(-60_000) : joined } };
+      });
+      return;
+    case "chat.message":
+      setState((s) => {
+        const list = s.chatMessages[e.chatId];
+        if (!list || list.some((m) => m.id === e.message.id)) return {};
+        return { chatMessages: { ...s.chatMessages, [e.chatId]: [...list, e.message] } };
       });
       return;
     case "approval":

@@ -8,8 +8,9 @@ interface Group {
   bots: BotDTO[];
 }
 
-export function Sidebar({ route, onNewBot }: { route: string; onNewBot: () => void }) {
+export function Sidebar({ route, onNewBot, onNewGroup }: { route: string; onNewBot: () => void; onNewGroup: () => void }) {
   const bots = useStore((s) => s.bots);
+  const chats = useStore((s) => s.chats);
   const computers = useStore((s) => s.computers);
   const approvals = useStore((s) => s.approvals);
   const live = useStore((s) => s.live);
@@ -39,6 +40,50 @@ export function Sidebar({ route, onNewBot }: { route: string; onNewBot: () => vo
       </button>
 
       <div className="machines">
+        <section className="groups">
+          <div className="section-head">
+            <span>Group chats</span>
+            <button type="button" className="icon add" aria-label="New group chat" title="New group chat" onClick={onNewGroup}>
+              +
+            </button>
+          </div>
+          {chats.length ? (
+            <ul className="bot-list group-list">
+              {chats.map((c) => {
+                const active = route === `chats/${c.id}`;
+                const members = c.memberIds.map((id) => bots.find((b) => b.id === id)).filter((b): b is BotDTO => !!b);
+                const busy = members.some((b) => b.activeThread === `chat:${c.id}`);
+                const cards = approvals.filter((a) => a.threadId === `chat:${c.id}`).length;
+                return (
+                  <li key={c.id}>
+                    <a
+                      className={active ? "bot-link active" : "bot-link"}
+                      href={`#/chats/${c.id}`}
+                      aria-current={active ? "page" : undefined}
+                    >
+                      <span className="stacked-marks" aria-hidden="true">
+                        {members.slice(0, 3).map((b) => (
+                          <BotMark key={b.id} name={b.name} color={b.color} size={16} />
+                        ))}
+                      </span>
+                      <span className="bot-name">{c.title}</span>
+                      {cards ? (
+                        <span className="badge attention" title="Waiting for your approval">
+                          {cards}
+                        </span>
+                      ) : busy ? (
+                        <span className="working" title="Working" />
+                      ) : null}
+                    </a>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className="machine-empty">Put several bots in one conversation.</p>
+          )}
+        </section>
+
         {groups.map((g) => (
           <section
             key={g.computer?.id ?? "unbound"}

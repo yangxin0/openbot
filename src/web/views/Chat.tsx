@@ -1,32 +1,42 @@
 import { type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { ApprovalDTO, BotDTO, InboxDTO, MessageDTO } from "../../shared/api.ts";
+import type { ApprovalDTO, BotDTO, InboxDTO, MessageDTO, ThreadDTO } from "../../shared/api.ts";
 import { api, errorText } from "../api.ts";
 import { Markdown } from "../markdown.tsx";
-import { loadMessages, loadOlder, type Streaming, toast, useStore } from "../store.ts";
+import { loadOlder, loadThread, loadThreads, MAIN, type Streaming, tkey, toast, useStore } from "../store.ts";
 import { BotMark, Led } from "../ui.tsx";
 import { BotSettings } from "./BotSettings.tsx";
 
 const CONTEXT_PREFIX = "<openbot-context>";
 const MIDRUN_PREFIX = "[The user sent this while you were working]\n";
 
-export function Chat({ botId }: { botId: string }) {
+export const threadHref = (botId: string, threadId: string) =>
+  threadId === MAIN ? `#/bots/${botId}` : `#/bots/${botId}/threads/${encodeURIComponent(threadId)}`;
+
+export function Chat({ botId, threadId = MAIN }: { botId: string; threadId?: string }) {
+  const k = tkey(botId, threadId);
   const bot = useStore((s) => s.bots.find((b) => b.id === botId));
   const computers = useStore((s) => s.computers);
-  const messages = useStore((s) => s.messages[botId]);
-  const hasMore = useStore((s) => s.hasMore[botId]);
-  const inbox = useStore((s) => s.inbox[botId]);
-  const streaming = useStore((s) => s.streaming[botId]);
+  const messages = useStore((s) => s.messages[k]);
+  const hasMore = useStore((s) => s.hasMore[k]);
+  const allInbox = useStore((s) => s.inbox[botId]);
+  const streaming = useStore((s) => s.streaming[k]);
   const allApprovals = useStore((s) => s.approvals);
+  const threads = useStore((s) => s.threads[botId]);
   // On narrow screens the panel covers the chat, so it starts closed there.
   const [showSettings, setShowSettings] = useState(
     () => window.matchMedia("(min-width: 961px)").matches && localStorage.getItem("openbot.settings") !== "closed",
   );
 
   useEffect(() => {
-    loadMessages(botId).catch((err) => toast(errorText(err)));
-  }, [botId]);
+    loadThread(botId, threadId).catch((err) => toast(errorText(err)));
+    loadThreads(botId).catch(() => {});
+  }, [botId, threadId]);
 
-  const approvals = useMemo(() => allApprovals.filter((a) => a.botId === botId), [allApprovals, botId]);
+  const approvals = useMemo(
+    () => allApprovals.filter((a) => a.botId === botId && a.threadId === threadId),
+    [allApprovals, botId, threadId],
+  );
+  const inbox = useMemo(() => (allInbox ?? []).filter((i) => i.threadId === threadId), [allInbox, threadId]);
   if (!bot) return <div className="empty-main">This bot does not exist anymore.</div>;
   const computer = computers.find((c) => c.id === bot.computerId) ?? null;
 
@@ -73,18 +83,68 @@ export function Chat({ botId }: { botId: string }) {
           </div>
         </header>
 
-        <Transcript bot={bot} messages={messages} hasMore={!!hasMore} inbox={inbox ?? []} streaming={streaming} approvals={approvals} />
-        <Composer bot={bot} />
+        {threads && threads.length > 1 ? <ThreadTabs bot={bot} threads={threads} current={threadId} /> : null}
+        <Transcript
+          bot={bot}
+          threadId={threadId}
+          messages={messages}
+          hasMore={!!hasMore}
+          inbox={inbox}
+          streaming={streaming}
+          approvals={approvals}
+        />
+        {threadId === MAIN ? (
+          <Composer bot={bot} />
+        ) : (
+          <ThreadNote threadId={threadId} title={threads?.find((t) => t.id === threadId)?.title} />
+        )}
       </section>
       {showSettings ? <BotSettings bot={bot} onClose={toggleSettings} /> : null}
     </div>
   );
 }
 
+// ---------- threads ----------
+
+function ThreadTabs({ bot, threads, current }: { bot: BotDTO; threads: ThreadDTO[]; current: string }) {
+  return (
+    <nav className="thread-tabs" aria-label={`${bot.name}'s conversations`}>
+      {threads.map((t) => (
+        <a
+          key={t.id}
+          href={threadHref(bot.id, t.id)}
+          className={t.id === current ? "active" : undefined}
+          aria-current={t.id === current ? "page" : undefined}
+        >
+          {t.title}
+          {bot.activeThread === t.id ? (
+            <span className="working" title="Working here" />
+          ) : t.queued ? (
+            <span className="badge">{t.queued}</span>
+          ) : null}
+        </a>
+      ))}
+    </nav>
+  );
+}
+
+/** Below a group or call thread: these are not typed into here. */
+function ThreadNote({ threadId, title }: { threadId: string; title?: string }) {
+  if (threadId.startsWith("chat:")) {
+    return (
+      <p className="thread-note">
+        This is the bot's side of a group chat, with its tool calls. <a href={`#/chats/${threadId.slice(5)}`}>Write in the group chat</a>.
+      </p>
+    );
+  }
+  return <p className="thread-note">{title ?? "Requests from another bot"}. The bot answers them here, and you can read along.</p>;
+}
+
 // ---------- transcript ----------
 
 function Transcript(props: {
   bot: BotDTO;
+  threadId: string;
   messages: MessageDTO[] | undefined;
   hasMore: boolean;
   inbox: InboxDTO[];
@@ -116,7 +176,7 @@ function Transcript(props: {
 
   if (!messages) return <div className="transcript loading">Loading…</div>;
 
-  const running = bot.state !== "idle";
+  const running = bot.state !== "idle" && bot.activeThread === props.threadId;
   const empty = messages.length === 0 && inbox.length === 0 && !running;
 
   return (
@@ -130,7 +190,11 @@ function Transcript(props: {
       aria-live="polite"
     >
       {props.hasMore ? (
-        <button type="button" className="link older" onClick={() => loadOlder(bot.id).catch((err) => toast(errorText(err)))}>
+        <button
+          type="button"
+          className="link older"
+          onClick={() => loadOlder(bot.id, props.threadId).catch((err) => toast(errorText(err)))}
+        >
           Show earlier messages
         </button>
       ) : null}
@@ -252,6 +316,11 @@ function UserText({ text }: { text: string }) {
     label = "Sent while the bot was working";
     body = body.slice(MIDRUN_PREFIX.length);
   }
+  const group = /^\[Group chat "([^"]*)"\]\n/.exec(body) ?? /^\[(Request from [^\]]+)\]\n/.exec(body);
+  if (group) {
+    label = group[0].startsWith("[Group") ? `Group chat “${group[1]}”` : group[1];
+    body = body.slice(group[0].length);
+  }
   const auto = /^\[(Routine|Webhook) "([^"]*)" \([^)]*\)\]\n/.exec(body);
   if (auto) {
     label = `${auto[1]} “${auto[2]}”`;
@@ -263,7 +332,7 @@ function UserText({ text }: { text: string }) {
     }
   }
   return (
-    <div className={auto ? "turn user automated" : "turn user"}>
+    <div className={auto || group ? "turn user automated" : "turn user"}>
       <div className="bubble">
         {label ? <p className="bubble-label">{label}</p> : null}
         <p className="plain">{body}</p>
@@ -300,7 +369,7 @@ function Live({ streaming, waiting }: { streaming: Streaming | undefined; waitin
 
 // ---------- tool cards ----------
 
-function toolTitle(name: string, input: any): string {
+export function toolTitle(name: string, input: any): string {
   switch (name) {
     case "shell":
       return `$ ${input?.command ?? ""}`;
@@ -324,12 +393,16 @@ function toolTitle(name: string, input: any): string {
       return "List routines";
     case "routine_delete":
       return `Delete routine ${input?.id ?? ""}`;
+    case "list_bots":
+      return "List the other bots";
+    case "ask_bot":
+      return `Ask ${input?.bot ?? "a bot"}: ${input?.message ?? ""}`;
     default:
       return name;
   }
 }
 
-function ToolCard({
+export function ToolCard({
   block,
   result,
   live,
@@ -383,7 +456,7 @@ function ToolCard({
   );
 }
 
-function ApprovalBar({ approval }: { approval: ApprovalDTO }) {
+export function ApprovalBar({ approval }: { approval: ApprovalDTO }) {
   const [busy, setBusy] = useState(false);
   const decide = async (decision: "allow" | "always" | "deny") => {
     setBusy(true);
