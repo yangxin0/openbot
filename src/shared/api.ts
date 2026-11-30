@@ -1,0 +1,117 @@
+// Shapes the server sends to the web UI (REST responses and live events).
+
+export type Permission = "ask" | "allow";
+export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
+export type RunState = "idle" | "running" | "waiting_approval";
+
+export interface UserDTO {
+  id: string;
+  username: string;
+  isAdmin: boolean;
+}
+
+export interface ComputerDTO {
+  id: string;
+  name: string;
+  online: boolean;
+  lastSeen: number | null;
+  hostname: string | null;
+  platform: string | null;
+  arch: string | null;
+  release: string | null;
+  username: string | null;
+  homedir: string | null;
+  agentVersion: string | null;
+  createdAt: number;
+  botIds: string[];
+}
+
+export interface BotDTO {
+  id: string;
+  name: string;
+  color: string;
+  instructions: string;
+  model: string;
+  effort: Effort;
+  computerId: string | null;
+  workspace: string;
+  permissions: { shell: Permission; write: Permission };
+  state: RunState;
+  createdAt: number;
+}
+
+/** Content blocks are stored in the Anthropic Messages format. */
+export interface MessageDTO {
+  id: number;
+  role: "user" | "assistant";
+  content: any[];
+  meta: Record<string, unknown> | null;
+  createdAt: number;
+}
+
+export interface InboxDTO {
+  id: number;
+  text: string;
+  meta: Record<string, unknown> | null;
+  createdAt: number;
+}
+
+export interface ApprovalDTO {
+  id: string;
+  botId: string;
+  toolUseId: string;
+  tool: string;
+  input: Record<string, unknown>;
+  createdAt: number;
+  expiresAt: number;
+}
+
+export interface MemoryDTO {
+  id: string;
+  text: string;
+  createdAt: number;
+}
+
+export interface RoutineDTO {
+  id: string;
+  botId: string;
+  name: string;
+  kind: "schedule" | "webhook";
+  cron: string | null;
+  timezone: string | null;
+  prompt: string;
+  enabled: boolean;
+  webhookUrl: string | null;
+  lastRunAt: number | null;
+  nextRunAt: number | null;
+}
+
+export interface ModelOption {
+  id: string; // "<provider>/<model>"
+  label: string;
+}
+
+export interface ConfigDTO {
+  models: ModelOption[];
+  defaultModel: string;
+  providers: string[];
+  publicUrl: string;
+  version: string;
+}
+
+export type ServerEvent =
+  | { type: "computer.status"; computerId: string; online: boolean; lastSeen: number | null }
+  | { type: "computers.changed" }
+  | { type: "bots.changed" }
+  | { type: "bot.state"; botId: string; state: RunState }
+  | { type: "message"; botId: string; message: MessageDTO }
+  | { type: "messages.cleared"; botId: string }
+  | { type: "inbox"; botId: string; inbox: InboxDTO[] }
+  | { type: "delta"; botId: string; kind: "text" | "thinking"; text: string }
+  | { type: "delta.reset"; botId: string }
+  | { type: "tool.output"; botId: string; toolUseId: string; chunk: string }
+  | { type: "approval"; approval: ApprovalDTO }
+  | { type: "approval.resolved"; botId: string; approvalId: string; status: string }
+  | { type: "memories.changed"; botId: string }
+  | { type: "routines.changed"; botId: string }
+  | { type: "error"; botId: string; message: string };
