@@ -58,7 +58,7 @@ Each step is one commit, and every commit passes `bun run check` (lint, type che
     different computers, rebinding, approval, offline computer).
 16. [x] Build script for computer binaries, install script served by the server, Dockerfile;
     the release workflow publishes the binaries and a server Docker image; README.
-17. [ ] Create the public GitHub repository `openbot`, push, and check that CI passes.
+17. [x] Create the public GitHub repository `openbot`, push, and check that CI passes.
 
 ## Not in the first version
 
