@@ -50,13 +50,15 @@ Each step is one commit, and every commit passes `bun run check` (lint, type che
 11. [x] HTTP API, WebSocket endpoints, server CLI (`serve`, `user add`, `user passwd`).
 12. [x] Computer agent: `join` with a pairing code, `run` (persistent socket, heartbeat,
     reconnect), tool execution, `install-service` (launchd / systemd).
-13. [ ] Web UI: sign-in, bot list, chat with live tool output, approval cards, computers page
+13. [x] Web UI: sign-in, bot list, chat with live tool output, approval cards, computers page
     with pairing, bot settings (computer binding, model, permissions), memory, routines.
-14. [ ] Tests: unit tests and an end-to-end test (two computers, two bots bound to different
-    computers, rebinding, approval, offline computer).
-15. [ ] Build script for computer binaries (used by the release workflow), install script
-    served by the server, Dockerfile, README.
-16. [ ] Create the GitHub repository `openbot` (private) and push.
+14. [ ] Model providers, part 2: OpenAI Responses API and OpenAI Chat Completions next to
+    Anthropic, and any number of providers from configuration (`OPENBOT_PROVIDERS`).
+15. [ ] Tests: end-to-end test with the real computer agent (two computers, two bots bound to
+    different computers, rebinding, approval, offline computer).
+16. [ ] Build script for computer binaries, install script served by the server, Dockerfile;
+    the release workflow publishes the binaries and a server Docker image; README.
+17. [ ] Create the public GitHub repository `openbot`, push, and check that CI passes.
 
 ## Not in the first version
 

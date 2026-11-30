@@ -1,5 +1,7 @@
-// Routes for the web UI. The UI itself is added in a later step.
+// The web UI: Bun bundles index.html with its TSX and CSS at startup.
+
+import index from "../web/index.html";
 
 export async function webRoutes(): Promise<Record<string, unknown>> {
-  return {};
+  return { "/": index };
 }

@@ -262,6 +262,7 @@ route("GET", "/api/config", (ctx) => {
     providers: ctx.app.models.providerIds,
     publicUrl: baseUrl(ctx),
     version: VERSION,
+    installer: false,
   };
   return json(cfg);
 });

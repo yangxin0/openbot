@@ -98,6 +98,8 @@ export interface ConfigDTO {
   providers: string[];
   publicUrl: string;
   version: string;
+  /** The server serves /install.sh and agent binaries. */
+  installer: boolean;
 }
 
 export type ServerEvent =
