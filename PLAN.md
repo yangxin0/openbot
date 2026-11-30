@@ -122,7 +122,95 @@ can hold bots spread over three machines.
 23. [x] End-to-end test with real agents on two computers (a group chat where the lead hands
     work to a bot on the other computer, and a cross-computer `ask_bot`), README and AGENTS.md.
 
-## Version 0.3: templates and sharing, the vault, shared group chats
+## Version 0.3: computer capabilities (coding agents over ACP, browser use, computer use)
+
+A computer can do more than run commands: drive a coding agent installed on it, use a browser,
+and control its desktop. Each computer **advertises what it can do**, and a bot is offered
+only the tools its current computer supports.
+
+### Capabilities
+
+- The agent's hello (protocol version 2; the server still accepts version 1) carries
+  `capabilities`: the ACP coding agents it can start (id, name, version), whether a browser is
+  available (which one, headed or headless), and whether it has a desktop it may control
+  (screen size, scale, and whether the OS permissions are granted).
+- The agent detects them at startup and on `openbot-computer doctor`, which also explains how
+  to enable what is missing (install a browser, grant Accessibility and Screen Recording on
+  macOS, log in to Claude or Codex).
+- The server stores them per computer. Moving a bot to another computer changes its tools.
+  The computers page and the member chips show them.
+
+### Coding agents over ACP
+
+- The computer agent is an ACP client (`@agentclientprotocol/sdk`). It starts ACP agents as
+  child processes over stdio, in the bot's working folder.
+- Built in now: **Claude** through `@agentclientprotocol/claude-agent-acp` (built on the
+  Claude Agent SDK) and **Codex** through `@agentclientprotocol/codex-acp`, run with `npx` at
+  pinned versions or from a command set in `computer.json`. They use the computer's own logins
+  (Claude login or `ANTHROPIC_API_KEY`; Codex login or `OPENAI_API_KEY`).
+- Tool `code_agent {agent, prompt, new_session?}`: the bot hands a coding task to the agent and
+  gets back its final message and a summary of the files it changed and the commands it ran.
+  Progress (plan, messages, tool calls) streams live into the tool card. A session per bot and
+  agent stays open (idle timeout 30 minutes) so follow-ups keep their context.
+- ACP permission requests become OpenBot approval cards: edits follow the bot's "change files"
+  permission, commands its "run commands" permission, reads are allowed. The client offers
+  file reads and writes inside the working folder. Stop cancels the ACP turn.
+
+### Browser use
+
+- On the computer: Playwright drives an installed Chrome, Edge or Chromium with a persistent
+  profile per bot (so logins stay), headed when there is a desktop (you can watch and take
+  over, for example for a login or MFA) and headless otherwise.
+- For Claude models the bot gets Anthropic's browser use toolset (`browser_toolset_20260801`,
+  27 members: navigate, read_page with element refs, find, clicks, typing, forms, tabs,
+  screenshots); for other providers, equivalent function tools. The optional members
+  (JavaScript, file upload, console, network) stay off.
+- Safety: only http and https URLs; page content is data; reading and navigating are allowed,
+  while clicks, typing and form input need approval per site (approve once, for this run, or
+  always on that site).
+
+### Computer use
+
+- For Claude models the bot gets Anthropic's computer use toolset
+  (`computer_toolset_20260801`, 17 members: screenshot, zoom, clicks, drags, scroll, type,
+  key, wait); for other providers, one `computer` function tool with an action field.
+- On the computer: screenshots sized to the model's image limits, with coordinates scaled back
+  (including Retina); input through CoreGraphics on macOS (via JXA, no extra install), xdotool
+  on Linux (X11), and SendInput on Windows. Actions in one turn run in order and stop at the
+  first failure.
+- Controlling the desktop needs approval once per run ("let Writer use the desktop of
+  mac-mini for this task"), unless the bot's desktop permission is "Allow".
+
+### Approvals
+
+- New permission groups per bot: browser interaction and desktop control, next to commands
+  and file changes. Approval cards can grant once, for the rest of the run, for a site, or
+  always.
+- The computer can ask the server for an approval (ACP permission requests), which shows the
+  same card in the right chat.
+
+### Steps
+
+24. [ ] Capabilities: protocol 2 hello, detection on the computer, `openbot-computer doctor`,
+    storage per computer, tools offered by capability, badges in the web app; tests.
+25. [ ] Approvals with scopes (once, this run, this site, always), new permission groups, and
+    approval requests sent by the computer; tests.
+26. [ ] ACP client on the computer: start agents, sessions per bot and agent, streamed
+    progress, permission requests through approvals, file access in the working folder,
+    cancel, idle shutdown; the `code_agent` tool; tests with a fake ACP agent.
+27. [ ] Claude and Codex over ACP: default commands at pinned versions, detection, setup
+    notes, and a check with the real adapters.
+28. [ ] Browser use on the computer: Playwright with a profile per bot, element refs from the
+    accessibility tree, URL checks, screenshot sizing, tabs and `browser_state`, batch halts;
+    tests with headless Chromium against a local page.
+29. [ ] Browser use for the model: the Anthropic browser toolset, function tools for other
+    providers, per-site approvals, the web app; tests.
+30. [ ] Computer use on the computer: screenshots and coordinate scaling, input drivers for
+    macOS, Linux and Windows, permission checks, batch halts; tests with a fake input driver.
+31. [ ] Computer use for the model: the Anthropic computer toolset, a function tool for other
+    providers, the per-run desktop approval, the web app; README and AGENTS.md.
+
+## Version 0.4: templates and sharing, the vault, shared group chats
 
 ### Templates and sharing
 
@@ -199,22 +287,22 @@ each bot on its owner's computer.
 
 ### Steps
 
-24. [ ] Templates: tables, REST, create from a bot or write one, file export and import, create
+32. [ ] Templates: tables, REST, create from a bot or write one, file export and import, create
     a bot from a template (permissions "Ask", routines paused, provenance); tests.
-25. [ ] Sharing templates: revocable share links with a public preview, the server gallery,
+33. [ ] Sharing templates: revocable share links with a public preview, the server gallery,
     and the web app (templates page, "Save as template", new bot from a template, import);
     tests.
-26. [ ] Vault storage: encryption and key file, `vault rotate-key`, items with per-bot access
+34. [ ] Vault storage: encryption and key file, `vault rotate-key`, items with per-bot access
     and policy, use log, REST, the vault page (write-only values); tests.
-27. [ ] Vault in tools: `vault_list`, placeholders resolved after approval, scrubbing of tool
+35. [ ] Vault in tools: `vault_list`, placeholders resolved after approval, scrubbing of tool
     output, live output and agent logs, `vault_request` with a masked card; tests, including
     an end-to-end test that the model never sees a value.
-28. [ ] Shared group chats, people: owners, invitations, membership and naming rules, events
+36. [ ] Shared group chats, people: owners, invitations, membership and naming rules, events
     to every participant; REST; tests.
-29. [ ] Shared group chats, authority: actions asked for by anyone other than a bot's owner
+37. [ ] Shared group chats, authority: actions asked for by anyone other than a bot's owner
     need the owner's approval unless the owner allows it; approvals go to the owner; private
     "Show work"; system notes; tests.
-30. [ ] Web app for shared chats (invitations, people, the per-bot "others may direct" switch,
+38. [ ] Web app for shared chats (invitations, people, the per-bot "others may direct" switch,
     "waiting for <owner>"), an end-to-end test with two accounts on two computers, README and
     AGENTS.md.
 
