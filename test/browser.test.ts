@@ -41,7 +41,7 @@ afterAll(async () => {
   await browser.closeAll();
   server.stop(true);
   rmSync(dir, { recursive: true, force: true });
-});
+}, 15_000);
 
 const text = (r: { content: any[] }) =>
   r.content

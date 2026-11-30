@@ -13,6 +13,10 @@ something new. Newest first.
 
 ## Tests
 
+- **Hooks have the same 5-second limit as tests.** Closing headless Chrome in a `bun test`
+  `afterAll` sometimes took longer on CI runners and failed the run as "(unnamed)". Give slow
+  hooks a timeout (`afterAll(fn, 15_000)`), and bound shutdown work in the code itself
+  (`BrowserManager.closeAll` waits at most 3 seconds).
 - **Never let a test reach the internet.** A provider test called `models.refresh()`, which
   asked api.openai.com for its model list; it passed for weeks and then timed out on a slow
   network. Point every provider in a test at the local fake server.

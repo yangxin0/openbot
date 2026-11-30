@@ -46,7 +46,7 @@ describe.skipIf(!chrome)("browser view", () => {
     await bm.closeAll();
     site.stop(true);
     rmSync(dir, { recursive: true, force: true });
-  });
+  }, 15_000);
 
   test("a bot without an open browser has nothing to show", async () => {
     const sent: ComputerToServer[] = [];

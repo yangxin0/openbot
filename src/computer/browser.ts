@@ -96,10 +96,12 @@ export class BrowserManager {
     return page ?? null;
   }
 
+  /** Closes every browser; one that does not close within 3 seconds is left to exit with the agent. */
   async closeAll() {
     clearInterval(this.sweeper);
-    await Promise.all([...this.sessions.values()].map((s) => s.context.close().catch(() => {})));
+    const all = [...this.sessions.values()];
     this.sessions.clear();
+    await Promise.all(all.map((s) => Promise.race([s.context.close().catch(() => {}), Bun.sleep(3000)])));
   }
 
   private closeIdle() {
