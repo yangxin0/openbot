@@ -7,7 +7,8 @@ fun fcm(name: String): String = (findProperty("openbot.fcm.$name") as String?) ?
 
 android {
     namespace = "dev.openbot.android"
-    compileSdk = 36
+    // androidx.core 1.19 needs API 37 to compile against; the app still targets 36.
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "dev.openbot.android"
