@@ -9,6 +9,7 @@ import { Login } from "./views/Login.tsx";
 import { NewBot } from "./views/NewBot.tsx";
 import { Settings } from "./views/Settings.tsx";
 import { Sidebar } from "./views/Sidebar.tsx";
+import { SharedTemplate, Templates } from "./views/Templates.tsx";
 
 const readRoute = () => location.hash.replace(/^#\/?/, "");
 
@@ -43,7 +44,9 @@ function App() {
   }, [user, route, bots]);
 
   if (user === undefined) return <div className="boot">OpenBot</div>;
-  if (user === null) return <Login />;
+  const sharedMatch = /^shared\/([\w-]+)$/.exec(route);
+  // A share link's preview is readable without an account.
+  if (user === null) return sharedMatch ? <SharedTemplate token={sharedMatch[1]} /> : <Login />;
 
   let main: React.ReactNode;
   const botMatch = /^bots\/([\w-]+)(?:\/threads\/([^/]+))?$/.exec(route);
@@ -52,6 +55,8 @@ function App() {
     const threadId = botMatch[2] ? decodeURIComponent(botMatch[2]) : "main";
     main = <Chat key={`${botMatch[1]}|${threadId}`} botId={botMatch[1]} threadId={threadId} />;
   } else if (chatMatch) main = <GroupChat key={chatMatch[1]} chatId={chatMatch[1]} />;
+  else if (sharedMatch) main = <SharedTemplate key={sharedMatch[1]} token={sharedMatch[1]} />;
+  else if (route === "templates") main = <Templates />;
   else if (route === "computers") main = <Computers />;
   else if (route === "settings") main = <Settings />;
   else main = <Welcome hasComputers={computers.length > 0} onNewBot={() => setNewBot(true)} />;

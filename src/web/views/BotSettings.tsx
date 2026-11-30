@@ -3,6 +3,7 @@ import type { BotDTO, Effort, Permission, RoutineDTO } from "../../shared/api.ts
 import { api, errorText } from "../api.ts";
 import { loadMemories, loadRoutines, toast, useStore } from "../store.ts";
 import { copy, Field, Modal, timeAgo } from "../ui.tsx";
+import { SaveAsTemplate } from "./Templates.tsx";
 
 async function patchBot(bot: BotDTO, patch: Record<string, unknown>) {
   try {
@@ -18,6 +19,7 @@ export function BotSettings({ bot, onClose }: { bot: BotDTO; onClose: () => void
   const [instructions, setInstructions] = useState(bot.instructions);
   const [workspace, setWorkspace] = useState(bot.workspace);
   const [name, setName] = useState(bot.name);
+  const [saving, setSaving] = useState(false);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset drafts when another bot is shown
   useEffect(() => {
@@ -147,6 +149,13 @@ export function BotSettings({ bot, onClose }: { bot: BotDTO; onClose: () => void
             Save instructions
           </button>
         ) : null}
+        {bot.template ? <p className="muted">Made from the template {bot.template.name}.</p> : null}
+        <div className="row-buttons">
+          <button type="button" className="small" onClick={() => setSaving(true)}>
+            Save as template
+          </button>
+        </div>
+        {saving ? <SaveAsTemplate bot={bot} onClose={() => setSaving(false)} /> : null}
       </section>
 
       <Memories bot={bot} />

@@ -81,8 +81,20 @@ export interface TemplateFile extends TemplateContent {
 
 export interface TemplateDTO extends TemplateContent {
   id: string;
+  /** Yours to edit, share and delete; otherwise it is in the gallery. */
+  mine: boolean;
+  /** The username of the account that made it. */
+  author: string;
+  inGallery: boolean;
   createdAt: number;
   updatedAt: number;
+}
+
+export interface TemplateShareDTO {
+  id: string;
+  /** The link to the read-only preview. */
+  url: string;
+  createdAt: number;
 }
 
 /** Content blocks are stored in the Anthropic Messages format. */

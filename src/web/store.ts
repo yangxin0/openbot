@@ -13,6 +13,7 @@ import type {
   MessageDTO,
   RoutineDTO,
   ServerEvent,
+  TemplateDTO,
   ThreadDTO,
   UserDTO,
 } from "../shared/api.ts";
@@ -47,6 +48,8 @@ export interface State {
   chatHasMore: Record<string, boolean>;
   memories: Record<string, MemoryDTO[]>;
   routines: Record<string, RoutineDTO[]>;
+  /** Yours first, then the gallery; loaded when needed. */
+  templates: TemplateDTO[];
   live: boolean;
   toast: { text: string; kind: "error" | "info" } | null;
 }
@@ -69,6 +72,7 @@ let state: State = {
   chatHasMore: {},
   memories: {},
   routines: {},
+  templates: [],
   live: false,
   toast: null,
 };
@@ -125,6 +129,7 @@ export async function loadAll() {
 export const refreshComputers = async () => setState({ computers: await api.get<ComputerDTO[]>("/api/computers") });
 export const refreshBots = async () => setState({ bots: await api.get<BotDTO[]>("/api/bots") });
 export const refreshChats = async () => setState({ chats: await api.get<ChatDTO[]>("/api/chats") });
+export const refreshTemplates = async () => setState({ templates: await api.get<TemplateDTO[]>("/api/templates") });
 
 const threadPath = (botId: string, threadId: string) =>
   threadId === MAIN ? `/api/bots/${botId}/messages` : `/api/bots/${botId}/threads/${encodeURIComponent(threadId)}/messages`;

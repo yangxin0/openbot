@@ -89,6 +89,19 @@ the mouse and keyboard.
 Each computer reports what it offers (coding agents, a browser, a desktop) when it connects;
 the computers page shows it, and bots get only the tools their computer supports.
 
+## Templates
+
+A template is a bot blueprint: instructions, a suggested model and effort, a working-folder
+name, and the memories and routines you pick. It never contains the conversation, the computer
+binding, other memories, webhook URLs or approvals.
+
+- **Save** one from a bot's settings ("Save as template"), or write one on the Templates page.
+- **Share** it as a file (`openbot-template` JSON, works on any OpenBot server), as a link on
+  this server (anyone with the link can read it; adding it needs an account; you can revoke
+  it), or in this server's gallery for every account.
+- **Create a bot** from a template and pick its computer. Because someone else may have written
+  the instructions, the new bot starts with every permission on "Ask" and its routines paused.
+
 ## Group chats and bots helping each other
 
 **Group chats** hold 2 to 6 bots and you. A message goes to the bots you @mention, or to the
@@ -281,6 +294,8 @@ The web app uses a RESTful JSON API; you can script against it with a session co
 | `/api/chats/:id/run`                       | DELETE (stop the bots working in the chat) |
 | `/api/templates`, `/api/templates/:id`     | GET, POST (from a bot, a file, or fields); GET, PATCH, DELETE |
 | `/api/templates/:id/file`                  | GET (the `openbot-template` file) |
+| `/api/templates/:id/shares`, `.../shares/:id` | GET, POST (a share link); DELETE (revoke) |
+| `/api/shared-templates/:token`             | GET (the preview behind a share link; no account needed) |
 | `/hooks/:token`                            | POST (webhook routine)  |
 
 Live updates arrive over the WebSocket at `/api/ws`.
@@ -302,8 +317,8 @@ and Windows, and the server image at `ghcr.io/yangxin0/openbot`.
 
 ## Not yet
 
-Slack, Telegram and email channels, phone apps, a live screen view, Wayland desktops,
-shareable bot templates, a password vault, and group chats shared between several accounts.
+Slack, Telegram and email channels, phone apps, a live screen view, Wayland desktops, a
+password vault, and group chats shared between several accounts.
 
 ## License
 

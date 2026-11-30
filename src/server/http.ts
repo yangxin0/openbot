@@ -7,7 +7,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import type { ChatDTO, ConfigDTO, ThreadDTO } from "../shared/api.ts";
+import type { ChatDTO, ConfigDTO, TemplateContent, ThreadDTO } from "../shared/api.ts";
 import { VERSION } from "../shared/version.ts";
 import { GroupError } from "./agent/groups.ts";
 import type { App } from "./app.ts";
@@ -23,8 +23,18 @@ import {
   sessionUser,
   validateCredentials,
 } from "./auth.ts";
-import { type BotRow, type ChatRow, MAIN_THREAD, newSecret, type Permission, sha256, type UserRow } from "./db.ts";
-import { approvalDTO, botDTO, computerDTO, inboxDTO, memoryDTO, messageDTO, templateDTO, userDTO } from "./dto.ts";
+import {
+  type BotRow,
+  type ChatRow,
+  MAIN_THREAD,
+  newSecret,
+  type Permission,
+  sha256,
+  type TemplateRow,
+  type TemplateShareRow,
+  type UserRow,
+} from "./db.ts";
+import { approvalDTO, botDTO, computerDTO, inboxDTO, memoryDTO, messageDTO, templateContentOf, templateDTO, userDTO } from "./dto.ts";
 import { RoutineError } from "./routines.ts";
 import {
   checkContent,
@@ -391,8 +401,9 @@ route("GET", "/api/bots", (ctx) =>
 );
 
 route("POST", "/api/bots", async (ctx) => {
-  const input = await body(ctx.req, botFields.partial().extend({ templateId: z.string().optional() }));
-  if (input.templateId) return createFromTemplate(ctx, input.templateId, input);
+  const input = await body(ctx.req, botFields.partial().extend({ templateId: z.string().optional(), shareToken: z.string().optional() }));
+  if (input.templateId) return createFromTemplate(ctx, readableTemplate(ctx, input.templateId), input);
+  if (input.shareToken) return createFromTemplate(ctx, sharedTemplate(ctx.app, input.shareToken), input);
   if (!input.name) throw new HttpError(400, "The bot needs a name.");
   checkBinding(ctx, input.computerId);
   const model = input.model ?? ctx.app.config.defaultModel;
@@ -423,11 +434,10 @@ route("POST", "/api/bots", async (ctx) => {
  * written, so the bot starts with every permission on "Ask" and its routines
  * paused, whatever the template or the request says.
  */
-function createFromTemplate(ctx: Ctx, templateId: string, input: Partial<z.infer<typeof botFields>>) {
-  const t = ownTemplate(ctx, templateId);
+function createFromTemplate(ctx: Ctx, t: TemplateRow, input: Partial<z.infer<typeof botFields>>) {
   if (input.permissions)
     throw new HttpError(400, "A bot made from a template starts with every permission on Ask. Change them after creating it.");
-  const content = templateDTO(t);
+  const content = templateContentOf(t);
   checkBinding(ctx, input.computerId);
   let model = input.model;
   if (model === undefined) {
@@ -656,11 +666,31 @@ route("DELETE", "/api/bots/:id/memories/:memoryId", (ctx) => {
 
 // ---------- templates ----------
 
-function ownTemplate(ctx: Ctx, id: string) {
+function ownTemplate(ctx: Ctx, id: string): TemplateRow {
   const t = ctx.app.store.template(id);
   if (!t || t.user_id !== ctx.user.id) throw new HttpError(404, "No such template.");
   return t;
 }
+
+/** Yours, or another account's in the gallery. */
+function readableTemplate(ctx: Ctx, id: string): TemplateRow {
+  const t = ctx.app.store.template(id);
+  if (!t || (t.user_id !== ctx.user.id && t.in_gallery !== 1)) throw new HttpError(404, "No such template.");
+  return t;
+}
+
+function sharedTemplate(app: App, token: string): TemplateRow {
+  const share = app.store.templateShareByToken(token);
+  const t = share ? app.store.template(share.template_id) : null;
+  if (!t) throw new HttpError(404, "This link does not exist or was revoked.");
+  return t;
+}
+
+function templateOut(ctx: Ctx, t: TemplateRow) {
+  return templateDTO(t, ctx.user.id, ctx.app.store.userById(t.user_id)?.username ?? "unknown");
+}
+
+const shareDTO = (ctx: Ctx, s: TemplateShareRow) => ({ id: s.id, url: `${baseUrl(ctx)}/t/${s.token}`, createdAt: s.created_at });
 
 const fromBotInput = z.object({
   fromBot: z.object({
@@ -672,40 +702,51 @@ const fromBotInput = z.object({
   description: z.string().trim().max(500).optional(),
 });
 
-route("GET", "/api/templates", (ctx) => json(ctx.app.store.templatesOf(ctx.user.id).map(templateDTO)));
+// Your templates first, then the gallery.
+route("GET", "/api/templates", (ctx) =>
+  json([...ctx.app.store.templatesOf(ctx.user.id), ...ctx.app.store.galleryTemplates(ctx.user.id)].map((t) => templateOut(ctx, t))),
+);
 
-// Three ways in: from one of your bots ({ fromBot }), a template file
+// Ways in: from one of your bots ({ fromBot }), a copy of a gallery template
+// ({ copyOf }), a share link ({ shareToken }), a template file
 // ({ format: "openbot-template", ... }), or written directly (the fields).
 route("POST", "/api/templates", async (ctx) => {
   const raw = await body(ctx.req, z.record(z.string(), z.unknown()));
   if (ctx.app.store.templatesOf(ctx.user.id).length >= MAX_TEMPLATES_PER_USER) {
     throw new HttpError(400, `You can have at most ${MAX_TEMPLATES_PER_USER} templates.`);
   }
-  let content: ReturnType<typeof checkContent>;
+  let content: TemplateContent;
   if ("fromBot" in raw) {
     const parsed = fromBotInput.safeParse(raw);
     if (!parsed.success) throw new HttpError(400, z.prettifyError(parsed.error));
     const bot = ctx.app.store.bot(parsed.data.fromBot.botId);
     if (!bot || bot.user_id !== ctx.user.id) throw new HttpError(404, "No such bot.");
     content = fromBot(ctx.app.store, bot, { ...parsed.data.fromBot, name: parsed.data.name, description: parsed.data.description });
+  } else if (typeof raw.copyOf === "string") {
+    content = templateContentOf(readableTemplate(ctx, raw.copyOf));
+  } else if (typeof raw.shareToken === "string") {
+    content = templateContentOf(sharedTemplate(ctx.app, raw.shareToken));
   } else if ("format" in raw) {
     content = parseFile(raw);
   } else {
     content = checkContent(raw as z.input<typeof templateContent>);
   }
   const t = ctx.app.store.createTemplate(ctx.user.id, content.name, JSON.stringify(content));
-  return created(templateDTO(t), `/api/templates/${t.id}`);
+  return created(templateOut(ctx, t), `/api/templates/${t.id}`);
 });
 
-route("GET", "/api/templates/:templateId", (ctx) => json(templateDTO(ownTemplate(ctx, ctx.params.templateId))));
+route("GET", "/api/templates/:templateId", (ctx) => json(templateOut(ctx, readableTemplate(ctx, ctx.params.templateId))));
 
+// Content fields, and inGallery to list it for every account on this server.
 route("PATCH", "/api/templates/:templateId", async (ctx) => {
   const t = ownTemplate(ctx, ctx.params.templateId);
-  const patch = await body(ctx.req, z.record(z.string(), z.unknown()));
-  const { id: _id, createdAt: _c, updatedAt: _u, ...current } = templateDTO(t);
-  const content = checkContent({ ...current, ...patch } as z.input<typeof templateContent>);
-  ctx.app.store.updateTemplate(t.id, content.name, JSON.stringify(content));
-  return json(templateDTO(ctx.app.store.template(t.id)!));
+  const { inGallery, ...patch } = await body(ctx.req, z.object({ inGallery: z.boolean().optional() }).catchall(z.unknown()));
+  if (Object.keys(patch).length) {
+    const content = checkContent({ ...templateContentOf(t), ...patch } as z.input<typeof templateContent>);
+    ctx.app.store.updateTemplate(t.id, content.name, JSON.stringify(content));
+  }
+  if (inGallery !== undefined) ctx.app.store.setTemplateGallery(t.id, inGallery);
+  return json(templateOut(ctx, ctx.app.store.template(t.id)!));
 });
 
 route("DELETE", "/api/templates/:templateId", (ctx) => {
@@ -715,11 +756,48 @@ route("DELETE", "/api/templates/:templateId", (ctx) => {
 
 // The portable file, for another OpenBot server or for sharing by hand.
 route("GET", "/api/templates/:templateId/file", (ctx) => {
-  const { id: _id, createdAt: _c, updatedAt: _u, ...content } = templateDTO(ownTemplate(ctx, ctx.params.templateId));
+  const content = templateContentOf(readableTemplate(ctx, ctx.params.templateId));
   return json(toFile(content), 200, {
     "content-disposition": `attachment; filename="${folderName(content.name)}.${TEMPLATE_FORMAT}.json"`,
   });
 });
+
+route("GET", "/api/templates/:templateId/shares", (ctx) =>
+  json(ctx.app.store.templateShares(ownTemplate(ctx, ctx.params.templateId).id).map((s) => shareDTO(ctx, s))),
+);
+
+route("POST", "/api/templates/:templateId/shares", (ctx) => {
+  const t = ownTemplate(ctx, ctx.params.templateId);
+  if (ctx.app.store.templateShares(t.id).length >= 20) throw new HttpError(400, "A template can have at most 20 links.");
+  const share = ctx.app.store.createTemplateShare(t.id);
+  return created(shareDTO(ctx, share), `/api/templates/${t.id}/shares/${share.id}`);
+});
+
+// Revoking a link: anyone who has it gets "not found" from then on.
+route("DELETE", "/api/templates/:templateId/shares/:shareId", (ctx) => {
+  const t = ownTemplate(ctx, ctx.params.templateId);
+  if (!ctx.app.store.deleteTemplateShare(t.id, ctx.params.shareId)) throw new HttpError(404, "No such link.");
+  return noContent();
+});
+
+// The read-only preview behind a share link; no account needed to look.
+route(
+  "GET",
+  "/api/shared-templates/:token",
+  (ctx) => {
+    limit(ctx.app, `share:${ctx.ip}`, 60);
+    return json(templateContentOf(sharedTemplate(ctx.app, ctx.params.token)));
+  },
+  { auth: false },
+);
+
+// Share links point here; the web app shows the preview.
+route(
+  "GET",
+  "/t/:token",
+  (ctx) => new Response(null, { status: 302, headers: { location: `/#/shared/${encodeURIComponent(ctx.params.token)}` } }),
+  { auth: false },
+);
 
 // ---------- routines ----------
 

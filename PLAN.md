@@ -289,7 +289,7 @@ each bot on its owner's computer.
 
 32. [x] Templates: tables, REST, create from a bot or write one, file export and import, create
     a bot from a template (permissions "Ask", routines paused, provenance); tests.
-33. [ ] Sharing templates: revocable share links with a public preview, the server gallery,
+33. [x] Sharing templates: revocable share links with a public preview, the server gallery,
     and the web app (templates page, "Save as template", new bot from a template, import);
     tests.
 34. [ ] Vault storage: encryption and key file, `vault rotate-key`, items with per-bot access

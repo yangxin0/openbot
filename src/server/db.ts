@@ -60,8 +60,18 @@ export interface TemplateRow {
   name: string;
   /** TemplateContent as JSON. */
   content_json: string;
+  /** Listed in this server's gallery for every account. */
+  in_gallery: number;
   created_at: number;
   updated_at: number;
+}
+
+/** A revocable link to a read-only preview of a template. */
+export interface TemplateShareRow {
+  id: string;
+  template_id: string;
+  token: string;
+  created_at: number;
 }
 
 export interface MemoryRow {
@@ -333,6 +343,18 @@ export const MIGRATIONS: { version: number; sql: string }[] = [
       CREATE INDEX templates_user ON templates(user_id);
       ALTER TABLE bots ADD COLUMN template_id TEXT;
       ALTER TABLE bots ADD COLUMN template_name TEXT;
+    `,
+  },
+  {
+    version: 8,
+    sql: `
+      ALTER TABLE templates ADD COLUMN in_gallery INTEGER NOT NULL DEFAULT 0;
+      CREATE TABLE template_shares (
+        id TEXT PRIMARY KEY,
+        template_id TEXT NOT NULL REFERENCES templates(id) ON DELETE CASCADE,
+        token TEXT NOT NULL UNIQUE,
+        created_at INTEGER NOT NULL
+      );
     `,
   },
 ];
@@ -643,8 +665,47 @@ export class Store {
     return (this.db.query("SELECT * FROM templates WHERE id = ?").get(id) as TemplateRow | null) ?? null;
   }
 
+  /** Gallery templates of other accounts. */
+  galleryTemplates(exceptUserId: string): TemplateRow[] {
+    return this.db
+      .query("SELECT * FROM templates WHERE in_gallery = 1 AND user_id != ? ORDER BY name COLLATE NOCASE, created_at")
+      .all(exceptUserId) as TemplateRow[];
+  }
+
+  setTemplateGallery(id: string, inGallery: boolean) {
+    this.db.query("UPDATE templates SET in_gallery = ?, updated_at = ? WHERE id = ?").run(inGallery ? 1 : 0, now(), id);
+  }
+
+  templateShares(templateId: string): TemplateShareRow[] {
+    return this.db.query("SELECT * FROM template_shares WHERE template_id = ? ORDER BY created_at").all(templateId) as TemplateShareRow[];
+  }
+
+  createTemplateShare(templateId: string): TemplateShareRow {
+    const row: TemplateShareRow = { id: newId("shr"), template_id: templateId, token: newSecret(18), created_at: now() };
+    this.db.query("INSERT INTO template_shares (id, template_id, token, created_at) VALUES ($id, $template_id, $token, $created_at)").run({
+      ...row,
+    });
+    return row;
+  }
+
+  templateShareByToken(token: string): TemplateShareRow | null {
+    return (this.db.query("SELECT * FROM template_shares WHERE token = ?").get(token) as TemplateShareRow | null) ?? null;
+  }
+
+  deleteTemplateShare(templateId: string, id: string): boolean {
+    return this.db.query("DELETE FROM template_shares WHERE template_id = ? AND id = ?").run(templateId, id).changes > 0;
+  }
+
   createTemplate(userId: string, name: string, contentJson: string): TemplateRow {
-    const row: TemplateRow = { id: newId("tpl"), user_id: userId, name, content_json: contentJson, created_at: now(), updated_at: now() };
+    const row: TemplateRow = {
+      id: newId("tpl"),
+      user_id: userId,
+      name,
+      content_json: contentJson,
+      in_gallery: 0,
+      created_at: now(),
+      updated_at: now(),
+    };
     this.db
       .query(
         "INSERT INTO templates (id, user_id, name, content_json, created_at, updated_at) VALUES ($id, $user_id, $name, $content_json, $created_at, $updated_at)",

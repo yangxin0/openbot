@@ -4,7 +4,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { type App, startApp } from "../src/server/app.ts";
 import { loadConfig } from "../src/server/config.ts";
-import type { BotDTO, MemoryDTO, RoutineDTO, TemplateDTO, TemplateFile } from "../src/shared/api.ts";
+import type { BotDTO, MemoryDTO, RoutineDTO, TemplateDTO, TemplateFile, TemplateShareDTO } from "../src/shared/api.ts";
 
 let app: App;
 let cookie = "";
@@ -123,7 +123,7 @@ describe("templates", () => {
 
     const imported = await api("POST", "/api/templates", { ...file, name: "Imported notes" });
     expect(imported.status).toBe(201);
-    const { id: _a, createdAt: _b, updatedAt: _c, ...content } = imported.body as TemplateDTO;
+    const { id: _a, createdAt: _b, updatedAt: _c, mine: _d, author: _e, inGallery: _f, ...content } = imported.body as TemplateDTO;
     expect(content).toEqual({ ...file, format: undefined, version: undefined, name: "Imported notes" } as any);
     expect((await api("DELETE", `/api/templates/${imported.body.id}`)).status).toBe(204);
   });
@@ -201,6 +201,92 @@ describe("templates", () => {
       expect((await api("GET", `/api/templates/${template.id}/file`)).status).toBe(404);
       expect((await api("POST", "/api/bots", { templateId: template.id })).status).toBe(404);
       expect((await api("POST", "/api/templates", { fromBot: { botId: source.id } })).status).toBe(404);
+    });
+  });
+});
+
+describe("sharing", () => {
+  let template: TemplateDTO;
+
+  beforeAll(async () => {
+    template = (
+      await api("POST", "/api/templates", {
+        name: "Standup",
+        description: "Daily standup notes",
+        instructions: "Collect yesterday's commits.",
+        memories: ["Post at 9."],
+      })
+    ).body;
+  });
+
+  test("a share link shows a read-only preview without an account, until it is revoked", async () => {
+    const res = await api("POST", `/api/templates/${template.id}/shares`, {});
+    expect(res.status).toBe(201);
+    const share = res.body as TemplateShareDTO;
+    expect(share.url).toStartWith(`${app.url}/t/`);
+    const token = share.url.split("/t/")[1];
+    expect((await api("GET", `/api/templates/${template.id}/shares`)).body).toEqual([share]);
+
+    // The link redirects to the web app's preview page.
+    const redirect = await fetch(share.url, { redirect: "manual" });
+    expect(redirect.status).toBe(302);
+    expect(redirect.headers.get("location")).toBe(`/#/shared/${token}`);
+
+    const saved = cookie;
+    cookie = "";
+    try {
+      const preview = await api("GET", `/api/shared-templates/${token}`);
+      expect(preview.status).toBe(200);
+      expect(preview.body).toMatchObject({ name: "Standup", instructions: "Collect yesterday's commits.", memories: ["Post at 9."] });
+      expect(preview.body.id).toBeUndefined();
+      // Adding needs an account.
+      expect((await api("POST", "/api/templates", { shareToken: token })).status).toBe(401);
+    } finally {
+      cookie = saved;
+    }
+
+    await asUser("bob", async () => {
+      const copy = await api("POST", "/api/templates", { shareToken: token });
+      expect(copy.status).toBe(201);
+      expect(copy.body).toMatchObject({ name: "Standup", mine: true, author: "bob", inGallery: false });
+      const bot = await api("POST", "/api/bots", { shareToken: token });
+      expect(bot.status).toBe(201);
+      expect(bot.body).toMatchObject({ name: "Standup", permissions: { shell: "ask", write: "ask" }, template: { name: "Standup" } });
+      // The link does not open the original for editing.
+      expect((await api("PATCH", `/api/templates/${template.id}`, { name: "Mine now" })).status).toBe(404);
+    });
+
+    expect((await api("DELETE", `/api/templates/${template.id}/shares/${share.id}`)).status).toBe(204);
+    expect((await api("GET", `/api/shared-templates/${token}`)).status).toBe(404);
+    expect((await api("DELETE", `/api/templates/${template.id}/shares/${share.id}`)).status).toBe(404);
+  });
+
+  test("the gallery lists a template for every account; only the author edits it", async () => {
+    await asUser("carol", async () => {
+      expect((await api("GET", "/api/templates")).body.some((t: TemplateDTO) => t.id === template.id)).toBe(false);
+    });
+    const listed = await api("PATCH", `/api/templates/${template.id}`, { inGallery: true });
+    expect(listed.body).toMatchObject({ inGallery: true, mine: true, author: "owner", name: "Standup" });
+
+    await asUser("carol", async () => {
+      const all = (await api("GET", "/api/templates")).body as TemplateDTO[];
+      const seen = all.find((t) => t.id === template.id)!;
+      expect(seen).toMatchObject({ mine: false, author: "owner", inGallery: true });
+      expect((await api("GET", `/api/templates/${template.id}`)).status).toBe(200);
+      expect((await api("GET", `/api/templates/${template.id}/file`)).body.format).toBe("openbot-template");
+      expect((await api("PATCH", `/api/templates/${template.id}`, { inGallery: false })).status).toBe(404);
+      expect((await api("DELETE", `/api/templates/${template.id}`)).status).toBe(404);
+      expect((await api("GET", `/api/templates/${template.id}/shares`)).status).toBe(404);
+      const copy = await api("POST", "/api/templates", { copyOf: template.id });
+      expect(copy.body).toMatchObject({ mine: true, author: "carol", name: "Standup" });
+      const bot = await api("POST", "/api/bots", { templateId: template.id, name: "Carol's standup" });
+      expect(bot.body).toMatchObject({ name: "Carol's standup", template: { id: template.id, name: "Standup" } });
+    });
+
+    await api("PATCH", `/api/templates/${template.id}`, { inGallery: false });
+    await asUser("carol", async () => {
+      expect((await api("GET", `/api/templates/${template.id}`)).status).toBe(404);
+      expect((await api("POST", "/api/bots", { templateId: template.id })).status).toBe(404);
     });
   });
 });

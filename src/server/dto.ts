@@ -34,9 +34,14 @@ export const botDTO = (b: BotRow, state: RunState, activeThread: string | null =
   createdAt: b.created_at,
 });
 
-export const templateDTO = (t: TemplateRow): TemplateDTO => ({
+export const templateContentOf = (t: TemplateRow): TemplateContent => JSON.parse(t.content_json) as TemplateContent;
+
+export const templateDTO = (t: TemplateRow, viewerId: string, author: string): TemplateDTO => ({
   id: t.id,
-  ...(JSON.parse(t.content_json) as TemplateContent),
+  ...templateContentOf(t),
+  mine: t.user_id === viewerId,
+  author,
+  inGallery: t.in_gallery === 1,
   createdAt: t.created_at,
   updatedAt: t.updated_at,
 });
