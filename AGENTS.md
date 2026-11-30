@@ -21,7 +21,9 @@ src/server/      the OpenBot server (Bun)
   hub.ts         connected computers, tool-call dispatch
   events.ts      live events to browsers
   auth.ts        passwords, sessions
-  agent/         agent loop, tools, model providers
+  agent/         agent loop (runner.ts), tools, model providers,
+                 calls between bots (calls.ts), group chats (groups.ts)
+  routines.ts    cron and webhook routines
 src/computer/    the computer agent (runs on each of the user's computers)
 src/web/         the web UI (React, bundled by Bun)
 test/            bun tests (unit and end-to-end)
@@ -50,6 +52,17 @@ Use the Bun version in `.bun-version`.
   for a computer to come back.
 - A bot is bound to at most one computer (`bots.computer_id`). Rebinding takes effect on the
   next tool call.
+- A bot has several threads (conversations): `main` (the chat with its user), `chat:<id>` for
+  each group chat, `call:<bot>` for each bot that asks it for help. It runs one thread at a
+  time, oldest queued input first. A `ThreadHandler` (runner.ts) per thread kind adds a
+  system-prompt note and decides what happens to replies: groups post them to the chat, calls
+  return them to the waiting bot.
+- Calls between bots must never leave two bots waiting for each other: `Calls` refuses a call
+  that would close a cycle in the wait-for graph, and limits depth (3) and time (30 min).
+- Group chats: a message goes to mentioned members, else the lead; members catch up on unseen
+  messages when addressed; at most 12 bot replies per user message.
+- The database schema changes only through a new entry in `MIGRATIONS` (db.ts); never edit a
+  released migration.
 - Conversations are stored in the Anthropic Messages format and are append-only. Thinking
   blocks are replayed unchanged. Never edit or delete stored messages except "clear chat".
 - Model providers (`src/server/agent/providers/`) translate the stored conversation on every

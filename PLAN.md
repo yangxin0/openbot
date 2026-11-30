@@ -119,7 +119,7 @@ can hold bots spread over three machines.
 22. [x] Web UI: group chats in the sidebar, the group chat view (shared transcript, members with
     their computers, folded tool activity and approvals, @mention completion), new-group
     dialog, and a thread switcher on the bot page (main, groups, calls).
-23. [ ] End-to-end test with real agents on two computers (a group chat where the lead hands
+23. [x] End-to-end test with real agents on two computers (a group chat where the lead hands
     work to a bot on the other computer, and a cross-computer `ask_bot`), README and AGENTS.md.
 
 ## Not planned yet

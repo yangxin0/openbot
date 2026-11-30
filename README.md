@@ -14,6 +14,7 @@ ops bot on a VPS, and your research bot on a cloud VM, all in one place.
 | ----------- | ------------------------------------------------ | ------------------------------------------------------------------ |
 | Computers   | One cloud computer per user, shared by all bots  | As many as you like: laptop, home server, VPS, cloud VM            |
 | Binding     | Every bot works on the same computer             | Each bot is bound to one computer; move it to another at any time  |
+| Teamwork    | Group chats and bot calls, all on that computer  | Group chats and bot calls across computers: a bot on your Mac can have the bot on your VPS do work there |
 | Hosting     | xAI's cloud                                      | Your own server                                                    |
 | Models      | Grok                                             | Claude, OpenAI (Responses or Chat Completions), Grok, Ollama, ...  |
 
@@ -31,8 +32,31 @@ ops bot on a VPS, and your research bot on a cloud VM, all in one place.
   "Ask", the bot shows an approval card in the chat: allow once, always allow, or deny.
 - **Take new instructions mid-task.** A message sent while the bot works reaches it right after
   the current tool calls finish.
+- **Work with other bots**, in group chats and by asking each other for help (see below).
 
 ![An approval card for a command on a VPS](docs/approval.png)
+
+## Group chats and bots helping each other
+
+**Group chats** hold 2 to 6 bots and you. A message goes to the bots you @mention, or to the
+chat's lead if you mention none. A bot hands work to another by mentioning it in its reply.
+Each bot still works on its own computer, so one chat can span your laptop and your servers.
+Bots see each other's replies, not each other's tool calls; you can open any bot's side of the
+chat ("Show work") and approve its actions right in the group. After 12 bot replies to one of
+your messages, the chat pauses until you write again.
+
+![A group chat with bots on two computers and an approval card](docs/group-chat.png)
+
+**Bots can ask each other for help.** With the `ask_bot` tool a bot sends a request to another
+of your bots and waits for the answer; the other bot does the work on its own computer. Each
+bot keeps one conversation per bot that asks it, so it remembers earlier requests. `list_bots`
+tells a bot who else is there and where each one works. Calls nest at most 3 deep, a call back
+to a bot that is waiting is refused instead of hanging, and a call gives up after 30 minutes.
+
+On a bot's page, tabs show its conversations: the chat with you, its group chats, and the
+requests from other bots.
+
+![A bot answering a request from another bot](docs/bot-call.png)
 
 ## How it works
 
@@ -193,6 +217,12 @@ The web app uses a RESTful JSON API; you can script against it with a session co
 | `/api/bots/:id/routines`, `/api/routines/:id` | GET, POST; GET, PATCH, DELETE |
 | `/api/routines/:id/runs`                   | POST (run now)          |
 | `/api/approvals`, `/api/approvals/:id`     | GET; PATCH (allow, always, deny) |
+| `/api/bots/:id/threads`, `.../threads/:threadId/messages` | GET (a bot's conversations) |
+| `/api/bots/:id/calls`                      | GET (requests to and from other bots) |
+| `/api/chats`, `/api/chats/:id`             | GET, POST; GET, PATCH, DELETE |
+| `/api/chats/:id/members`, `.../members/:botId` | POST; DELETE        |
+| `/api/chats/:id/messages`                  | GET, POST (write in the group) |
+| `/api/chats/:id/run`                       | DELETE (stop the bots working in the chat) |
 | `/hooks/:token`                            | POST (webhook routine)  |
 
 Live updates arrive over the WebSocket at `/api/ws`.
@@ -214,8 +244,8 @@ and Windows, and the server image at `ghcr.io/yangxin0/openbot`.
 
 ## Not yet
 
-Group chats, bot-to-bot calls, Slack, Telegram and email channels, phone apps, a live screen
-view, shareable bot templates, and a password vault.
+Slack, Telegram and email channels, phone apps, a live screen view, shareable bot templates, a
+password vault, and group chats shared between several accounts.
 
 ## License
 
