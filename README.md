@@ -41,7 +41,7 @@ the colour and the motion.
 
 ## Running the server
 
-Admins have a server console (from the sidebar's menu, or Settings, This server): an overview
+Admins have a server console (Settings, This server, Open; or `/#/server` on the server's address): an overview
 of what needs them, people (invitation links, accounts with a password shown once, roles,
 turning accounts off), every computer with its agent version, model providers and their keys
 (added in the app, sealed with the vault key), which models people can pick and the default,
