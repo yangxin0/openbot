@@ -1,9 +1,11 @@
 import { type FormEvent, useEffect, useState } from "react";
-import { BOT_SHAPES, type BotDTO, type BotShape, type Effort, type Permission, type RoutineDTO } from "../../shared/api.ts";
+import type { BotDTO, Effort, Permission, RoutineDTO } from "../../shared/api.ts";
+import { defaultColor } from "../../shared/pictures.ts";
 import { api, errorText } from "../api.ts";
 import { Icon } from "../icons.tsx";
+import { PicturePicker } from "../pictures.tsx";
 import { loadMemories, loadRoutines, toast, useStore } from "../store.ts";
-import { accentStyle, BotMark, copy, Field, Menu, Modal, PICTURE_COLORS, timeAgo } from "../ui.tsx";
+import { accentStyle, BotMark, copy, Field, Menu, Modal, timeAgo } from "../ui.tsx";
 import { BotChannels } from "./Channels.tsx";
 import { PairDialog } from "./Computers.tsx";
 import { SaveAsTemplate } from "./Templates.tsx";
@@ -49,44 +51,26 @@ export function ComputerSelect({ bot }: { bot: BotDTO }) {
   );
 }
 
-/** A bot's picture: one of the shapes, in one of the colors. */
-export function PicturePicker({
-  shape,
-  color,
-  onChange,
-}: {
-  shape: string;
-  color: string;
-  onChange: (p: { shape?: BotShape; color?: string }) => void;
-}) {
-  return (
-    <div className="picture-picker">
-      <fieldset className="shape-grid">
-        <legend className="sr-only">Shape</legend>
-        {BOT_SHAPES.map((s) => (
-          <label key={s} className={shape === s ? "shape on" : "shape"} title={s}>
-            <input type="radio" name="picture-shape" className="sr-only" checked={shape === s} onChange={() => onChange({ shape: s })} />
-            <BotMark name={s} color={color} shape={s} size={40} />
-          </label>
-        ))}
-      </fieldset>
-      <fieldset className="color-grid">
-        <legend className="sr-only">Color</legend>
-        {PICTURE_COLORS.map((c) => (
-          <label key={c} className={color.toLowerCase() === c ? "swatch on" : "swatch"} style={{ background: c }} title={c}>
-            <input
-              type="radio"
-              name="picture-color"
-              className="sr-only"
-              aria-label={`Color ${c}`}
-              checked={color.toLowerCase() === c}
-              onChange={() => onChange({ color: c })}
-            />
-          </label>
-        ))}
-      </fieldset>
-    </div>
-  );
+/** The bot's own picture: upload it, remove it, or go back to the one picked from its id. */
+async function uploadPicture(bot: BotDTO, file: File) {
+  try {
+    await api.upload(`/api/bots/${bot.id}/picture`, file);
+  } catch (err) {
+    toast(errorText(err));
+  }
+}
+
+async function removePicture(bot: BotDTO) {
+  try {
+    await api.del(`/api/bots/${bot.id}/picture`);
+  } catch (err) {
+    toast(errorText(err));
+  }
+}
+
+async function resetPicture(bot: BotDTO) {
+  if (bot.pictureUrl) await removePicture(bot);
+  await patchBot(bot, { pictureStyle: "soft", shape: "", color: defaultColor(bot.id) });
 }
 
 /**
@@ -120,7 +104,7 @@ export function BotPage({ botId }: { botId: string }) {
     <div className="bot-page" style={accentStyle(bot.color)}>
       <div className="bot-page-body">
         <div className="bot-hero">
-          <BotMark name={bot.name} color={bot.color} shape={bot.shape} size={88} state={bot.state} />
+          <BotMark bot={bot} size={88} state={bot.state} />
           <div className="bot-hero-text">
             <input
               className="hero-name"
@@ -153,9 +137,17 @@ export function BotPage({ botId }: { botId: string }) {
         ) : (
           <>
             <h3 className="card-head">Picture</h3>
-            <div className="card padded">
-              <PicturePicker shape={bot.shape} color={bot.color} onChange={(p) => patchBot(bot, p)} />
-            </div>
+            <PicturePicker
+              id={bot.id}
+              name={bot.name}
+              preview={false}
+              value={{ pictureStyle: bot.pictureStyle, shape: bot.shape, color: bot.color }}
+              pictureUrl={bot.pictureUrl}
+              onChange={(p) => patchBot(bot, p)}
+              onUpload={(f) => uploadPicture(bot, f)}
+              onRemoveUpload={() => removePicture(bot)}
+              onReset={() => resetPicture(bot)}
+            />
 
             <h3 className="card-head">Role and instructions</h3>
             <div className="card padded stack">

@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { type App, startApp } from "../src/server/app.ts";
 import { loadConfig } from "../src/server/config.ts";
 import type { BotDTO, MessageDTO, ServerEvent } from "../src/shared/api.ts";
+import { SOFT_SHAPES } from "../src/shared/pictures.ts";
 import { PROTOCOL_VERSION, type ServerToComputer } from "../src/shared/protocol.ts";
 
 let app: App;
@@ -486,5 +487,59 @@ describe("routines over HTTP", () => {
     });
     const bad = await api("POST", `/api/bots/${bot.id}/routines`, { name: "Bad", kind: "schedule", cron: "nope", prompt: "x" });
     expect(bad.status).toBe(400);
+  });
+});
+
+describe("bot pictures", () => {
+  const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
+  const put = (botId: string, body: BodyInit, type: string, who = cookie) =>
+    fetch(`${app.url}/api/bots/${botId}/picture`, { method: "PUT", headers: { "content-type": type, cookie: who }, body });
+
+  test("a new bot gets a soft shape picked from its id; styles and shapes are checked", async () => {
+    const bot = (await api("POST", "/api/bots", { name: "Pictured" })).body as BotDTO;
+    expect(bot.pictureStyle).toBe("soft");
+    expect(SOFT_SHAPES as readonly string[]).toContain(bot.shape);
+    expect(bot.pictureUrl).toBeNull();
+    expect((await api("GET", `/api/bots/${bot.id}`)).body.shape).toBe(bot.shape); // stable
+
+    const antenna = await api("PATCH", `/api/bots/${bot.id}`, { pictureStyle: "antenna", shape: "gem", color: "#14b8a6" });
+    expect(antenna.status).toBe(200);
+    expect(antenna.body).toMatchObject({ pictureStyle: "antenna", shape: "gem", color: "#14b8a6" });
+    expect((await api("PATCH", `/api/bots/${bot.id}`, { shape: "drop" })).status).toBe(400); // a soft shape, antenna style
+    expect((await api("PATCH", `/api/bots/${bot.id}`, { pictureStyle: "soft", shape: "drop" })).body.shape).toBe("drop");
+    expect((await api("PATCH", `/api/bots/${bot.id}`, { pictureStyle: "image" })).status).toBe(400); // nothing uploaded
+    expect((await api("POST", "/api/bots", { name: "Bad", pictureStyle: "antenna", shape: "cloud" })).status).toBe(400);
+  });
+
+  test("an uploaded picture is checked, served to its owner and removed again", async () => {
+    const bot = (await api("POST", "/api/bots", { name: "Photo" })).body as BotDTO;
+    expect((await put(bot.id, "hello", "text/plain")).status).toBe(415);
+    expect((await put(bot.id, "not a picture", "image/png")).status).toBe(400);
+    expect((await put(bot.id, new Uint8Array(1024 * 1024 + 1), "image/png")).status).toBe(400);
+    expect((await put(bot.id, PNG, "image/png")).status).toBe(204);
+
+    const shown = (await api("GET", `/api/bots/${bot.id}`)).body as BotDTO;
+    expect(shown.pictureStyle).toBe("image");
+    expect(shown.pictureUrl).toMatch(new RegExp(`^/api/bots/${bot.id}/picture\\?v=\\d+$`));
+    const img = await fetch(app.url + shown.pictureUrl, { headers: { cookie } });
+    expect(img.status).toBe(200);
+    expect(img.headers.get("content-type")).toBe("image/png");
+    expect(new Uint8Array(await img.arrayBuffer())).toEqual(PNG);
+    expect((await fetch(app.url + shown.pictureUrl)).status).toBe(401);
+
+    // Choosing a drawn style keeps the upload; deleting it goes back to soft shapes.
+    expect((await api("PATCH", `/api/bots/${bot.id}`, { pictureStyle: "antenna" })).body.pictureUrl).toBeNull();
+    expect((await api("PATCH", `/api/bots/${bot.id}`, { pictureStyle: "image" })).body.pictureStyle).toBe("image");
+    expect((await api("DELETE", `/api/bots/${bot.id}/picture`)).status).toBe(204);
+    expect((await api("GET", `/api/bots/${bot.id}`)).body.pictureStyle).toBe("soft");
+    expect((await api("DELETE", `/api/bots/${bot.id}/picture`)).status).toBe(404);
+  });
+
+  test("shapes from older designs fall back to one picked from the id", async () => {
+    const bot = (await api("POST", "/api/bots", { name: "Old" })).body as BotDTO;
+    app.store.updateBot(bot.id, { shape: "screen" });
+    const shown = (await api("GET", `/api/bots/${bot.id}`)).body as BotDTO;
+    expect(shown.pictureStyle).toBe("soft");
+    expect(shown.shape).toBe(bot.shape);
   });
 });

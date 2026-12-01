@@ -7,22 +7,29 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import {
-  BOT_SHAPES,
-  type BotShape,
-  type ChannelDTO,
-  type ChatDTO,
-  type ConfigDTO,
-  type FederatedServerDTO,
-  type InvitationDTO,
-  type PreviewDTO,
-  type RemoteInvitationDTO,
-  type ServersDTO,
-  type TemplateContent,
-  type ThreadDTO,
-  type VaultItemDTO,
-  type VaultUseDTO,
+import type {
+  ChannelDTO,
+  ChatDTO,
+  ConfigDTO,
+  FederatedServerDTO,
+  InvitationDTO,
+  PreviewDTO,
+  RemoteInvitationDTO,
+  ServersDTO,
+  TemplateContent,
+  ThreadDTO,
+  VaultItemDTO,
+  VaultUseDTO,
 } from "../shared/api.ts";
+import {
+  PICTURE_COLORS,
+  PICTURE_MAX_BYTES,
+  PICTURE_STYLES,
+  PICTURE_TYPES,
+  pictureTypeOf,
+  shapeFits,
+  shapeFor,
+} from "../shared/pictures.ts";
 import { previewText } from "../shared/preview.ts";
 import { VERSION } from "../shared/version.ts";
 import { GroupError } from "./agent/groups.ts";
@@ -66,6 +73,7 @@ import {
   inboxDTO,
   memoryDTO,
   messageDTO,
+  pictureOf,
   templateContentOf,
   templateDTO,
   userDTO,
@@ -89,7 +97,8 @@ import {
 import { VaultError } from "./vault.ts";
 
 const PAIRING_TTL_MS = 15 * 60 * 1000;
-const BOT_COLORS = ["#2563eb", "#16a34a", "#db2777", "#ea580c", "#7c3aed", "#0891b2", "#ca8a04", "#dc2626"];
+/** A new bot's colour: the next one of the picker's twelve. */
+const nextColor = (count: number) => PICTURE_COLORS[(count * 5) % PICTURE_COLORS.length].hex;
 
 interface Ctx {
   app: App;
@@ -108,11 +117,13 @@ interface Route {
   keys: string[];
   handler: Handler;
   auth: boolean;
+  /** The body is not JSON (an uploaded picture); the handler checks its type. */
+  raw: boolean;
 }
 
 const routes: Route[] = [];
 
-function route(method: string, path: string, handler: Handler, opts: { auth?: boolean } = {}) {
+function route(method: string, path: string, handler: Handler, opts: { auth?: boolean; raw?: boolean } = {}) {
   const keys: string[] = [];
   const pattern = new RegExp(
     `^${path.replace(/:(\w+)/g, (_m, k) => {
@@ -120,7 +131,7 @@ function route(method: string, path: string, handler: Handler, opts: { auth?: bo
       return "([^/]+)";
     })}$`,
   );
-  routes.push({ method, pattern, keys, handler, auth: opts.auth ?? true });
+  routes.push({ method, pattern, keys, handler, auth: opts.auth ?? true, raw: opts.raw ?? false });
 }
 
 export async function handleHttp(app: App, req: Request, url: URL, ip: string): Promise<Response> {
@@ -139,7 +150,7 @@ export async function handleHttp(app: App, req: Request, url: URL, ip: string): 
       // and cross-site PATCH/DELETE need a CORS preflight we never grant.
       if (!sameOrigin(req)) return fail(403, "Cross-site request refused.");
       const hasBody = req.method === "POST" || req.method === "PUT" || req.method === "PATCH";
-      if (hasBody && !(req.headers.get("content-type") ?? "").includes("application/json")) return fail(415, "Send JSON.");
+      if (hasBody && !r.raw && !(req.headers.get("content-type") ?? "").includes("application/json")) return fail(415, "Send JSON.");
     }
     let user: UserRow | null = null;
     if (r.auth) {
@@ -428,7 +439,10 @@ const botFields = z.object({
     .max(500)
     .refine((s) => !/[\n\r\0]/.test(s), "The working folder must be one line."),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/),
-  shape: z.enum(BOT_SHAPES),
+  /** "image" needs an uploaded picture (PUT /api/bots/:id/picture). */
+  pictureStyle: z.enum(PICTURE_STYLES),
+  /** A shape of the picture's style; "" picks one from the bot's id. */
+  shape: z.string().max(20),
   permissions: z.object({ shell: permission, write: permission, browser: permission, desktop: permission }).partial(),
 });
 
@@ -445,17 +459,36 @@ function checkModel(app: App, model: string | undefined) {
   }
 }
 
-/** A bot with its run state, site grants and the last message of its chat. */
-const fullBot = (app: App, b: BotRow) =>
-  botDTO(b, app.runner.state(b.id), app.runner.activeThread(b.id), app.store.siteGrants(b.id), botPreview(app.store.lastSaid(b.id)));
+/** A bot with its run state, site grants, the last message of its chat and its picture. */
+const fullBot = (app: App, b: BotRow, pictureAt = app.store.botPictureTimes([b.id]).get(b.id) ?? null) =>
+  botDTO(
+    b,
+    app.runner.state(b.id),
+    app.runner.activeThread(b.id),
+    app.store.siteGrants(b.id),
+    botPreview(app.store.lastSaid(b.id)),
+    pictureAt,
+  );
 
-route("GET", "/api/bots", (ctx) => json(ctx.app.store.botsOf(ctx.user.id).map((b) => fullBot(ctx.app, b))));
+route("GET", "/api/bots", (ctx) => {
+  const bots = ctx.app.store.botsOf(ctx.user.id);
+  const times = ctx.app.store.botPictureTimes(bots.map((b) => b.id));
+  return json(bots.map((b) => fullBot(ctx.app, b, times.get(b.id) ?? null)));
+});
+
+/** A drawn style with a shape that belongs to it (an upload is sent on its own). */
+function checkPicture(style: string | undefined, shape: string | undefined) {
+  if (style === "image") throw new HttpError(400, "Upload a picture first.");
+  if (shape !== undefined && !shapeFits(style === "antenna" ? "antenna" : "soft", shape))
+    throw new HttpError(400, "That shape does not belong to this picture style.");
+}
 
 route("POST", "/api/bots", async (ctx) => {
   const input = await body(ctx.req, botFields.partial().extend({ templateId: z.string().optional(), shareToken: z.string().optional() }));
   if (input.templateId) return createFromTemplate(ctx, readableTemplate(ctx, input.templateId), input);
   if (input.shareToken) return createFromTemplate(ctx, sharedTemplate(ctx.app, input.shareToken), input);
   if (!input.name) throw new HttpError(400, "The bot needs a name.");
+  checkPicture(input.pictureStyle, input.shape);
   checkBinding(ctx, input.computerId);
   const model = input.model ?? ctx.app.config.defaultModel;
   checkModel(ctx.app, model);
@@ -464,8 +497,9 @@ route("POST", "/api/bots", async (ctx) => {
   const bot = ctx.app.store.createBot({
     user_id: ctx.user.id,
     name: input.name,
-    color: input.color ?? BOT_COLORS[count % BOT_COLORS.length],
-    shape: input.shape ?? "screen",
+    color: input.color ?? nextColor(count),
+    shape: input.shape ?? "",
+    picture_style: input.pictureStyle ?? "soft",
     instructions: input.instructions ?? "",
     model,
     effort: input.effort ?? "high",
@@ -490,6 +524,7 @@ function createFromTemplate(ctx: Ctx, t: TemplateRow, input: Partial<z.infer<typ
   if (input.permissions)
     throw new HttpError(400, "A bot made from a template starts with every permission on Ask. Change them after creating it.");
   const content = templateContentOf(t);
+  checkPicture(input.pictureStyle, input.shape);
   checkBinding(ctx, input.computerId);
   let model = input.model;
   if (model === undefined) {
@@ -510,8 +545,9 @@ function createFromTemplate(ctx: Ctx, t: TemplateRow, input: Partial<z.infer<typ
   const bot = ctx.app.store.createBot({
     user_id: ctx.user.id,
     name,
-    color: input.color ?? content.color ?? BOT_COLORS[count % BOT_COLORS.length],
-    shape: input.shape ?? "screen",
+    color: input.color ?? content.color ?? nextColor(count),
+    shape: input.shape ?? "",
+    picture_style: input.pictureStyle ?? "soft",
     instructions: input.instructions ?? content.instructions,
     model,
     effort: input.effort ?? content.effort,
@@ -548,6 +584,10 @@ route("PATCH", "/api/bots/:id", async (ctx) => {
   if (input.name && input.name.toLowerCase() !== bot.name.toLowerCase()) {
     for (const chat of ctx.app.store.chatsWithBot(bot.id)) ctx.app.groups.checkName(chat, input.name, { botId: bot.id });
   }
+  if (input.pictureStyle === "image") {
+    if (!ctx.app.store.botPicture(bot.id)) throw new HttpError(400, "Upload a picture first.");
+    if (input.shape !== undefined) checkPicture("soft", input.shape);
+  } else checkPicture(input.pictureStyle ?? (bot.picture_style === "antenna" ? "antenna" : "soft"), input.shape);
   checkBinding(ctx, input.computerId);
   checkModel(ctx.app, input.model);
   ctx.app.store.updateBot(bot.id, {
@@ -559,6 +599,7 @@ route("PATCH", "/api/bots/:id", async (ctx) => {
     workspace: input.workspace,
     color: input.color,
     shape: input.shape,
+    picture_style: input.pictureStyle,
     perm_shell: input.permissions?.shell,
     perm_write: input.permissions?.write,
     perm_browser: input.permissions?.browser,
@@ -578,6 +619,65 @@ route("DELETE", "/api/bots/:id", async (ctx) => {
   ctx.app.store.deleteBot(bot.id);
   ctx.app.events.toUser(ctx.user.id, { type: "bots.changed" });
   ctx.app.events.toUser(ctx.user.id, { type: "computers.changed" });
+  return noContent();
+});
+
+/** Tell the owner and everyone in a chat with the bot that its picture changed. */
+function pictureChanged(app: App, bot: BotRow) {
+  app.events.toUser(bot.user_id, { type: "bots.changed" });
+  const people = new Set<string>();
+  for (const chat of app.store.chatsWithBot(bot.id)) for (const p of app.store.chatPeople(chat.id)) people.add(p.user_id);
+  for (const id of people) app.events.toUser(id, { type: "chats.changed" });
+}
+
+/**
+ * The bot's own picture: PNG, JPEG or WebP, at most 1 MB, sent as the raw body.
+ * Storing one makes it the bot's picture; deleting it goes back to soft shapes.
+ */
+route(
+  "PUT",
+  "/api/bots/:id/picture",
+  async (ctx) => {
+    const bot = ownBot(ctx);
+    const type = (ctx.req.headers.get("content-type") ?? "").split(";")[0].trim();
+    if (!(PICTURE_TYPES as readonly string[]).includes(type)) return fail(415, "Send a PNG, JPEG or WebP picture.");
+    // Read the whole body before answering: refusing mid-upload leaves some clients waiting.
+    const bytes = new Uint8Array(await ctx.req.arrayBuffer());
+    if (bytes.length === 0) throw new HttpError(400, "The picture is empty.");
+    if (bytes.length > PICTURE_MAX_BYTES) throw new HttpError(400, "The picture is larger than 1 MB.");
+    const actual = pictureTypeOf(bytes);
+    if (!actual) throw new HttpError(400, "That file is not a PNG, JPEG or WebP picture.");
+    ctx.app.store.setBotPicture(bot.id, actual, bytes);
+    ctx.app.store.updateBot(bot.id, { picture_style: "image" });
+    pictureChanged(ctx.app, bot);
+    return noContent();
+  },
+  { raw: true },
+);
+
+route("GET", "/api/bots/:id/picture", (ctx) => {
+  const bot = ctx.app.store.bot(ctx.params.id);
+  const visible =
+    bot &&
+    (bot.user_id === ctx.user.id ||
+      ctx.app.store.chatsWithBot(bot.id).some((c) => ctx.app.store.chatPeople(c.id).some((p) => p.user_id === ctx.user.id)));
+  const picture = visible ? ctx.app.store.botPicture(bot.id) : null;
+  if (!picture) throw new HttpError(404, "No such picture.");
+  return new Response(new Uint8Array(picture.data), {
+    headers: {
+      "content-type": picture.mime,
+      "cache-control": "private, max-age=31536000, immutable",
+      "x-content-type-options": "nosniff",
+      "content-security-policy": "default-src 'none'",
+    },
+  });
+});
+
+route("DELETE", "/api/bots/:id/picture", (ctx) => {
+  const bot = ownBot(ctx);
+  if (!ctx.app.store.deleteBotPicture(bot.id)) throw new HttpError(404, "No such picture.");
+  if (bot.picture_style === "image") ctx.app.store.updateBot(bot.id, { picture_style: "soft" });
+  pictureChanged(ctx.app, bot);
   return noContent();
 });
 
@@ -1265,6 +1365,7 @@ function chatDTO(app: App, c: ChatRow, viewerId: string): ChatDTO {
   const members = new Map(app.store.chatMembers(c.id).map((m) => [m.bot_id, m]));
   const myRole = view.people.find((p) => p.userId === viewerId)?.role ?? "member";
   const host = (server: string | null) => (server ? hostOf(server) : null);
+  const pictureTimes = app.store.botPictureTimes(view.bots.flatMap((b) => (b.bot ? [b.bot.id] : [])));
   return {
     id: c.id,
     title: c.title,
@@ -1282,7 +1383,10 @@ function chatDTO(app: App, c: ChatRow, viewerId: string): ChatDTO {
         id: b.key,
         name: b.name,
         color: b.color,
-        shape: b.bot && (BOT_SHAPES as readonly string[]).includes(b.bot.shape) ? (b.bot.shape as BotShape) : "screen",
+        // Bots on other servers are drawn as soft shapes picked from their id.
+        ...(b.bot
+          ? pictureOf(b.bot, pictureTimes.get(b.bot.id) ?? null)
+          : { pictureStyle: "soft" as const, shape: shapeFor("soft", "", b.key), pictureUrl: null }),
         ownerId: b.ownerUserId ?? b.ownerName,
         ownerName: b.ownerName,
         mine: b.ownerUserId === viewerId,

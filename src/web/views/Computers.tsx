@@ -155,7 +155,7 @@ function ComputerRow({ computer: c, bots }: { computer: ComputerDTO; bots: { id:
         {bots.length ? (
           bots.map((b) => (
             <a key={b.id} href={`#/bots/${b.id}`} className="chip">
-              <BotMark name={b.name} color={b.color} shape={b.shape} size={16} />
+              <BotMark bot={b} size={16} />
               {b.name}
             </a>
           ))

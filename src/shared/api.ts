@@ -1,5 +1,6 @@
 // Shapes the server sends to the web UI (REST responses and live events).
 
+import type { PictureStyle } from "./pictures.ts";
 import type { ComputerCapabilities } from "./protocol.ts";
 
 export type Permission = "ask" | "allow";
@@ -29,13 +30,6 @@ export interface ComputerDTO {
   botIds: string[];
 }
 
-/**
- * A bot's picture is a little machine with a face, in the bot's color: these
- * are the machines to choose from (chosen when it is made).
- */
-export const BOT_SHAPES = ["screen", "laptop", "terminal", "phone", "robot", "tv", "server", "chip", "handheld", "watch"] as const;
-export type BotShape = (typeof BOT_SHAPES)[number];
-
 /** The last thing said in a conversation, for the sidebar. */
 export interface PreviewDTO {
   text: string;
@@ -48,7 +42,11 @@ export interface BotDTO {
   id: string;
   name: string;
   color: string;
-  shape: BotShape;
+  /** The picture: a drawn style with a shape (see shared/pictures.ts), or an uploaded image. */
+  pictureStyle: PictureStyle;
+  shape: string;
+  /** The uploaded picture's address (with a version), when pictureStyle is "image". */
+  pictureUrl: string | null;
   /** The last message in its chat with you, or null. */
   preview: PreviewDTO | null;
   instructions: string;
@@ -276,7 +274,9 @@ export interface ChatBotDTO {
   id: string;
   name: string;
   color: string;
-  shape: BotShape;
+  pictureStyle: PictureStyle;
+  shape: string;
+  pictureUrl: string | null;
   ownerId: string;
   ownerName: string;
   mine: boolean;

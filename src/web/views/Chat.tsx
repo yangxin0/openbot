@@ -60,7 +60,7 @@ export function Chat({ botId, threadId = MAIN }: { botId: string; threadId?: str
             title={panel ? "Hide details" : "Show details"}
             onClick={() => showPanel(!panel)}
           >
-            <BotMark name={bot.name} color={bot.color} shape={bot.shape} size={38} state={bot.state} />
+            <BotMark bot={bot} size={38} state={bot.state} />
             <span className="nameplate-text">
               <h1>{bot.name}</h1>
               <BotStatus bot={bot} computer={computer} />
@@ -247,7 +247,7 @@ function Transcript(props: {
         ) : null}
         {empty ? (
           <div className="transcript-empty">
-            <BotMark name={bot.name} color={bot.color} shape={bot.shape} size={72} />
+            <BotMark bot={bot} size={72} />
             <p className="empty-title">Tell {bot.name} what to do</p>
             <p className="muted">It keeps one conversation with you and remembers what you ask it to.</p>
             <p className="muted">Try: “Check the disk space on this computer and tell me what takes the most room.”</p>
@@ -422,7 +422,7 @@ export function TurnHead({
 }) {
   return (
     <div className="turn-head">
-      <BotMark name={bot.name} color={bot.color} shape={bot.shape} size={28} state={state} still={!state} />
+      <BotMark bot={bot} size={28} state={state} still={!state} />
       <span className="turn-name">{bot.name}</span>
       {extra}
     </div>

@@ -23,11 +23,26 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   return data as T;
 }
 
+/** Sends a file as the raw body (an uploaded picture). */
+async function upload(path: string, file: Blob): Promise<void> {
+  const res = await fetch(path, { method: "PUT", headers: { "content-type": file.type }, body: file, credentials: "same-origin" });
+  if (res.ok) return;
+  const text = await res.text();
+  let message = `Upload failed (${res.status}).`;
+  try {
+    message = JSON.parse(text).error ?? message;
+  } catch {
+    // Not JSON; keep the status.
+  }
+  throw new ApiError(res.status, message);
+}
+
 export const api = {
   get: <T>(path: string) => request<T>("GET", path),
   post: <T>(path: string, body: unknown = {}) => request<T>("POST", path, body),
   patch: <T>(path: string, body: unknown) => request<T>("PATCH", path, body),
   del: (path: string) => request<void>("DELETE", path),
+  upload,
 };
 
 export function errorText(err: unknown): string {

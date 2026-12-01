@@ -1,19 +1,18 @@
-import {
-  type ApprovalDTO,
-  BOT_SHAPES,
-  type BotDTO,
-  type BotShape,
-  type ComputerDTO,
-  type InboxDTO,
-  type MemoryDTO,
-  type MessageDTO,
-  type PreviewDTO,
-  type RunState,
-  type TemplateContent,
-  type TemplateDTO,
-  type UserDTO,
-  type VaultRequestDTO,
+import type {
+  ApprovalDTO,
+  BotDTO,
+  ComputerDTO,
+  InboxDTO,
+  MemoryDTO,
+  MessageDTO,
+  PreviewDTO,
+  RunState,
+  TemplateContent,
+  TemplateDTO,
+  UserDTO,
+  VaultRequestDTO,
 } from "../shared/api.ts";
+import { type PictureStyle, shapeFor } from "../shared/pictures.ts";
 import { previewText } from "../shared/preview.ts";
 import { BASIC_CAPABILITIES } from "../shared/protocol.ts";
 import type { ApprovalRow, BotRow, ComputerRow, InboxRow, MemoryRow, MessageRow, TemplateRow, UserRow, VaultRequestRow } from "./db.ts";
@@ -31,17 +30,33 @@ export function botPreview(rows: MessageRow[]): PreviewDTO | null {
   return null;
 }
 
+/**
+ * A bot's picture as the apps draw it: an uploaded image (when one is stored)
+ * or a drawn style with its shape resolved (a stored shape that does not fit
+ * falls back to one picked from the id). `pictureAt`: when the upload changed.
+ */
+export function pictureOf(b: Pick<BotRow, "id" | "picture_style" | "shape">, pictureAt: number | null) {
+  const style: PictureStyle =
+    b.picture_style === "image" ? (pictureAt ? "image" : "soft") : b.picture_style === "antenna" ? "antenna" : "soft";
+  return {
+    pictureStyle: style,
+    shape: shapeFor(style === "antenna" ? "antenna" : "soft", b.shape, b.id),
+    pictureUrl: style === "image" ? `/api/bots/${b.id}/picture?v=${pictureAt}` : null,
+  };
+}
+
 export const botDTO = (
   b: BotRow,
   state: RunState,
   activeThread: string | null = null,
   allowedSites: string[] = [],
   preview: PreviewDTO | null = null,
+  pictureAt: number | null = null,
 ): BotDTO => ({
   id: b.id,
   name: b.name,
   color: b.color,
-  shape: (BOT_SHAPES as readonly string[]).includes(b.shape) ? (b.shape as BotShape) : "screen",
+  ...pictureOf(b, pictureAt),
   preview,
   instructions: b.instructions,
   model: b.model,

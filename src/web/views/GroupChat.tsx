@@ -98,7 +98,7 @@ export function GroupChat({ chatId }: { chatId: string }) {
               const c = computerOf(m);
               const inner = (
                 <>
-                  <BotMark name={m.name} color={m.color} shape={m.shape} size={18} />
+                  <BotMark bot={m} size={18} />
                   {m.name}
                   {m.id === chat.leadBotId ? <span className="lead-tag">lead</span> : null}
                   <span className="chip-computer">
@@ -160,7 +160,7 @@ export function GroupChat({ chatId }: { chatId: string }) {
               return (
                 <div key={a.id} className="tool approval">
                   <div className="group-approval-head">
-                    {bot ? <BotMark name={bot.name} color={bot.color} shape={bot.shape} size={18} /> : null}
+                    {bot ? <BotMark bot={bot} size={18} /> : null}
                     <strong>{bot?.name ?? "A bot"}</strong> {a.group === "others" ? null : "wants to run"}
                     <span className={a.tool === "shell" && a.group !== "others" ? "tool-title mono" : "tool-title"}>
                       {a.title ?? toolTitle(a.tool, a.input)}
@@ -355,8 +355,8 @@ function Mentions({ text, names }: { text: string; names: string[] }) {
 interface Suggestion {
   key: string;
   name: string;
-  color: string | null;
-  shape?: string;
+  /** Set for bots: their picture. */
+  bot: ChatBotDTO | null;
 }
 
 function GroupComposer({ chat, members, meId }: { chat: ChatDTO; members: Member[]; meId: string }) {
@@ -374,8 +374,8 @@ function GroupComposer({ chat, members, meId }: { chat: ChatDTO; members: Member
   // "@fr" just before the caret: offer bots and people whose names start with "fr".
   const fragment = /(^|\s)@([^\s@]*)$/.exec(text.slice(0, caret))?.[2];
   const everyone: Suggestion[] = [
-    ...members.map((b) => ({ key: b.id, name: b.name, color: b.color, shape: b.shape })),
-    ...chat.people.filter((p) => p.userId !== meId).map((p) => ({ key: p.userId, name: p.username, color: null, shape: undefined })),
+    ...members.map((b) => ({ key: b.id, name: b.name, bot: b })),
+    ...chat.people.filter((p) => p.userId !== meId).map((p) => ({ key: p.userId, name: p.username, bot: null })),
   ];
   const suggestions =
     fragment === undefined ? [] : everyone.filter((s) => s.name.toLowerCase().startsWith(fragment.toLowerCase())).slice(0, 6);
@@ -451,8 +451,7 @@ function GroupComposer({ chat, members, meId }: { chat: ChatDTO; members: Member
                   complete(s);
                 }}
               >
-                {s.color ? <BotMark name={s.name} color={s.color} shape={s.shape} size={18} /> : <span className="person-mark">@</span>}{" "}
-                {s.name}
+                {s.bot ? <BotMark bot={s.bot} size={18} /> : <span className="person-mark">@</span>} {s.name}
               </button>
             </li>
           ))}
@@ -642,7 +641,7 @@ function GroupSettings({ chat, members, meId, onClose }: { chat: ChatDTO; member
           {members.map((b) => (
             <li key={b.id} className="chat-bot-row">
               <span className="member-row">
-                <BotMark name={b.name} color={b.color} shape={b.shape} size={18} /> {b.name}
+                <BotMark bot={b} size={18} /> {b.name}
                 {b.mine ? null : <span className="muted small-text"> {b.ownerName}'s</span>}
               </span>
               {b.mine && shared ? (
@@ -750,7 +749,7 @@ export function NewGroup({ onClose }: { onClose: () => void }) {
             return (
               <label key={b.id} className={chosen.includes(b.id) ? "pick on" : "pick"}>
                 <input type="checkbox" checked={chosen.includes(b.id)} onChange={() => toggle(b.id)} />
-                <BotMark name={b.name} color={b.color} shape={b.shape} size={20} />
+                <BotMark bot={b} size={20} />
                 <span className="pick-name">{b.name}</span>
                 <span className="muted small-text">{c ? `on ${c.name}` : "no computer"}</span>
               </label>

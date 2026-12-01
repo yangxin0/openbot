@@ -1,9 +1,10 @@
 import { type FormEvent, useEffect, useState } from "react";
-import { BOT_SHAPES, type BotDTO, type BotShape, type TemplateContent, type TemplateDTO } from "../../shared/api.ts";
+import type { BotDTO, TemplateContent, TemplateDTO } from "../../shared/api.ts";
+import { PICTURE_COLORS, SOFT_SHAPES } from "../../shared/pictures.ts";
 import { api, errorText } from "../api.ts";
+import { type PictureChoice, PicturePicker } from "../pictures.tsx";
 import { refreshBots, refreshTemplates, useStore } from "../store.ts";
-import { BotMark, Field, Modal, PICTURE_COLORS } from "../ui.tsx";
-import { PicturePicker } from "./BotSettings.tsx";
+import { Field, Modal } from "../ui.tsx";
 import { useThisComputer } from "./Computers.tsx";
 
 const pick = <T,>(list: readonly T[]): T => list[Math.floor(Math.random() * list.length)];
@@ -39,9 +40,9 @@ export function NewBot({
     null;
   const [templateId, setTemplateId] = useState(given?.id ?? "");
   const [name, setName] = useState("");
-  // Like Grok Bot: a picture is a shape and a color; a new bot starts with a random one.
-  const [shape, setShape] = useState<BotShape>(() => pick(BOT_SHAPES));
-  const [color, setColor] = useState(() => pick(PICTURE_COLORS.slice(1, -1)));
+  // A new bot starts with a random soft shape and colour; the picker changes them.
+  const fresh = (): PictureChoice => ({ pictureStyle: "soft", shape: pick(SOFT_SHAPES), color: pick(PICTURE_COLORS.slice(1, -1)).hex });
+  const [picture, setPicture] = useState<PictureChoice>(fresh);
   const [model, setModel] = useState("");
   const [instructions, setInstructions] = useState("");
   const [error, setError] = useState("");
@@ -57,7 +58,7 @@ export function NewBot({
     e.preventDefault();
     setBusy(true);
     try {
-      const common = { computerId: computer?.id ?? null, shape, color, ...(name.trim() ? { name } : {}), ...(model ? { model } : {}) };
+      const common = { computerId: computer?.id ?? null, ...picture, ...(name.trim() ? { name } : {}), ...(model ? { model } : {}) };
       const bot = await api.post<BotDTO>(
         "/api/bots",
         shared
@@ -80,9 +81,12 @@ export function NewBot({
   return (
     <Modal title={chosen ? `New bot from ${chosen.name}` : "Create a new bot"} onClose={onClose}>
       <form className="new-bot" onSubmit={submit}>
-        <div className="new-bot-preview">
-          <BotMark name={name || "New bot"} color={color} shape={shape} size={112} />
-        </div>
+        <PicturePicker
+          name={name || "New bot"}
+          value={picture}
+          onChange={(p) => setPicture((old) => ({ ...old, ...p }))}
+          onReset={() => setPicture(fresh())}
+        />
         <input
           className="name-input"
           aria-label="Name"
@@ -93,14 +97,6 @@ export function NewBot({
           maxLength={64}
           // biome-ignore lint/a11y/noAutofocus: the dialog opens to name the bot
           autoFocus
-        />
-        <PicturePicker
-          shape={shape}
-          color={color}
-          onChange={(p) => {
-            if (p.shape) setShape(p.shape);
-            if (p.color) setColor(p.color);
-          }}
         />
         {chosen ? (
           <p className="note">

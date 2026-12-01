@@ -84,7 +84,7 @@ export function Sidebar({
               title={b.name}
               aria-current={activeBot(b.id) ? "page" : undefined}
             >
-              <BotMark name={b.name} color={b.color} shape={b.shape} size={40} state={b.state} />
+              <BotMark bot={b} size={40} state={b.state} />
               {waiting.get(b.id) ? <span className="dot attention" /> : b.state === "running" ? <span className="dot busy" /> : null}
             </a>
           ))}
@@ -192,7 +192,7 @@ export function Sidebar({
                       href={`#/bots/${b.id}`}
                       aria-current={activeBot(b.id) ? "page" : undefined}
                     >
-                      <BotMark name={b.name} color={b.color} shape={b.shape} size={40} state={b.state} />
+                      <BotMark bot={b} size={40} state={b.state} />
                       <span className="nav-text">
                         <span className="nav-name">{b.name}</span>
                         <PreviewLine preview={b.preview} fallback={b.state === "idle" ? "No messages yet" : "Working…"} />
@@ -292,7 +292,7 @@ export function GroupMark({ chat, size }: { chat: ChatDTO; size: number }) {
   return (
     <span className={`groupmark n${shown.length}`} style={{ width: size, height: size }} aria-hidden="true">
       {shown.map((b) => (
-        <BotMark key={b.id} name={b.name} color={b.color} shape={b.shape} size={each} />
+        <BotMark key={b.id} bot={b} size={each} />
       ))}
     </span>
   );

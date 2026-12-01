@@ -518,7 +518,7 @@ their own; steps fold, details open on demand; soft and round, no shadows on fla
 59. [x] Design language foundations: Inter, colour tokens for dark and light, type scale,
     radii, motion; buttons, fields, chips, segmented controls, switches, menus, cards and
     dialogs restyled; IBM Plex removed.
-60. [ ] Bot pictures: the soft and antenna styles with seven moods (paused off screen, still
+60. [x] Bot pictures: the soft and antenna styles with seven moods (paused off screen, still
     with reduced motion), migration for the picture style, the picker (style, shapes, colours,
     upload, reset), uploaded pictures stored and served by the server; tests.
 61. [ ] Bot states: the server reports a bot's last failure and next routine; the app derives

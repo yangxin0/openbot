@@ -990,91 +990,398 @@ a.card-row.action:hover {
   }
 }
 
-/* A bot's picture: a machine whose LED eyes are alive. */
-.botmark {
+/* A bot's picture: soft shapes or the antenna character, in seven moods.
+   Moods ease in; at rest a picture blinks and glances around. Pictures off
+   screen, with `still`, or with reduced motion hold still in their mood. */
+.pic {
   flex: none;
+  display: inline-block;
+  position: relative;
+  line-height: 0;
+}
+
+.pic svg {
   display: block;
   overflow: visible;
 }
 
-.botmark .lids {
+.pic .pic-all,
+.pic .pic-eyes,
+.pic .pic-gaze,
+.pic .pic-ring,
+.pic .pic-tip,
+.pic .pic-zz,
+.pic .pic-body-g {
   transform-box: fill-box;
-  transform-origin: center;
-  animation: blink var(--blink-every, 5s) var(--blink-delay, 0s) infinite;
+  transform-origin: 50% 50%;
 }
 
-.botmark.idle .eyes {
-  animation: glance calc(var(--blink-every, 5s) * 2.3) var(--blink-delay, 0s) ease-in-out infinite;
+.pic .pic-all,
+.pic .pic-body-g {
+  transform-origin: 50% 92%;
 }
 
-.botmark.working .eyes {
-  animation: scan 1.7s ease-in-out infinite;
+.pic .pic-body {
+  fill: currentColor;
 }
 
-.botmark.waiting .eyes {
-  animation: look-up 2.4s ease-in-out infinite;
+.pic .pic-body.round {
+  stroke: currentColor;
+  stroke-width: 12px;
+  stroke-linejoin: round;
 }
 
-.botmark.waiting .lids {
-  animation-duration: 2.1s;
+.pic .pic-line {
+  fill: none;
+  stroke-linecap: round;
+  opacity: 0;
 }
 
-.botmark.still .lids,
-.botmark.still .eyes {
+.pic .pic-ring {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3px;
+  opacity: 0;
+}
+
+.pic .pic-zz {
+  fill: var(--ink-2);
+  font: 700 20px var(--font);
+  opacity: 0;
+}
+
+.pic .pic-eyes {
+  animation: pic-blink 5.2s var(--d, 0s) infinite;
+}
+
+.pic .pic-gaze {
+  animation: pic-gaze 8s ease-in-out var(--d, 0s) infinite;
+}
+
+/* Soft shapes: white eyes. */
+.pic.soft .pic-eye {
+  fill: #fff;
+}
+
+.pic.soft .pic-line {
+  stroke: #fff;
+  stroke-width: 3.6px;
+}
+
+/* The antenna character: dark eyes, an antenna light for the state. */
+.pic.antenna .pic-eye {
+  fill: #151515;
+}
+
+.pic.antenna .pic-line {
+  stroke: #151515;
+  stroke-width: 6px;
+}
+
+.pic.antenna .pic-stem {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 5px;
+  stroke-linecap: round;
+}
+
+.pic.antenna .pic-tip {
+  fill: currentColor;
+}
+
+.pic.antenna .pic-zz {
+  font-size: 22px;
+}
+
+/* An uploaded picture: a circle, no moods. */
+.pic.image {
+  border-radius: 50%;
+  overflow: hidden;
+  background: var(--sunk);
+}
+
+.pic.image img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.pic.image.mood-offline img {
+  opacity: 0.45;
+  filter: grayscale(1);
+}
+
+/* Working: eyes scan, the outline ripples out, it sways. */
+.pic.mood-working .pic-gaze {
+  animation: pic-scan 1.6s ease-in-out infinite;
+}
+
+.pic.mood-working .pic-ring {
+  animation: pic-ring 1.6s ease-out infinite;
+}
+
+.pic.soft.mood-working .pic-all {
+  animation: pic-sway-small 1.6s ease-in-out infinite;
+}
+
+.pic.antenna.mood-working .pic-eye {
+  transform: scaleY(0.82);
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+}
+
+.pic.antenna.mood-working .pic-body-g {
+  animation: pic-breathe 2.4s ease-in-out infinite;
+}
+
+.pic.antenna.mood-working .pic-tip {
+  fill: #fff;
+  animation: pic-pulse 1s ease-in-out infinite;
+}
+
+/* Waiting for you: eyes widen and look up; it leans and bobs. */
+.pic.mood-waiting .pic-gaze {
+  animation: none;
+  transform: translate(2px, -5px) scale(1.12);
+}
+
+.pic.mood-waiting .pic-all {
+  animation: pic-tilt 2.6s ease-in-out infinite;
+}
+
+.pic.antenna.mood-waiting .pic-tip {
+  fill: #f2a93b;
+  animation: pic-pulse 1.4s ease-in-out infinite;
+}
+
+/* Done: happy eyes and a little hop. */
+.pic.mood-done .pic-eyes {
+  opacity: 0;
   animation: none;
 }
 
-@keyframes blink {
+.pic.mood-done .pic-happy {
+  opacity: 1;
+}
+
+.pic.mood-done .pic-all {
+  animation: pic-hop 3s ease-out var(--d, 0s) infinite;
+}
+
+.pic.antenna.mood-done .pic-tip {
+  fill: #3ccf7a;
+}
+
+/* Failed: eyes droop, colour drains, it sags. */
+.pic.mood-failed svg {
+  filter: saturate(0.25) brightness(0.88);
+}
+
+.pic.mood-failed .pic-gaze {
+  animation: none;
+  transform: translate(-2px, 5px);
+}
+
+.pic.mood-failed .pic-eyes {
+  animation: none;
+  transform: scaleY(0.5);
+}
+
+.pic.mood-failed .pic-all {
+  transform: translateY(3px) scale(1.04, 0.93);
+}
+
+.pic.antenna.mood-failed .pic-tip {
+  fill: #8a8a8a;
+}
+
+/* Asleep: eyes shut, slow breath. */
+.pic.mood-asleep .pic-eyes {
+  opacity: 0;
+  animation: none;
+}
+
+.pic.mood-asleep .pic-shut {
+  opacity: 1;
+}
+
+.pic.mood-asleep .pic-all {
+  animation: pic-breathe 4.6s ease-in-out infinite;
+}
+
+.pic.mood-asleep .pic-zz {
+  opacity: 1;
+  animation: pic-float 3.2s ease-in-out infinite;
+}
+
+.pic.antenna.mood-asleep .pic-tip {
+  fill: #6b6b6b;
+}
+
+/* Computer offline: only an outline. */
+.pic.mood-offline .pic-body {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 4.5px;
+  stroke-dasharray: 8 7;
+}
+
+.pic.mood-offline .pic-eye {
+  fill: currentColor;
+  opacity: 0.6;
+}
+
+.pic.mood-offline .pic-eyes {
+  animation: none;
+  transform: scaleY(0.35);
+}
+
+.pic.mood-offline .pic-gaze {
+  animation: none;
+}
+
+.pic.antenna.mood-offline .pic-stem {
+  stroke-dasharray: 3 4;
+}
+
+.pic.antenna.mood-offline .pic-tip {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3px;
+}
+
+/* Repeated classes outweigh every mood rule above (at most four classes). */
+.pic.pic.pic.still,
+.pic.pic.pic.still * {
+  animation: none;
+}
+
+@keyframes pic-blink {
   0%,
-  93%,
+  92%,
   100% {
     transform: scaleY(1);
   }
-  96% {
-    transform: scaleY(0.12);
+  95% {
+    transform: scaleY(0.1);
   }
 }
 
-@keyframes glance {
+@keyframes pic-gaze {
   0%,
-  76%,
+  16% {
+    transform: translate(0, 0);
+  }
+  22%,
+  38% {
+    transform: translate(-4px, 1px);
+  }
+  44%,
+  60% {
+    transform: translate(3px, -3px);
+  }
+  66%,
+  82% {
+    transform: translate(4px, 2px);
+  }
+  88%,
   100% {
     transform: translate(0, 0);
   }
-  80%,
-  90% {
-    transform: translate(3px, 0);
-  }
 }
 
-@keyframes scan {
+@keyframes pic-scan {
   0%,
   100% {
-    transform: translate(-4px, 0);
+    transform: translate(-4px, 2px);
   }
   50% {
-    transform: translate(4px, 0);
+    transform: translate(4px, 2px);
   }
 }
 
-@keyframes look-up {
+@keyframes pic-ring {
+  0% {
+    transform: scale(0.92);
+    opacity: 0.55;
+  }
+  100% {
+    transform: scale(1.22);
+    opacity: 0;
+  }
+}
+
+@keyframes pic-sway-small {
   0%,
   100% {
-    transform: translate(0, -4px);
+    transform: rotate(-3deg);
   }
   50% {
-    transform: translate(2px, -6px);
+    transform: rotate(3deg);
   }
 }
 
-/* Near-black pictures get a faint edge on dark backgrounds. */
-:root[data-theme="dark"] .botmark.deep {
-  filter: drop-shadow(0 0 0.6px #8b94a5) drop-shadow(0 0 0.6px #8b94a5);
+@keyframes pic-tilt {
+  0%,
+  100% {
+    transform: rotate(-8deg) translateY(0);
+  }
+  50% {
+    transform: rotate(-2deg) translateY(-3px);
+  }
 }
 
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .botmark.deep {
-    filter: drop-shadow(0 0 0.6px #8b94a5) drop-shadow(0 0 0.6px #8b94a5);
+@keyframes pic-breathe {
+  0%,
+  100% {
+    transform: scale(1, 1);
+  }
+  50% {
+    transform: scale(1.035, 0.97);
+  }
+}
+
+@keyframes pic-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@keyframes pic-hop {
+  0%,
+  60%,
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+  66% {
+    transform: translateY(0) scale(1.06, 0.92);
+  }
+  74% {
+    transform: translateY(-9px) scale(0.97, 1.04);
+  }
+  82% {
+    transform: translateY(0) scale(1.04, 0.95);
+  }
+  88% {
+    transform: translateY(0) scale(1, 1);
+  }
+}
+
+@keyframes pic-float {
+  0% {
+    transform: translate(0, 4px);
+    opacity: 0;
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate(6px, -10px);
+    opacity: 0;
   }
 }
 
@@ -2169,6 +2476,57 @@ details[open] > summary .tool-title {
   flex-direction: column;
   align-items: center;
   gap: 18px;
+  width: 100%;
+}
+
+.picker-preview {
+  display: flex;
+  justify-content: center;
+  padding-top: 4px;
+}
+
+.picker-card {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--raised);
+}
+
+.picker-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 10px 10px 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.picker-tabs .spacer {
+  flex: 1;
+}
+
+.picker-tabs button {
+  border: 0;
+  min-height: 34px;
+  padding: 0 14px;
+  font-weight: 500;
+  color: var(--ink-2);
+}
+
+.picker-tabs button:hover:not(:disabled) {
+  background: transparent;
+  color: var(--ink);
+}
+
+.picker-tabs button[aria-selected="true"] {
+  background: var(--selected);
+  color: var(--ink);
+}
+
+.picker-body {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 16px 18px 20px;
 }
 
 .shape-grid,
@@ -2178,35 +2536,39 @@ details[open] > summary .tool-title {
   padding: 0;
   display: grid;
   justify-content: center;
+  justify-items: center;
 }
 
 .shape-grid {
+  grid-template-columns: repeat(6, 56px);
+  row-gap: 6px;
+  column-gap: 4px;
+}
+
+.shape-grid.n5 {
   grid-template-columns: repeat(5, 60px);
-  gap: 8px;
 }
 
 .color-grid {
-  grid-template-columns: repeat(6, 30px);
-  gap: 12px;
+  grid-template-columns: repeat(6, 40px);
+  gap: 12px 14px;
 }
 
 .shape {
   display: grid;
   place-items: center;
-  width: 60px;
-  height: 60px;
-  border-radius: 12px;
-  border: 1px solid transparent;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
   cursor: pointer;
 }
 
 .shape:hover {
-  background: var(--canvas);
+  background: var(--hover);
 }
 
 .shape.on {
-  background: var(--canvas);
-  border-color: var(--line-strong);
+  box-shadow: inset 0 0 0 2px var(--ink-2);
 }
 
 .shape:focus-within,
@@ -2216,16 +2578,27 @@ details[open] > summary .tool-title {
 }
 
 .swatch {
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
   cursor: pointer;
 }
 
 .swatch.on {
   box-shadow:
-    0 0 0 2px var(--raised),
-    0 0 0 4px var(--ink);
+    0 0 0 3px var(--raised),
+    0 0 0 5px var(--ink-2);
+}
+
+.drop-zone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 28px 16px;
+  border: 1.5px dashed var(--line-strong);
+  border-radius: 16px;
+  text-align: center;
 }
 
 .new-bot {
@@ -2234,16 +2607,10 @@ details[open] > summary .tool-title {
   gap: 16px;
 }
 
-.new-bot-preview {
-  display: flex;
-  justify-content: center;
-  padding-top: 2px;
-}
-
 .name-input {
   text-align: center;
   font-size: 16px;
-  height: 44px;
+  height: 46px;
 }
 
 .more-options summary {
@@ -3895,18 +4262,14 @@ h1 .server-tag {
   font-size: 14px;
 }
 
-/* People who ask for less motion get still faces and steady lights. */
+/* People who ask for less motion: pictures hold still in their mood, lights are steady. */
 @media (prefers-reduced-motion: reduce) {
-  .botmark .lids,
-  .botmark .eyes,
-  .working,
+  .working i,
   .status-line::before,
   .nameplate-status::before,
   .turn.assistant .tool.running::before,
   .live-status.on::before,
-  .botmark.idle .eyes,
-  .botmark.working .eyes,
-  .botmark.waiting .eyes {
+  .menu {
     animation: none;
   }
 }

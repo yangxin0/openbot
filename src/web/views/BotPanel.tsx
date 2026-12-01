@@ -25,7 +25,7 @@ export function BotPanel({ bot, onClose, onWatch }: { bot: BotDTO; onClose: () =
         </button>
       </div>
       <div className="side-hero">
-        <BotMark name={bot.name} color={bot.color} shape={bot.shape} size={84} state={bot.state} />
+        <BotMark bot={bot} size={84} state={bot.state} />
         <h2>{bot.name}</h2>
         <BotStatus bot={bot} computer={computer ?? null} />
       </div>

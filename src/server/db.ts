@@ -1,6 +1,7 @@
 import { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
+import type { PictureStyle } from "../shared/pictures.ts";
 import { BASIC_CAPABILITIES, type ComputerCapabilities, type ComputerInfo } from "../shared/protocol.ts";
 
 export type Permission = "ask" | "allow";
@@ -38,7 +39,9 @@ export interface BotRow {
   user_id: string;
   name: string;
   color: string;
-  /** The picture's shape (BOT_SHAPES). */
+  /** The picture: "soft", "antenna" or "image" (shared/pictures.ts). */
+  picture_style: PictureStyle;
+  /** The drawn picture's shape; "" or an unknown value means one picked from the id. */
   shape: string;
   instructions: string;
   model: string;
@@ -688,6 +691,20 @@ export const MIGRATIONS: { version: number; sql: string }[] = [
     version: 17,
     sql: `ALTER TABLE bots ADD COLUMN shape TEXT NOT NULL DEFAULT 'circle';`,
   },
+  {
+    // Pictures in two drawn styles, or an uploaded image. Shapes from older
+    // designs fall back to one picked from the bot's id (shared/pictures.ts).
+    version: 18,
+    sql: `
+      ALTER TABLE bots ADD COLUMN picture_style TEXT NOT NULL DEFAULT 'soft';
+      CREATE TABLE bot_pictures (
+        bot_id TEXT PRIMARY KEY REFERENCES bots(id) ON DELETE CASCADE,
+        mime TEXT NOT NULL,
+        data BLOB NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+    `,
+  },
 ];
 
 export interface BotCallRow {
@@ -1021,11 +1038,15 @@ export class Store {
   // ---------- bots ----------
 
   createBot(
-    fields: Omit<BotRow, "id" | "created_at" | "updated_at" | "perm_browser" | "perm_desktop" | "template_id" | "template_name" | "shape"> &
-      Partial<Pick<BotRow, "perm_browser" | "perm_desktop" | "template_id" | "template_name" | "shape">>,
+    fields: Omit<
+      BotRow,
+      "id" | "created_at" | "updated_at" | "perm_browser" | "perm_desktop" | "template_id" | "template_name" | "shape" | "picture_style"
+    > &
+      Partial<Pick<BotRow, "perm_browser" | "perm_desktop" | "template_id" | "template_name" | "shape" | "picture_style">>,
   ): BotRow {
     const row: BotRow = {
-      shape: "screen",
+      shape: "",
+      picture_style: "soft",
       perm_browser: "ask",
       perm_desktop: "ask",
       template_id: null,
@@ -1037,10 +1058,10 @@ export class Store {
     };
     this.db
       .query(
-        `INSERT INTO bots (id, user_id, name, color, shape, instructions, model, effort, computer_id, workspace, perm_shell, perm_write,
-           perm_browser, perm_desktop, template_id, template_name, created_at, updated_at)
-         VALUES ($id, $user_id, $name, $color, $shape, $instructions, $model, $effort, $computer_id, $workspace, $perm_shell, $perm_write,
-           $perm_browser, $perm_desktop, $template_id, $template_name, $created_at, $updated_at)`,
+        `INSERT INTO bots (id, user_id, name, color, shape, picture_style, instructions, model, effort, computer_id, workspace,
+           perm_shell, perm_write, perm_browser, perm_desktop, template_id, template_name, created_at, updated_at)
+         VALUES ($id, $user_id, $name, $color, $shape, $picture_style, $instructions, $model, $effort, $computer_id, $workspace,
+           $perm_shell, $perm_write, $perm_browser, $perm_desktop, $template_id, $template_name, $created_at, $updated_at)`,
       )
       .run({ ...row });
     return row;
@@ -1070,6 +1091,37 @@ export class Store {
 
   allBots(): BotRow[] {
     return this.db.query("SELECT * FROM bots").all() as BotRow[];
+  }
+
+  /** A bot's uploaded picture, if it has one. */
+  botPicture(botId: string): { mime: string; data: Uint8Array; updated_at: number } | null {
+    return this.db.query("SELECT mime, data, updated_at FROM bot_pictures WHERE bot_id = ?").get(botId) as {
+      mime: string;
+      data: Uint8Array;
+      updated_at: number;
+    } | null;
+  }
+
+  /** When each of these bots' pictures last changed (bots without one are left out). */
+  botPictureTimes(botIds: string[]): Map<string, number> {
+    if (botIds.length === 0) return new Map();
+    const rows = this.db
+      .query(`SELECT bot_id, updated_at FROM bot_pictures WHERE bot_id IN (${botIds.map(() => "?").join(", ")})`)
+      .all(...botIds) as { bot_id: string; updated_at: number }[];
+    return new Map(rows.map((r) => [r.bot_id, r.updated_at]));
+  }
+
+  setBotPicture(botId: string, mime: string, data: Uint8Array) {
+    this.db
+      .query(
+        `INSERT INTO bot_pictures (bot_id, mime, data, updated_at) VALUES (?, ?, ?, ?)
+         ON CONFLICT(bot_id) DO UPDATE SET mime = excluded.mime, data = excluded.data, updated_at = excluded.updated_at`,
+      )
+      .run(botId, mime, data, now());
+  }
+
+  deleteBotPicture(botId: string): boolean {
+    return this.db.query("DELETE FROM bot_pictures WHERE bot_id = ?").run(botId).changes > 0;
   }
 
   updateBot(id: string, patch: Partial<Omit<BotRow, "id" | "user_id" | "created_at">>) {

@@ -150,6 +150,9 @@ developer saw it.
 
 ## Bun
 
+- **Read an upload's body before refusing it (Bun 1.3.11).** The picture upload answered 400
+  from the Content-Length header without reading the body; the test's fetch never resolved and
+  timed out. Read the whole body, then check its size (the server's own limit still caps it).
 - **EBADF when writing to a new subprocess's stdin (Bun 1.3.11, Linux).** Once in CI, the
   fake ACP agent could not start: the first write to its stdin pipe failed with "EBADF: bad
   file descriptor", right after the browser tests. Most likely an earlier subprocess's file
