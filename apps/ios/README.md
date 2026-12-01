@@ -30,7 +30,6 @@ Connect and pair the iPhone (Developer Mode on), sign Xcode in to your Apple acc
 ```sh
 bun scripts/ios-device.ts --team <TEAM_ID>             # a paid Apple Developer team
 bun scripts/ios-device.ts --team <TEAM_ID> --no-push   # a free (personal) team
-bun scripts/ios-device.ts --team <TEAM_ID> --no-push --no-group   # ... before its App Group exists
 ```
 
 It generates the project, builds Release for the connected iPhone with automatic signing
@@ -40,11 +39,10 @@ app without them; its profiles last 7 days, after which you run the script again
 with `--device <name or UDID>` when more than one is connected.
 
 The App Group (`OPENBOT_APP_GROUP`, which lets the share sheet see your servers) is named per
-team, `group.dev.openbot.<team>`, because group names are unique across all teams. From the
-command line Xcode does not register a new group for a free team: open `OpenBot.xcodeproj`, pick
-the team for both targets and tick the group under Signing & Capabilities once, or sign without
-it (`--no-group`: everything works but the share sheet). The first time, trust the developer on
-the phone in Settings > General > VPN & Device Management.
+team, `group.dev.openbot.<team>`, because group names are unique across all teams. Xcode registers
+it only from the project's own settings, so the script generates the project from a local
+`.device.yml` with your team and group (`--no-group` signs without it, if a team cannot have one).
+The first time, trust the developer on the phone in Settings > General > VPN & Device Management.
 
 ## Push notifications
 

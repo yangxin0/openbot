@@ -2,3 +2,4 @@
 OpenBot.xcodeproj/
 build/
 DerivedData/
+.device.yml

@@ -7,13 +7,15 @@
 // can register the app's identifiers and make development profiles. A free (personal) team
 // cannot use push notifications: pass --no-push and the app is signed without them (its
 // entitlements are then the share extension's: the App Group and the shared keychain).
-// From the command line Xcode does not register a new App Group for a free team (it does when
-// you tick the group under Signing & Capabilities in its window); --no-group signs without the
-// group: everything works but the share sheet, which cannot see the app's servers then.
-// The team may also come from OPENBOT_APPLE_TEAM.
+// App Group names are unique across all teams, so each team gets group.dev.openbot.<team>.
+// Xcode registers the group only when it is in the project's own settings (a command-line
+// override is not enough), so the project is generated from a local spec (.device.yml) that
+// adds the team and the group to project.yml. --no-group signs without the group (everything
+// works but the share sheet) if a team cannot have one. The team may also come from
+// OPENBOT_APPLE_TEAM.
 
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -76,7 +78,18 @@ const configuration = flag("--debug") ? "Debug" : "Release";
 const derived = join(IOS, "build", "device");
 console.log(`Building OpenBot (${configuration}) for ${phone.name} with team ${team}.`);
 
-run("xcodegen", ["generate"]);
+// The team and its App Group go into the project's settings, where Xcode's signing reads them.
+writeFileSync(
+  join(IOS, ".device.yml"),
+  `# Made by scripts/ios-device.ts: project.yml with your team and App Group.
+include: [project.yml]
+settings:
+  base:
+    DEVELOPMENT_TEAM: ${team}
+    OPENBOT_APP_GROUP: group.dev.openbot.${team.toLowerCase()}
+`,
+);
+run("xcodegen", ["generate", "--spec", ".device.yml"]);
 run("xcodebuild", [
   "-project",
   "OpenBot.xcodeproj",
@@ -89,9 +102,6 @@ run("xcodebuild", [
   "-derivedDataPath",
   derived,
   "-allowProvisioningUpdates",
-  `DEVELOPMENT_TEAM=${team}`,
-  // App Group names are unique across all teams, so each team gets its own.
-  `OPENBOT_APP_GROUP=group.dev.openbot.${team.toLowerCase()}`,
   "CODE_SIGN_STYLE=Automatic",
   // Without push the app needs exactly the share extension's entitlements; without the group,
   // both targets keep only the shared keychain.

@@ -63,12 +63,14 @@ developer saw it.
   without push, a free personal team: build with `scripts/ios-device.ts --no-push` (the app is
   then signed with the share extension's entitlements). Never sign OpenBot with another app's
   bundle id to reuse its profile: installing would replace that app on the phone.
-- **App Group names are unique across all of Apple, and the command line does not register
-  them for a free team.** `group.dev.openbot` could not be had, and with a per-team name Xcode
-  still made profiles with an empty group list ("doesn't match the entitlements file's value");
-  deleting the stale profiles did not help. The group is a build setting now
-  (`OPENBOT_APP_GROUP`, read by the Swift code from Info.plist); register it once from Xcode's
-  window, or build with `--no-group`.
+- **Xcode's signing reads the App Group from the project, not from command-line settings.**
+  `group.dev.openbot` is taken (group names are unique across all of Apple). Passing
+  `OPENBOT_APP_GROUP=<team group>` to xcodebuild built entitlements with it, but provisioning still
+  tried the project's value and made profiles with an empty group list ("doesn't match the
+  entitlements file's value"); deleting the profiles did not help. With the group written into the
+  project's settings (a local XcodeGen spec that includes project.yml), it registered at once. The
+  group is a build setting (`OPENBOT_APP_GROUP`, read by the Swift code from Info.plist), set per
+  team by `scripts/ios-device.ts`.
 
 - **The Android app is only built in CI here** (no Android SDK locally: installing it means
   accepting Google's license for the developer). AGP 9 compiles Kotlin itself; do not add the
