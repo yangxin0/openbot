@@ -57,6 +57,15 @@ developer saw it.
 
 ## Desktop app
 
+- **The design has no title bar; the desktop window must not add one.** The Mac app shipped
+  with the system's white title bar above a dark page. On macOS the window uses
+  `titleBarStyle: "hidden"` with the traffic lights in the sidebar's top row; the page gets
+  `titlebar-hidden` from the bridge (`titleBar`), leaves room for the lights and marks its top
+  rows as drag regions (`-webkit-app-region`, with `no-drag` on everything you can click).
+- **A computer that connects while the page starts can show as offline.** The page loaded the
+  computers, then opened its live socket; the agent's "online" event fell in between. The
+  page now reloads computers and bots when its live socket first opens.
+
 - **Electron menu items show a second line only on macOS 14.4 and later** (`sublabel`), and
   `type: "header"` needs macOS 14. Elsewhere the sublabel is simply not drawn, so the tray
   joins name and detail into one label there (`SUBLABELS` in main.ts). Check the platform

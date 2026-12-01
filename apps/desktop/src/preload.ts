@@ -7,6 +7,8 @@ import { contextBridge, ipcRenderer } from "electron";
 
 contextBridge.exposeInMainWorld("openbotDesktop", {
   platform: process.platform,
+  /** "hidden" on macOS: the page draws the top of the window and leaves room for the traffic lights. */
+  titleBar: process.platform === "darwin" ? "hidden" : "native",
   /** A notification from the server's live events; shown when the window is not in front. */
   notify: (n: { title: string; body: string; url?: string; tag?: string }) => ipcRenderer.send("openbot:notify", n),
   /** Approvals and vault requests waiting for you: the tray and the dock badge show the count. */

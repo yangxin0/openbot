@@ -164,7 +164,7 @@ export function Sidebar({
             </button>
             {adding ? addMenu : null}
           </span>
-          <button type="button" className="icon-btn" aria-label="Hide the sidebar" title="Hide the sidebar" onClick={onToggle}>
+          <button type="button" className="icon-btn collapse-btn" aria-label="Hide the sidebar" title="Hide the sidebar" onClick={onToggle}>
             <Icon name="sidebar" size={18} />
           </button>
         </span>

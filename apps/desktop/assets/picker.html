@@ -5,28 +5,30 @@
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self'" />
     <title>OpenBot</title>
     <style>
-      /* The web app's look: aluminium greys, graphite ink, cobalt for actions. */
+      /* OpenBot's design language: neutral greys, the text colour for the primary button, soft and round. */
       :root {
         color-scheme: light dark;
-        --bg: #edf0f4;
-        --panel: #fff;
-        --ink: #1a2130;
-        --ink-2: #586273;
-        --line: #d9dfe7;
-        --line-strong: #c3cbd6;
-        --focus: #3047d1;
-        --red: #d93036;
+        --bg: #f6f6f6;
+        --panel: #ffffff;
+        --ink: #161616;
+        --ink-2: #626262;
+        --line: #e5e5e5;
+        --focus: #1f63d8;
+        --primary: #161616;
+        --on-primary: #ffffff;
+        --red: #c62828;
       }
       @media (prefers-color-scheme: dark) {
         :root {
-          --bg: #11151b;
-          --panel: #1c222b;
-          --ink: #e2e7ef;
-          --ink-2: #9aa4b4;
-          --line: #29303b;
-          --line-strong: #39424f;
-          --focus: #8193f7;
-          --red: #ff6b6b;
+          --bg: #171717;
+          --panel: #252525;
+          --ink: #f2f2f2;
+          --ink-2: #a3a3a3;
+          --line: #2f2f2f;
+          --focus: #7aa7ff;
+          --primary: #f2f2f2;
+          --on-primary: #161616;
+          --red: #ff8a80;
         }
       }
       body {
@@ -36,25 +38,35 @@
         place-items: center;
         background: var(--bg);
         color: var(--ink);
-        font: 15px/1.5 "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", Ubuntu, sans-serif;
+        font: 15px/1.45 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", Ubuntu, sans-serif;
+        letter-spacing: -0.15px;
         -webkit-font-smoothing: antialiased;
       }
+      /* No title bar on macOS: the top of the window moves it. */
+      body::before {
+        content: "";
+        position: fixed;
+        inset: 0 0 auto;
+        height: 40px;
+        -webkit-app-region: drag;
+      }
       main {
-        width: min(420px, calc(100vw - 48px));
+        width: min(400px, calc(100vw - 48px));
         background: var(--panel);
         border: 1px solid var(--line);
-        border-radius: 18px;
+        border-radius: 16px;
         padding: 32px 28px 28px;
-        box-shadow: 0 1px 2px rgb(0 0 0 / 0.05), 0 4px 16px rgb(0 0 0 / 0.06);
+        box-sizing: border-box;
       }
       .mark {
         display: block;
-        margin: 0 auto 14px;
+        margin: 0 auto 16px;
       }
       h1 {
         margin: 0 0 6px;
-        font-size: 21px;
+        font-size: 22px;
         font-weight: 600;
+        letter-spacing: -0.4px;
         text-align: center;
       }
       p {
@@ -65,41 +77,40 @@
       }
       label {
         display: block;
-        font-size: 13px;
-        font-weight: 500;
-        color: var(--ink-2);
+        font-size: 14px;
+        font-weight: 600;
         margin-bottom: 6px;
       }
       input {
         width: 100%;
         box-sizing: border-box;
         font: inherit;
-        height: 42px;
+        height: 44px;
         padding: 0 12px;
-        border: 1px solid var(--line-strong);
-        border-radius: 8px;
+        border: 1px solid var(--line);
+        border-radius: 12px;
         background: var(--panel);
         color: var(--ink);
       }
       input:focus {
-        outline: none;
-        border-color: var(--focus);
-        box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 22%, transparent);
+        outline: 2px solid var(--focus);
+        outline-offset: 2px;
       }
       button {
         margin-top: 14px;
         width: 100%;
-        height: 42px;
+        height: 40px;
         font: inherit;
+        font-size: 14px;
         font-weight: 600;
         border: 0;
-        border-radius: 8px;
-        background: #3047d1;
-        color: #fff;
+        border-radius: 999px;
+        background: var(--primary);
+        color: var(--on-primary);
         cursor: pointer;
       }
       button:disabled {
-        opacity: 0.5;
+        opacity: 0.4;
       }
       .error {
         color: var(--red);
@@ -127,13 +138,7 @@
   </head>
   <body>
     <main>
-      <svg class="mark" width="64" height="64" viewBox="0 0 100 100" aria-hidden="true">
-        <rect x="6" y="10" width="88" height="62" rx="15" fill="#3047d1" />
-        <rect x="43" y="70" width="14" height="12" fill="#3047d1" />
-        <rect x="27" y="80" width="46" height="9" rx="4.5" fill="#3047d1" />
-        <circle cx="38" cy="41" r="7" fill="#fff" />
-        <circle cx="62" cy="41" r="7" fill="#fff" />
-      </svg>
+      <svg class="mark" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="56" height="56"><rect width="100" height="100" rx="22.4" fill="#202020"/><rect fill="none" stroke="rgba(255,255,255,0.08)" x="0.5" y="0.5" width="99" height="99" rx="22" stroke-width="1"/><g transform="translate(19 17) scale(.62)"><path d="M89.7 61.7C89.7 63.9 89.5 66.1 89 68.3C88.5 70.4 87.8 72.5 86.8 74.5C85.9 76.5 84.7 78.3 83.4 80.1C82.1 81.8 80.6 83.3 78.9 84.7C77.3 86.1 75.6 87.3 73.7 88.4C71.9 89.4 70 90.3 68 91C66.1 91.6 64.1 92.2 62 92.5C60 92.8 58 93 55.9 93C53.9 93 51.8 92.8 49.8 92.5C47.8 92.2 45.7 91.6 43.8 91C41.8 90.3 39.9 89.4 38.1 88.4C36.2 87.4 34.5 86.2 32.8 84.8C31.1 83.5 29.5 82 28 80.3C26.5 78.7 25.1 76.9 23.7 75C22.3 73.1 21 71.1 19.7 68.9C18.3 66.7 17 64.3 15.7 61.7C14.5 59 13.2 56.2 12.3 53C11.4 49.9 10.5 46.3 10.3 42.8C10 39.2 10.1 35.3 11 31.7C11.9 28.2 13.5 24.4 15.7 21.5C17.9 18.5 20.9 15.8 24.1 14.1C27.3 12.3 31.3 11.3 34.9 11C38.6 10.7 42.6 11.3 46.1 12.3C49.6 13.2 53 14.9 55.9 16.6C58.9 18.3 61.4 20.4 63.8 22.3C66.1 24.1 68 26.1 69.9 27.9C71.8 29.7 73.4 31.4 75 33.1C76.7 34.7 78.2 36.3 79.6 38C81 39.7 82.4 41.3 83.7 43.2C84.9 45 86 46.9 86.9 48.9C87.8 50.8 88.5 53 89 55.1C89.5 57.2 89.7 59.5 89.7 61.7Z" fill="#8b5cf6"/><g transform="translate(53 48)"><rect x="-11" y="-8" width="7.5" height="16" rx="3.75" fill="#ffffff" transform="rotate(-10 -7.25 0)"/><rect x="3.5" y="-8" width="7.5" height="16" rx="3.75" fill="#ffffff" transform="rotate(-10 7.25 0)"/></g></g></svg>
       <h1>Connect to your OpenBot server</h1>
       <p>OpenBot runs on a server you or your team host. Enter its address; you sign in on the next screen.</p>
       <form id="form">

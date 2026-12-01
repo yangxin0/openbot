@@ -9,6 +9,7 @@ import "./desktop.ts";
 import { Icon } from "./icons.tsx";
 import { loadSession, needsYou, toast, useStore } from "./store.ts";
 import { pageTitle } from "./title.ts";
+
 import { BotPage } from "./views/BotSettings.tsx";
 import { Chat } from "./views/Chat.tsx";
 import { GroupChat, NewGroup } from "./views/GroupChat.tsx";
@@ -21,6 +22,11 @@ import { Share } from "./views/Share.tsx";
 import { Sidebar } from "./views/Sidebar.tsx";
 import { SharedTemplate, Templates } from "./views/Templates.tsx";
 import { VaultPage } from "./views/Vault.tsx";
+
+// In the macOS desktop app the page draws the top of the window (no title bar).
+if ((window as unknown as { openbotDesktop?: { titleBar?: string } }).openbotDesktop?.titleBar === "hidden") {
+  document.documentElement.classList.add("titlebar-hidden");
+}
 
 const readRoute = () => location.hash.replace(/^#\/?/, "");
 

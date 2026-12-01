@@ -4344,8 +4344,17 @@ a.button.small {
   }
 
   /* The drawer has no rail. */
-  .sidebar-top .round-icon.plain {
+  .sidebar-top .collapse-btn {
     display: none;
+  }
+
+  /* The macOS desktop app's traffic lights sit at the top left. */
+  .titlebar-hidden .phone-bar {
+    left: 84px;
+  }
+
+  .titlebar-hidden .chat-head {
+    padding-left: 130px;
   }
 
   .page {
@@ -5260,4 +5269,43 @@ h1 .server-tag {
   .computer-row {
     grid-template-columns: minmax(0, 1fr) 110px 90px;
   }
+}
+
+/* ---------- the macOS desktop app: no title bar ---------- */
+
+/* The traffic lights sit in the sidebar's top row; the page's top rows move the window. */
+.titlebar-hidden .sidebar-top {
+  padding-left: 88px;
+}
+
+.titlebar-hidden .sidebar.rail {
+  padding-top: 44px;
+}
+
+.titlebar-hidden .console-nav {
+  padding-top: 44px;
+}
+
+.titlebar-hidden .login {
+  padding-top: 40px;
+}
+
+.titlebar-hidden :is(.sidebar-top, .chat-head, .page-head, .console-nav, .sidebar.rail, .console-head) {
+  -webkit-app-region: drag;
+  user-select: none;
+}
+
+.titlebar-hidden
+  :is(.sidebar-top, .chat-head, .page-head, .console-nav, .sidebar.rail, .console-head)
+  :is(button, a, input, select, textarea, label, .menu, .chip, .menu-anchor) {
+  -webkit-app-region: no-drag;
+}
+
+.titlebar-hidden body::before {
+  content: "";
+  position: fixed;
+  z-index: 1000;
+  inset: 0 0 auto;
+  height: 8px;
+  -webkit-app-region: drag;
 }

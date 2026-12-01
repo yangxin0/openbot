@@ -107,6 +107,10 @@ function createWindow(showNow: boolean) {
     title: "OpenBot",
     show: false,
     icon: join(ASSETS, "icon.png"),
+    // On macOS the page fills the whole window, as in the design: no title bar, the traffic
+    // lights in the sidebar's top row (the page leaves room and makes its top rows draggable).
+    ...(process.platform === "darwin" ? { titleBarStyle: "hidden" as const, trafficLightPosition: { x: 18, y: 23 } } : {}),
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#171717" : "#f6f6f6",
     webPreferences: {
       preload: join(APP_DIR, "dist", "preload.cjs"),
       contextIsolation: true,

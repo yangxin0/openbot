@@ -543,6 +543,9 @@ their own; steps fold, details open on demand; soft and round, no shadows on fla
     chat header, bubble widths and spacing, folded steps while a bot waits, the approval card
     (with the bot's purpose), the composer (pictures and text files, dictation, talk, send,
     stop), the model menu, the empty chat, the console; Markdown tables as tables.
+68. [x] The macOS desktop window without a title bar (traffic lights in the sidebar's top row,
+    draggable top rows, the server picker in the new design); computers that connect while
+    the page starts no longer show as offline.
 
 ## Not planned yet
 

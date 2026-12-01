@@ -452,8 +452,10 @@ function connectLive() {
     retry = 0;
     setState({ live: true, offline: false });
     sendPresence();
-    // Events may have been missed while disconnected.
+    // Events may have been missed while disconnected, or (the first time) between loading the
+    // lists and this socket opening: a computer that connected just then still shows offline.
     if (reconnect) void resync();
+    else void Promise.all([refreshComputers(), refreshBots()]).catch(() => {});
   };
   ws.onmessage = (ev) => apply(JSON.parse(String(ev.data)) as ServerEvent);
   ws.onclose = () => {
