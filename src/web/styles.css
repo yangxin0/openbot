@@ -1547,7 +1547,7 @@ a.card-row.action:hover {
 }
 
 .app.collapsed {
-  grid-template-columns: 76px 1fr;
+  grid-template-columns: 86px 1fr;
 }
 
 .main {
@@ -1749,18 +1749,19 @@ a.card-row.action:hover {
   white-space: nowrap;
 }
 
-/* Collapsed: a strip of pictures with status dots. */
+/* Folded, like Grok Bot's: the bots with status dots, groups under a line; tools at the bottom. */
 .sidebar.rail {
   align-items: center;
   gap: 4px;
-  padding: 10px 0 12px;
+  padding: 12px 0 14px;
 }
 
 .rail-rule {
-  width: 32px;
+  flex: none;
+  width: 52px;
   height: 1px;
   background: var(--line);
-  margin: 8px 0;
+  margin: 6px 0;
 }
 
 .rail-list {
@@ -1825,7 +1826,7 @@ a.card-row.action:hover {
 
 .rail-user {
   display: flex;
-  margin-top: 6px;
+  margin-top: 8px;
 }
 
 /* ---------- chat ---------- */

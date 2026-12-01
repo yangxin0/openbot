@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import type { ApprovalDTO, BotDTO, ChatDTO, InvitationDTO, PreviewDTO, VaultRequestDTO } from "../../shared/api.ts";
 import { api, errorText } from "../api.ts";
 import { Icon } from "../icons.tsx";
@@ -90,8 +90,46 @@ export function Sidebar({
     </Menu>
   );
   if (collapsed) {
+    // Like Grok Bot's folded sidebar: the bots on top (those that need you, the others, group
+    // chats, each group under a line), the sidebar, new bot, settings and you at the bottom.
+    const railBot = (b: BotDTO) => (
+      <a
+        key={b.id}
+        href={`#/bots/${b.id}`}
+        className={activeBot(b.id) ? "rail-item active" : "rail-item"}
+        title={b.name}
+        aria-label={b.name}
+        aria-current={activeBot(b.id) ? "page" : undefined}
+      >
+        <BotMark bot={b} size={40} mood={mood(b)} decorative />
+        {mood(b) === "waiting" ? <span className="dot attention" /> : unreadOf(b, readAt) ? <span className="dot unread" /> : null}
+      </a>
+    );
+    const groups = [
+      bots.filter((b) => mood(b) === "waiting").map(railBot),
+      bots.filter((b) => mood(b) !== "waiting").map(railBot),
+      chats.map((c) => (
+        <a
+          key={c.id}
+          href={`#/chats/${c.id}`}
+          className={route === `chats/${c.id}` ? "rail-item active" : "rail-item"}
+          title={c.title}
+          aria-label={c.title}
+        >
+          <GroupMark chat={c} size={42} />
+        </a>
+      )),
+    ].filter((g) => g.length);
     return (
       <nav className="sidebar rail" aria-label="Bots and chats">
+        <div className="rail-list">
+          {groups.map((g, n) => (
+            <Fragment key={n}>
+              {n ? <span className="rail-rule" /> : null}
+              {g}
+            </Fragment>
+          ))}
+        </div>
         <button type="button" className="icon-btn" aria-label="Show the sidebar" title="Show the sidebar" onClick={onToggle}>
           <Icon name="sidebar" size={18} />
         </button>
@@ -101,43 +139,11 @@ export function Sidebar({
           </button>
           {adding ? addMenu : null}
         </span>
-        <button
-          type="button"
-          className="icon-btn"
-          aria-label="Search"
-          title="Search"
-          onClick={() => {
-            setQuery("");
-            onToggle();
-          }}
-        >
-          <Icon name="search" size={18} />
-        </button>
-        <span className="rail-rule" />
-        <div className="rail-list">
-          {bots.map((b) => (
-            <a
-              key={b.id}
-              href={`#/bots/${b.id}`}
-              className={activeBot(b.id) ? "rail-item active" : "rail-item"}
-              title={b.name}
-              aria-current={activeBot(b.id) ? "page" : undefined}
-            >
-              <BotMark bot={b} size={40} mood={mood(b)} decorative />
-              {mood(b) === "waiting" ? <span className="dot attention" /> : unreadOf(b, readAt) ? <span className="dot unread" /> : null}
-            </a>
-          ))}
-          {chats.map((c) => (
-            <a key={c.id} href={`#/chats/${c.id}`} className={route === `chats/${c.id}` ? "rail-item active" : "rail-item"} title={c.title}>
-              <GroupMark chat={c} size={42} />
-            </a>
-          ))}
-        </div>
         <a href="#/settings" className="icon-btn" aria-label="Settings" title="Settings">
           <Icon name="sliders" size={18} />
         </a>
         <a href="#/settings" className="rail-user" aria-label="Your account" title={user?.username}>
-          <UserMark name={user?.username ?? ""} size={32} />
+          <UserMark name={user?.username ?? ""} size={40} />
         </a>
       </nav>
     );

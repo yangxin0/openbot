@@ -552,6 +552,9 @@ their own; steps fold, details open on demand; soft and round, no shadows on fla
 70. [x] Pointing at a bot, learned from OpenBot-NC (designed on the canvas first): an idle,
     done or asleep picture hops once and makes a face (wink, surprised, happy, curious,
     attentive), never the same twice in a row; not with reduced motion.
+71. [x] A simple folded sidebar after Grok Bot's (designed on the canvas first): 86 px, the
+    bots on top in groups under a line (those that need you, the others, group chats), the
+    sidebar, new bot, settings and you at the bottom; the Mac window's buttons fit above it.
 
 ## Not planned yet
 
