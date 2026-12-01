@@ -152,8 +152,17 @@ Use the Bun version in `.bun-version`.
   computers there: it pairs by itself on sign-in (the session cookie appearing in its
   partition) and runs the computer agent as its child process (`agent.ts`): the same
   `openbot-computer` program, bundled from `scripts/build-computer.ts`, one settings folder per
-  server, stopped before the app quits. Being a computer is the default; the tray and
+  server, stopped before the app quits. On macOS the window has no title bar: the bridge says
+  `titleBar: "hidden"`, the page sets `titlebar-hidden`, leaves room for the traffic lights (in
+  the sidebar's top row, above the rail and the console's sections) and marks its top rows as
+  drag regions with `no-drag` on anything clickable. A new top bar or full page needs the same. Being a computer is the default; the tray and
   Settings → Computers only turn it off. Machines without a desktop use `openbot-computer` itself.
+- UI follows the design canvas exactly (the boards are the spec; LESSONS.md, Design, says how
+  to render them). Before calling UI work done, put the app in a board's state at the board's
+  size and compare them side by side, dark and light.
+- Live data: the web app reads lists over HTTP and follows changes over its live socket.
+  Whatever reads first and subscribes second must read again once the socket is open, or the
+  events in between are lost (a connected computer showed as offline).
 - The web UI takes Grok Bot's structure but never its look; its design language (header of
   `styles.css`) is neutral and soft: the bots bring the colour, only pictures and the live
   label move on their own, steps fold, only menus and dialogs float. The sidebar lists bots and
