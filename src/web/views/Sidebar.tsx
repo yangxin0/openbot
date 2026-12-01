@@ -100,6 +100,11 @@ export function Sidebar({
       <a role="menuitem" href="#/settings">
         <Icon name="gear" size={18} /> Settings
       </a>
+      {user?.isAdmin ? (
+        <a role="menuitem" href="#/server">
+          <Icon name="server" size={18} /> Server console
+        </a>
+      ) : null}
     </Menu>
   );
 

@@ -98,6 +98,8 @@ export class Routines implements RoutineService {
   fire(routine: RoutineRow, payload?: string) {
     const bot = this.store.bot(routine.bot_id);
     if (!bot) return;
+    // An admin turned the owner's account off: its bots do not run.
+    if (this.store.userById(bot.user_id)?.disabled) return;
     this.store.updateRoutine(routine.id, { last_run_at: Date.now() });
     let text: string;
     if (routine.kind === "webhook") {

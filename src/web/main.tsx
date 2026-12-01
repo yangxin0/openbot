@@ -13,6 +13,7 @@ import { GroupChat, NewGroup } from "./views/GroupChat.tsx";
 import { JoinChat } from "./views/JoinChat.tsx";
 import { Login } from "./views/Login.tsx";
 import { NewBot } from "./views/NewBot.tsx";
+import { ServerConsole } from "./views/ServerConsole.tsx";
 import { applyTheme, Settings } from "./views/Settings.tsx";
 import { Share } from "./views/Share.tsx";
 import { Sidebar } from "./views/Sidebar.tsx";
@@ -88,8 +89,11 @@ function App() {
 
   if (user === undefined) return <div className="boot">OpenBot</div>;
   const sharedMatch = /^shared\/([\w-]+)$/.exec(route);
-  // A share link's preview is readable without an account.
-  if (user === null) return sharedMatch ? <SharedTemplate token={sharedMatch[1]} /> : <Login />;
+  const inviteMatch = /^invite\/([\w-]+)$/.exec(route);
+  // A share link's preview is readable without an account; an invitation opens sign-up.
+  if (user === null) return sharedMatch ? <SharedTemplate token={sharedMatch[1]} /> : <Login invite={inviteMatch?.[1]} />;
+  // The server console is a page of its own, without the sidebar.
+  if (route === "server" || route.startsWith("server/")) return <ServerConsole section={route.split("/")[1] ?? "overview"} />;
 
   let main: React.ReactNode;
   const botMatch = /^bots\/([\w-]+)(?:\/threads\/([^/]+))?$/.exec(page);
@@ -105,6 +109,8 @@ function App() {
   else if (sharedMatch) main = <SharedTemplate key={sharedMatch[1]} token={sharedMatch[1]} />;
   else if (page === "templates") main = <Templates />;
   else if (page === "vault") main = <VaultPage />;
+  else if (inviteMatch)
+    main = <div className="empty-main">You are signed in already. Sign out to use this invitation for a new account.</div>;
   else main = <Welcome onNewBot={() => setNewBot(true)} />;
 
   return (

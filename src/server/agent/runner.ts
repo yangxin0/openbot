@@ -293,17 +293,24 @@ export class Runner {
         const { provider, model } = this.models.resolve(bot.model);
         const note = handler?.systemNote(bot, threadId);
         this.events.toUser(bot.user_id, { type: "delta.reset", botId, threadId });
-        const result = await provider.turn({
-          model,
-          system: systemPrompt(bot, this.store.memories(botId)) + (note ? `\n\n${note}` : ""),
-          messages: this.conversation(botId, threadId),
-          tools: toolSpecs(this.toolsOf(bot)),
-          effort: bot.effort,
-          signal: run.abort.signal,
-          onText: (text) => this.events.toUser(bot.user_id, { type: "delta", botId, threadId, kind: "text", text }),
-          onThinking: (text) => this.events.toUser(bot.user_id, { type: "delta", botId, threadId, kind: "thinking", text }),
-          onReset: () => this.events.toUser(bot.user_id, { type: "delta.reset", botId, threadId }),
-        });
+        let result: Awaited<ReturnType<typeof provider.turn>>;
+        try {
+          result = await provider.turn({
+            model,
+            system: systemPrompt(bot, this.store.memories(botId)) + (note ? `\n\n${note}` : ""),
+            messages: this.conversation(botId, threadId),
+            tools: toolSpecs(this.toolsOf(bot)),
+            effort: bot.effort,
+            signal: run.abort.signal,
+            onText: (text) => this.events.toUser(bot.user_id, { type: "delta", botId, threadId, kind: "text", text }),
+            onThinking: (text) => this.events.toUser(bot.user_id, { type: "delta", botId, threadId, kind: "thinking", text }),
+            onReset: () => this.events.toUser(bot.user_id, { type: "delta.reset", botId, threadId }),
+          });
+          this.models.note(provider.id, null);
+        } catch (err) {
+          if (!run.abort.signal.aborted) this.models.note(provider.id, describeError(err));
+          throw err;
+        }
 
         const content = result.content.length ? result.content : [{ type: "text", text: "(The model returned an empty reply.)" }];
         this.addMessage(bot, threadId, "assistant", content, {

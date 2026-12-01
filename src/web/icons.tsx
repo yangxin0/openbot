@@ -150,6 +150,7 @@ const PATHS: Record<string, ReactNode> = {
   check: <path d="m5 12 5 5 9-10" />,
   tool: <path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3.6 17.4a1.4 1.4 0 0 0 2 2l5.7-5.7a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.1-.5-.5-2.1z" />,
   "arrow-up": <path d="M12 19V5M5 12l7-7 7 7" />,
+  gauge: <path d="M4 16a8 8 0 1 1 16 0M12 16l4-4" />,
 };
 
 export type IconName = keyof typeof PATHS;

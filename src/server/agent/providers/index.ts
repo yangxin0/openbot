@@ -32,6 +32,8 @@ export function createProvider(p: ProviderConfig): ModelProvider {
 export class Models {
   private providers = new Map<string, ModelProvider>();
   private options: ModelOption[] = [];
+  /** How each provider's last call went (the server console's overview). */
+  readonly health = new Map<string, { ok: boolean; error: string | null; at: number }>();
 
   constructor(private config: Config) {
     for (const p of config.providers) this.add(createProvider(p));
@@ -45,6 +47,16 @@ export class Models {
 
   get providerIds(): string[] {
     return [...this.providers.keys()];
+  }
+
+  /** Providers with their labels. */
+  get providerList(): { id: string; label: string }[] {
+    return [...this.providers.values()].map((p) => ({ id: p.id, label: p.label }));
+  }
+
+  /** Records how a call to a provider went: null for success, else what failed. */
+  note(providerId: string, error: string | null) {
+    this.health.set(providerId, { ok: error === null, error, at: Date.now() });
   }
 
   async refresh(): Promise<void> {

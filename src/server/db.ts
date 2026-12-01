@@ -12,8 +12,19 @@ export interface UserRow {
   username: string;
   password_hash: string;
   is_admin: number;
+  /** 1: an admin turned the account off; it cannot sign in and its routines do not run. */
+  disabled: number;
   timezone: string | null;
   created_at: number;
+}
+
+export interface InviteRow {
+  id: string;
+  created_by: string;
+  created_at: number;
+  expires_at: number;
+  used_at: number | null;
+  used_by: string | null;
 }
 
 export interface ComputerRow {
@@ -705,6 +716,28 @@ export const MIGRATIONS: { version: number; sql: string }[] = [
       );
     `,
   },
+  {
+    // The server console: settings changed in the app (environment variables still
+    // win), invitation links, and accounts an admin turned off.
+    version: 19,
+    sql: `
+      CREATE TABLE settings (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      ALTER TABLE users ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0;
+      CREATE TABLE invites (
+        id TEXT PRIMARY KEY,
+        token_hash TEXT NOT NULL UNIQUE,
+        created_by TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        created_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL,
+        used_at INTEGER,
+        used_by TEXT REFERENCES users(id) ON DELETE SET NULL
+      );
+    `,
+  },
 ];
 
 export interface BotCallRow {
@@ -887,6 +920,7 @@ export class Store {
       username,
       password_hash: passwordHash,
       is_admin: isAdmin ? 1 : 0,
+      disabled: 0,
       timezone: null,
       created_at: now(),
     };
@@ -912,6 +946,101 @@ export class Store {
 
   setPassword(userId: string, passwordHash: string) {
     this.db.query("UPDATE users SET password_hash = ? WHERE id = ?").run(passwordHash, userId);
+  }
+
+  allUsers(): UserRow[] {
+    return this.db.query("SELECT * FROM users ORDER BY created_at").all() as UserRow[];
+  }
+
+  countAdmins(): number {
+    return (this.db.query("SELECT COUNT(*) AS n FROM users WHERE is_admin = 1 AND disabled = 0").get() as { n: number }).n;
+  }
+
+  setUserAdmin(userId: string, admin: boolean) {
+    this.db.query("UPDATE users SET is_admin = ? WHERE id = ?").run(admin ? 1 : 0, userId);
+  }
+
+  setUserDisabled(userId: string, disabled: boolean) {
+    this.db.query("UPDATE users SET disabled = ? WHERE id = ?").run(disabled ? 1 : 0, userId);
+  }
+
+  deleteUser(userId: string) {
+    this.db.query("DELETE FROM users WHERE id = ?").run(userId);
+  }
+
+  /** Signs out every device of a user. */
+  deleteSessionsOf(userId: string): number {
+    return this.db.query("DELETE FROM sessions WHERE user_id = ?").run(userId).changes;
+  }
+
+  /** When each user last used the app (any device). */
+  lastActiveTimes(): Map<string, number> {
+    const rows = this.db.query("SELECT user_id, MAX(last_seen_at) AS at FROM sessions GROUP BY user_id").all() as {
+      user_id: string;
+      at: number | null;
+    }[];
+    return new Map(rows.filter((r) => r.at !== null).map((r) => [r.user_id, r.at as number]));
+  }
+
+  // ---------- settings (the server console) ----------
+
+  setting(key: string): string | null {
+    return (this.db.query("SELECT value FROM settings WHERE key = ?").get(key) as { value: string } | null)?.value ?? null;
+  }
+
+  setSetting(key: string, value: string | null) {
+    if (value === null) this.db.query("DELETE FROM settings WHERE key = ?").run(key);
+    else
+      this.db
+        .query(
+          "INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+        )
+        .run(key, value, now());
+  }
+
+  // ---------- invites ----------
+
+  /** A one-time sign-up link; the token is returned once and only its hash is kept. */
+  createInvite(createdBy: string, ttlMs: number): { invite: InviteRow; token: string } {
+    const token = newSecret(24);
+    const invite: InviteRow = {
+      id: newId("inv"),
+      created_by: createdBy,
+      created_at: now(),
+      expires_at: now() + ttlMs,
+      used_at: null,
+      used_by: null,
+    };
+    this.db
+      .query("INSERT INTO invites (id, token_hash, created_by, created_at, expires_at) VALUES (?, ?, ?, ?, ?)")
+      .run(invite.id, sha256(token), createdBy, invite.created_at, invite.expires_at);
+    return { invite, token };
+  }
+
+  /** Invites that can still be used. */
+  openInvites(): InviteRow[] {
+    return this.db
+      .query(
+        "SELECT id, created_by, created_at, expires_at, used_at, used_by FROM invites WHERE used_at IS NULL AND expires_at > ? ORDER BY created_at",
+      )
+      .all(now()) as InviteRow[];
+  }
+
+  /** The invite a token belongs to, while it can still be used. */
+  inviteByToken(token: string): InviteRow | null {
+    return this.db
+      .query(
+        "SELECT id, created_by, created_at, expires_at, used_at, used_by FROM invites WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?",
+      )
+      .get(sha256(token), now()) as InviteRow | null;
+  }
+
+  spendInvite(id: string, userId: string): boolean {
+    return this.db.query("UPDATE invites SET used_at = ?, used_by = ? WHERE id = ? AND used_at IS NULL").run(now(), userId, id).changes > 0;
+  }
+
+  deleteInvite(id: string): boolean {
+    return this.db.query("DELETE FROM invites WHERE id = ?").run(id).changes > 0;
   }
 
   /** A signed-in device. `label` names it in the list of devices ("Safari on iPhone"). */
@@ -944,7 +1073,7 @@ export class Store {
   userBySession(token: string): UserRow | null {
     const hash = sha256(token);
     const user = this.db
-      .query("SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?")
+      .query("SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ? AND u.disabled = 0")
       .get(hash, now()) as UserRow | null;
     // When it was last used, at most once a minute.
     if (user)
@@ -992,6 +1121,10 @@ export class Store {
 
   computer(id: string): ComputerRow | null {
     return this.db.query("SELECT * FROM computers WHERE id = ?").get(id) as ComputerRow | null;
+  }
+
+  allComputers(): ComputerRow[] {
+    return this.db.query("SELECT * FROM computers ORDER BY created_at").all() as ComputerRow[];
   }
 
   computerByToken(token: string): ComputerRow | null {
@@ -1585,6 +1718,13 @@ export class Store {
    * sidebar's preview). Large rows (screenshots in tool results) are skipped:
    * they carry no words worth showing, and parsing them would be slow.
    */
+  /** Messages of every bot since a time (the console's "messages today"). */
+  countMessagesSince(at: number): number {
+    return (
+      this.db.query("SELECT COUNT(*) AS n FROM messages WHERE created_at >= ? AND role IN ('user', 'assistant')").get(at) as { n: number }
+    ).n;
+  }
+
   /** The newest message of a thread, notices included. */
   lastMessage(botId: string, threadId: string = MAIN_THREAD): MessageRow | null {
     return this.db

@@ -1,11 +1,21 @@
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import type { UserDTO } from "../../shared/api.ts";
 import { api, errorText } from "../api.ts";
 import { loadAll, setState, useStore } from "../store.ts";
+import { AppMark } from "./ServerConsole.tsx";
 
-export function Login() {
+/** Sign in, create the first account, or sign up with an invitation link (`invite`). */
+export function Login({ invite }: { invite?: string }) {
   const signupOpen = useStore((s) => s.signupOpen);
-  const [mode, setMode] = useState<"signin" | "signup">(signupOpen ? "signup" : "signin");
+  const [mode, setMode] = useState<"signin" | "signup">(signupOpen || invite ? "signup" : "signin");
+  const [inviteState, setInviteState] = useState<"checking" | "ok" | "gone" | null>(invite ? "checking" : null);
+  useEffect(() => {
+    if (!invite) return;
+    api
+      .get(`/api/invite-links/${invite}`)
+      .then(() => setInviteState("ok"))
+      .catch(() => setInviteState("gone"));
+  }, [invite]);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -17,7 +27,12 @@ export function Login() {
     setError("");
     try {
       const path = mode === "signup" ? "/api/users" : "/api/session";
-      const { user } = await api.post<{ user: UserDTO }>(path, { username, password });
+      const { user } = await api.post<{ user: UserDTO }>(path, {
+        username,
+        password,
+        ...(mode === "signup" && inviteState === "ok" ? { invite } : {}),
+      });
+      if (invite) location.hash = "#/";
       setState({ user });
       await loadAll();
     } catch (err) {
@@ -30,9 +45,16 @@ export function Login() {
   return (
     <main className="login">
       <form className="login-card" onSubmit={submit}>
+        <AppMark size={52} />
         <h1 className="wordmark">OpenBot</h1>
         <p className="login-lede">Bots that work on your own computers.</p>
-        {mode === "signup" && signupOpen ? <p className="note">Create the first account. It becomes the admin of this server.</p> : null}
+        {inviteState === "ok" && mode === "signup" ? <p className="note">You are invited. Choose a name and a password.</p> : null}
+        {inviteState === "gone" ? (
+          <p className="note">This invitation was used already or has expired. Ask for a new one, or sign in.</p>
+        ) : null}
+        {mode === "signup" && signupOpen && !invite ? (
+          <p className="note">Create an account on this server. The first one becomes its admin.</p>
+        ) : null}
         <label className="field">
           <span className="field-label">Username</span>
           <input autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} required />
@@ -52,7 +74,7 @@ export function Login() {
         <button className="primary" type="submit" disabled={busy}>
           {mode === "signup" ? "Create account" : "Sign in"}
         </button>
-        {signupOpen ? (
+        {signupOpen || inviteState === "ok" ? (
           <button type="button" className="link" onClick={() => setMode(mode === "signup" ? "signin" : "signup")}>
             {mode === "signup" ? "I have an account" : "Create an account"}
           </button>

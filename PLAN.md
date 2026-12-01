@@ -529,7 +529,7 @@ their own; steps fold, details open on demand; soft and round, no shadows on fla
     site, secret, routine and offline cards, the composer with waiting messages; tests.
 63. [x] The rest of the app in the new language: empty chat, collapsed rail, details panel, bot
     settings, Settings dialog, group chats, live view, templates, vault, sign-in.
-64. [ ] Server console, part 1: the page, overview, people (invites, accounts made in the app,
+64. [x] Server console, part 1: the page, overview, people (invites, accounts made in the app,
     password resets, roles, disabling, sign-up policy), settings stored in the database with
     environment variables winning; tests.
 65. [ ] Server console, part 2: computers, models (providers and sealed keys, testing, enabled

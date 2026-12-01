@@ -13,7 +13,6 @@ const SECTIONS = [
   { id: "notifications", label: "Notifications", icon: "bell" },
   { id: "devices", label: "Devices", icon: "devices" },
   { id: "vault", label: "Vault", icon: "vault" },
-  { id: "servers", label: "Other servers", icon: "globe", admin: true },
   { id: "server", label: "This server", icon: "server" },
 ] as const;
 
@@ -75,7 +74,6 @@ export function Settings({ section = "general", onClose }: { section?: string; o
         {current.id === "notifications" ? <Notifications /> : null}
         {current.id === "devices" ? <Devices /> : null}
         {current.id === "vault" ? <VaultPage /> : null}
-        {current.id === "servers" ? <OtherServers /> : null}
         {current.id === "server" ? <ThisServer /> : null}
       </div>
     </dialog>
@@ -188,8 +186,20 @@ function General() {
 
 function ThisServer() {
   const config = useStore((s) => s.config);
+  const user = useStore((s) => s.user);
   return (
     <>
+      {user?.isAdmin ? (
+        <div className="card padded console-entry">
+          <span className="row-text">
+            <strong>Server console</strong>
+            <span className="row-hint">People, computers, models, push, other servers, security and data.</span>
+          </span>
+          <a className="button primary" href="#/server">
+            Open
+          </a>
+        </div>
+      ) : null}
       <div className="card">
         <div className="card-row">
           <span className="row-text">Version</span>
@@ -204,7 +214,7 @@ function ThisServer() {
           <span>{config?.providers.join(", ")}</span>
         </div>
       </div>
-      <p className="card-note">The server admin sets API keys and providers with environment variables (see the README).</p>
+      <p className="card-note">The server's admin manages accounts, models and keys in the server console.</p>
     </>
   );
 }
@@ -461,7 +471,7 @@ const STATUS_TEXT: Record<FederatedServerDTO["status"], string> = {
 };
 
 /** The admin decides which other OpenBot servers may take part in chats with this one. */
-function OtherServers() {
+export function OtherServers() {
   const [data, setData] = useState<ServersDTO | null>(null);
   const [address, setAddress] = useState("");
   const load = () =>

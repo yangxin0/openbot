@@ -8,13 +8,16 @@ import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import type {
+  AdminUserDTO,
   ChannelDTO,
   ChatDTO,
   ConfigDTO,
   FederatedServerDTO,
   InvitationDTO,
+  InviteDTO,
   PreviewDTO,
   RemoteInvitationDTO,
+  ServerOverviewDTO,
   ServersDTO,
   TemplateContent,
   ThreadDTO,
@@ -54,6 +57,7 @@ import {
   type ChatRow,
   type FederatedServerRow,
   type IncomingInvitationRow,
+  type InviteRow,
   MAIN_THREAD,
   newId,
   newSecret,
@@ -272,8 +276,14 @@ function slug(name: string): string {
   );
 }
 
+/** Sign-up: by invite or open to anyone; OPENBOT_SIGNUP wins over the console's setting. */
+function signupPolicy(app: App): "invite" | "open" {
+  if (app.config.signupFromEnv) return app.config.signup === "open" ? "open" : "invite";
+  return app.store.setting("signup") === "open" ? "open" : "invite";
+}
+
 function signupOpen(app: App): boolean {
-  return app.config.signup === "open" || app.store.countUsers() === 0;
+  return signupPolicy(app) === "open" || app.store.countUsers() === 0;
 }
 
 // ---------- session (sign in / out) and users (sign up, password) ----------
@@ -299,6 +309,7 @@ route(
     const { username, password } = await body(ctx.req, credentials);
     const user = await checkPassword(ctx.app.store, username, password);
     if (!user) throw new HttpError(401, "Wrong username or password.");
+    if (user.disabled) throw new HttpError(403, "This account is turned off. Ask the server's admin.");
     const token = ctx.app.store.createSession(user.id, SESSION_TTL_MS, deviceLabel(ctx.req.headers.get("user-agent")));
     return created({ user: userDTO(user) }, "/api/session", { "set-cookie": sessionCookie(token, baseUrl(ctx).startsWith("https:")) });
   },
@@ -317,18 +328,35 @@ route(
   { auth: false },
 );
 
-// Sign up: open for the first account (who becomes admin), or for everyone with OPENBOT_SIGNUP=open.
+// Sign up: the first account (who becomes admin), anyone while sign-up is open, or anyone
+// with an invite. An admin who is signed in creates an account with a generated password.
 route(
   "POST",
   "/api/users",
   async (ctx) => {
     limit(ctx.app, `signup:${ctx.ip}`);
-    const { username, password } = await body(ctx.req, credentials);
-    if (!signupOpen(ctx.app)) throw new HttpError(403, "Sign-up is closed. Ask the server admin to create an account for you.");
-    const problem = validateCredentials(username, password);
+    const input = await body(
+      ctx.req,
+      z.object({ username: z.string(), password: z.string().optional(), invite: z.string().max(200).optional() }),
+    );
+    const me = sessionUser(ctx.app.store, ctx.req);
+    if (me?.is_admin === 1 && input.password === undefined) {
+      const password = newSecret(12);
+      const problem = validateCredentials(input.username, password);
+      if (problem) throw new HttpError(400, problem);
+      if (ctx.app.store.userByName(input.username)) throw new HttpError(409, "That username is taken.");
+      const user = ctx.app.store.createUser(input.username, await hashPassword(password), false);
+      return created({ user: adminUserDTO(ctx.app, user), password }, `/api/users/${user.id}`);
+    }
+    const password = input.password ?? "";
+    const invite = input.invite ? ctx.app.store.inviteByToken(input.invite) : null;
+    if (input.invite && !invite) throw new HttpError(403, "This invitation was used already or has expired. Ask for a new one.");
+    if (!invite && !signupOpen(ctx.app)) throw new HttpError(403, "Sign-up is closed. Ask the server admin for an invitation.");
+    const problem = validateCredentials(input.username, password);
     if (problem) throw new HttpError(400, problem);
-    if (ctx.app.store.userByName(username)) throw new HttpError(409, "That username is taken.");
-    const user = ctx.app.store.createUser(username, await hashPassword(password), ctx.app.store.countUsers() === 0);
+    if (ctx.app.store.userByName(input.username)) throw new HttpError(409, "That username is taken.");
+    const user = ctx.app.store.createUser(input.username, await hashPassword(password), ctx.app.store.countUsers() === 0);
+    if (invite) ctx.app.store.spendInvite(invite.id, user.id);
     const token = ctx.app.store.createSession(user.id, SESSION_TTL_MS, deviceLabel(ctx.req.headers.get("user-agent")));
     return created({ user: userDTO(user) }, "/api/users/me", { "set-cookie": sessionCookie(token, baseUrl(ctx).startsWith("https:")) });
   },
@@ -672,6 +700,7 @@ route("GET", "/api/bots/:id/picture", (ctx) => {
   const visible =
     bot &&
     (bot.user_id === ctx.user.id ||
+      ctx.user.is_admin === 1 ||
       ctx.app.store.chatsWithBot(bot.id).some((c) => ctx.app.store.chatPeople(c.id).some((p) => p.user_id === ctx.user.id)));
   const picture = visible ? ctx.app.store.botPicture(bot.id) : null;
   if (!picture) throw new HttpError(404, "No such picture.");
@@ -1734,6 +1763,211 @@ route("GET", "/.well-known/openbot", (ctx) => json(ctx.app.peers.wellKnown(), 20
 function admin(ctx: Ctx) {
   if (ctx.user.is_admin !== 1) throw new HttpError(403, "Only the server's admin can do that.");
 }
+
+// ---------- the server console (admins) ----------
+
+const STARTED_AT = Date.now();
+const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** An account for the console: its bots (names, pictures, states) and counts, never its chats. */
+function adminUserDTO(app: App, u: UserRow, lastActive = app.store.lastActiveTimes()): AdminUserDTO {
+  const bots = app.store.botsOf(u.id);
+  const times = app.store.botPictureTimes(bots.map((b) => b.id));
+  return {
+    id: u.id,
+    username: u.username,
+    isAdmin: u.is_admin === 1,
+    disabled: u.disabled === 1,
+    createdAt: u.created_at,
+    lastActiveAt: lastActive.get(u.id) ?? null,
+    bots: bots.map((b) => ({
+      id: b.id,
+      name: b.name,
+      color: b.color,
+      ...pictureOf(b, times.get(b.id) ?? null),
+      state: app.runner.state(b.id),
+    })),
+    computers: app.store.computersOf(u.id).length,
+    tokensThisMonth: 0,
+  };
+}
+
+function someUser(ctx: Ctx): UserRow {
+  const u = ctx.app.store.userById(ctx.params.id);
+  if (!u) throw new HttpError(404, "No such account.");
+  return u;
+}
+
+/** Everything an account runs stops: its bots, routines and computers' connections. */
+async function stopAccount(app: App, u: UserRow) {
+  for (const bot of app.store.botsOf(u.id)) {
+    app.runner.stop(bot.id);
+    await app.runner.idle(bot.id);
+  }
+  for (const c of app.store.computersOf(u.id)) app.hub.kick(c.id, "the account was turned off");
+}
+
+route("GET", "/api/users", (ctx) => {
+  admin(ctx);
+  const lastActive = ctx.app.store.lastActiveTimes();
+  return json(ctx.app.store.allUsers().map((u) => adminUserDTO(ctx.app, u, lastActive)));
+});
+
+route("PATCH", "/api/users/:id", async (ctx) => {
+  admin(ctx);
+  const u = someUser(ctx);
+  const input = await body(ctx.req, z.object({ isAdmin: z.boolean().optional(), disabled: z.boolean().optional() }));
+  const losesAdmin = (input.isAdmin === false || input.disabled === true) && u.is_admin === 1 && u.disabled === 0;
+  if (losesAdmin && ctx.app.store.countAdmins() <= 1) throw new HttpError(409, "The server needs at least one admin.");
+  if (input.disabled === true && u.id === ctx.user.id) throw new HttpError(409, "You cannot turn off your own account.");
+  if (input.isAdmin !== undefined) ctx.app.store.setUserAdmin(u.id, input.isAdmin);
+  if (input.disabled !== undefined) {
+    ctx.app.store.setUserDisabled(u.id, input.disabled);
+    if (input.disabled) {
+      ctx.app.store.deleteSessionsOf(u.id);
+      await stopAccount(ctx.app, u);
+    }
+  }
+  return json(adminUserDTO(ctx.app, ctx.app.store.userById(u.id)!));
+});
+
+route("DELETE", "/api/users/:id", async (ctx) => {
+  admin(ctx);
+  const u = someUser(ctx);
+  if (u.id === ctx.user.id) throw new HttpError(409, "You cannot remove your own account.");
+  if (u.is_admin === 1 && u.disabled === 0 && ctx.app.store.countAdmins() <= 1)
+    throw new HttpError(409, "The server needs at least one admin.");
+  await stopAccount(ctx.app, u);
+  for (const bot of ctx.app.store.botsOf(u.id)) {
+    for (const r of ctx.app.store.routinesOf(bot.id)) ctx.app.routines.delete(r);
+    ctx.app.fedChats.botDeleted(bot);
+    ctx.app.store.deleteBot(bot.id);
+  }
+  ctx.app.store.deleteUser(u.id);
+  return noContent();
+});
+
+// A new password, shown once; the account's devices are signed out.
+route("POST", "/api/users/:id/password-resets", async (ctx) => {
+  admin(ctx);
+  const u = someUser(ctx);
+  const password = newSecret(12);
+  ctx.app.store.setPassword(u.id, await hashPassword(password));
+  ctx.app.store.deleteSessionsOf(u.id);
+  return created({ password }, `/api/users/${u.id}`);
+});
+
+const inviteDTO = (app: App, i: InviteRow): InviteDTO => ({
+  id: i.id,
+  createdBy: app.store.userById(i.created_by)?.username ?? "",
+  createdAt: i.created_at,
+  expiresAt: i.expires_at,
+});
+
+route("GET", "/api/invites", (ctx) => {
+  admin(ctx);
+  return json(ctx.app.store.openInvites().map((i) => inviteDTO(ctx.app, i)));
+});
+
+route("POST", "/api/invites", (ctx) => {
+  admin(ctx);
+  const { invite, token } = ctx.app.store.createInvite(ctx.user.id, INVITE_TTL_MS);
+  return created({ ...inviteDTO(ctx.app, invite), url: `${baseUrl(ctx)}/#/invite/${token}` }, `/api/invites/${invite.id}`);
+});
+
+route("DELETE", "/api/invites/:id", (ctx) => {
+  admin(ctx);
+  if (!ctx.app.store.deleteInvite(ctx.params.id)) throw new HttpError(404, "No such invite.");
+  return noContent();
+});
+
+// Whether an invitation link can still be used (the sign-up page asks before showing its form).
+route(
+  "GET",
+  "/api/invite-links/:token",
+  (ctx) => {
+    limit(ctx.app, `invite:${ctx.ip}`, 30);
+    const invite = ctx.app.store.inviteByToken(ctx.params.token);
+    if (!invite) throw new HttpError(404, "This invitation was used already or has expired.");
+    return json({ expiresAt: invite.expires_at });
+  },
+  { auth: false },
+);
+
+/** What needs the admin: providers failing, old computer agents, phones without push. */
+function attentionOf(app: App): ServerOverviewDTO["attention"] {
+  const items: ServerOverviewDTO["attention"] = [];
+  for (const [id, h] of app.models.health)
+    if (!h.ok)
+      items.push({
+        kind: "provider",
+        text: `${app.models.providerList.find((p) => p.id === id)?.label ?? id}: ${h.error}`,
+        section: "models",
+      });
+  const old = app.store
+    .allComputers()
+    .filter((c) => c.agent_version && c.agent_version !== "test" && olderVersion(c.agent_version, VERSION));
+  if (old.length)
+    items.push({
+      kind: "agents",
+      text: `${old.length === 1 ? `${old[0].name} runs` : `${old.length} computers run`} an older computer agent.`,
+      section: "computers",
+    });
+  if (!app.push.native.apns && !app.push.native.fcm)
+    items.push({ kind: "push", text: "Phones get notifications only while the app is open.", section: "push" });
+  return items;
+}
+
+/** Whether version a is older than b ("0.8.4" < "0.9.2"). */
+function olderVersion(a: string, b: string): boolean {
+  const pa = a.split(".").map((n) => Number.parseInt(n, 10) || 0);
+  const pb = b.split(".").map((n) => Number.parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) if ((pa[i] ?? 0) !== (pb[i] ?? 0)) return (pa[i] ?? 0) < (pb[i] ?? 0);
+  return false;
+}
+
+route("GET", "/api/server", (ctx) => {
+  admin(ctx);
+  const app = ctx.app;
+  const bots = app.store.allBots();
+  const computers = app.store.allComputers();
+  const midnight = new Date();
+  midnight.setHours(0, 0, 0, 0);
+  const url = baseUrl(ctx);
+  const overview: ServerOverviewDTO = {
+    name: new URL(url).host,
+    url,
+    version: VERSION,
+    startedAt: STARTED_AT,
+    https: url.startsWith("https:"),
+    counts: {
+      people: app.store.countUsers(),
+      invites: app.store.openInvites().length,
+      bots: bots.length,
+      botsWorking: bots.filter((b) => app.runner.state(b.id) !== "idle").length,
+      computers: computers.length,
+      computersOnline: computers.filter((c) => app.hub.isOnline(c.id)).length,
+      messagesToday: app.store.countMessagesSince(midnight.getTime()),
+    },
+    providers: app.models.providerList.map((p) => {
+      const h = app.models.health.get(p.id);
+      return { id: p.id, label: p.label, status: h ? (h.ok ? "ok" : "error") : "unknown", error: h?.error ?? null, at: h?.at ?? null };
+    }),
+    attention: attentionOf(app),
+    settings: { signup: { value: signupPolicy(app), env: app.config.signupFromEnv ? "OPENBOT_SIGNUP" : null } },
+  };
+  return json(overview);
+});
+
+route("PATCH", "/api/server", async (ctx) => {
+  admin(ctx);
+  const input = await body(ctx.req, z.object({ signup: z.enum(["invite", "open"]).optional() }));
+  if (input.signup !== undefined) {
+    if (ctx.app.config.signupFromEnv) throw new HttpError(409, "OPENBOT_SIGNUP sets this on the server; change it there.");
+    ctx.app.store.setSetting("signup", input.signup);
+  }
+  return noContent();
+});
 
 const serverDTO = (s: FederatedServerRow): Omit<FederatedServerDTO, "connected" | "error"> => ({
   url: s.url,

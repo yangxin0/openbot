@@ -32,6 +32,8 @@ export interface Config {
   publicUrl: string;
   /** "first": only the first account may sign up; "open": anyone may. */
   signup: "first" | "open";
+  /** OPENBOT_SIGNUP is set: the console shows the sign-up policy as fixed by the server. */
+  signupFromEnv: boolean;
   tlsCert: string | null;
   tlsKey: string | null;
   defaultModel: string;
@@ -71,6 +73,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     dbPath: env.OPENBOT_DB ?? resolve(dataDir, "openbot.db"),
     publicUrl: (env.OPENBOT_PUBLIC_URL ?? "").replace(/\/+$/, ""),
     signup: env.OPENBOT_SIGNUP === "open" ? "open" : "first",
+    signupFromEnv: env.OPENBOT_SIGNUP !== undefined && env.OPENBOT_SIGNUP !== "",
     tlsCert: env.OPENBOT_TLS_CERT ?? null,
     tlsKey: env.OPENBOT_TLS_KEY ?? null,
     defaultModel: env.OPENBOT_DEFAULT_MODEL ?? "anthropic/claude-opus-5-5",

@@ -306,6 +306,58 @@ export interface InvitationDTO {
   server: string | null;
 }
 
+/** An account as the server console shows it to an admin (never their chats). */
+export interface AdminUserDTO {
+  id: string;
+  username: string;
+  isAdmin: boolean;
+  disabled: boolean;
+  createdAt: number;
+  /** When any of their devices last used the app. */
+  lastActiveAt: number | null;
+  bots: Pick<BotDTO, "id" | "name" | "color" | "pictureStyle" | "shape" | "pictureUrl" | "state">[];
+  computers: number;
+  tokensThisMonth: number;
+}
+
+/** A one-time sign-up link; its address is shown once, when it is made. */
+export interface InviteDTO {
+  id: string;
+  createdBy: string;
+  createdAt: number;
+  expiresAt: number;
+  url?: string;
+}
+
+/** A setting of the server console: its value, and whether an environment variable fixes it. */
+export interface ServerSetting<T> {
+  value: T;
+  /** The environment variable that sets it, when one does; then it cannot be changed in the app. */
+  env: string | null;
+}
+
+/** The server console's overview. */
+export interface ServerOverviewDTO {
+  name: string;
+  url: string;
+  version: string;
+  startedAt: number;
+  https: boolean;
+  counts: {
+    people: number;
+    invites: number;
+    bots: number;
+    botsWorking: number;
+    computers: number;
+    computersOnline: number;
+    messagesToday: number;
+  };
+  providers: { id: string; label: string; status: "ok" | "error" | "unknown"; error: string | null; at: number | null }[];
+  /** Things that need the admin, with the console section that fixes them. */
+  attention: { kind: string; text: string; section: string }[];
+  settings: { signup: ServerSetting<"invite" | "open"> };
+}
+
 /** Another OpenBot server, as the admin sees it. */
 export interface FederatedServerDTO {
   url: string;
