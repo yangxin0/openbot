@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { BotDTO } from "../../shared/api.ts";
 import { Icon } from "../icons.tsx";
 import { useStore } from "../store.ts";
-import { BotMark, timeAgo } from "../ui.tsx";
+import { BotMark, timeAgo, Working } from "../ui.tsx";
 import { ComputerSelect, MemoryList, RoutineList } from "./BotSettings.tsx";
 import { BotStatus, threadHref } from "./Chat.tsx";
 
@@ -109,7 +109,7 @@ function Conversations({ bot }: { bot: BotDTO }) {
                 {t.lastMessageAt ? `, ${timeAgo(t.lastMessageAt)}` : ""}
               </span>
             </span>
-            {bot.activeThread === t.id ? <span className="working" title="Working here" /> : <Icon name="chevron" size={18} />}
+            {bot.activeThread === t.id ? <Working label="Working here" /> : <Icon name="chevron" size={18} />}
           </a>
         ))}
       </div>

@@ -4,7 +4,7 @@ import { api, errorText } from "../api.ts";
 import { Icon } from "../icons.tsx";
 import { Markdown } from "../markdown.tsx";
 import { loadOlder, loadThread, loadThreads, MAIN, type Streaming, tkey, toast, useStore } from "../store.ts";
-import { accentStyle, BotMark, Field } from "../ui.tsx";
+import { accentStyle, BotMark, Field, Working } from "../ui.tsx";
 import { BotPanel } from "./BotPanel.tsx";
 import { LiveView, viewSources } from "./LiveView.tsx";
 
@@ -162,11 +162,7 @@ function ThreadTabs({ bot, threads, current }: { bot: BotDTO; threads: ThreadDTO
           aria-current={t.id === current ? "page" : undefined}
         >
           {t.title}
-          {bot.activeThread === t.id ? (
-            <span className="working" title="Working here" />
-          ) : t.queued ? (
-            <span className="badge">{t.queued}</span>
-          ) : null}
+          {bot.activeThread === t.id ? <Working label="Working here" /> : t.queued ? <span className="badge">{t.queued}</span> : null}
         </a>
       ))}
     </nav>

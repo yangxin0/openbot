@@ -33,7 +33,7 @@ demand, settings in one place) and has a look of its own: machines at work.
   nameplate at the top of its chat says what it does now; click it for its details (routines,
   its computer, other conversations, memory), and the gear there opens its settings.
 - Settings open as one dialog from your name. Light and dark follow the system, or choose one.
-  The type is IBM Plex.
+  The type is Inter.
 
 ## What a bot can do
 

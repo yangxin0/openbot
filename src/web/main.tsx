@@ -1,8 +1,7 @@
-// IBM Plex: OpenBot's typeface (engineering roots; bundled, no font service).
-import "@fontsource/ibm-plex-sans/latin-400.css";
-import "@fontsource/ibm-plex-sans/latin-500.css";
-import "@fontsource/ibm-plex-sans/latin-600.css";
-import "@fontsource/ibm-plex-mono/latin-400.css";
+// Inter: OpenBot's typeface (bundled, no font service).
+import "@fontsource/inter/latin-400.css";
+import "@fontsource/inter/latin-500.css";
+import "@fontsource/inter/latin-600.css";
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { errorText } from "./api.ts";
@@ -35,7 +34,7 @@ function installable() {
   };
   add("link", { rel: "manifest", href: "/manifest.webmanifest" });
   add("link", { rel: "apple-touch-icon", href: "/icons/apple-touch-icon.png" });
-  add("meta", { name: "theme-color", content: "#3047d1" });
+  add("meta", { name: "theme-color", content: "#1e1e1e" });
   add("meta", { name: "apple-mobile-web-app-capable", content: "yes" });
   add("meta", { name: "apple-mobile-web-app-title", content: "OpenBot" });
   if ("serviceWorker" in navigator && (location.protocol === "https:" || ["localhost", "127.0.0.1"].includes(location.hostname))) {

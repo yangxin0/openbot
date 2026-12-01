@@ -1,6 +1,17 @@
 import { type CSSProperties, type ReactNode, useEffect, useRef } from "react";
 import type { ComputerDTO } from "../shared/api.ts";
 
+/** Three hopping dots: a bot is working (still with reduced motion). */
+export function Working({ label = "Working" }: { label?: string }) {
+  return (
+    <span className="working" role="img" aria-label={label} title={label}>
+      <i />
+      <i />
+      <i />
+    </span>
+  );
+}
+
 export function Led({ on, title }: { on: boolean; title?: string }) {
   return <span className={on ? "led on" : "led"} role="img" aria-label={title ?? (on ? "online" : "offline")} title={title} />;
 }

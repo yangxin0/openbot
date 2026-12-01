@@ -494,6 +494,51 @@ package.json), `apps/ios` (Swift) and `apps/android` (Kotlin).
 58. [x] Releases and docs: release workflow for all apps (signed when the secrets exist, unsigned
     otherwise), README per platform, AGENTS.md.
 
+## Version 0.10: the new design
+
+The design canvas (product logic, design language, bot pictures, screens, server console, app
+and tray icons) was reviewed with the developer and is now built into the apps. Design rules
+from it: neutral surfaces, the bots bring the colour; only pictures and the live label move on
+their own; steps fold, details open on demand; soft and round, no shadows on flat surfaces.
+
+- **Bot pictures, two styles**: soft shapes (12 outlines with two white eyes and a slowly
+  morphing body) and the antenna character (5 bodies, dark capsule eyes, an antenna light).
+  Both show seven moods: idle, working, waiting for you, done, failed, asleep, computer
+  offline. A picker offers the style, shapes, 12 colours, Upload (a picture of your own, shown
+  without moods) and Reset; Generate appears only when the server has an image model.
+- **States**: one mood per bot drives its picture, the sidebar ("Needs you" first), the tray and
+  notifications.
+- **Server console**: its own page for admins (`#/server`): overview, people (invites, accounts,
+  roles), computers, models (providers and keys kept sealed in the database), push credentials,
+  other servers, security and data. A setting given as an environment variable wins and shows
+  as "Set on the server".
+
+### Steps
+
+59. [x] Design language foundations: Inter, colour tokens for dark and light, type scale,
+    radii, motion; buttons, fields, chips, segmented controls, switches, menus, cards and
+    dialogs restyled; IBM Plex removed.
+60. [ ] Bot pictures: the soft and antenna styles with seven moods (paused off screen, still
+    with reduced motion), migration for the picture style, the picker (style, shapes, colours,
+    upload, reset), uploaded pictures stored and served by the server; tests.
+61. [ ] Bot states: the server reports a bot's last failure and next routine; the app derives
+    the mood (unread replies are tracked on the device); the sidebar with Needs you, Bots and
+    Group chats; tests.
+62. [ ] The chat: nameplate header, grouped bubbles in the bot's colour, time markers, call and
+    routine markers, folded steps, the live row, approval card with Allow for this task or
+    site, secret, routine and offline cards, the composer with waiting messages; tests.
+63. [ ] The rest of the app in the new language: empty chat, collapsed rail, details panel, bot
+    settings, Settings dialog, group chats, live view, templates, vault, sign-in.
+64. [ ] Server console, part 1: the page, overview, people (invites, accounts made in the app,
+    password resets, roles, disabling, sign-up policy), settings stored in the database with
+    environment variables winning; tests.
+65. [ ] Server console, part 2: computers, models (providers and sealed keys, testing, enabled
+    models, default), token usage per person and model, push credentials, other servers,
+    security and data (vault key rotation, backup, signing everyone out, recent problems);
+    tests.
+66. [ ] Icons: the app icon for desktop, iOS, Android (adaptive and themed) and the web app;
+    the tray icon as a template glyph with its states and menu; Dock badge and tab title count.
+
 ## Not planned yet
 
 WhatsApp, Discord and Matrix channels; native push without a relay; voice.

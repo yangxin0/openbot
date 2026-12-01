@@ -3,7 +3,7 @@ import type { ChatDTO, InvitationDTO, PreviewDTO } from "../../shared/api.ts";
 import { api, errorText } from "../api.ts";
 import { Icon } from "../icons.tsx";
 import { toast, useStore } from "../store.ts";
-import { BotMark, Menu, UserMark } from "../ui.tsx";
+import { BotMark, Menu, UserMark, Working } from "../ui.tsx";
 
 /**
  * Your bots and group chats, like Grok Bot's sidebar: each with its picture
@@ -202,7 +202,7 @@ export function Sidebar({
                           {cards}
                         </span>
                       ) : b.state === "running" ? (
-                        <span className="working" title="Working" />
+                        <Working label="Working" />
                       ) : null}
                     </a>
                   </li>
@@ -240,7 +240,7 @@ export function Sidebar({
                             {cards}
                           </span>
                         ) : busy ? (
-                          <span className="working" title="Working" />
+                          <Working label="Working" />
                         ) : null}
                       </a>
                     </li>
