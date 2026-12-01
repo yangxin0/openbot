@@ -81,7 +81,7 @@ class MainActivity : AppCompatActivity() {
         if (profiles.requireBiometrics && backgroundSince > 0 && SystemClock.elapsedRealtime() - backgroundSince > 60_000) lock()
     }
 
-    /** openbot://chats/abc, a shared text, or a notification's page: a route of the web app. */
+    /** openbot://bots/abc, a shared text, or a notification's page: a route of the web app. */
     private fun routeOf(intent: Intent?): String? {
         intent ?: return null
         if (intent.action == Intent.ACTION_SEND) {

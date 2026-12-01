@@ -115,7 +115,7 @@ before(async () => {
     OPENBOT_MOCK_MODEL: "1",
     OPENBOT_DEFAULT_MODEL: "mock/scripted",
   };
-  for (const name of ["alice", "bob"]) {
+  for (const name of ["alice"]) {
     const r = spawnSync(BUN, ["src/server/main.ts", "user", "add", name, "--password-stdin"], {
       cwd: root,
       env,
@@ -197,18 +197,16 @@ test("pick a server, sign in, and use the app", async () => {
   if (process.platform === "darwin") expected.push("This Mac is a computer");
   for (const item of expected) assert.ok(tray.menu.includes(item), item);
 
-  // Bob invites Alice to a chat: the server's live notification becomes a native one
+  // Alice's bot asks for a secret: the server's live notification becomes a native one
   // (the window is hidden in tests, so it is shown).
-  const bob = await signIn("bob");
-  const one = await api(bob, "POST", "/api/bots", { name: "One" });
-  const two = await api(bob, "POST", "/api/bots", { name: "Two" });
-  const chat = await api(bob, "POST", "/api/chats", { title: "Plans", botIds: [one.id, two.id] });
-  await api(bob, "POST", `/api/chats/${chat.id}/people`, { username: "alice" });
+  const alice = await signIn("alice");
+  const writer = await api(alice, "POST", "/api/bots", { name: "Writer" });
+  await api(alice, "POST", `/api/bots/${writer.id}/inbox`, { text: "/vault-request deploy-key secret to publish" });
   const notes = await waitFor("the notification", async () => {
     const n = await probe<{ title: string; body: string; shown: boolean }[]>(app, "notifications");
     return n.length ? n : null;
   });
-  assert.deepEqual(notes[0], { title: "bob invites you to “Plans”", body: "Open OpenBot to join or decline.", shown: true });
+  assert.deepEqual(notes[0], { title: "Writer asks for “deploy-key”", body: "Open OpenBot to add it to your vault.", shown: true });
 
   // openbot:// links open pages of the web app.
   await app.evaluate((_electron, link) => (globalThis as any).openbotDesktop.openLink(link), "openbot://settings");
@@ -228,7 +226,6 @@ test("pick a server, sign in, and use the app", async () => {
   await app.evaluate((_electron, link) => (globalThis as any).openbotDesktop.openLink(link), "openbot://computers");
   await page.getByText(/Bots can use this computer as/).waitFor({ timeout: 30_000 });
   await page.getByRole("button", { name: "Stop letting bots use it" }).waitFor();
-  const alice = await signIn("alice");
   await waitFor("the computer online", async () =>
     ((await api(alice, "GET", "/api/computers")) as { online: boolean }[]).some((c) => c.online),
   );

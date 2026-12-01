@@ -56,14 +56,6 @@ export interface Config {
   apns: { keyFile: string; keyId: string; teamId: string; topic: string; host: string } | null;
   /** Push to the Android app: a Firebase service account file. */
   fcm: { serviceAccountFile: string; api: string } | null;
-  /** Chats across OpenBot servers: "off", "allowlist" (the admin allows each server) or "open". */
-  federation: "off" | "allowlist" | "open";
-  /** OPENBOT_FEDERATION is set: the console cannot change who may connect. */
-  federationFromEnv: boolean;
-  /** Allow other servers on plain HTTP (tests only). */
-  federationInsecure: boolean;
-  /** This server's name for other servers. */
-  serverName: string;
 }
 
 const PROVIDER_TYPES: ProviderType[] = ["anthropic", "openai-responses", "openai-chat"];
@@ -109,10 +101,6 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     fcm: env.OPENBOT_FCM_SERVICE_ACCOUNT
       ? { serviceAccountFile: env.OPENBOT_FCM_SERVICE_ACCOUNT, api: env.OPENBOT_FCM_API ?? "https://fcm.googleapis.com" }
       : null,
-    federation: env.OPENBOT_FEDERATION === "open" ? "open" : env.OPENBOT_FEDERATION === "allowlist" ? "allowlist" : "off",
-    federationFromEnv: !!env.OPENBOT_FEDERATION,
-    federationInsecure: env.OPENBOT_FEDERATION_INSECURE === "1",
-    serverName: env.OPENBOT_SERVER_NAME ?? "",
   };
 }
 

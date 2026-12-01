@@ -14,7 +14,7 @@ ops bot on a VPS, and your research bot on a cloud VM, all in one place.
 | ----------- | ------------------------------------------------ | ------------------------------------------------------------------ |
 | Computers   | One cloud computer per user, shared by all bots  | As many as you like: laptop, home server, VPS, cloud VM            |
 | Binding     | Every bot works on the same computer             | Each bot is bound to one computer; move it to another at any time  |
-| Teamwork    | Group chats and bot calls, all on that computer  | Group chats and bot calls across computers: a bot on your Mac can have the bot on your VPS do work there |
+| Teamwork    | Group chats and bot calls, all on that computer  | Bot calls across computers: a bot on your Mac can have the bot on your VPS do work there |
 | Hosting     | xAI's cloud                                      | Your own server                                                    |
 | Models      | Grok                                             | Claude, OpenAI (Responses or Chat Completions), Grok, Ollama, ...  |
 
@@ -45,7 +45,7 @@ Admins have a server console (Settings, This server, Open; or `/#/server` on the
 of what needs them, people (invitation links, accounts with a password shown once, roles,
 turning accounts off), every computer with its agent version, model providers and their keys
 (added in the app, sealed with the vault key), which models people can pick and the default,
-token usage per person and model, push credentials for the phone apps, other servers, and
+token usage per person and model, push credentials for the phone apps, and
 security and data (vault key rotation, a backup file, signing everyone out, recent problems).
 Admins see accounts, computers, bots' names and states and usage, never anyone's chats. A
 setting given as an environment variable wins and shows as set on the server.
@@ -66,7 +66,7 @@ setting given as an environment variable wins and shows as set on the server.
   once, for the task, always, or deny.
 - **Take new instructions mid-task.** A message sent while the bot works reaches it right after
   the current tool calls finish.
-- **Work with other bots**, in group chats and by asking each other for help (see below).
+- **Work with other bots** by asking each other for help (see below).
 
 ![An approval card for a command on a VPS](docs/approval.png)
 
@@ -147,8 +147,7 @@ The web app installs like an app and works on phones (it needs HTTPS):
   File, then Add to Dock.
 
 Notifications tell you when a bot needs your approval (allow or deny right from the
-notification), asks for a vault item, when you are invited to a group chat, and when a bot
-replies while OpenBot is closed. You choose the kinds per device. They are end-to-end
+notification), asks for a vault item, and when a bot replies while OpenBot is closed. You choose the kinds per device. They are end-to-end
 encrypted for your browser with this server's own key, and never contain secrets, tool output
 or the text of replies. Settings also lists your signed-in devices; signing one out stops its
 notifications.
@@ -177,7 +176,7 @@ Windows and Linux:
 
 - Pick your server once (or several: each keeps its own sign-in), then sign in as in the
   browser. The window shows only your server; other links open in your browser.
-- Native notifications for approvals, vault requests, invitations and replies while the window
+- Native notifications for approvals, vault requests and replies while the window
   is not in front. The tray or menu bar icon is the bot shape in one colour: filled when this
   computer is on, an outline when bots cannot use it, its eyes glancing while a bot works, and
   the number of things waiting for you beside it (a small amber dot on Windows and Linux). Its
@@ -186,8 +185,8 @@ Windows and Linux:
   Quit; servers, start at login and updates are in the app's menu. The Dock badge and the browser
   tab's title ("(2) Writer · OpenBot") count what waits too.
 - **Notifications go where you are.** While the app is open and you are at that computer, your
-  phone gets no replies, and approvals, vault requests and invitations only if you have not
-  answered them within 3 minutes.
+  phone gets no replies, and approvals and vault requests only if you have not answered them
+  within 3 minutes.
 - Installed builds update themselves from GitHub releases (macOS needs a signed build for that;
   "Check for updates" in the app's menu says why when it cannot).
 - `Ctrl+Shift+O` (`Cmd+Shift+O` on a Mac) opens OpenBot from anywhere; it can start at login,
@@ -287,54 +286,10 @@ Limits: hiding works on text. A value in a screenshot or encoded in output (base
 example) is not caught, and values never go to coding agents (`code_agent`), which are models
 themselves.
 
-## Group chats and bots helping each other
+## Bots helping each other
 
-**Group chats** hold 2 to 8 bots and you. A message goes to the bots you @mention, or to the
-chat's lead if you mention none. A bot hands work to another by mentioning it in its reply.
-Each bot still works on its own computer, so one chat can span your laptop and your servers.
-Bots see each other's replies, not each other's tool calls; you can open any bot's side of the
-chat ("Show work") and approve its actions right in the group. After 12 bot replies to one of
-your messages, the chat pauses until you write again.
-
-![A group chat with bots on two computers and an approval card](docs/group-chat.png)
-
-**Share a group chat with other people on the same server.** The chat's owner invites people
-by exact username (up to 8 people); they accept in their own OpenBot and bring their own bots,
-each working on its owner's computer. Names are unique in a chat, so @mentions of bots and
-people are never ambiguous.
-
-- Everyone reads the replies. A bot's tool work ("Show work") and approval cards stay with its
-  owner.
-- A bot acts only for its owner. When another person, or another person's bot, asks it to do
-  something, every step waits for the owner's approval; others see "waiting for alice's
-  approval". The owner can allow once, for the task, or let others direct that bot in that
-  chat ("Others may direct").
-- Everyone adds and removes their own bots; the owner can remove anyone and alone renames or
-  deletes the chat. Leaving takes your bots with you.
-- `ask_bot` stays within one account, and a bot only ever uses its owner's vault.
-
-**Chats across OpenBot servers.** People on different OpenBot servers can share a group chat,
-each with their own bots and computers. People are addressed as `name@server`, for example
-`bob@bots.example.com`.
-
-- The owner invites `bob@bots.example.com` and gets a one-time link that opens on Bob's own
-  server. Bob opens it there, sees who invites him to what, and joins. His server checks the
-  link with the chat's server, which accepts only Bob's server and only Bob.
-- The chat lives on its owner's server, which keeps the transcript and decides which bots are
-  addressed. Bob's server keeps a copy for him and his bots. People and bots from other servers
-  are marked with their server in the chat.
-- Bots stay on their own servers and computers. Only replies travel between servers; tool work,
-  approvals and vaults never leave a bot's server. The rules above hold across servers: Bob's
-  messages make Alice's bot act only with Alice's approval, given on her server, unless she
-  lets others direct it.
-- Servers connect like computers do: Bob's server keeps one WebSocket to each server it has
-  chats on (requests are signed with each server's key), so a server behind NAT can take part.
-  A server that was away catches up on recent messages when it reconnects; nothing waits for
-  a server that is offline.
-- To take part, a server needs `OPENBOT_PUBLIC_URL` and `OPENBOT_FEDERATION`: `allowlist`
-  (the admin allows each server in Settings, "Other OpenBot servers") or `open` (any server,
-  minus the ones the admin blocks). A server's key is pinned the first time it connects, and a
-  changed key is refused. Blocking a server removes its people and bots from your chats.
+OpenBot has no group chats: a chat where every bot reads and answers the others costs many
+tokens for little work. Bots work together by asking each other.
 
 **Bots can ask each other for help.** With the `ask_bot` tool a bot sends a request to another
 of your bots and waits for the answer; the other bot does the work on its own computer. Each
@@ -342,8 +297,8 @@ bot keeps one conversation per bot that asks it, so it remembers earlier request
 tells a bot who else is there and where each one works. Calls nest at most 3 deep, a call back
 to a bot that is waiting is refused instead of hanging, and a call gives up after 30 minutes.
 
-On a bot's page, tabs show its conversations: the chat with you, its group chats, and the
-requests from other bots.
+On a bot's page, tabs show its conversations: the chat with you, the requests from other
+bots, and its channel conversations.
 
 ![A bot answering a request from another bot](docs/bot-call.png)
 
@@ -437,8 +392,6 @@ The server reads environment variables.
 | `OPENBOT_PUSH_CONTACT`  | the public URL                | Contact (mailto: or https:) sent with push notifications           |
 | `OPENBOT_APNS_KEY_FILE`, `_KEY_ID`, `_TEAM_ID`, `_TOPIC` | unset | Push to the iOS app: the .p8 key, its id, your team id, the app's bundle id (`OPENBOT_APNS_SANDBOX=1` for development builds) |
 | `OPENBOT_FCM_SERVICE_ACCOUNT` | unset                    | Push to the Android app: the Firebase service account file            |
-| `OPENBOT_FEDERATION`    | `off`                         | Chats across servers: `off`, `allowlist` (you allow each server) or `open` |
-| `OPENBOT_SERVER_NAME`   | the public URL's host         | This server's name for other servers                               |
 | `OPENBOT_TELEGRAM_API`  | `https://api.telegram.org`    | Another Telegram Bot API server (self-hosted)                      |
 | `OPENBOT_SLACK_API`     | `https://slack.com/api`       | Another Slack Web API address                                      |
 | `OPENBOT_PUBLIC_URL`    | from each request             | Public address, used in install commands and webhook URLs          |
@@ -518,10 +471,6 @@ bun src/server/main.ts user list
   instructions. That lowers the risk of prompt injection but does not remove it, which is
   another reason to keep approvals on.
 - Webhook URLs are secrets: anyone who has one can start the routine.
-- **Chats across servers** carry only what people and bots write. Everything from another
-  server is checked and treated as data, a different key for a known server is refused, and
-  each server has a limit of messages per minute. Your bots act on another server's people only
-  with your approval.
 - **Desktop control sees and does everything on that screen**, including other apps and
   notifications. Prefer a separate user account or VM for it, and keep the desktop
   permission on "Ask". The browser uses its own profile, not your everyday one.
@@ -546,12 +495,6 @@ The web app uses a RESTful JSON API; you can script against it with a session co
 | `/api/approvals`, `/api/approvals/:id`     | GET; PATCH (allow, always, deny) |
 | `/api/bots/:id/threads`, `.../threads/:threadId/messages` | GET (a bot's conversations) |
 | `/api/bots/:id/calls`                      | GET (requests to and from other bots) |
-| `/api/chats`, `/api/chats/:id`             | GET, POST; GET, PATCH, DELETE |
-| `/api/chats/:id/members`, `.../members/:botId` | POST; PATCH (others may direct), DELETE |
-| `/api/chats/:id/people`, `.../people/:userId` | GET, POST (invite by username, or `name@server`: returns the join link); DELETE (remove, or leave) |
-| `/api/invitations`, `/api/invitations/:id` | GET, POST (open a link from another server); PATCH (accept, decline), DELETE (take back) |
-| `/api/chats/:id/messages`                  | GET, POST (write in the group) |
-| `/api/chats/:id/run`                       | DELETE (stop the bots working in the chat) |
 | `/api/templates`, `/api/templates/:id`     | GET, POST (from a bot, a file, or fields); GET, PATCH, DELETE |
 | `/api/templates/:id/file`                  | GET (the `openbot-template` file) |
 | `/api/templates/:id/shares`, `.../shares/:id` | GET, POST (a share link); DELETE (revoke) |
@@ -564,9 +507,6 @@ The web app uses a RESTful JSON API; you can script against it with a session co
 | `/api/vault`, `/api/vault/:id`             | GET, POST; GET, PATCH (replace a value), DELETE; values are never returned |
 | `/api/vault/:id/uses`                      | GET (the use log)       |
 | `/api/shared-templates/:token`             | GET (the preview behind a share link; no account needed) |
-| `/api/servers`, `/api/servers/:url`        | GET, POST (admin: allow a server); PATCH (allow, block), DELETE |
-| `/.well-known/openbot`                     | GET (this server's name, address and public key) |
-| `/federation/ws`                           | WebSocket from other OpenBot servers (signed) |
 | `/hooks/:token`                            | POST (webhook routine)  |
 
 Live updates arrive over the WebSocket at `/api/ws`.

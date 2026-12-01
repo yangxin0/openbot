@@ -24,13 +24,10 @@ src/server/      the OpenBot server (Bun)
   events.ts      live events to browsers
   auth.ts        passwords, sessions
   agent/         agent loop (runner.ts), tools, model providers,
-                 calls between bots (calls.ts), group chats (groups.ts)
+                 calls between bots (calls.ts)
   routines.ts    cron and webhook routines
   channels/      Telegram, Slack and email adapters behind one manager (manager.ts)
   vault.ts       encryption of vault items and channel credentials
-  federation/    chats across servers: identity and signatures (identity.ts), known
-                 servers (peers.ts), the server-to-server socket (link.ts), group chats
-                 with people and bots on other servers (chats.ts)
 src/computer/    the computer agent (runs on each of the user's computers)
   capabilities.ts  what this computer offers (ACP agents, browser, desktop)
   acp.ts         ACP client for coding agents; browser.ts: Playwright
@@ -94,20 +91,19 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   for a computer to come back.
 - A bot is bound to at most one computer (`bots.computer_id`). Rebinding takes effect on the
   next tool call.
-- A bot has several threads (conversations): `main` (the chat with its user), `chat:<id>` for
-  each group chat, `call:<bot>` for each bot that asks it for help. It runs one thread at a
-  time, oldest queued input first. A `ThreadHandler` (runner.ts) per thread kind adds a
-  system-prompt note and decides what happens to replies: groups post them to the chat, calls
-  return them to the waiting bot.
+- A bot has several threads (conversations): `main` (the chat with its user), `call:<bot>` for
+  each bot that asks it for help, `ext:<channel>:<conversation>` for each channel conversation.
+  It runs one thread at a time, oldest queued input first. A `ThreadHandler` (runner.ts) per
+  thread kind adds a system-prompt note and decides what happens to replies: calls return them
+  to the waiting bot, channels send them back.
+- No group chats and no chats across servers: they made every bot read and answer the others
+  and cost far too many tokens, so they were removed (migration 21). Bots work together only
+  by calling each other.
 - Calls between bots must never leave two bots waiting for each other: `Calls` refuses a call
   that would close a cycle in the wait-for graph, and limits depth (3) and time (30 min).
-- Group chats: a message goes to mentioned members, else the lead; members catch up on unseen
-  messages when addressed; at most 12 bot replies per person's message; 2 to 8 bots and at
-  most 8 people. Names are unique across a chat's people and bots.
-- Shared chats: a bot acts only for its owner. Input addressed to it by anyone else carries
-  `directedBy`, and then every tool call needs the owner's approval (group `others`) unless
-  the owner set `others_may_direct` for that bot in that chat. Tool events, threads and
-  approvals go to the bot's owner only; chat messages and `chat.bot` states go to everyone.
+- A bot acts only for its owner. Input from anyone else (a channel sender) carries
+  `directedBy`, and then every tool call needs the owner's approval (group `others`). Tool
+  events, threads and approvals go to the bot's owner only.
 - The database schema changes only through a new entry in `MIGRATIONS` (db.ts); never edit a
   released migration.
 - Conversations are stored in the Anthropic Messages format and are append-only. Thinking
@@ -132,26 +128,14 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   tokens, API keys or passwords.
 - Channels (`src/server/channels/`): adapters only dial out and never queue for an offline
   service. A sender must be on the channel's allowlist (owner linked by a one-time code);
-  everyone else is ignored without an answer. Non-owner senders carry `directedBy`, so the
-  shared-chat authority rules apply. Credentials are sealed with the vault key; email trusts a
-  From address only with passing Authentication-Results. Tests use fake service servers,
-  never the real services.
+  everyone else is ignored without an answer. Non-owner senders carry `directedBy`, so their
+  requests wait for the owner's approval (see above). Credentials are sealed with the vault
+  key; email trusts a From address only with passing Authentication-Results. Tests use fake
+  service servers, never the real services.
 - Live view (`views.ts` on the server, `view.ts` on the computer): frames only while an owner
   watches, over the computer's one socket; at most two unacknowledged, newest wins, slow
   viewers miss frames; the server keeps none. One viewer at a time may take over; the bot's
   browser or computer tool calls wait until control is given back.
-- Chats across servers (`src/server/federation/`): a guest server dials out to the home server
-  (one WebSocket per home server, signed upgrade; the home server signs the guest's nonce in
-  its welcome), like computers. Keys are pinned the first time; a changed key is refused.
-  Nothing is queued for a server that is not connected: a guest catches up when it reconnects.
-  Everything from another server is checked with zod and is data; the admin decides which
-  servers may connect.
-- A chat lives on its home server (`chats.home_url` is null there), which keeps the transcript,
-  the members from other servers (`chat_remote_members`) and decides who is addressed. Other
-  servers keep a copy (`home_url` set): they forward their people's posts and their bots'
-  replies as requests (`federation/chats.ts`), store the home server's messages by its id, and
-  run their own bots. Bots and their tool work never leave their server. `Groups.view()` lists
-  everyone; use it (not `members()`) for names, limits and mentions.
 - The desktop app shows only the chosen server's web app (other links open in the browser; only
   that server may ask for permissions). The page gets nothing of Node or Electron except the
   small bridge in `preload.ts`; check every bridge message in the main process. Each server
@@ -172,9 +156,9 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   events in between are lost (a connected computer showed as offline).
 - The web UI takes Grok Bot's structure but never its look; its design language (header of
   `styles.css`) is neutral and soft: the bots bring the colour, only pictures and the live
-  label move on their own, steps fold, only menus and dialogs float. The sidebar lists bots and
-  group chats only ("Needs you" first), each with its picture and last message (`preview` on
-  BotDTO and ChatDTO); it collapses to a rail. A chat's nameplate opens the details panel
+  label move on their own, steps fold, only menus and dialogs float. The sidebar lists bots only
+  ("Needs you" first), each with its picture and last message (`preview` on BotDTO); it
+  collapses to a rail. A chat's nameplate opens the details panel
   (`BotPanel.tsx`: routines, computer, conversations, memory); the gear there opens the bot's
   settings page (`#/bots/<id>/settings`). Settings is one dialog over the page
   (`#/settings/<section>`; `#/computers` opens Computers). A computer appears only behind the

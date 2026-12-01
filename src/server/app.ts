@@ -2,7 +2,6 @@
 
 import type { Server, ServerWebSocket } from "bun";
 import { Calls } from "./agent/calls.ts";
-import { Groups } from "./agent/groups.ts";
 import { Models } from "./agent/providers/index.ts";
 import { Runner } from "./agent/runner.ts";
 import { bearerToken, sameOrigin, sessionUser } from "./auth.ts";
@@ -15,10 +14,6 @@ import type { Config } from "./config.ts";
 import { applyStoredSettings } from "./console.ts";
 import { Store } from "./db.ts";
 import { type BrowserSocketData, Events, topicFor } from "./events.ts";
-import { FederatedChats } from "./federation/chats.ts";
-import { loadIdentity } from "./federation/identity.ts";
-import { FederationHub, FederationLinks, type FederationSocketData, type HubTiming, type LinkTiming } from "./federation/link.ts";
-import { FederationError, Peers } from "./federation/peers.ts";
 import { handleHttp } from "./http.ts";
 import { type ComputerSocketData, Hub } from "./hub.ts";
 import { Apns, Fcm } from "./native-push.ts";
@@ -28,7 +23,7 @@ import { Routines } from "./routines.ts";
 import { loadVaultKeys, Vault } from "./vault.ts";
 import { type ViewerSocketData, Views } from "./views.ts";
 
-type SocketData = ComputerSocketData | BrowserSocketData | ViewerSocketData | FederationSocketData;
+type SocketData = ComputerSocketData | BrowserSocketData | ViewerSocketData;
 
 export interface App {
   config: Config;
@@ -39,16 +34,10 @@ export interface App {
   runner: Runner;
   routines: Routines;
   calls: Calls;
-  groups: Groups;
   vault: Vault;
   channels: Channels;
   push: Push;
   views: Views;
-  peers: Peers;
-  /** Home side: guest servers connected here. Guest side: our links to home servers. */
-  federation: { hub: FederationHub; links: FederationLinks };
-  /** Chats across servers: invitations by address, copies of chats from other servers. */
-  fedChats: FederatedChats;
   server: Server<SocketData>;
   /** Base URL the server listens on, for example http://127.0.0.1:8080. */
   url: string;
@@ -62,8 +51,6 @@ export interface StartOptions {
   models?: Models;
   /** How long phone pushes wait while a desktop app is in use (tests make it short). */
   notifyHoldMs?: number;
-  /** Shorter heartbeats and retries for chats across servers (tests). */
-  federationTiming?: { hub?: Partial<HubTiming>; links?: Partial<LinkTiming> };
   development?: boolean;
 }
 
@@ -80,8 +67,6 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
   const calls = new Calls(store, runner, hub, events);
   runner.calls = calls;
   runner.addThreadHandler(calls);
-  const groups = new Groups(store, runner, events);
-  runner.addThreadHandler(groups);
   runner.vault = vault;
   // The test channel exists only with the mock model (tests and demos).
   const factories: AdapterFactory[] = [
@@ -98,29 +83,8 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
   });
   const views = new Views(store, hub);
   runner.views = views;
-  // Chats across servers need a public address; without one they stay off.
-  const peers = new Peers(store, loadIdentity(config), {
-    mode: config.federation,
-    insecure: config.federationInsecure,
-    ownUrl: () => config.publicUrl,
-    name: () => config.serverName || (config.publicUrl ? new URL(config.publicUrl).host : "OpenBot"),
-  });
-  const federation = {
-    hub: new FederationHub(peers, opts.federationTiming?.hub),
-    links: new FederationLinks(peers, opts.federationTiming?.links),
-  };
-  const fedChats = new FederatedChats({
-    store,
-    groups,
-    runner,
-    events,
-    peers,
-    hub: federation.hub,
-    links: federation.links,
-    insecure: config.federationInsecure,
-  });
   const notifier = new Notifier(store, events, push, { holdMs: opts.notifyHoldMs });
-  await applyStoredSettings({ store, vault, models, push, peers, config });
+  await applyStoredSettings({ store, vault, models, push, config });
 
   const app = {
     config,
@@ -131,14 +95,10 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
     runner,
     routines,
     calls,
-    groups,
     vault,
     channels,
     push,
     views,
-    peers,
-    federation,
-    fedChats,
   } as App;
 
   const server = Bun.serve<SocketData>({
@@ -166,19 +126,6 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
         return new Response("WebSocket upgrade expected", { status: 426 });
       }
 
-      // Another OpenBot server dials in for chats across servers.
-      if (url.pathname === "/federation/ws") {
-        try {
-          const peer = await peers.verify(req, "/federation/ws", "");
-          const nonce = req.headers.get("x-openbot-nonce") ?? "";
-          if (srv.upgrade(req, { data: { kind: "federation", peer: peer.url, nonce } })) return undefined;
-          return new Response("WebSocket upgrade expected", { status: 426 });
-        } catch (err) {
-          const status = err instanceof FederationError ? err.status : 500;
-          return Response.json({ error: err instanceof Error ? err.message : "error" }, { status });
-        }
-      }
-
       // A live view of a bot's browser or desktop: only for the bot's owner.
       const view = /^\/api\/bots\/([\w-]+)\/view$/.exec(url.pathname);
       if (view) {
@@ -198,20 +145,17 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
       open(ws: ServerWebSocket<SocketData>) {
         if (ws.data.kind === "computer") hub.open(ws as ServerWebSocket<ComputerSocketData>);
         else if (ws.data.kind === "viewer") views.open(ws as ServerWebSocket<ViewerSocketData>);
-        else if (ws.data.kind === "federation") federation.hub.open(ws as ServerWebSocket<FederationSocketData>);
         else ws.subscribe(topicFor(ws.data.userId));
       },
       message(ws: ServerWebSocket<SocketData>, message) {
         if (ws.data.kind === "computer") hub.message(ws as ServerWebSocket<ComputerSocketData>, message);
         else if (ws.data.kind === "viewer") views.message(ws as ServerWebSocket<ViewerSocketData>, message);
-        else if (ws.data.kind === "federation") federation.hub.message(ws as ServerWebSocket<FederationSocketData>, message);
         // Event sockets listen; desktop apps also say whether their person is at the computer.
         else if (ws.data.kind === "browser") events.message(ws, ws.data.userId, message);
       },
       close(ws: ServerWebSocket<SocketData>) {
         if (ws.data.kind === "computer") hub.close(ws as ServerWebSocket<ComputerSocketData>);
         else if (ws.data.kind === "viewer") views.close(ws as ServerWebSocket<ViewerSocketData>);
-        else if (ws.data.kind === "federation") federation.hub.close(ws as ServerWebSocket<FederationSocketData>);
         else events.socketClosed(ws);
       },
     },
@@ -226,12 +170,9 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
 
   app.server = server;
   app.url = `${config.tlsCert ? "https" : "http"}://${config.host === "0.0.0.0" ? "127.0.0.1" : config.host}:${server.port}`;
-  fedChats.start();
   app.stop = async () => {
     notifier.stop();
     push.native.apns?.close();
-    federation.links.stopAll();
-    federation.hub.stop();
     await channels.stopAll();
     routines.stop();
     runner.stopAll();

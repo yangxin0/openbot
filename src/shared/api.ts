@@ -34,7 +34,7 @@ export interface ComputerDTO {
 export interface PreviewDTO {
   text: string;
   at: number;
-  /** For a bot: you wrote it. For a group chat: who wrote it. */
+  /** You wrote it (else the bot did). */
   author: string | null;
 }
 
@@ -60,7 +60,7 @@ export interface BotDTO {
   /** Sites where browser actions are always allowed. */
   allowedSites: string[];
   state: RunState;
-  /** The thread the bot works on now ("main", "chat:<id>", "call:<bot>"), or null. */
+  /** The thread the bot works on now ("main", "call:<bot>", a channel thread), or null. */
   activeThread: string | null;
   /** Why its last run in your chat failed, while that is the newest thing there; else null. */
   failure: string | null;
@@ -188,7 +188,7 @@ export interface SessionDTO {
 export interface PushDeviceDTO {
   id: string;
   label: string;
-  prefs: { approvals: boolean; vaultRequests: boolean; invitations: boolean; replies: boolean };
+  prefs: { approvals: boolean; vaultRequests: boolean; replies: boolean };
   /** The device you are using now. */
   thisDevice: boolean;
   createdAt: number;
@@ -235,7 +235,7 @@ export interface InboxDTO {
   createdAt: number;
 }
 
-/** "others": someone other than the bot's owner asked it to act (shared group chats). */
+/** "others": someone other than the bot's owner asked it to act (a channel sender). */
 export type PermissionGroup = "shell" | "write" | "browser" | "desktop" | "vault" | "others";
 export type Decision = "allow" | "run" | "site" | "always" | "deny";
 
@@ -253,61 +253,6 @@ export interface ApprovalDTO {
   input: Record<string, unknown>;
   createdAt: number;
   expiresAt: number;
-}
-
-export interface ChatDTO {
-  id: string;
-  title: string;
-  /** The server this chat lives on, when it is another one (its host); null for chats here. */
-  home: string | null;
-  leadBotId: string | null;
-  memberIds: string[];
-  /** The account that made the chat (an address for chats on other servers); it invites people and can remove anyone. */
-  ownerId: string;
-  myRole: "owner" | "member";
-  /** People elsewhere have their address as userId and username, and their server's host in `server`. */
-  people: { userId: string; username: string; role: "owner" | "member"; server: string | null }[];
-  /** Every bot in the chat, also other people's (whose details stay private). */
-  bots: ChatBotDTO[];
-  /** The last message, or null. */
-  preview: PreviewDTO | null;
-  /** Pending invitations; only the owner sees them. People on other servers are shown by address. */
-  invitations: { id: string; userId: string; username: string; createdAt: number; server: string | null }[];
-  createdAt: number;
-  updatedAt: number;
-}
-
-export interface ChatBotDTO {
-  /** A bot id here, or "<server address>#<bot id>" for a bot on another server. */
-  id: string;
-  name: string;
-  color: string;
-  pictureStyle: PictureStyle;
-  shape: string;
-  pictureUrl: string | null;
-  ownerId: string;
-  ownerName: string;
-  mine: boolean;
-  /** People other than its owner (and their bots) may make it act without asking the owner. */
-  othersMayDirect: boolean;
-  /** What the bot is doing in this chat. */
-  state: RunState;
-  /** Set while it waits for its owner's approval: the owner's username (an address elsewhere). */
-  waitingFor: string | null;
-  /** The bot's server (host), when it is on another server. */
-  server: string | null;
-}
-
-/** An invitation to someone else's group chat. */
-export interface InvitationDTO {
-  id: string;
-  /** Empty for a chat on another server, until you join. */
-  chatId: string;
-  chatTitle: string;
-  invitedBy: string;
-  createdAt: number;
-  /** The chat's server (host), when it is another one. */
-  server: string | null;
 }
 
 /** An account as the server console shows it to an admin (never their chats). */
@@ -361,7 +306,7 @@ export interface ServerOverviewDTO {
   providers: { id: string; label: string; status: "ok" | "error" | "unknown"; error: string | null; at: number | null }[];
   /** Things that need the admin, with the console section that fixes them. */
   attention: { kind: string; text: string; section: string }[];
-  settings: { signup: ServerSetting<"invite" | "open">; federation: ServerSetting<"off" | "allowlist" | "open"> };
+  settings: { signup: ServerSetting<"invite" | "open"> };
   /** Tokens this month, all people, per model (the overview's chart). */
   usage: { model: string; tokens: number }[];
 }
@@ -417,52 +362,9 @@ export interface AdminDataDTO {
   problems: { id: number; at: number; source: string; text: string }[];
 }
 
-/** Another OpenBot server, as the admin sees it. */
-export interface FederatedServerDTO {
-  url: string;
-  name: string;
-  publicKey: string;
-  /** "pending": it asked to connect and waits for the admin (allowlist mode). */
-  status: "allowed" | "blocked" | "pending";
-  firstSeenAt: number;
-  lastSeenAt: number | null;
-  /** Connected now: as a guest of ours, or we to it. */
-  connected: boolean;
-  /** Why our last connection to it failed. */
-  error: string | null;
-}
-
-export interface ServersDTO {
-  /** This server's own public document (`/.well-known/openbot`). */
-  self: { name: string; url: string; publicKey: string; protocol: number; federation: "off" | "allowlist" | "open" };
-  servers: FederatedServerDTO[];
-}
-
-/** An invitation to a person on another server: the link they open on their own server. */
-export interface RemoteInvitationDTO {
-  id: string;
-  chatId: string;
-  address: string;
-  /** Shown once: the token is not kept. */
-  joinUrl: string;
-  createdAt: number;
-}
-
-export interface ChatMessageDTO {
-  id: number;
-  chatId: string;
-  /** kind "user" is a person (userId says who). */
-  /** For authors on another server, ids are their address (people) or "<server>#<bot id>" (bots). */
-  author: { kind: "user" | "bot" | "notice"; botId: string | null; userId: string | null; name: string; server: string | null };
-  text: string;
-  /** Ids of the bots the message addresses. */
-  mentions: string[];
-  createdAt: number;
-}
-
 export interface ThreadDTO {
   id: string;
-  kind: "main" | "chat" | "call" | "channel";
+  kind: "main" | "call" | "channel";
   title: string;
   messageCount: number;
   lastMessageAt: number | null;
@@ -526,11 +428,7 @@ export type ServerEvent =
   | { type: "vault.request.resolved"; botId: string; requestId: string; status: string }
   | { type: "memories.changed"; botId: string }
   | { type: "routines.changed"; botId: string }
-  | { type: "chats.changed" }
-  | { type: "invitations.changed" }
   | { type: "channels.changed"; botId: string }
-  | { type: "chat.bot"; chatId: string; botId: string; state: RunState; waitingFor: string | null }
-  | { type: "chat.message"; chatId: string; message: ChatMessageDTO }
   | { type: "error"; botId: string; message: string }
   /** What a push notification would say; the desktop app shows it natively (browsers ignore it). */
   | { type: "notification"; kind: string; title: string; body: string; url: string; tag: string };

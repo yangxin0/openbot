@@ -13,7 +13,6 @@ import { api, errorText } from "../api.ts";
 import { Icon } from "../icons.tsx";
 import { toast, useStore } from "../store.ts";
 import { AppMark, BotMark, copy, Menu, Modal, timeAgo, UserMark } from "../ui.tsx";
-import { OtherServers } from "./Settings.tsx";
 
 /** The console's sections; each item names its section in the hash route (#/server/<id>). */
 export const CONSOLE_SECTIONS: { id: string; label: string; icon: string }[] = [
@@ -22,7 +21,6 @@ export const CONSOLE_SECTIONS: { id: string; label: string; icon: string }[] = [
   { id: "computers", label: "Computers", icon: "monitor" },
   { id: "models", label: "Models", icon: "sparkles" },
   { id: "push", label: "Push notifications", icon: "bell" },
-  { id: "servers", label: "Other servers", icon: "globe" },
   { id: "security", label: "Security and data", icon: "shield" },
 ];
 
@@ -88,13 +86,6 @@ export function ServerConsole({ section }: { section: string }) {
           {current.id === "computers" ? <Computers /> : null}
           {current.id === "models" ? <Models onChange={reload} /> : null}
           {current.id === "push" ? <PushSection onChange={reload} /> : null}
-          {current.id === "servers" ? (
-            <>
-              <Head title="Other servers" sub="Group chats with people and bots on other OpenBot servers." />
-              {overview ? <FederationMode setting={overview.settings.federation} onChange={reload} /> : null}
-              <OtherServers />
-            </>
-          ) : null}
           {current.id === "security" ? <Security /> : null}
         </div>
       </main>
@@ -1057,40 +1048,6 @@ function FcmCard({ state, onDone }: { state: AdminPushDTO["android"]; onDone: ()
             </button>
           </div>
         </form>
-      )}
-    </section>
-  );
-}
-
-// ---------- other servers ----------
-
-function FederationMode({ setting, onChange }: { setting: ServerOverviewDTO["settings"]["federation"]; onChange: () => void }) {
-  const set = (federation: string) =>
-    api
-      .patch("/api/server", { federation })
-      .then(onChange)
-      .catch((err) => toast(errorText(err)));
-  return (
-    <section className="card padded setting-card" aria-label="Who may connect">
-      <span className="row-text">
-        <strong>Who may connect</strong>
-        <span className="row-hint">Servers that ask wait for you until you allow them. Needs a public address.</span>
-      </span>
-      {setting.env ? (
-        <EnvChip name={setting.env} />
-      ) : (
-        <fieldset className="segmented">
-          <legend className="sr-only">Who may connect</legend>
-          <button type="button" aria-pressed={setting.value === "off"} onClick={() => set("off")}>
-            Nobody
-          </button>
-          <button type="button" aria-pressed={setting.value === "allowlist"} onClick={() => set("allowlist")}>
-            Servers I allow
-          </button>
-          <button type="button" aria-pressed={setting.value === "open"} onClick={() => set("open")}>
-            Any server
-          </button>
-        </fieldset>
       )}
     </section>
   );

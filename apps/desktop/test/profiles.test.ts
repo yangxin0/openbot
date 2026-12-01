@@ -75,9 +75,9 @@ describe("profiles", () => {
 
 describe("openbot:// links", () => {
   test("become routes of the web app", () => {
-    expect(routeOfLink("openbot://chats/chat_abc")).toBe("chats/chat_abc");
+    expect(routeOfLink("openbot://bots/bot_abc")).toBe("bots/bot_abc");
     expect(routeOfLink("openbot://settings")).toBe("settings");
-    expect(routeOfLink("openbot://join?home=https%3A%2F%2Fa.example&token=abc")).toBe("join?home=https%3A%2F%2Fa.example&token=abc");
+    expect(routeOfLink("openbot://share?text=hi%20there&url=a")).toBe("share?text=hi%20there&url=a");
     expect(routeOfLink("https://example.com")).toBeNull();
     // The URL parser percent-encodes anything unusual, and only openbot: links count.
     expect(routeOfLink("openbot://x/<b>")).toBe("x/%3Cb%3E");

@@ -5,12 +5,9 @@ import type {
   ApprovalDTO,
   BotDTO,
   ChannelDTO,
-  ChatDTO,
-  ChatMessageDTO,
   ComputerDTO,
   ConfigDTO,
   InboxDTO,
-  InvitationDTO,
   MemoryDTO,
   MessageDTO,
   MessagePage,
@@ -43,7 +40,6 @@ export interface State {
   config: ConfigDTO | null;
   computers: ComputerDTO[];
   bots: BotDTO[];
-  chats: ChatDTO[];
   approvals: ApprovalDTO[];
   messages: Record<string, MessageDTO[]>;
   hasMore: Record<string, boolean>;
@@ -52,16 +48,12 @@ export interface State {
   streaming: Record<string, Streaming>;
   toolOutput: Record<string, string>;
   threads: Record<string, ThreadDTO[]>;
-  chatMessages: Record<string, ChatMessageDTO[]>;
-  chatHasMore: Record<string, boolean>;
   memories: Record<string, MemoryDTO[]>;
   routines: Record<string, RoutineDTO[]>;
   /** Yours first, then the gallery; loaded when needed. */
   templates: TemplateDTO[];
   /** Bots waiting for you to put a secret into the vault. */
   vaultRequests: VaultRequestDTO[];
-  /** Invitations to other people's group chats. */
-  invitations: InvitationDTO[];
   /** Channels per bot, loaded when its settings open. */
   channels: Record<string, ChannelDTO[]>;
   /** When you last saw each bot's chat (kept on this device): newer replies are unread. */
@@ -78,7 +70,6 @@ let state: State = {
   config: null,
   computers: [],
   bots: [],
-  chats: [],
   approvals: [],
   messages: {},
   hasMore: {},
@@ -86,13 +77,10 @@ let state: State = {
   streaming: {},
   toolOutput: {},
   threads: {},
-  chatMessages: {},
-  chatHasMore: {},
   memories: {},
   routines: {},
   templates: [],
   vaultRequests: [],
-  invitations: [],
   channels: {},
   readAt: {},
   live: false,
@@ -142,7 +130,6 @@ interface Snapshot {
   user: UserDTO;
   config: ConfigDTO | null;
   bots: BotDTO[];
-  chats: ChatDTO[];
   computers: ComputerDTO[];
 }
 
@@ -157,7 +144,7 @@ export async function loadSession() {
     if (saved?.user && state.user === undefined) {
       // Bots shown as working when the copy was saved may have finished since.
       const bots = saved.bots.map((b) => ({ ...b, state: "idle" as const }));
-      setState({ user: saved.user, config: saved.config, bots, chats: saved.chats, computers: saved.computers });
+      setState({ user: saved.user, config: saved.config, bots, computers: saved.computers });
     }
   }
   let s: { user: UserDTO | null; signupOpen: boolean };
@@ -198,23 +185,21 @@ export function markRead(botId: string) {
 /** Deletes everything this device saved (signing out). */
 export async function forgetDevice() {
   if (state.user) localStorage.removeItem(readKey(state.user.id));
-  setState({ messages: {}, hasMore: {}, chatMessages: {}, chatHasMore: {}, bots: [], chats: [], computers: [], approvals: [], readAt: {} });
+  setState({ messages: {}, hasMore: {}, bots: [], computers: [], approvals: [], readAt: {} });
   // After emptying the lists: that change schedules writes, which are dropped here.
   cancelSaves();
   await history.clear();
 }
 
 export async function loadAll() {
-  const [config, computers, bots, chats, approvals, vaultRequests, invitations] = await Promise.all([
+  const [config, computers, bots, approvals, vaultRequests] = await Promise.all([
     api.get<ConfigDTO>("/api/config"),
     api.get<ComputerDTO[]>("/api/computers"),
     api.get<BotDTO[]>("/api/bots"),
-    api.get<ChatDTO[]>("/api/chats"),
     api.get<ApprovalDTO[]>("/api/approvals"),
     api.get<VaultRequestDTO[]>("/api/vault-requests"),
-    api.get<InvitationDTO[]>("/api/invitations"),
   ]);
-  setState({ config, computers, bots, chats, approvals, vaultRequests, invitations });
+  setState({ config, computers, bots, approvals, vaultRequests });
   connectLive();
   void pruneHistory();
 }
@@ -224,26 +209,23 @@ let lastSnapshot: unknown[] = [];
 listeners.add(() => {
   const user = state.user;
   if (!user) return;
-  const parts = [user, state.config, state.bots, state.chats, state.computers];
+  const parts = [user, state.config, state.bots, state.computers];
   if (parts.every((p, i) => p === lastSnapshot[i])) return;
   lastSnapshot = parts;
   saveSoon("session", (): Snapshot | undefined =>
-    state.user?.id === user.id
-      ? { user, config: state.config, bots: state.bots, chats: state.chats, computers: state.computers }
-      : undefined,
+    state.user?.id === user.id ? { user, config: state.config, bots: state.bots, computers: state.computers } : undefined,
   );
 });
 
-/** Forgets saved chats of bots and group chats that are gone. */
+/** Forgets saved chats of bots that are gone (and anything else saved under a user's id). */
 async function pruneHistory() {
   const user = state.user;
   if (!user) return;
   const bots = new Set(state.bots.map((b) => b.id));
-  const chats = new Set(state.chats.map((c) => c.id));
   for (const key of await history.keys()) {
     if (key === "session") continue;
     const [owner, kind, id] = key.split("|");
-    if (owner !== user.id || (kind === "bot" && !bots.has(id)) || (kind === "chat" && !chats.has(id))) void history.delete(key);
+    if (owner !== user.id || kind !== "bot" || !bots.has(id)) void history.delete(key);
   }
 }
 
@@ -255,7 +237,6 @@ const CATCH_UP = 500;
 const MAX_CATCH_UP = 2000;
 
 const threadKey = (botId: string, threadId: string) => (state.user ? `${state.user.id}|bot|${botId}|${threadId}` : null);
-const chatKey = (chatId: string) => (state.user ? `${state.user.id}|chat|${chatId}` : null);
 
 function mergeById<T extends { id: number }>(a: T[], b: T[]): T[] {
   if (!b.length) return a;
@@ -323,14 +304,6 @@ function saveThread(botId: string, threadId: string) {
     saveSoon(key, () => (threadKey(botId, threadId) === key ? savedList(state.messages[k] ?? [], state.hasMore[k] ?? false) : undefined));
 }
 
-function saveChat(chatId: string) {
-  const key = chatKey(chatId);
-  if (key)
-    saveSoon(key, () =>
-      chatKey(chatId) === key ? savedList(state.chatMessages[chatId] ?? [], state.chatHasMore[chatId] ?? false) : undefined,
-    );
-}
-
 /** Offline with a saved copy shown: not an error worth a notice. */
 function offlineOk(err: unknown, shown: unknown[] | undefined) {
   if (unreachable(err) && shown) {
@@ -342,8 +315,6 @@ function offlineOk(err: unknown, shown: unknown[] | undefined) {
 
 export const refreshComputers = async () => setState({ computers: await api.get<ComputerDTO[]>("/api/computers") });
 export const refreshBots = async () => setState({ bots: await api.get<BotDTO[]>("/api/bots") });
-export const refreshChats = async () => setState({ chats: await api.get<ChatDTO[]>("/api/chats") });
-export const refreshInvitations = async () => setState({ invitations: await api.get<InvitationDTO[]>("/api/invitations") });
 export const refreshTemplates = async () => setState({ templates: await api.get<TemplateDTO[]>("/api/templates") });
 
 const threadPath = (botId: string, threadId: string) =>
@@ -388,39 +359,6 @@ export async function loadOlder(botId: string, threadId: string) {
 export async function loadThreads(botId: string) {
   const list = await api.get<ThreadDTO[]>(`/api/bots/${botId}/threads`);
   setState((s) => ({ threads: { ...s.threads, [botId]: list } }));
-}
-
-export async function loadChatMessages(chatId: string) {
-  const key = chatKey(chatId);
-  if (!state.chatMessages[chatId] && key) {
-    const saved = await history.get<SavedList<ChatMessageDTO>>(key);
-    if (saved && !state.chatMessages[chatId])
-      setState((s) => ({
-        chatMessages: { ...s.chatMessages, [chatId]: saved.messages },
-        chatHasMore: { ...s.chatHasMore, [chatId]: saved.hasMore },
-      }));
-  }
-  try {
-    const r = await catchUp(state.chatMessages[chatId], (q) => api.get<MessagePage<ChatMessageDTO>>(`/api/chats/${chatId}/messages?${q}`));
-    setState((s) => {
-      const { list, more } = applySynced(s.chatMessages[chatId], r);
-      return { chatMessages: { ...s.chatMessages, [chatId]: list }, chatHasMore: { ...s.chatHasMore, [chatId]: more } };
-    });
-    saveChat(chatId);
-  } catch (err) {
-    offlineOk(err, state.chatMessages[chatId]);
-  }
-}
-
-export async function loadOlderChat(chatId: string) {
-  const current = state.chatMessages[chatId] ?? [];
-  if (!current.length) return;
-  const page = await api.get<MessagePage<ChatMessageDTO>>(`/api/chats/${chatId}/messages?limit=${PAGE}&before=${current[0].id}`);
-  setState((s) => ({
-    chatMessages: { ...s.chatMessages, [chatId]: mergeById(page.messages, s.chatMessages[chatId] ?? []) },
-    chatHasMore: { ...s.chatHasMore, [chatId]: page.hasMore },
-  }));
-  saveChat(chatId);
 }
 
 export async function loadChannels(botId: string) {
@@ -480,7 +418,6 @@ async function resync() {
     const [botId, threadId] = k.split("|");
     await loadThread(botId, threadId).catch(() => {});
   }
-  for (const chatId of Object.keys(state.chatMessages)) await loadChatMessages(chatId).catch(() => {});
 }
 
 const EMPTY: Streaming = { text: "", thinking: "" };
@@ -529,21 +466,6 @@ function apply(e: ServerEvent) {
       return;
     case "bots.changed":
       void refreshBots();
-      return;
-    case "chats.changed":
-      void refreshChats();
-      return;
-    case "invitations.changed":
-      void refreshInvitations();
-      return;
-    case "chat.bot":
-      setState((s) => ({
-        chats: s.chats.map((c) =>
-          c.id === e.chatId
-            ? { ...c, bots: c.bots.map((b) => (b.id === e.botId ? { ...b, state: e.state, waitingFor: e.waitingFor } : b)) }
-            : c,
-        ),
-      }));
       return;
     case "bot.state":
       setState((s) => {
@@ -616,19 +538,6 @@ function apply(e: ServerEvent) {
         return { toolOutput: { ...s.toolOutput, [e.toolUseId]: joined.length > 60_000 ? joined.slice(-60_000) : joined } };
       });
       return;
-    case "chat.message":
-      setState((s) => {
-        const list = s.chatMessages[e.chatId];
-        if (!list || list.some((m) => m.id === e.message.id)) return {};
-        return { chatMessages: { ...s.chatMessages, [e.chatId]: [...list, e.message] } };
-      });
-      if (state.chatMessages[e.chatId]) saveChat(e.chatId);
-      if (e.message.author.kind !== "notice") {
-        const text = previewText([{ type: "text", text: e.message.text }]);
-        const preview = { text, at: e.message.createdAt, author: e.message.author.name };
-        if (text) setState((s) => ({ chats: s.chats.map((c) => (c.id === e.chatId ? { ...c, preview } : c)) }));
-      }
-      return;
     case "approval":
       setState((s) => ({ approvals: [...s.approvals.filter((a) => a.id !== e.approval.id), e.approval] }));
       return;
@@ -670,8 +579,8 @@ export function useMood(bot: BotDTO | undefined): Mood {
   return useStore((s) => (bot ? moodOf(s.bots.find((b) => b.id === bot.id) ?? bot, moodFacts(s)) : "idle"));
 }
 
-/** How many things wait for you: bots that need you and invitations. */
+/** How many things wait for you: bots that need you. */
 export function needsYou(s: State): number {
   const f = moodFacts(s);
-  return s.bots.filter((b) => moodOf(b, f) === "waiting").length + s.invitations.length;
+  return s.bots.filter((b) => moodOf(b, f) === "waiting").length;
 }

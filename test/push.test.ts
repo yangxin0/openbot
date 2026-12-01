@@ -149,7 +149,7 @@ describe("notifications", () => {
     expect(device).toMatchObject({
       label: "Safari on iPhone",
       thisDevice: true,
-      prefs: { approvals: true, vaultRequests: true, invitations: true, replies: true },
+      prefs: { approvals: true, vaultRequests: true, replies: true },
     });
   });
 

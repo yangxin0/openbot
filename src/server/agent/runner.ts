@@ -1,5 +1,5 @@
 // The agent loop. Each bot runs at most one loop at a time, working on one of
-// its threads (the 1:1 chat, a group chat, requests from another bot) at a
+// its threads (the 1:1 chat, requests from another bot, a channel) at a
 // time. Input goes into the bot's inbox first, tagged with its thread; the
 // loop takes it out at the next safe point, so a message sent while the bot
 // works is seen right after the current tool calls finish.
@@ -37,7 +37,7 @@ const MAX_STEPS = 200;
 const APPROVAL_TTL_CHAT_MS = 12 * 3600 * 1000;
 const APPROVAL_TTL_AUTOMATED_MS = 30 * 60 * 1000;
 
-export type InputSource = "chat" | "routine" | "webhook" | "call" | "group" | "channel";
+export type InputSource = "chat" | "routine" | "webhook" | "call" | "channel";
 
 /** Pictures sent with input (from the composer or a channel) become images for the model. */
 function imageBlocks(metas: InputMeta[]): unknown[] {
@@ -76,7 +76,7 @@ export interface RoutineService {
 }
 
 /**
- * How one kind of thread ("chat:", "call:") is presented to the model and what
+ * How one kind of thread ("call:", "ext:") is presented to the model and what
  * happens to the bot's replies there. The main thread needs no handler.
  */
 export interface ThreadHandler {
@@ -89,10 +89,6 @@ export interface ThreadHandler {
   onReply?(bot: BotRow, threadId: string, text: string): void;
   /** The run ended without a reply (an error, or the user stopped the bot). */
   onFailure?(bot: BotRow, threadId: string, reason: string): void;
-  /** Whether people other than the bot's owner may make it act here without asking the owner. */
-  othersMayDirect?(bot: BotRow, threadId: string): boolean;
-  /** The owner answered "always" to a request from someone else: let others direct the bot here. */
-  allowOthers?(bot: BotRow, threadId: string): void;
   /** The bot's state changed while it works on this thread. */
   onState?(bot: BotRow, threadId: string, state: RunState): void;
   /** An approval card was opened for work on this thread (channels show it as buttons). */
@@ -381,7 +377,7 @@ export class Runner {
   /**
    * Stop ends all the bot's work: the current thread gets a notice, queued
    * input in every thread is kept in its conversation unanswered, and whoever
-   * waits on a thread (a calling bot, a group) hears that the bot was stopped.
+   * waits on a thread (a calling bot) hears that the bot was stopped.
    */
   private afterStop(run: ActiveRun) {
     const bot = this.store.bot(run.botId);
@@ -502,7 +498,7 @@ export class Runner {
 
     // Asked by someone other than the owner: every action needs the owner's approval first.
     let ownerApproved = false;
-    if (run.directedBy && !run.grants.has("others") && !this.handlerFor(run.threadId)?.othersMayDirect?.(bot, run.threadId)) {
+    if (run.directedBy && !run.grants.has("others")) {
       if (def.where === "computer" && (!bot.computer_id || !this.hub.isOnline(bot.computer_id))) {
         return result(await this.callComputer(run, bot, toolUse.id, def, input)); // fails at once
       }
@@ -875,7 +871,6 @@ export class Runner {
     if (group === "vault") return; // vault grants are per item (fillVault)
     if (group === "others") {
       if (outcome === "run") run.grants.add("others");
-      else if (outcome === "always") this.handlerFor(run.threadId)?.allowOthers?.(bot, run.threadId);
       return;
     }
     if (outcome === "run") run.grants.add(group);

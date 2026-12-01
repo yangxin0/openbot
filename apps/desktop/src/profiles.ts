@@ -114,7 +114,7 @@ export class Profiles {
   }
 }
 
-/** The route inside the web app for an openbot:// link (openbot://chats/abc → "chats/abc"). */
+/** The route inside the web app for an openbot:// link (openbot://bots/abc → "bots/abc"). */
 export function routeOfLink(link: string): string | null {
   let u: URL;
   try {

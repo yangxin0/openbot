@@ -16,32 +16,16 @@ import type {
   AdminPushDTO,
   AdminUserDTO,
   ChannelDTO,
-  ChatDTO,
   ConfigDTO,
-  FederatedServerDTO,
-  InvitationDTO,
   InviteDTO,
-  PreviewDTO,
-  RemoteInvitationDTO,
   ServerOverviewDTO,
-  ServersDTO,
   TemplateContent,
   ThreadDTO,
   VaultItemDTO,
   VaultUseDTO,
 } from "../shared/api.ts";
-import {
-  PICTURE_COLORS,
-  PICTURE_MAX_BYTES,
-  PICTURE_STYLES,
-  PICTURE_TYPES,
-  pictureTypeOf,
-  shapeFits,
-  shapeFor,
-} from "../shared/pictures.ts";
-import { previewText } from "../shared/preview.ts";
+import { PICTURE_COLORS, PICTURE_MAX_BYTES, PICTURE_STYLES, PICTURE_TYPES, pictureTypeOf, shapeFits } from "../shared/pictures.ts";
 import { VERSION } from "../shared/version.ts";
-import { GroupError } from "./agent/groups.ts";
 import type { App } from "./app.ts";
 import {
   checkPassword,
@@ -60,10 +44,6 @@ import { addStoredProvider, applyPush, defaultModel, hiddenModels, sealSetting }
 import {
   type BotRow,
   type ChannelRow,
-  type ChatInvitationRow,
-  type ChatRow,
-  type FederatedServerRow,
-  type IncomingInvitationRow,
   type InviteRow,
   MAIN_THREAD,
   newId,
@@ -92,8 +72,6 @@ import {
   userDTO,
   vaultRequestDTO,
 } from "./dto.ts";
-import { addressOf, hostOf } from "./federation/identity.ts";
-import { FederationError } from "./federation/peers.ts";
 import { allowedEndpoint, nativeEndpoint } from "./push.ts";
 import { RoutineError } from "./routines.ts";
 import {
@@ -174,11 +152,9 @@ export async function handleHttp(app: App, req: Request, url: URL, ip: string): 
       return await r.handler({ app, req, url, ip, params, user: user as UserRow });
     } catch (err) {
       if (err instanceof HttpError) return fail(err.status, err.message);
-      if (err instanceof GroupError) return fail(err.status, err.message);
       if (err instanceof RoutineError || err instanceof TemplateError) return fail(400, err.message);
       if (err instanceof VaultError) return fail(500, err.message);
       if (err instanceof ChannelError) return fail(400, err.message);
-      if (err instanceof FederationError) return fail(err.status, err.message);
       console.error(`[http] ${req.method} ${url.pathname}:`, err);
       return fail(500, "Internal error.");
     }
@@ -632,10 +608,6 @@ route("GET", "/api/bots/:id", (ctx) => {
 route("PATCH", "/api/bots/:id", async (ctx) => {
   const bot = ownBot(ctx);
   const input = await body(ctx.req, botFields.partial());
-  // A new name must stay unique in every group chat the bot is in.
-  if (input.name && input.name.toLowerCase() !== bot.name.toLowerCase()) {
-    for (const chat of ctx.app.store.chatsWithBot(bot.id)) ctx.app.groups.checkName(chat, input.name, { botId: bot.id });
-  }
   if (input.pictureStyle === "image") {
     if (!ctx.app.store.botPicture(bot.id)) throw new HttpError(400, "Upload a picture first.");
     if (input.shape !== undefined) checkPicture("soft", input.shape);
@@ -667,19 +639,15 @@ route("DELETE", "/api/bots/:id", async (ctx) => {
   ctx.app.runner.stop(bot.id);
   await ctx.app.runner.idle(bot.id);
   for (const r of ctx.app.store.routinesOf(bot.id)) ctx.app.routines.delete(r);
-  ctx.app.fedChats.botDeleted(bot);
   ctx.app.store.deleteBot(bot.id);
   ctx.app.events.toUser(ctx.user.id, { type: "bots.changed" });
   ctx.app.events.toUser(ctx.user.id, { type: "computers.changed" });
   return noContent();
 });
 
-/** Tell the owner and everyone in a chat with the bot that its picture changed. */
+/** Tell the owner that the bot's picture changed. */
 function pictureChanged(app: App, bot: BotRow) {
   app.events.toUser(bot.user_id, { type: "bots.changed" });
-  const people = new Set<string>();
-  for (const chat of app.store.chatsWithBot(bot.id)) for (const p of app.store.chatPeople(chat.id)) people.add(p.user_id);
-  for (const id of people) app.events.toUser(id, { type: "chats.changed" });
 }
 
 /**
@@ -709,11 +677,7 @@ route(
 
 route("GET", "/api/bots/:id/picture", (ctx) => {
   const bot = ctx.app.store.bot(ctx.params.id);
-  const visible =
-    bot &&
-    (bot.user_id === ctx.user.id ||
-      ctx.user.is_admin === 1 ||
-      ctx.app.store.chatsWithBot(bot.id).some((c) => ctx.app.store.chatPeople(c.id).some((p) => p.user_id === ctx.user.id)));
+  const visible = bot && (bot.user_id === ctx.user.id || ctx.user.is_admin === 1);
   const picture = visible ? ctx.app.store.botPicture(bot.id) : null;
   if (!picture) throw new HttpError(404, "No such picture.");
   return new Response(new Uint8Array(picture.data), {
@@ -771,8 +735,8 @@ route("DELETE", "/api/bots/:id/messages", (ctx) => {
   return noContent();
 });
 
-// A bot's threads: "main" (the chat with you), group chats, and requests from other bots.
-const THREAD_RE = /^(main|chat:[\w-]+|call:[\w-]+)$/;
+// A bot's threads: "main" (the chat with you) and requests from other bots.
+const THREAD_RE = /^(main|call:[\w-]+)$/;
 
 route("GET", "/api/bots/:id/threads", (ctx) => {
   const bot = ownBot(ctx);
@@ -785,7 +749,7 @@ route("GET", "/api/bots/:id/threads", (ctx) => {
     const st = stats.find((t) => t.thread_id === id);
     return {
       id,
-      kind: id === MAIN_THREAD ? "main" : id.startsWith("chat:") ? "chat" : id.startsWith("ext:") ? "channel" : "call",
+      kind: id === MAIN_THREAD ? "main" : id.startsWith("ext:") ? "channel" : "call",
       title: ctx.app.runner.threadTitle(bot, id),
       messageCount: st?.n ?? 0,
       lastMessageAt: st?.last ?? null,
@@ -1425,286 +1389,6 @@ route(
   { auth: false },
 );
 
-// ---------- group chats ----------
-
-/** A group chat's last message, with who wrote it. */
-function chatPreview(app: App, c: ChatRow): PreviewDTO | null {
-  const m = app.store.lastChatMessage(c.id);
-  if (!m || m.author_kind === "notice") return null;
-  const dto = app.groups.dto(m);
-  const text = previewText([{ type: "text", text: m.text }]);
-  return text ? { text, at: m.created_at, author: dto.author.name } : null;
-}
-
-function chatDTO(app: App, c: ChatRow, viewerId: string): ChatDTO {
-  const view = app.groups.view(c);
-  const members = new Map(app.store.chatMembers(c.id).map((m) => [m.bot_id, m]));
-  const myRole = view.people.find((p) => p.userId === viewerId)?.role ?? "member";
-  const host = (server: string | null) => (server ? hostOf(server) : null);
-  const pictureTimes = app.store.botPictureTimes(view.bots.flatMap((b) => (b.bot ? [b.bot.id] : [])));
-  return {
-    id: c.id,
-    title: c.title,
-    home: c.home_url ? hostOf(c.home_url) : null,
-    leadBotId: view.bots.find((b) => b.lead)?.key ?? null,
-    memberIds: view.bots.map((b) => b.key),
-    ownerId: c.home_url ? (view.people.find((p) => p.role === "owner")?.key ?? "") : c.user_id,
-    myRole,
-    people: view.people.map((p) => ({ userId: p.key, username: p.name, role: p.role, server: host(p.server) })),
-    bots: view.bots.map((b) => {
-      const active = b.bot !== null && app.runner.activeThread(b.bot.id) === app.groups.threadOf(c);
-      const remote = b.bot ? null : app.fedChats.remoteState(c.id, b.key);
-      const state = b.bot ? (active ? app.runner.state(b.bot.id) : "idle") : (remote?.state ?? "idle");
-      return {
-        id: b.key,
-        name: b.name,
-        color: b.color,
-        // Bots on other servers are drawn as soft shapes picked from their id.
-        ...(b.bot
-          ? pictureOf(b.bot, pictureTimes.get(b.bot.id) ?? null)
-          : { pictureStyle: "soft" as const, shape: shapeFor("soft", "", b.key), pictureUrl: null }),
-        ownerId: b.ownerUserId ?? b.ownerName,
-        ownerName: b.ownerName,
-        mine: b.ownerUserId === viewerId,
-        othersMayDirect: b.bot ? members.get(b.bot.id)?.others_may_direct === 1 : false,
-        state,
-        waitingFor: b.bot ? (state === "waiting_approval" ? b.ownerName : null) : (remote?.waitingFor ?? null),
-        server: host(b.server),
-      };
-    }),
-    invitations:
-      myRole === "owner"
-        ? [
-            ...app.store.pendingInvitations({ chatId: c.id }).map((i) => ({
-              id: i.id,
-              userId: i.user_id,
-              username: app.store.userById(i.user_id)?.username ?? "",
-              createdAt: i.created_at,
-              server: null,
-            })),
-            ...app.store.pendingRemoteChatInvitations(c.id).map((i) => ({
-              id: i.id,
-              userId: addressOf(i.username, i.server),
-              username: addressOf(i.username, i.server),
-              createdAt: i.created_at,
-              server: hostOf(i.server),
-            })),
-          ]
-        : [],
-    preview: chatPreview(app, c),
-    createdAt: c.created_at,
-    updatedAt: c.updated_at,
-  };
-}
-
-/** A chat the signed-in person is in; others get 404. */
-function myChat(ctx: Ctx): ChatRow {
-  const chat = ctx.app.store.chat(ctx.params.chatId);
-  if (!chat || !ctx.app.store.chatPerson(chat.id, ctx.user.id)) throw new HttpError(404, "No such group chat.");
-  return chat;
-}
-
-/** Changes only the chat's owner may make (title, lead, deleting it). */
-function ownedChat(ctx: Ctx): ChatRow {
-  const chat = myChat(ctx);
-  if (!ctx.app.groups.isOwner(chat, ctx.user.id)) throw new HttpError(403, "Only the chat's owner can do that.");
-  return chat;
-}
-
-route("GET", "/api/chats", (ctx) => json(ctx.app.store.chatsOf(ctx.user.id).map((c) => chatDTO(ctx.app, c, ctx.user.id))));
-
-route("POST", "/api/chats", async (ctx) => {
-  const input = await body(
-    ctx.req,
-    z.object({ title: z.string().max(100).default(""), botIds: z.array(z.string()).min(1).max(10), leadBotId: z.string().optional() }),
-  );
-  const chat = ctx.app.groups.create(ctx.user.id, input.title, input.botIds, input.leadBotId);
-  return created(chatDTO(ctx.app, chat, ctx.user.id), `/api/chats/${chat.id}`);
-});
-
-route("GET", "/api/chats/:chatId", (ctx) => json(chatDTO(ctx.app, myChat(ctx), ctx.user.id)));
-
-route("PATCH", "/api/chats/:chatId", async (ctx) => {
-  const chat = ownedChat(ctx);
-  const input = await body(ctx.req, z.object({ title: z.string().trim().min(1).max(100).optional(), leadBotId: z.string().optional() }));
-  if (input.leadBotId && !ctx.app.groups.members(chat).some((b) => b.id === input.leadBotId)) {
-    throw new HttpError(400, "The lead must be a member.");
-  }
-  ctx.app.store.updateChat(chat.id, { title: input.title, lead_bot_id: input.leadBotId });
-  ctx.app.groups.changed(ctx.app.store.chat(chat.id)!);
-  return json(chatDTO(ctx.app, ctx.app.store.chat(chat.id)!, ctx.user.id));
-});
-
-route("DELETE", "/api/chats/:chatId", (ctx) => {
-  ctx.app.groups.delete(ownedChat(ctx));
-  return noContent();
-});
-
-// Everyone adds their own bots.
-route("POST", "/api/chats/:chatId/members", async (ctx) => {
-  const chat = myChat(ctx);
-  const { botId } = await body(ctx.req, z.object({ botId: z.string() }));
-  // In a chat from another server, its home server adds the bot.
-  if (chat.home_url) await ctx.app.fedChats.addBot(chat, ctx.user.id, botId);
-  else ctx.app.groups.addMember(chat, botId, ctx.user.id);
-  return created(chatDTO(ctx.app, ctx.app.store.chat(chat.id)!, ctx.user.id), `/api/chats/${chat.id}/members/${botId}`);
-});
-
-// The bot's owner lets the others in the chat direct it (or not).
-route("PATCH", "/api/chats/:chatId/members/:botId", async (ctx) => {
-  const chat = myChat(ctx);
-  const { othersMayDirect } = await body(ctx.req, z.object({ othersMayDirect: z.boolean() }));
-  ctx.app.groups.setOthersMayDirect(chat, ctx.params.botId, ctx.user.id, othersMayDirect);
-  return json(chatDTO(ctx.app, ctx.app.store.chat(chat.id)!, ctx.user.id).bots.find((b) => b.id === ctx.params.botId));
-});
-
-// The bot's owner takes it out, or the chat's owner removes it.
-route("DELETE", "/api/chats/:chatId/members/:botId", async (ctx) => {
-  const chat = myChat(ctx);
-  if (chat.home_url) await ctx.app.fedChats.removeBot(chat, ctx.user.id, ctx.params.botId);
-  else ctx.app.groups.removeMember(chat, ctx.params.botId, ctx.user.id);
-  return noContent();
-});
-
-route("GET", "/api/chats/:chatId/messages", (ctx) => {
-  const chat = myChat(ctx);
-  const { limit, before, after } = messagePage(ctx);
-  const store = ctx.app.store;
-  const rows =
-    after > 0
-      ? store.chatMessagesAfter(chat.id, after, limit)
-      : store.chatMessages(chat.id, before > 0 ? { beforeId: before, limit } : { limit });
-  return json({
-    messages: rows.map((m) => ctx.app.groups.dto(m)),
-    hasMore: rows.length === limit,
-    oldestId: store.oldestChatMessageId(chat.id),
-  });
-});
-
-// Writing in the group: the addressed bots answer later, so 202.
-route("POST", "/api/chats/:chatId/messages", async (ctx) => {
-  const chat = myChat(ctx);
-  const { text } = await body(ctx.req, z.object({ text: z.string().trim().min(1).max(100_000) }));
-  const msg = chat.home_url ? await ctx.app.fedChats.post(chat, ctx.user.id, text) : ctx.app.groups.post(chat, text, ctx.user.id);
-  return json(ctx.app.groups.dto(msg), 202, { location: `/api/chats/${chat.id}/messages/${msg.id}` });
-});
-
-// Stop the bots working in this chat: your own, or every bot for the owner.
-route("DELETE", "/api/chats/:chatId/run", (ctx) => {
-  if (!ctx.app.groups.stop(myChat(ctx), ctx.user.id)) throw new HttpError(404, "None of the bots you can stop is working in this chat.");
-  return noContent();
-});
-
-// People: the owner invites by exact username (an invitation the person answers).
-route("GET", "/api/chats/:chatId/people", (ctx) => json(chatDTO(ctx.app, myChat(ctx), ctx.user.id).people));
-
-// A username here, or an address (name@server) for someone on another OpenBot server:
-// they get a link to open on their own server.
-route("POST", "/api/chats/:chatId/people", async (ctx) => {
-  const chat = myChat(ctx);
-  const { username } = await body(ctx.req, z.object({ username: z.string().trim().min(1).max(300) }));
-  if (chat.home_url) throw new HttpError(403, "Only the chat's owner can invite people.");
-  const own = ctx.app.config.publicUrl ? hostOf(ctx.app.config.publicUrl) : null;
-  const at = username.lastIndexOf("@");
-  if (at > 0 && username.slice(at + 1) !== own) {
-    const { invitation, joinUrl } = ctx.app.fedChats.invite(chat, ctx.user.id, username);
-    const dto: RemoteInvitationDTO = {
-      id: invitation.id,
-      chatId: chat.id,
-      address: addressOf(invitation.username, invitation.server),
-      joinUrl,
-      createdAt: invitation.created_at,
-    };
-    return created(dto, `/api/invitations/${invitation.id}`);
-  }
-  const inv = ctx.app.groups.invite(chat, ctx.user.id, at > 0 ? username.slice(0, at) : username);
-  return created(invitationDTO(ctx.app, inv), `/api/invitations/${inv.id}`);
-});
-
-// The owner removes someone (a user id, or the address of someone elsewhere), or you leave
-// (your own user id). Your bots leave with you.
-route("DELETE", "/api/chats/:chatId/people/:userId", async (ctx) => {
-  const chat = myChat(ctx);
-  if (chat.home_url) {
-    if (ctx.params.userId !== ctx.user.id) throw new HttpError(403, "Only the chat's owner can remove people.");
-    await ctx.app.fedChats.leave(chat, ctx.user.id);
-  } else ctx.app.groups.removePerson(chat, ctx.user.id, ctx.params.userId);
-  return noContent();
-});
-
-function invitationDTO(app: App, inv: ChatInvitationRow): InvitationDTO {
-  return {
-    id: inv.id,
-    chatId: inv.chat_id,
-    chatTitle: app.store.chat(inv.chat_id)?.title ?? "",
-    invitedBy: app.store.userById(inv.invited_by)?.username ?? "",
-    createdAt: inv.created_at,
-    server: null,
-  };
-}
-
-const incomingDTO = (inv: IncomingInvitationRow): InvitationDTO => ({
-  id: inv.id,
-  chatId: "",
-  chatTitle: inv.chat_title,
-  invitedBy: inv.invited_by,
-  createdAt: inv.created_at,
-  server: hostOf(inv.home_url),
-});
-
-route("GET", "/api/invitations", (ctx) =>
-  json([
-    ...ctx.app.store.pendingInvitations({ userId: ctx.user.id }).map((i) => invitationDTO(ctx.app, i)),
-    ...ctx.app.store.incomingInvitations(ctx.user.id).map(incomingDTO),
-  ]),
-);
-
-// An invitation link from another OpenBot server, opened here: checked with that server and
-// kept for you to accept or decline.
-route("POST", "/api/invitations", async (ctx) => {
-  const { link } = await body(ctx.req, z.object({ link: z.string().trim().min(1).max(2000) }));
-  limit(ctx.app, `invite-link:${ctx.user.id}`, 20);
-  const inv = await ctx.app.fedChats.openInvitation(ctx.user.id, link);
-  return created(incomingDTO(inv), `/api/invitations/${inv.id}`);
-});
-
-route("PATCH", "/api/invitations/:invitationId", async (ctx) => {
-  const { status } = await body(ctx.req, z.object({ status: z.enum(["accepted", "declined"]) }));
-  const incoming = ctx.app.store.incomingInvitation(ctx.params.invitationId);
-  if (incoming && incoming.user_id === ctx.user.id) {
-    if (status === "declined") {
-      await ctx.app.fedChats.declineInvitation(incoming);
-      return json({ ...incomingDTO(incoming), status });
-    }
-    const chat = await ctx.app.fedChats.acceptInvitation(incoming);
-    return json({ ...incomingDTO(incoming), chatId: chat.id, status });
-  }
-  const inv = ctx.app.store.chatInvitation(ctx.params.invitationId);
-  if (!inv || inv.user_id !== ctx.user.id) throw new HttpError(404, "No such invitation.");
-  ctx.app.groups.answer(inv, status === "accepted");
-  return json({ ...invitationDTO(ctx.app, inv), status });
-});
-
-// The owner takes an invitation back (also one to someone elsewhere); you can drop one you opened.
-route("DELETE", "/api/invitations/:invitationId", (ctx) => {
-  const id = ctx.params.invitationId;
-  const incoming = ctx.app.store.incomingInvitation(id);
-  if (incoming && incoming.user_id === ctx.user.id) {
-    ctx.app.store.deleteIncomingInvitation(id);
-    ctx.app.events.toUser(ctx.user.id, { type: "invitations.changed" });
-    return noContent();
-  }
-  const remote = ctx.app.store.remoteChatInvitation({ id });
-  if (remote?.status === "pending") {
-    ctx.app.fedChats.cancelInvitation(remote, ctx.user.id);
-    return noContent();
-  }
-  const inv = ctx.app.store.chatInvitation(id);
-  if (inv?.status !== "pending") throw new HttpError(404, "No such invitation.");
-  ctx.app.groups.cancelInvitation(inv, ctx.user.id);
-  return noContent();
-});
-
 // ---------- approvals ----------
 
 // Pending approval cards of all the user's bots.
@@ -1789,17 +1473,11 @@ route("DELETE", "/api/sessions/:sessionId", (ctx) => {
   return noContent(token && mine.token_hash === sha256(token) ? { "set-cookie": clearedSessionCookie() } : {});
 });
 
-// ---------- other OpenBot servers (federation) ----------
-
-route("GET", "/.well-known/openbot", (ctx) => json(ctx.app.peers.wellKnown(), 200, { "access-control-allow-origin": "*" }), {
-  auth: false,
-});
+// ---------- the server console (admins) ----------
 
 function admin(ctx: Ctx) {
   if (ctx.user.is_admin !== 1) throw new HttpError(403, "Only the server's admin can do that.");
 }
-
-// ---------- the server console (admins) ----------
 
 const STARTED_AT = Date.now();
 const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -1875,7 +1553,6 @@ route("DELETE", "/api/users/:id", async (ctx) => {
   await stopAccount(ctx.app, u);
   for (const bot of ctx.app.store.botsOf(u.id)) {
     for (const r of ctx.app.store.routinesOf(bot.id)) ctx.app.routines.delete(r);
-    ctx.app.fedChats.botDeleted(bot);
     ctx.app.store.deleteBot(bot.id);
   }
   ctx.app.store.deleteUser(u.id);
@@ -1992,7 +1669,6 @@ route("GET", "/api/server", (ctx) => {
     attention: attentionOf(app),
     settings: {
       signup: { value: signupPolicy(app), env: app.config.signupFromEnv ? "OPENBOT_SIGNUP" : null },
-      federation: { value: app.peers.mode, env: app.config.federationFromEnv ? "OPENBOT_FEDERATION" : null },
     },
     usage: [...usageByModel(app)].map(([model, tokens]) => ({ model, tokens })).sort((a, b) => b.tokens - a.tokens),
   };
@@ -2367,95 +2043,17 @@ route("DELETE", "/api/server/sessions", (ctx) => {
 
 route("PATCH", "/api/server", async (ctx) => {
   admin(ctx);
-  const input = await body(
-    ctx.req,
-    z.object({ signup: z.enum(["invite", "open"]).optional(), federation: z.enum(["off", "allowlist", "open"]).optional() }),
-  );
+  const input = await body(ctx.req, z.object({ signup: z.enum(["invite", "open"]).optional() }));
   if (input.signup !== undefined) {
     if (ctx.app.config.signupFromEnv) throw new HttpError(409, "OPENBOT_SIGNUP sets this on the server; change it there.");
     ctx.app.store.setSetting("signup", input.signup);
   }
-  if (input.federation !== undefined) {
-    if (ctx.app.config.federationFromEnv) throw new HttpError(409, "OPENBOT_FEDERATION sets this on the server; change it there.");
-    if (input.federation !== "off" && !ctx.app.config.publicUrl) throw new HttpError(409, "Chats across servers need OPENBOT_PUBLIC_URL.");
-    ctx.app.store.setSetting("federation", input.federation);
-    ctx.app.peers.setMode(input.federation);
-  }
   return noContent();
 });
-
-const serverDTO = (s: FederatedServerRow): Omit<FederatedServerDTO, "connected" | "error"> => ({
-  url: s.url,
-  name: s.name,
-  publicKey: s.public_key,
-  status: s.status,
-  firstSeenAt: s.first_seen_at,
-  lastSeenAt: s.last_seen_at,
-});
-
-// The admin's list of servers: who may connect (and who is waiting or blocked).
-route("GET", "/api/servers", (ctx) => {
-  admin(ctx);
-  const links = new Map(ctx.app.federation.links.status().map((l) => [l.url, l]));
-  const dto: ServersDTO = {
-    self: ctx.app.peers.wellKnown(),
-    servers: ctx.app.store.federatedServers().map((s) => ({
-      ...serverDTO(s),
-      // Connected to us as a guest, or we to it as our home server.
-      connected: ctx.app.federation.hub.connected(s.url) || (links.get(s.url)?.connected ?? false),
-      error: links.get(s.url)?.error ?? null,
-    })),
-  };
-  return json(dto);
-});
-
-route("POST", "/api/servers", async (ctx) => {
-  admin(ctx);
-  const { url } = await body(ctx.req, z.object({ url: z.string().trim().min(1).max(300) }));
-  const s = await ctx.app.peers.add(url);
-  return created(serverDTO(s), `/api/servers/${encodeURIComponent(s.url)}`);
-});
-
-route("PATCH", "/api/servers/:serverUrl", async (ctx) => {
-  admin(ctx);
-  const url = decodeURIComponent(ctx.params.serverUrl);
-  if (!ctx.app.store.federatedServer(url)) throw new HttpError(404, "No such server.");
-  const { status } = await body(ctx.req, z.object({ status: z.enum(["allowed", "blocked"]) }));
-  ctx.app.store.setFederatedServerStatus(url, status);
-  if (status === "blocked") {
-    // Its people and bots leave our chats (it hears of that first), and our copies of its chats end.
-    ctx.app.fedChats.serverBlocked(url);
-    ctx.app.federation.hub.kick(url, "blocked by the admin");
-  } else ctx.app.fedChats.start();
-  return json(serverDTO(ctx.app.store.federatedServer(url)!));
-});
-
-// Forgetting a server also forgets its pinned key.
-route("DELETE", "/api/servers/:serverUrl", (ctx) => {
-  admin(ctx);
-  const url = decodeURIComponent(ctx.params.serverUrl);
-  if (!ctx.app.store.deleteFederatedServer(url)) throw new HttpError(404, "No such server.");
-  ctx.app.federation.hub.kick(url, "removed by the admin");
-  ctx.app.federation.links.drop(url);
-  return noContent();
-});
-
-// A signed request from another server, to check that the two can talk.
-route(
-  "GET",
-  "/federation/ping",
-  async (ctx) => {
-    const peer = await ctx.app.peers.verify(ctx.req, "/federation/ping", "");
-    return json({ ok: true, server: ctx.app.peers.wellKnown().url, you: peer.url });
-  },
-  { auth: false },
-);
 
 // ---------- push notifications ----------
 
-const pushPrefs = z
-  .object({ approvals: z.boolean(), vaultRequests: z.boolean(), invitations: z.boolean(), replies: z.boolean() })
-  .partial();
+const pushPrefs = z.object({ approvals: z.boolean(), vaultRequests: z.boolean(), replies: z.boolean() }).partial();
 
 function ownPushSubscription(ctx: Ctx): PushSubscriptionRow {
   const s = ctx.app.store.pushSubscription(ctx.params.subscriptionId);
@@ -2468,7 +2066,7 @@ function pushDTO(ctx: Ctx, s: PushSubscriptionRow) {
   return {
     id: s.id,
     label: s.label,
-    prefs: { approvals: true, vaultRequests: true, invitations: true, replies: true, ...JSON.parse(s.prefs_json) },
+    prefs: { approvals: true, vaultRequests: true, replies: true, ...JSON.parse(s.prefs_json) },
     thisDevice: !!token && s.session_hash === sha256(token),
     createdAt: s.created_at,
     lastUsedAt: s.last_used_at,

@@ -90,7 +90,7 @@ function ComputerCard({ bot, onWatch }: { bot: BotDTO; onWatch?: () => void }) {
   );
 }
 
-/** Its other conversations: requests from other bots and group chats it is in. */
+/** Its other conversations: requests from other bots and its channels. */
 function Conversations({ bot }: { bot: BotDTO }) {
   const threads = useStore((s) => s.threads[bot.id]);
   if (!threads || threads.length < 2) return null;
@@ -101,7 +101,7 @@ function Conversations({ bot }: { bot: BotDTO }) {
         {threads.map((t) => (
           <a key={t.id} className="card-row action" href={threadHref(bot.id, t.id)}>
             <span className="row-icon">
-              <Icon name={t.kind === "chat" ? "chats" : t.kind === "main" ? "user" : "threads"} />
+              <Icon name={t.kind === "main" ? "user" : "threads"} />
             </span>
             <span className="row-text">
               {t.title}

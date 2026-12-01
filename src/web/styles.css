@@ -888,69 +888,6 @@ a.card-row.action:hover {
   line-height: 1;
 }
 
-/* A group chat's picture: its bots overlapping. */
-.groupmark {
-  flex: none;
-  position: relative;
-  display: inline-block;
-}
-
-.groupmark > *,
-.groupmark > .pic {
-  position: absolute;
-  box-sizing: content-box;
-  padding: 2px;
-  border-radius: 50%;
-  background: var(--ring, var(--canvas));
-}
-
-.nav-row:hover .groupmark,
-.rail-item:hover .groupmark {
-  --ring: var(--hover);
-}
-
-.nav-row.active .groupmark,
-.rail-item.active .groupmark {
-  --ring: var(--selected);
-}
-
-.chat-head .groupmark,
-.chat-main .groupmark {
-  --ring: var(--surface);
-}
-
-.groupmark.n1 > * {
-  inset: 0;
-  padding: 0;
-  background: none;
-}
-
-.groupmark.n2 > :nth-child(1) {
-  top: 0;
-  left: -2px;
-}
-
-.groupmark.n2 > :nth-child(2) {
-  right: -2px;
-  bottom: -2px;
-}
-
-.groupmark.n3 > :nth-child(1) {
-  top: 0;
-  left: 50%;
-  transform: translateX(-50%);
-}
-
-.groupmark.n3 > :nth-child(2) {
-  bottom: 0;
-  left: 0;
-}
-
-.groupmark.n3 > :nth-child(3) {
-  bottom: 0;
-  right: 0;
-}
-
 /* Three hopping dots: a bot is working. */
 .working {
   flex: none;
@@ -1711,26 +1648,6 @@ a.card-row.action:hover {
   padding: 4px 10px;
 }
 
-.invitations {
-  list-style: none;
-  margin: 4px 0 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.invitations li {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 12px 14px;
-  background: var(--raised);
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  font-size: 14px;
-}
-
 .sidebar-foot {
   display: flex;
   align-items: center;
@@ -1947,13 +1864,6 @@ button.computer-chip {
 
 .head-spacer {
   flex: 1;
-}
-
-.chat-actions {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: 6px;
 }
 
 .menu-label {
@@ -2589,54 +2499,6 @@ button.computer-chip {
   text-align: center;
 }
 
-/* Group chats keep a name over each run of a bot's messages. */
-.message-group {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.turn {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.turn.user {
-  align-items: flex-end;
-}
-
-.turn-head {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-}
-
-.turn-name {
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.turn-meta {
-  font-size: 13px;
-  color: var(--ink-2);
-}
-
-.say {
-  align-self: flex-start;
-  max-width: min(100%, 640px);
-  padding: 9px 14px;
-  border-radius: var(--radius-bubble);
-  background: var(--bubble);
-  font-size: 15px;
-  line-height: 1.55;
-}
-
-.status-text {
-  font-size: 14px;
-  color: var(--ink-2);
-}
-
 .tool.approval {
   display: flex;
   flex-direction: column;
@@ -3011,12 +2873,6 @@ button.computer-chip {
   justify-content: space-between;
   gap: 8px;
   align-items: flex-start;
-}
-
-.member-row {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
 }
 
 /* ---------- bot settings page ---------- */
@@ -3664,149 +3520,12 @@ button.computer-chip {
   color: #fff;
 }
 
-/* ---------- group chats ---------- */
-
-.member-strip {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 16px;
-  border-bottom: 1px solid var(--line);
-  overflow-x: auto;
-}
-
-.member-chips {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  gap: 6px;
-}
-
-.member-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 2px 10px 2px 3px;
-  border-radius: 8px;
-  background: var(--raised);
-  border: 1px solid var(--line);
-  color: var(--ink);
-  font-size: 13px;
-  white-space: nowrap;
-}
-
-a.member-chip:hover {
-  border-color: var(--line-strong);
-  text-decoration: none;
-}
-
-.chip-computer {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--ink-2);
-  padding-left: 6px;
-  border-left: 1px solid var(--line);
-}
+/* ---------- small tags ---------- */
 
 .lead-tag {
   font-size: 11px;
   font-weight: 600;
   color: var(--cobalt);
-}
-
-.show-work {
-  font-size: 12.5px;
-}
-
-.mention {
-  font-weight: 600;
-  color: var(--cobalt);
-}
-
-.group-approvals {
-  width: 100%;
-  max-width: 808px;
-  margin: 0 auto;
-  padding: 0 24px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.group-approval-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 9px 12px;
-  font-size: 13.5px;
-  min-width: 0;
-}
-
-.group-approval-head .tool-title {
-  white-space: nowrap;
-}
-
-.mention-list {
-  list-style: none;
-  margin: 0 0 6px;
-  padding: 5px;
-  background: var(--raised);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-m);
-  box-shadow: var(--shadow-pop);
-  max-width: 320px;
-}
-
-.mention-list button {
-  width: 100%;
-  justify-content: flex-start;
-  border: 0;
-  background: transparent;
-  border-radius: 8px;
-  padding: 6px 10px;
-  font-weight: 400;
-}
-
-.mention-list button.on,
-.mention-list button:hover:not(:disabled) {
-  background: var(--hover);
-}
-
-.pick-bots {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  max-height: 40vh;
-  overflow-y: auto;
-}
-
-.pick {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 7px 10px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  cursor: pointer;
-}
-
-.pick.on {
-  border-color: var(--cobalt);
-  background: var(--cobalt-tint);
-}
-
-.pick input {
-  width: auto;
-}
-
-.pick-name {
-  flex: 1;
-  font-weight: 500;
 }
 
 /* ---------- narrow windows ---------- */
@@ -4160,66 +3879,6 @@ a.member-chip:hover {
 
 .vault-request .mono {
   font-family: var(--mono);
-}
-
-/* ---------- shared group chats ---------- */
-
-.turn.user.other {
-  align-self: flex-start;
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: flex-start;
-}
-
-.turn.user.other .bubble {
-  background: var(--sunk);
-  border: 1px solid var(--line);
-  color: var(--ink);
-}
-
-.person-name {
-  padding-left: 4px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--ink-2);
-  margin: 0 0 2px 2px;
-}
-
-.chat-people {
-  font-size: 12.5px;
-  color: var(--ink-2);
-  white-space: nowrap;
-  margin: 2px 0 0;
-}
-
-.person-mark {
-  display: inline-grid;
-  place-items: center;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: var(--sunk);
-  border: 1px solid var(--line);
-  font-size: 10px;
-  color: var(--ink-2);
-}
-
-.chat-bot-row {
-  flex-wrap: wrap;
-}
-
-.direct-switch {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 12px;
-  color: var(--ink-2);
-  margin-left: auto;
-}
-
-.direct-switch input {
-  width: auto;
-  margin: 0;
 }
 
 /* ---------- channels ---------- */
@@ -4628,81 +4287,7 @@ a.member-chip:hover {
   color: #9aa4b4;
 }
 
-/* ---------- chats across servers ---------- */
-
-.server-tag {
-  background: var(--canvas);
-  display: inline-block;
-  margin-left: 8px;
-  padding: 1px 7px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  font-size: 11.5px;
-  font-weight: 500;
-  color: var(--ink-2);
-  vertical-align: 2px;
-  white-space: nowrap;
-}
-
-h1 .server-tag {
-  font-size: 12px;
-  vertical-align: 4px;
-}
-
-.join-link {
-  margin: 10px 0;
-  padding: 10px 12px;
-  border: 1px solid var(--cobalt);
-  border-radius: var(--radius-s);
-  background: var(--cobalt-tint);
-}
-
-.join-link p {
-  margin: 0 0 8px;
-  font-size: 13px;
-}
-
-.join-link input {
-  font-family: var(--mono);
-  font-size: 12px;
-}
-
-.join-card .join-what {
-  font-size: 16px;
-  margin: 0 0 8px;
-}
-
-.server-list li {
-  align-items: flex-start;
-}
-
-.server-list .member-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-
-.server-status {
-  font-size: 11.5px;
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: var(--sunk);
-  color: var(--ink-2);
-}
-
-.server-status.pending {
-  background: var(--amber-tint, var(--sunk));
-  color: var(--ink);
-}
-
-.server-status.blocked {
-  color: var(--red);
-}
-
-.key-print {
-  font-size: 12px;
-}
+/* ---------- settings panels ---------- */
 
 .inline-form button {
   white-space: nowrap;
@@ -4786,7 +4371,6 @@ h1 .server-tag {
   .working i,
   .status-line::before,
   .nameplate-status::before,
-  .turn.assistant .tool.running::before,
   .live-status.on::before,
   .menu {
     animation: none;

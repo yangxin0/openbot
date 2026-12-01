@@ -558,6 +558,10 @@ their own; steps fold, details open on demand; soft and round, no shadows on fla
 72. [x] The app icon after the developer's pick on the canvas, "Crew": three bots on a light
     tile on every platform (one drop at 32 px and below, the themed Android icon and the tray
     keep the single shape).
+73. [x] Remove group chats and chats across servers: they made every bot read and answer the
+    others and cost far too many tokens. Their routes, views, invitations, the console's
+    "Other servers" and the tables go (migration 21 drops them with the bots' group threads);
+    bots work together only by calling each other. Designed on the canvas first.
 
 ## Not planned yet
 

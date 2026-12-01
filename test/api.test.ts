@@ -373,25 +373,13 @@ describe("catching up a saved history", () => {
     expect(fresh.oldestId).toBe(fresh.messages[0].id);
     expect(fresh.oldestId).toBeGreaterThan(ids[5]);
 
-    // Other threads and group chats page the same way.
+    // Other threads page the same way.
     app.runner.submit(app.store.bot(bot.id)!, "from another bot", { source: "call" }, "call:bot_other");
     await app.runner.idle(bot.id);
     const thread = `/api/bots/${bot.id}/threads/${encodeURIComponent("call:bot_other")}/messages`;
     const call = (await api("GET", thread)).body;
     expect(call.oldestId).toBe(call.messages[0].id);
     expect((await api("GET", `${thread}?after=${call.messages[0].id}`)).body.messages).toHaveLength(1);
-
-    const other = (await api("POST", "/api/bots", { name: "Keeper Two" })).body as BotDTO;
-    const chat = (await api("POST", "/api/chats", { title: "Kept", botIds: [bot.id, other.id] })).body;
-    await api("POST", `/api/chats/${chat.id}/messages`, { text: "hello both" });
-    const first = (await api("GET", `/api/chats/${chat.id}/messages`)).body;
-    expect(first.oldestId).toBe(first.messages[0].id);
-    const later = await waitFor(async () => {
-      const p = (await api("GET", `/api/chats/${chat.id}/messages?after=${first.messages[0].id}`)).body;
-      return p.messages.length ? p : undefined;
-    });
-    expect(later.messages[0].id).toBeGreaterThan(first.messages[0].id);
-    expect(later.messages.every((m: { author: { kind: string } }) => m.author.kind === "bot")).toBe(true);
   });
 });
 
@@ -411,39 +399,11 @@ describe("calls between bots", () => {
   });
 });
 
-describe("group chats over HTTP", () => {
-  test("create a chat, talk in it, change its lead and members, delete it", async () => {
-    const mk = async (name: string) => (await api("POST", "/api/bots", { name })).body as BotDTO;
-    const [planner, builder, tester] = [await mk("Planner"), await mk("Builder"), await mk("Tester")];
-
-    expect((await api("POST", "/api/chats", { title: "Solo", botIds: [planner.id] })).status).toBe(400);
-    const res = await api("POST", "/api/chats", { title: "Release", botIds: [planner.id, builder.id] });
-    expect(res.status).toBe(201);
-    const chat = res.body;
-    expect(chat).toMatchObject({ title: "Release", leadBotId: planner.id, memberIds: [planner.id, builder.id] });
-    expect((await api("GET", "/api/chats")).body.map((c: any) => c.id)).toContain(chat.id);
-
-    const posted = await api("POST", `/api/chats/${chat.id}/messages`, { text: "kick off" });
-    expect(posted.status).toBe(202);
-    expect(posted.body.author).toMatchObject({ kind: "user", name: "alice" });
-    const page = await waitFor(async () => {
-      const p = (await api("GET", `/api/chats/${chat.id}/messages`)).body;
-      return p.messages.length >= 2 ? p : undefined;
-    });
-    expect(page.messages[1]).toMatchObject({ author: { kind: "bot", botId: planner.id, name: "Planner" }, text: "Echo: kick off" });
-
-    expect((await api("PATCH", `/api/chats/${chat.id}`, { leadBotId: tester.id })).status).toBe(400); // not a member
-    expect((await api("POST", `/api/chats/${chat.id}/members`, { botId: tester.id })).status).toBe(201);
-    expect((await api("PATCH", `/api/chats/${chat.id}`, { leadBotId: tester.id })).body.leadBotId).toBe(tester.id);
-    expect((await api("DELETE", `/api/chats/${chat.id}/members/${planner.id}`)).status).toBe(204);
-    expect((await api("GET", `/api/chats/${chat.id}`)).body.memberIds).toEqual([builder.id, tester.id]);
-
-    const threads = (await api("GET", `/api/bots/${planner.id}/threads`)).body;
-    expect(threads.find((t: any) => t.kind === "chat").title).toBe("Group: Release");
-
-    expect((await api("DELETE", `/api/chats/${chat.id}/run`)).status).toBe(404);
-    expect((await api("DELETE", `/api/chats/${chat.id}`)).status).toBe(204);
-    expect((await api("GET", `/api/chats/${chat.id}`)).status).toBe(404);
+describe("group chats", () => {
+  test("are gone", async () => {
+    expect((await api("GET", "/api/chats")).status).toBe(404);
+    expect((await api("GET", "/api/invitations")).status).toBe(404);
+    expect((await api("GET", "/api/servers")).status).toBe(404);
   });
 });
 

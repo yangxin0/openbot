@@ -44,6 +44,36 @@ describe("migrations", () => {
     store.close();
   });
 
+  test("group chats and chats across servers are dropped with their threads", () => {
+    const path = tempDb();
+    const old = new Database(path);
+    for (const m of MIGRATIONS.filter((m) => m.version <= 20)) old.exec(m.sql);
+    old.exec("PRAGMA user_version = 20");
+    old.exec("INSERT INTO users (id, username, password_hash, is_admin, timezone, created_at) VALUES ('usr_1', 'old', 'x', 1, NULL, 1)");
+    old.exec(
+      "INSERT INTO bots (id, user_id, name, color, instructions, model, effort, workspace, created_at, updated_at) VALUES ('bot_1', 'usr_1', 'B', '#000', '', 'mock/scripted', 'high', '~/w', 1, 1)",
+    );
+    old.exec(
+      "INSERT INTO chats (id, user_id, title, lead_bot_id, created_at, updated_at) VALUES ('chat_1', 'usr_1', 'Plans', 'bot_1', 1, 1)",
+    );
+    old.exec("INSERT INTO chat_members (chat_id, bot_id, added_at) VALUES ('chat_1', 'bot_1', 1)");
+    const text = `'[{"type":"text","text":"hi"}]'`;
+    old.exec(`INSERT INTO messages (bot_id, role, content_json, created_at, thread_id) VALUES ('bot_1', 'user', ${text}, 1, 'main')`);
+    old.exec(
+      `INSERT INTO messages (bot_id, role, content_json, created_at, thread_id) VALUES ('bot_1', 'user', ${text}, 1, 'chat:chat_1')`,
+    );
+    old.exec("INSERT INTO settings (key, value, updated_at) VALUES ('federation', 'open', 1)");
+    old.close();
+
+    new Store(path).close();
+    const db = new Database(path);
+    const tables = (db.query("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]).map((t) => t.name);
+    expect(tables.filter((t) => /^chat|federated|invitation/.test(t))).toEqual([]);
+    expect(db.query("SELECT thread_id FROM messages").all()).toEqual([{ thread_id: "main" }]);
+    expect(db.query("SELECT * FROM settings WHERE key = 'federation'").get()).toBeNull();
+    db.close();
+  });
+
   test("a database from a newer OpenBot is refused", () => {
     const path = tempDb();
     const db = new Database(path);
@@ -70,19 +100,19 @@ describe("threads", () => {
       perm_write: "ask",
     });
     store.addMessage(bot.id, "user", [{ type: "text", text: "main" }]);
-    store.addMessage(bot.id, "user", [{ type: "text", text: "group" }], undefined, "chat:c1");
+    store.addMessage(bot.id, "user", [{ type: "text", text: "call" }], undefined, "call:b1");
     expect(store.messages(bot.id).map((m) => JSON.parse(m.content_json)[0].text)).toEqual(["main"]);
-    expect(store.conversation(bot.id, "chat:c1")).toHaveLength(1);
-    expect(store.lastConversationMessage(bot.id, "chat:c1")?.thread_id).toBe("chat:c1");
+    expect(store.conversation(bot.id, "call:b1")).toHaveLength(1);
+    expect(store.lastConversationMessage(bot.id, "call:b1")?.thread_id).toBe("call:b1");
 
-    store.addInbox(bot.id, "a", {}, "chat:c1");
+    store.addInbox(bot.id, "a", {}, "call:b1");
     store.addInbox(bot.id, "b", {});
-    expect(store.inbox(bot.id).map((i) => i.thread_id)).toEqual(["chat:c1", MAIN_THREAD]);
+    expect(store.inbox(bot.id).map((i) => i.thread_id)).toEqual(["call:b1", MAIN_THREAD]);
     expect(store.inbox(bot.id, MAIN_THREAD).map((i) => i.text)).toEqual(["b"]);
 
     store.clearMessages(bot.id);
     expect(store.messages(bot.id)).toHaveLength(0);
-    expect(store.messages(bot.id, { threadId: "chat:c1" })).toHaveLength(1);
+    expect(store.messages(bot.id, { threadId: "call:b1" })).toHaveLength(1);
     store.close();
   });
 });

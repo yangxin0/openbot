@@ -1,5 +1,5 @@
-// Turns live events into push notifications. Approvals, vault requests and
-// invitations always notify (they wait for you); replies only when you have no
+// Turns live events into push notifications. Approvals and vault requests
+// always notify (they wait for you); replies only when you have no
 // OpenBot tab open. Notifications say what needs you, never secrets or tool
 // output: replies say who answered, not what.
 //
@@ -19,7 +19,6 @@ const threadUrl = (botId: string, threadId: string) =>
 const HOLD_MS = 3 * 60_000;
 
 export class Notifier {
-  private invited = new Set<string>();
   private held = new Set<ReturnType<typeof setTimeout>>();
   private holdMs: number;
 
@@ -31,7 +30,7 @@ export class Notifier {
   ) {
     this.holdMs = opts.holdMs ?? HOLD_MS;
     events.listen((userId, event) => {
-      const found = this.message(userId, event);
+      const found = this.message(event);
       if (!found) return;
       // Open desktop apps show it natively when their window is not in front.
       const { title, body, url, tag } = found.msg;
@@ -55,20 +54,19 @@ export class Notifier {
   private hold(userId: string, event: ServerEvent, found: { kind: PushKind; msg: PushMessage }) {
     const timer = setTimeout(() => {
       this.held.delete(timer);
-      if (this.stillWaiting(event, found.msg)) void this.push.notify(userId, found.kind, found.msg).catch(() => {});
+      if (this.stillWaiting(event)) void this.push.notify(userId, found.kind, found.msg).catch(() => {});
     }, this.holdMs);
     this.held.add(timer);
   }
 
-  private stillWaiting(e: ServerEvent, msg: PushMessage): boolean {
+  private stillWaiting(e: ServerEvent): boolean {
     if (e.type === "approval") return this.store.approval(e.approval.id)?.status === "pending";
     if (e.type === "vault.request") return this.store.vaultRequest(e.request.id)?.status === "pending";
-    if (e.type === "invitations.changed") return this.store.chatInvitation(msg.tag.replace(/^invite-/, ""))?.status === "pending";
     return false;
   }
 
   /** The notification for an event, if it deserves one. */
-  private message(userId: string, e: ServerEvent): { kind: PushKind; msg: PushMessage } | null {
+  private message(e: ServerEvent): { kind: PushKind; msg: PushMessage } | null {
     switch (e.type) {
       case "approval": {
         const a = e.approval;
@@ -97,17 +95,6 @@ export class Notifier {
           },
         };
       }
-      case "invitations.changed": {
-        const inv = this.store.pendingInvitations({ userId }).find((i) => !this.invited.has(i.id));
-        if (!inv) return null;
-        this.invited.add(inv.id);
-        const from = this.store.userById(inv.invited_by)?.username ?? "Someone";
-        const title = this.store.chat(inv.chat_id)?.title ?? "a group chat";
-        return {
-          kind: "invitations",
-          msg: { title: `${from} invites you to “${title}”`, body: "Open OpenBot to join or decline.", url: "#/", tag: `invite-${inv.id}` },
-        };
-      }
       case "message": {
         const m = e.message;
         const replied =
@@ -124,20 +111,6 @@ export class Notifier {
             body: "Open OpenBot to read it.",
             url: `#/bots/${e.botId}`,
             tag: `reply-${e.botId}`,
-          },
-        };
-      }
-      case "chat.message": {
-        const m = e.message;
-        if (m.author.kind !== "bot") return null;
-        const chat = this.store.chat(e.chatId);
-        return {
-          kind: "replies",
-          msg: {
-            title: `${m.author.name} replied in “${chat?.title ?? "a group chat"}”`,
-            body: "Open OpenBot to read it.",
-            url: `#/chats/${e.chatId}`,
-            tag: `chat-${e.chatId}`,
           },
         };
       }

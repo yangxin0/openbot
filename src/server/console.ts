@@ -1,12 +1,11 @@
 // What the server console stores and applies at runtime: model providers added in
 // the app (keys sealed with the vault key), hidden models, the default model,
-// push credentials and who may connect from other servers. A setting given as an
-// environment variable always wins over one stored here.
+// and push credentials. A setting given as an environment variable always wins over
+// one stored here.
 
 import { createProvider, type Models } from "./agent/providers/index.ts";
 import type { ProviderType } from "./config.ts";
 import type { ProviderRow, Store } from "./db.ts";
-import type { Peers } from "./federation/peers.ts";
 import { Apns, Fcm } from "./native-push.ts";
 import type { Push } from "./push.ts";
 import type { Secret, Vault } from "./vault.ts";
@@ -16,12 +15,9 @@ export interface ConsoleDeps {
   vault: Vault;
   models: Models;
   push: Push;
-  peers: Peers;
   config: {
     defaultModel: string;
     defaultModelFromEnv: boolean;
-    federation: "off" | "allowlist" | "open";
-    federationFromEnv: boolean;
     apns: unknown;
     fcm: unknown;
   };
@@ -101,13 +97,6 @@ export function applyPush(d: ConsoleDeps) {
   }
 }
 
-/** Who may connect from other servers: OPENBOT_FEDERATION, else the console's choice. */
-export function applyFederation(d: ConsoleDeps) {
-  if (d.config.federationFromEnv) return;
-  const mode = d.store.setting("federation");
-  if (mode === "off" || mode === "allowlist" || mode === "open") d.peers.setMode(mode);
-}
-
 /** At startup: everything the console stored. A stored item that cannot be used is reported, not fatal. */
 export async function applyStoredSettings(d: ConsoleDeps) {
   for (const row of d.store.storedProviders()) {
@@ -123,5 +112,4 @@ export async function applyStoredSettings(d: ConsoleDeps) {
   } catch (err) {
     d.store.addProblem("Push", `Saved push credentials could not be used: ${err instanceof Error ? err.message : String(err)}`);
   }
-  applyFederation(d);
 }

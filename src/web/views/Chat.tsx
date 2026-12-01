@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ApprovalDTO, BotDTO, ComputerDTO, Decision, InboxDTO, MessageDTO, ThreadDTO, VaultRequestDTO } from "../../shared/api.ts";
 import { api, errorText } from "../api.ts";
 import { Icon } from "../icons.tsx";
@@ -123,7 +123,7 @@ export function Chat({ botId, threadId = MAIN }: { botId: string; threadId?: str
           onChooseComputer={() => showPanel(true)}
         />
         <OfflineNote />
-        {threadId === MAIN ? <Composer bot={bot} inbox={inbox} /> : <ThreadNote threadId={threadId} title={thread?.title} />}
+        {threadId === MAIN ? <Composer bot={bot} inbox={inbox} /> : <ThreadNote title={thread?.title} />}
       </section>
       {panel ? (
         <BotPanel bot={bot} onClose={() => showPanel(false)} onWatch={sources.length ? () => setWatching(true) : undefined} />
@@ -283,15 +283,8 @@ function ThreadTabs({ bot, threads, current }: { bot: BotDTO; threads: ThreadDTO
   );
 }
 
-/** Below a group or call thread: these are not typed into here. */
-function ThreadNote({ threadId, title }: { threadId: string; title?: string }) {
-  if (threadId.startsWith("chat:")) {
-    return (
-      <p className="thread-note">
-        This is the bot's side of a group chat, with its steps. <a href={`#/chats/${threadId.slice(5)}`}>Write in the group chat</a>.
-      </p>
-    );
-  }
+/** Below a call or channel thread: these are not typed into here. */
+function ThreadNote({ title }: { title?: string }) {
   return <p className="thread-note">{title ?? "Requests from another bot"}. The bot answers them here, and you can read along.</p>;
 }
 
@@ -798,36 +791,15 @@ function UserText({ text, color }: { text: string; color: string }) {
     label = "Sent while it was working";
     body = body.slice(MIDRUN_PREFIX.length);
   }
-  const group = /^\[Group chat "([^"]*)"\]\n/.exec(body) ?? /^\[(Request from [^\]]+)\]\n/.exec(body);
-  if (group) {
-    label = group[0].startsWith("[Group") ? `Group chat “${group[1]}”` : group[1];
-    body = body.slice(group[0].length);
+  const request = /^\[(Request from [^\]]+)\]\n/.exec(body);
+  if (request) {
+    label = request[1];
+    body = body.slice(request[0].length);
   }
   return (
-    <div className={group ? "bubble me from-elsewhere" : "bubble me"} style={group ? undefined : bubbleColors(color)}>
+    <div className={request ? "bubble me from-elsewhere" : "bubble me"} style={request ? undefined : bubbleColors(color)}>
       {label ? <p className="bubble-label">{label}</p> : null}
       <p className="plain">{body}</p>
-    </div>
-  );
-}
-
-/** The top of a bot's messages in a group chat: its picture and name. */
-export function TurnHead({
-  bot,
-  state,
-  extra,
-}: {
-  bot: { name: string; color: string; shape: string; pictureStyle?: BotDTO["pictureStyle"]; pictureUrl?: string | null; id?: string };
-  state?: string;
-  extra?: ReactNode;
-}) {
-  return (
-    <div className="turn-head">
-      <BotMark bot={bot} size={30} state={state} still={!state} decorative />
-      <span className="turn-name" style={{ color: bot.color }}>
-        {bot.name}
-      </span>
-      {extra}
     </div>
   );
 }

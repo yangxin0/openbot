@@ -104,7 +104,7 @@ export function allowedEndpoint(endpoint: string, anyHost: boolean): boolean {
   return url.protocol === "https:" && PUSH_HOSTS.some((re) => re.test(url.hostname));
 }
 
-export type PushKind = "approvals" | "vaultRequests" | "invitations" | "replies";
+export type PushKind = "approvals" | "vaultRequests" | "replies";
 
 export interface PushMessage {
   title: string;

@@ -12,8 +12,6 @@ import { pageTitle } from "./title.ts";
 
 import { BotPage } from "./views/BotSettings.tsx";
 import { Chat } from "./views/Chat.tsx";
-import { GroupChat, NewGroup } from "./views/GroupChat.tsx";
-import { JoinChat } from "./views/JoinChat.tsx";
 import { Login } from "./views/Login.tsx";
 import { NewBot } from "./views/NewBot.tsx";
 import { ServerConsole } from "./views/ServerConsole.tsx";
@@ -54,7 +52,7 @@ installable();
 applyTheme();
 
 /**
- * Hash routes: #/bots/<id>, #/bots/<id>/settings, #/chats/<id>, #/templates,
+ * Hash routes: #/bots/<id>, #/bots/<id>/settings, #/templates,
  * #/vault; #/settings[/<section>] (and #/computers) open Settings over the page.
  */
 function useRoute(): string {
@@ -74,7 +72,6 @@ function App() {
   const notice = useStore((s) => s.toast);
   const route = useRoute();
   const [newBot, setNewBot] = useState(false);
-  const [newGroup, setNewGroup] = useState(false);
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem("openbot.sidebar") === "rail");
   // Settings opens over the page you were on, which stays behind it.
   const behind = useRef("");
@@ -99,8 +96,7 @@ function App() {
   const waiting = useStore((s) => (s.user ? needsYou(s) : 0));
   const chatName = useStore((s) => {
     const bot = /^bots\/([\w-]+)/.exec(page);
-    const chat = /^chats\/([\w-]+)$/.exec(page);
-    return (bot && s.bots.find((b) => b.id === bot[1])?.name) || (chat && s.chats.find((c) => c.id === chat[1])?.title) || null;
+    return (bot && s.bots.find((b) => b.id === bot[1])?.name) || null;
   });
   useEffect(() => {
     document.title = pageTitle(waiting, chatName);
@@ -117,14 +113,11 @@ function App() {
   let main: React.ReactNode;
   const botMatch = /^bots\/([\w-]+)(?:\/threads\/([^/]+))?$/.exec(page);
   const botSettings = /^bots\/([\w-]+)\/settings$/.exec(page);
-  const chatMatch = /^chats\/([\w-]+)$/.exec(page);
   if (botSettings) main = <BotPage key={botSettings[1]} botId={botSettings[1]} />;
   else if (botMatch) {
     const threadId = botMatch[2] ? decodeURIComponent(botMatch[2]) : "main";
     main = <Chat key={`${botMatch[1]}|${threadId}`} botId={botMatch[1]} threadId={threadId} />;
-  } else if (chatMatch) main = <GroupChat key={chatMatch[1]} chatId={chatMatch[1]} />;
-  else if (page.startsWith("join?")) main = <JoinChat key={page} link={page} />;
-  else if (page === "share" || page.startsWith("share?")) main = <Share key={page} query={page.slice(6)} />;
+  } else if (page === "share" || page.startsWith("share?")) main = <Share key={page} query={page.slice(6)} />;
   else if (sharedMatch) main = <SharedTemplate key={sharedMatch[1]} token={sharedMatch[1]} />;
   else if (page === "templates") main = <Templates />;
   else if (page === "vault") main = <VaultPage />;
@@ -150,15 +143,10 @@ function App() {
           setDrawer(false);
           setNewBot(true);
         }}
-        onNewGroup={() => {
-          setDrawer(false);
-          setNewGroup(true);
-        }}
       />
       {drawer ? <button type="button" className="drawer-backdrop" aria-label="Close the menu" onClick={() => setDrawer(false)} /> : null}
       <main className="main">{main}</main>
       {newBot ? <NewBot onClose={() => setNewBot(false)} /> : null}
-      {newGroup ? <NewGroup onClose={() => setNewGroup(false)} /> : null}
       {inSettings ? (
         <Settings
           section={route === "computers" ? "computers" : route.split("/")[1]}

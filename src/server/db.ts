@@ -131,17 +131,6 @@ export interface VaultUseRow {
   created_at: number;
 }
 
-/** Another OpenBot server: its pinned key and what the admin decided. */
-export interface FederatedServerRow {
-  url: string;
-  name: string;
-  public_key: string;
-  /** "allowed", "blocked", or "pending" (waiting for the admin in allowlist mode). */
-  status: "allowed" | "blocked" | "pending";
-  first_seen_at: number;
-  last_seen_at: number | null;
-}
-
 /** A browser or installed app that receives Web Push notifications. */
 export interface PushSubscriptionRow {
   id: string;
@@ -152,7 +141,7 @@ export interface PushSubscriptionRow {
   p256dh: string;
   auth: string;
   label: string;
-  /** Which kinds this device wants: { approvals, vaultRequests, invitations, replies }. */
+  /** Which kinds this device wants: { approvals, vaultRequests, replies }. */
   prefs_json: string;
   created_at: number;
   last_used_at: number | null;
@@ -215,7 +204,7 @@ export type MessageRole = "user" | "assistant" | "notice";
 
 /**
  * A bot has several conversations ("threads"): "main" is the 1:1 chat with its
- * user, "chat:<chatId>" a group chat, "call:<botId>" requests from another bot.
+ * user, "call:<botId>" requests from another bot, "channel:..." outside chats.
  */
 export const MAIN_THREAD = "main";
 
@@ -771,6 +760,28 @@ export const MIGRATIONS: { version: number; sql: string }[] = [
       );
     `,
   },
+  {
+    // Group chats and chats across servers are gone (they cost many tokens): their
+    // tables, the threads bots had in them, the console's setting and the push choice.
+    version: 21,
+    sql: `
+      DROP TABLE chat_remote_invitations;
+      DROP TABLE chat_remote_members;
+      DROP TABLE chat_invitations;
+      DROP TABLE chat_people;
+      DROP TABLE chat_messages;
+      DROP TABLE chat_members;
+      DROP TABLE chats;
+      DROP TABLE incoming_invitations;
+      DROP TABLE federated_servers;
+      DELETE FROM messages WHERE thread_id LIKE 'chat:%';
+      DELETE FROM inbox WHERE thread_id LIKE 'chat:%';
+      DELETE FROM approvals WHERE thread_id LIKE 'chat:%';
+      DELETE FROM vault_requests WHERE thread_id LIKE 'chat:%';
+      DELETE FROM settings WHERE key = 'federation';
+      UPDATE push_subscriptions SET prefs_json = json_remove(prefs_json, '$.invitations');
+    `,
+  },
 ];
 
 export interface ProviderRow {
@@ -800,110 +811,6 @@ export interface BotCallRow {
   depth: number;
   created_at: number;
   finished_at: number | null;
-}
-
-export interface ChatRow {
-  id: string;
-  user_id: string;
-  title: string;
-  lead_bot_id: string | null;
-  /** Id of the user message that started the current round of bot replies. */
-  round_id: number;
-  created_at: number;
-  updated_at: number;
-  /** Set on this server's copy of a chat that lives on another server (its home). */
-  home_url?: string | null;
-  home_chat_id?: string | null;
-  /** The home server's latest view of the chat (a WireChat). */
-  home_json?: string | null;
-}
-
-/** A person or bot from another server in a chat that lives here. */
-export interface ChatRemoteMemberRow {
-  chat_id: string;
-  /** The other server's address. */
-  server: string;
-  kind: "person" | "bot";
-  /** The person's username, or the bot's id, on that server. */
-  ref: string;
-  name: string;
-  color: string;
-  /** For bots: the owner's username on that server. */
-  owner_ref: string | null;
-  joined_at: number;
-}
-
-/** An invitation to a person on another server (only the token's hash is kept). */
-export interface ChatRemoteInvitationRow {
-  id: string;
-  chat_id: string;
-  server: string;
-  username: string;
-  token_hash: string;
-  invited_by: string;
-  status: "pending" | "accepted" | "declined";
-  created_at: number;
-}
-
-/** An invitation to a chat on another server, opened from a link by a person here. */
-export interface IncomingInvitationRow {
-  id: string;
-  user_id: string;
-  home_url: string;
-  token: string;
-  chat_title: string;
-  /** The inviting person's address. */
-  invited_by: string;
-  created_at: number;
-}
-
-export interface ChatMemberRow {
-  chat_id: string;
-  bot_id: string;
-  added_at: number;
-  /** The last chat message this bot has been shown. */
-  last_seen_id: number;
-  /** 1: people other than the bot's owner (and their bots) may make it act without asking the owner. */
-  others_may_direct: number;
-}
-
-/** A person in a group chat. The creator is the owner. */
-export interface ChatPersonRow {
-  chat_id: string;
-  user_id: string;
-  role: "owner" | "member";
-  last_read_id: number;
-  joined_at: number;
-}
-
-export interface ChatInvitationRow {
-  id: string;
-  chat_id: string;
-  user_id: string;
-  invited_by: string;
-  status: "pending" | "accepted" | "declined";
-  created_at: number;
-}
-
-export interface ChatMessageRow {
-  id: number;
-  chat_id: string;
-  author_kind: "user" | "bot" | "notice";
-  author_bot_id: string | null;
-  /** The person who wrote a "user" message. */
-  author_user_id: string | null;
-  text: string;
-  mentions_json: string;
-  round_id: number;
-  created_at: number;
-  /** Authors from another server: its address, the username or bot id there, and the name shown. */
-  author_server?: string | null;
-  author_ref?: string | null;
-  author_name?: string | null;
-  /** For a bot from another server: its owner's username there. */
-  author_owner?: string | null;
-  /** On a copy of a chat from another server: the message's id on the home server. */
-  remote_id?: number | null;
 }
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;
@@ -1395,39 +1302,6 @@ export class Store {
     })();
   }
 
-  // ---------- other OpenBot servers ----------
-
-  federatedServers(): FederatedServerRow[] {
-    return this.db.query("SELECT * FROM federated_servers ORDER BY status, url").all() as FederatedServerRow[];
-  }
-
-  federatedServer(url: string): FederatedServerRow | null {
-    return (this.db.query("SELECT * FROM federated_servers WHERE url = ?").get(url) as FederatedServerRow | null) ?? null;
-  }
-
-  /** Adds a server, or updates its name and status (never its pinned key). */
-  saveFederatedServer(row: Pick<FederatedServerRow, "url" | "name" | "public_key" | "status">): FederatedServerRow {
-    this.db
-      .query(
-        `INSERT INTO federated_servers (url, name, public_key, status, first_seen_at) VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT (url) DO UPDATE SET name = excluded.name, status = excluded.status`,
-      )
-      .run(row.url, row.name, row.public_key, row.status, now());
-    return this.federatedServer(row.url)!;
-  }
-
-  setFederatedServerStatus(url: string, status: FederatedServerRow["status"]) {
-    this.db.query("UPDATE federated_servers SET status = ? WHERE url = ?").run(status, url);
-  }
-
-  touchFederatedServer(url: string) {
-    this.db.query("UPDATE federated_servers SET last_seen_at = ? WHERE url = ?").run(now(), url);
-  }
-
-  deleteFederatedServer(url: string): boolean {
-    return this.db.query("DELETE FROM federated_servers WHERE url = ?").run(url).changes > 0;
-  }
-
   // ---------- push subscriptions ----------
 
   pushSubscriptions(userId: string): PushSubscriptionRow[] {
@@ -1884,10 +1758,6 @@ export class Store {
       .all(botId, threadId) as MessageRow[];
   }
 
-  lastChatMessage(chatId: string): ChatMessageRow | null {
-    return this.db.query("SELECT * FROM chat_messages WHERE chat_id = ? ORDER BY id DESC LIMIT 1").get(chatId) as ChatMessageRow | null;
-  }
-
   /** Messages newer than `afterId`, oldest first: what a device that keeps the history is missing. */
   messagesAfter(botId: string, afterId: number, limit: number, threadId: string = MAIN_THREAD): MessageRow[] {
     return this.db
@@ -2054,375 +1924,6 @@ export class Store {
     this.db
       .query("UPDATE bot_calls SET status = 'failed', error = 'the server restarted', finished_at = ? WHERE status = 'running'")
       .run(now());
-  }
-
-  // ---------- group chats ----------
-
-  createChat(userId: string, title: string, botIds: string[], leadBotId: string): ChatRow {
-    const row: ChatRow = {
-      id: newId("chat", 12),
-      user_id: userId,
-      title,
-      lead_bot_id: leadBotId,
-      round_id: 0,
-      created_at: now(),
-      updated_at: now(),
-    };
-    this.db.transaction(() => {
-      this.db
-        .query(
-          `INSERT INTO chats (id, user_id, title, lead_bot_id, round_id, created_at, updated_at)
-           VALUES ($id, $user_id, $title, $lead_bot_id, $round_id, $created_at, $updated_at)`,
-        )
-        .run({ ...row });
-      this.addChatPerson(row.id, userId, "owner");
-      for (const botId of botIds) this.addChatMember(row.id, botId);
-    })();
-    return row;
-  }
-
-  // ---------- people in group chats ----------
-
-  chatPeople(chatId: string): (ChatPersonRow & { username: string })[] {
-    return this.db
-      .query(
-        `SELECT p.*, u.username FROM chat_people p JOIN users u ON u.id = p.user_id
-         WHERE p.chat_id = ? ORDER BY p.role = 'owner' DESC, p.joined_at, u.username`,
-      )
-      .all(chatId) as (ChatPersonRow & { username: string })[];
-  }
-
-  chatPerson(chatId: string, userId: string): ChatPersonRow | null {
-    return (
-      (this.db.query("SELECT * FROM chat_people WHERE chat_id = ? AND user_id = ?").get(chatId, userId) as ChatPersonRow | null) ?? null
-    );
-  }
-
-  addChatPerson(chatId: string, userId: string, role: ChatPersonRow["role"] = "member") {
-    this.db
-      .query("INSERT OR IGNORE INTO chat_people (chat_id, user_id, role, joined_at) VALUES (?, ?, ?, ?)")
-      .run(chatId, userId, role, now());
-  }
-
-  removeChatPerson(chatId: string, userId: string) {
-    this.db.query("DELETE FROM chat_people WHERE chat_id = ? AND user_id = ?").run(chatId, userId);
-  }
-
-  createChatInvitation(chatId: string, userId: string, invitedBy: string): ChatInvitationRow {
-    const row: ChatInvitationRow = {
-      id: newId("inv"),
-      chat_id: chatId,
-      user_id: userId,
-      invited_by: invitedBy,
-      status: "pending",
-      created_at: now(),
-    };
-    this.db
-      .query(
-        "INSERT INTO chat_invitations (id, chat_id, user_id, invited_by, status, created_at) VALUES ($id, $chat_id, $user_id, $invited_by, $status, $created_at)",
-      )
-      .run({ ...row });
-    return row;
-  }
-
-  chatInvitation(id: string): ChatInvitationRow | null {
-    return (this.db.query("SELECT * FROM chat_invitations WHERE id = ?").get(id) as ChatInvitationRow | null) ?? null;
-  }
-
-  pendingInvitation(chatId: string, userId: string): ChatInvitationRow | null {
-    return (
-      (this.db
-        .query("SELECT * FROM chat_invitations WHERE chat_id = ? AND user_id = ? AND status = 'pending'")
-        .get(chatId, userId) as ChatInvitationRow | null) ?? null
-    );
-  }
-
-  /** Invitations waiting for an answer: to a person, or in a chat. */
-  pendingInvitations(by: { userId: string } | { chatId: string }): ChatInvitationRow[] {
-    return "userId" in by
-      ? (this.db
-          .query("SELECT * FROM chat_invitations WHERE user_id = ? AND status = 'pending' ORDER BY created_at")
-          .all(by.userId) as ChatInvitationRow[])
-      : (this.db
-          .query("SELECT * FROM chat_invitations WHERE chat_id = ? AND status = 'pending' ORDER BY created_at")
-          .all(by.chatId) as ChatInvitationRow[]);
-  }
-
-  setInvitationStatus(id: string, status: ChatInvitationRow["status"]) {
-    this.db.query("UPDATE chat_invitations SET status = ? WHERE id = ?").run(status, id);
-  }
-
-  deleteChatInvitation(id: string) {
-    this.db.query("DELETE FROM chat_invitations WHERE id = ?").run(id);
-  }
-
-  setOthersMayDirect(chatId: string, botId: string, allowed: boolean) {
-    this.db.query("UPDATE chat_members SET others_may_direct = ? WHERE chat_id = ? AND bot_id = ?").run(allowed ? 1 : 0, chatId, botId);
-  }
-
-  chat(id: string): ChatRow | null {
-    return this.db.query("SELECT * FROM chats WHERE id = ?").get(id) as ChatRow | null;
-  }
-
-  /** The chats a bot is a member of. */
-  chatsWithBot(botId: string): ChatRow[] {
-    return this.db.query("SELECT c.* FROM chats c JOIN chat_members m ON m.chat_id = c.id WHERE m.bot_id = ?").all(botId) as ChatRow[];
-  }
-
-  /** The chats a person is in (theirs and shared with them). */
-  chatsOf(userId: string): ChatRow[] {
-    return this.db
-      .query("SELECT c.* FROM chats c JOIN chat_people p ON p.chat_id = c.id WHERE p.user_id = ? ORDER BY c.updated_at DESC")
-      .all(userId) as ChatRow[];
-  }
-
-  updateChat(id: string, patch: Partial<Pick<ChatRow, "title" | "lead_bot_id" | "round_id">>) {
-    const keys = Object.keys(patch).filter((k) => (patch as Record<string, unknown>)[k] !== undefined);
-    if (keys.length === 0) return;
-    const sets = keys.map((k) => `${k} = $${k}`).join(", ");
-    this.db.query(`UPDATE chats SET ${sets}, updated_at = $updated_at WHERE id = $id`).run({
-      ...(patch as Record<string, string | number | null>),
-      updated_at: now(),
-      id,
-    });
-  }
-
-  deleteChat(id: string) {
-    this.db.query("DELETE FROM chats WHERE id = ?").run(id);
-  }
-
-  chatMembers(chatId: string): ChatMemberRow[] {
-    return this.db.query("SELECT * FROM chat_members WHERE chat_id = ? ORDER BY added_at, rowid").all(chatId) as ChatMemberRow[];
-  }
-
-  addChatMember(chatId: string, botId: string) {
-    // New members see only what is said after they join.
-    const last = this.db.query("SELECT COALESCE(MAX(id), 0) AS id FROM chat_messages WHERE chat_id = ?").get(chatId) as { id: number };
-    this.db
-      .query("INSERT OR IGNORE INTO chat_members (chat_id, bot_id, added_at, last_seen_id) VALUES (?, ?, ?, ?)")
-      .run(chatId, botId, now(), last.id);
-  }
-
-  removeChatMember(chatId: string, botId: string) {
-    this.db.query("DELETE FROM chat_members WHERE chat_id = ? AND bot_id = ?").run(chatId, botId);
-  }
-
-  setLastSeen(chatId: string, botId: string, messageId: number) {
-    this.db
-      .query("UPDATE chat_members SET last_seen_id = MAX(last_seen_id, ?) WHERE chat_id = ? AND bot_id = ?")
-      .run(messageId, chatId, botId);
-  }
-
-  addChatMessage(input: Omit<ChatMessageRow, "id" | "created_at"> & { created_at?: number }): ChatMessageRow {
-    const fields = { author_server: null, author_ref: null, author_name: null, author_owner: null, remote_id: null, ...input };
-    const created_at = input.created_at ?? now();
-    const res = this.db
-      .query(
-        `INSERT INTO chat_messages (chat_id, author_kind, author_bot_id, author_user_id, text, mentions_json, round_id, created_at,
-           author_server, author_ref, author_name, author_owner, remote_id)
-         VALUES ($chat_id, $author_kind, $author_bot_id, $author_user_id, $text, $mentions_json, $round_id, $created_at,
-           $author_server, $author_ref, $author_name, $author_owner, $remote_id)`,
-      )
-      .run({ ...fields, created_at });
-    this.db.query("UPDATE chats SET updated_at = ? WHERE id = ?").run(now(), fields.chat_id);
-    return { ...fields, id: Number(res.lastInsertRowid), created_at };
-  }
-
-  /** The message before this one in its chat (0 for the first). */
-  previousMessageId(chatId: string, id: number): number {
-    return (
-      this.db.query("SELECT COALESCE(MAX(id), 0) AS id FROM chat_messages WHERE chat_id = ? AND id < ?").get(chatId, id) as { id: number }
-    ).id;
-  }
-
-  // ---------- chats across servers ----------
-
-  chatRemoteMembers(chatId: string, kind?: ChatRemoteMemberRow["kind"]): ChatRemoteMemberRow[] {
-    return (
-      kind
-        ? this.db.query("SELECT * FROM chat_remote_members WHERE chat_id = ? AND kind = ? ORDER BY joined_at, rowid").all(chatId, kind)
-        : this.db.query("SELECT * FROM chat_remote_members WHERE chat_id = ? ORDER BY joined_at, rowid").all(chatId)
-    ) as ChatRemoteMemberRow[];
-  }
-
-  chatRemoteMember(chatId: string, server: string, kind: ChatRemoteMemberRow["kind"], ref: string): ChatRemoteMemberRow | null {
-    return (
-      (this.db
-        .query("SELECT * FROM chat_remote_members WHERE chat_id = ? AND server = ? AND kind = ? AND ref = ?")
-        .get(chatId, server, kind, ref) as ChatRemoteMemberRow | null) ?? null
-    );
-  }
-
-  addChatRemoteMember(row: Omit<ChatRemoteMemberRow, "joined_at">) {
-    this.db
-      .query(
-        `INSERT OR IGNORE INTO chat_remote_members (chat_id, server, kind, ref, name, color, owner_ref, joined_at)
-         VALUES ($chat_id, $server, $kind, $ref, $name, $color, $owner_ref, $joined_at)`,
-      )
-      .run({ ...row, joined_at: now() });
-  }
-
-  removeChatRemoteMember(chatId: string, server: string, kind: ChatRemoteMemberRow["kind"], ref: string) {
-    this.db
-      .query("DELETE FROM chat_remote_members WHERE chat_id = ? AND server = ? AND kind = ? AND ref = ?")
-      .run(chatId, server, kind, ref);
-  }
-
-  /** The servers whose people are in a chat. */
-  chatRemoteServers(chatId: string): string[] {
-    return (
-      this.db.query("SELECT DISTINCT server FROM chat_remote_members WHERE chat_id = ? AND kind = 'person'").all(chatId) as {
-        server: string;
-      }[]
-    ).map((r) => r.server);
-  }
-
-  /** Chats here that have people or bots from a server. */
-  chatsWithServer(server: string): ChatRow[] {
-    return this.db
-      .query("SELECT DISTINCT c.* FROM chats c JOIN chat_remote_members m ON m.chat_id = c.id WHERE m.server = ?")
-      .all(server) as ChatRow[];
-  }
-
-  createRemoteChatInvitation(fields: Pick<ChatRemoteInvitationRow, "chat_id" | "server" | "username" | "token_hash" | "invited_by">) {
-    const row: ChatRemoteInvitationRow = { ...fields, id: newId("inv"), status: "pending", created_at: now() };
-    this.db
-      .query(
-        `INSERT INTO chat_remote_invitations (id, chat_id, server, username, token_hash, invited_by, status, created_at)
-         VALUES ($id, $chat_id, $server, $username, $token_hash, $invited_by, $status, $created_at)`,
-      )
-      .run({ ...row });
-    return row;
-  }
-
-  remoteChatInvitation(by: { id: string } | { tokenHash: string }): ChatRemoteInvitationRow | null {
-    return (
-      (("id" in by
-        ? this.db.query("SELECT * FROM chat_remote_invitations WHERE id = ?").get(by.id)
-        : this.db
-            .query("SELECT * FROM chat_remote_invitations WHERE token_hash = ?")
-            .get(by.tokenHash)) as ChatRemoteInvitationRow | null) ?? null
-    );
-  }
-
-  pendingRemoteChatInvitations(chatId: string): ChatRemoteInvitationRow[] {
-    return this.db
-      .query("SELECT * FROM chat_remote_invitations WHERE chat_id = ? AND status = 'pending' ORDER BY created_at")
-      .all(chatId) as ChatRemoteInvitationRow[];
-  }
-
-  setRemoteChatInvitationStatus(id: string, status: ChatRemoteInvitationRow["status"]) {
-    this.db.query("UPDATE chat_remote_invitations SET status = ? WHERE id = ?").run(status, id);
-  }
-
-  deleteRemoteChatInvitation(id: string) {
-    this.db.query("DELETE FROM chat_remote_invitations WHERE id = ?").run(id);
-  }
-
-  createIncomingInvitation(fields: Omit<IncomingInvitationRow, "id" | "created_at">): IncomingInvitationRow {
-    const row: IncomingInvitationRow = { ...fields, id: newId("inv"), created_at: now() };
-    this.db
-      .query(
-        `INSERT INTO incoming_invitations (id, user_id, home_url, token, chat_title, invited_by, created_at)
-         VALUES ($id, $user_id, $home_url, $token, $chat_title, $invited_by, $created_at)`,
-      )
-      .run({ ...row });
-    return row;
-  }
-
-  incomingInvitation(id: string): IncomingInvitationRow | null {
-    return (this.db.query("SELECT * FROM incoming_invitations WHERE id = ?").get(id) as IncomingInvitationRow | null) ?? null;
-  }
-
-  incomingInvitations(userId: string): IncomingInvitationRow[] {
-    return this.db.query("SELECT * FROM incoming_invitations WHERE user_id = ? ORDER BY created_at").all(userId) as IncomingInvitationRow[];
-  }
-
-  deleteIncomingInvitation(id: string) {
-    this.db.query("DELETE FROM incoming_invitations WHERE id = ?").run(id);
-  }
-
-  /** This server's copy of a chat that lives on another server. */
-  mirrorChat(home: string, homeChatId: string): ChatRow | null {
-    return (this.db.query("SELECT * FROM chats WHERE home_url = ? AND home_chat_id = ?").get(home, homeChatId) as ChatRow | null) ?? null;
-  }
-
-  /** Copies of chats from other servers (all, or one server's). */
-  mirrorChats(home?: string): ChatRow[] {
-    return (
-      home
-        ? this.db.query("SELECT * FROM chats WHERE home_url = ?").all(home)
-        : this.db.query("SELECT * FROM chats WHERE home_url IS NOT NULL").all()
-    ) as ChatRow[];
-  }
-
-  createMirrorChat(userId: string, home: string, homeChatId: string, title: string, json: string): ChatRow {
-    const id = newId("chat", 12);
-    this.db
-      .query(
-        `INSERT INTO chats (id, user_id, title, lead_bot_id, round_id, created_at, updated_at, home_url, home_chat_id, home_json)
-         VALUES (?, ?, ?, NULL, 0, ?, ?, ?, ?, ?)`,
-      )
-      .run(id, userId, title, now(), now(), home, homeChatId, json);
-    return this.chat(id)!;
-  }
-
-  setMirrorSnapshot(chatId: string, title: string, json: string) {
-    this.db.query("UPDATE chats SET title = ?, home_json = ? WHERE id = ?").run(title, json, chatId);
-  }
-
-  /** The newest home-server message id on a copy of a chat. */
-  lastRemoteId(chatId: string): number {
-    return (this.db.query("SELECT COALESCE(MAX(remote_id), 0) AS id FROM chat_messages WHERE chat_id = ?").get(chatId) as { id: number })
-      .id;
-  }
-
-  chatMessageByRemoteId(chatId: string, remoteId: number): ChatMessageRow | null {
-    return (
-      (this.db.query("SELECT * FROM chat_messages WHERE chat_id = ? AND remote_id = ?").get(chatId, remoteId) as ChatMessageRow | null) ??
-      null
-    );
-  }
-
-  /** A group chat's messages newer than `afterId`, oldest first (for devices that keep the history). */
-  chatMessagesAfter(chatId: string, afterId: number, limit: number): ChatMessageRow[] {
-    return this.db
-      .query("SELECT * FROM chat_messages WHERE chat_id = ? AND id > ? ORDER BY id LIMIT ?")
-      .all(chatId, afterId, limit) as ChatMessageRow[];
-  }
-
-  oldestChatMessageId(chatId: string): number | null {
-    const row = this.db.query("SELECT MIN(id) AS id FROM chat_messages WHERE chat_id = ?").get(chatId) as { id: number | null };
-    return row.id ?? null;
-  }
-
-  chatMessages(chatId: string, opts: { afterId?: number; beforeId?: number; limit?: number } = {}): ChatMessageRow[] {
-    if (opts.beforeId) {
-      return (
-        this.db
-          .query("SELECT * FROM chat_messages WHERE chat_id = ? AND id < ? ORDER BY id DESC LIMIT ?")
-          .all(chatId, opts.beforeId, opts.limit ?? 100) as ChatMessageRow[]
-      ).reverse();
-    }
-    if (opts.limit) {
-      return (
-        this.db
-          .query("SELECT * FROM chat_messages WHERE chat_id = ? AND id > ? ORDER BY id DESC LIMIT ?")
-          .all(chatId, opts.afterId ?? 0, opts.limit) as ChatMessageRow[]
-      ).reverse();
-    }
-    return this.db
-      .query("SELECT * FROM chat_messages WHERE chat_id = ? AND id > ? ORDER BY id")
-      .all(chatId, opts.afterId ?? 0) as ChatMessageRow[];
-  }
-
-  /** Bot replies posted since the round's user message. */
-  countRoundReplies(chatId: string, roundId: number): number {
-    return (
-      this.db
-        .query("SELECT COUNT(*) AS n FROM chat_messages WHERE chat_id = ? AND round_id = ? AND author_kind = 'bot'")
-        .get(chatId, roundId) as { n: number }
-    ).n;
   }
 
   // ---------- approvals ----------

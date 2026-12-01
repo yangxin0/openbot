@@ -129,6 +129,14 @@ developer saw it.
 
 ## Agent loop
 
+- **A feature that wakes several bots per message multiplies tokens.** Group chats sent each
+  message to the addressed bots; each replayed its own long thread, saw the others' replies
+  and could answer them (up to 12 replies per message). The developer removed them for the
+  cost. Bots work together by one asking another (`ask_bot`), which runs only the bot needed.
+- **Removing a feature: the type checker finds only part of it.** After deleting group chats,
+  `tsc` reported 31 errors, but store queries, DTOs, live events, CSS rules, push choices,
+  hooks only one handler used, docs and tests still compiled. Search for the feature's words,
+  routes, thread prefixes and class names too.
 - **A throwing ThreadHandler hook ends the run quietly.** Group chats' `onState` began calling
   the federation code, which built an address with `new URL(publicUrl)`; tests have no public
   URL, so it threw, and the bot stopped right after asking for approval (the approval card

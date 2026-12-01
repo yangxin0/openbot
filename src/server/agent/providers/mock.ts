@@ -13,11 +13,11 @@
 //   /vault-request <name> <kind> <reason>   ask the user for a secret
 //   /desktop <action> <json> control the desktop, e.g. /desktop left_click {"coordinate":[10,20]}
 //   /bots                    list the other bots
-//   /say <text>              reply with exactly this text (for group chats)
+//   /say <text>              reply with exactly this text
 //   anything else            echoed back
 //
-// In group chats a line looks like "Name: text"; the name and leading
-// @mentions are skipped, so "alex (user): @Ops /sh uptime" runs the command.
+// From a channel a line looks like "Name: text"; the name and leading
+// @mentions are skipped, so "alex: @Ops /sh uptime" runs the command.
 
 import type { ModelOption } from "../../../shared/api.ts";
 import { stripContext } from "../context.ts";
@@ -124,9 +124,8 @@ function lastUserText(messages: ConversationMessage[]): string {
     const joined = texts.join("\n").trim();
     if (!joined) continue;
     let line = joined.split("\n").pop()!.trim();
-    // Group chat input: the last line is "Name: text".
-    // Names of people on other servers have a port in tests (alice@127.0.0.1:41234), so up to the first ": ".
-    if (/^\[(Group chat|[A-Z][\w ]{1,30}) "/.test(joined)) line = line.replace(/^.{1,120}?: /, "");
+    // Channel input: the last line is "Name: text".
+    if (/^\[[A-Z][\w ]{1,30} "/.test(joined)) line = line.replace(/^.{1,120}?: /, "");
     return line.replace(/^(@\S+\s+)+(?=\/)/, "");
   }
   return "";

@@ -232,10 +232,6 @@ export class Channels implements ThreadHandler {
     void adapter.send(this.ref(found.conversation), text).catch(() => {});
   }
 
-  othersMayDirect(): boolean {
-    return false;
-  }
-
   onApproval(_bot: BotRow, threadId: string, approval: ApprovalDTO) {
     const found = this.parse(threadId);
     const adapter = found ? this.running.get(found.channel.id) : undefined;

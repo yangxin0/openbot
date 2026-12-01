@@ -54,8 +54,8 @@ self.addEventListener("fetch", (event) => {
   );
 });
 
-// Push notifications: what needs you (approvals, vault requests, invitations,
-// replies). Approvals can be answered from the notification.
+// Push notifications: what needs you (approvals, vault requests, replies).
+// Approvals can be answered from the notification.
 self.addEventListener("push", (event) => {
   let msg = {};
   try {

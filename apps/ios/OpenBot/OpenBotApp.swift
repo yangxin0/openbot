@@ -40,7 +40,7 @@ final class AppState: ObservableObject {
         return nil
     }
 
-    /// openbot://chats/abc opens #/chats/abc.
+    /// openbot://bots/abc opens #/bots/abc.
     func open(_ url: URL) {
         guard url.scheme == "openbot" else { return }
         var route = (url.host ?? "") + url.path
