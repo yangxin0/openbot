@@ -156,6 +156,12 @@ Use the Bun version in `.bun-version`.
   computer appears behind the bot that works on it (the chat header, the bot's settings, where
   "Add a computer…" also moves the bot) and in Settings → Computers, which lists, renames,
   removes and adds them. "New bot" asks nothing about computers; it picks one.
+- Chat history is kept on the device (`src/web/history.ts`, IndexedDB, keys start with the user
+  id): a chat shows the saved copy, then asks only for messages after its last one
+  (`?after=<id>`, oldest first) and drops saved messages older than the page's `oldestId` (a
+  cleared chat). The last bot and chat lists are saved too, so the app starts at once and works
+  offline. Signing out, or a different user signing in, deletes the copy. Message lists stay
+  append-only for this to hold; a change that edits messages needs a way to tell apps.
 - Notifications go where you are: a desktop app reports `{ type: "presence", active }` on its
   live socket (the only message event sockets accept); while one is active, the notifier sends
   phones no replies and holds the rest 3 minutes, then sends only what still waits.

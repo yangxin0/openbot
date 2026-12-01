@@ -106,6 +106,7 @@ export function Chat({ botId, threadId = MAIN }: { botId: string; threadId?: str
           streaming={streaming}
           approvals={approvals}
         />
+        <OfflineNote />
         {threadId === MAIN ? (
           <Composer bot={bot} />
         ) : (
@@ -115,6 +116,16 @@ export function Chat({ botId, threadId = MAIN }: { botId: string; threadId?: str
       {showSettings ? <BotSettings bot={bot} onClose={toggleSettings} /> : null}
     </div>
   );
+}
+
+/** Like Grok Bot: without a connection, the chat shows what this device saved. */
+export function OfflineNote() {
+  const offline = useStore((s) => s.offline);
+  return offline ? (
+    <p className="offline-note" role="status">
+      You're offline. Showing saved messages.
+    </p>
+  ) : null;
 }
 
 // ---------- threads ----------

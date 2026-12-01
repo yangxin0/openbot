@@ -70,6 +70,11 @@ something new. Newest first.
 
 ## Web UI
 
+- **A delayed save can outlive the delete it races.** Signing out cleared the saved history, but
+  emptying the lists in the same step scheduled one more debounced write of the bot-list
+  snapshot, which landed after the clear and left the signed-out user's data behind. Empty the
+  state first, then cancel pending writes and clear; a delayed write checks it is still for the
+  signed-in user.
 - **Bots first; computers stay behind the bot.** The first UI grouped the sidebar by computer,
   had a Computers page and asked for a computer before a bot, because many computers is
   OpenBot's difference. The developer pointed at Grok Bot, where the sidebar lists only bots and

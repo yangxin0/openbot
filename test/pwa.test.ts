@@ -88,4 +88,76 @@ describe.skipIf(!chrome)("in a browser", () => {
       await browser.close();
     }
   }, 60_000);
+
+  test("chat history stays on the device: a reopened chat asks only for newer messages, and shows offline", async () => {
+    // The owner signed up in the test above.
+    const owner = app.store.userByName("owner")!;
+    const session = app.store.createSession(owner.id, 3_600_000);
+    const call = (method: string, path: string, body?: unknown) =>
+      fetch(app.url + path, {
+        method,
+        headers: { cookie: `openbot_session=${session}`, "content-type": "application/json" },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      }).then((r) => (r.status === 204 ? null : r.json()));
+    const bot = await call("POST", "/api/bots", { name: "Diary" });
+    const say = async (text: string) => {
+      await call("POST", `/api/bots/${bot.id}/inbox`, { text });
+      await app.runner.idle(bot.id);
+    };
+    for (const text of ["one", "two", "three"]) await say(text);
+
+    const browser = await chromium.launch({ executablePath: chrome!.executable, headless: true });
+    try {
+      const ctx = await browser.newContext();
+      await ctx.addCookies([{ name: "openbot_session", value: session, url: app.url }]);
+      const asked: string[] = [];
+      ctx.on("request", (r) => {
+        if (r.url().includes("/messages")) asked.push(r.url().replace(app.url, ""));
+      });
+      let page = await ctx.newPage();
+      await page.goto(`${app.url}/#/bots/${bot.id}`);
+      await page.getByText("Echo: three").waitFor();
+      await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+      await page.waitForTimeout(800); // the copy is written a moment after the messages arrive
+      expect(asked).toEqual([`/api/bots/${bot.id}/messages?limit=150`]);
+      await page.close();
+
+      // A new message while the app was closed: opening again fetches only that.
+      await say("four");
+      asked.length = 0;
+      page = await ctx.newPage();
+      await page.goto(`${app.url}/#/bots/${bot.id}`);
+      await page.getByText("Echo: four").waitFor();
+      expect(asked.length).toBe(1);
+      expect(asked[0]).toMatch(new RegExp(`^/api/bots/${bot.id}/messages\\?after=\\d+&limit=500$`));
+      await page.waitForTimeout(800);
+
+      // Offline: the saved bots and messages still show.
+      await ctx.setOffline(true);
+      await page.reload();
+      await page.getByText("Echo: four").waitFor({ timeout: 10_000 });
+      await page.getByText("You're offline. Showing saved messages.").waitFor();
+      expect(await page.locator(".sidebar").getByText("Diary").count()).toBe(1);
+
+      // Signing out deletes the copy.
+      await ctx.setOffline(false);
+      await page.goto(`${app.url}/#/settings`);
+      await page.locator(".page-head").getByRole("button", { name: "Sign out" }).click();
+      await page.getByLabel("Username").waitFor();
+      await page.waitForTimeout(600);
+      const left = await page.evaluate(
+        () =>
+          new Promise<number>((resolve) => {
+            const req = indexedDB.open("openbot-history");
+            req.onsuccess = () => {
+              const count = req.result.transaction("lists").objectStore("lists").count();
+              count.onsuccess = () => resolve(count.result);
+            };
+          }),
+      );
+      expect(left).toBe(0);
+    } finally {
+      await browser.close();
+    }
+  }, 60_000);
 });

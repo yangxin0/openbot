@@ -337,6 +337,63 @@ describe("threads", () => {
   });
 });
 
+describe("catching up a saved history", () => {
+  test("after= gives only newer messages, oldest first; oldestId shows what the server still keeps", async () => {
+    const bot = (await api("POST", "/api/bots", { name: "Keeper" })).body as BotDTO;
+    for (const text of ["one", "two", "three"]) {
+      await api("POST", `/api/bots/${bot.id}/inbox`, { text });
+      await app.runner.idle(bot.id);
+    }
+    const all = (await api("GET", `/api/bots/${bot.id}/messages`)).body;
+    const ids = (all.messages as MessageDTO[]).map((m) => m.id);
+    expect(ids).toHaveLength(6);
+    expect(all.oldestId).toBe(ids[0]);
+
+    // A device that has the first two messages pages forward.
+    const page = (await api("GET", `/api/bots/${bot.id}/messages?after=${ids[1]}&limit=2`)).body;
+    expect(page.messages.map((m: MessageDTO) => m.id)).toEqual([ids[2], ids[3]]);
+    expect(page.hasMore).toBe(true);
+    const next = (await api("GET", `/api/bots/${bot.id}/messages?after=${ids[3]}&limit=10`)).body;
+    expect(next.messages.map((m: MessageDTO) => m.id)).toEqual([ids[4], ids[5]]);
+    expect(next.hasMore).toBe(false);
+    expect((await api("GET", `/api/bots/${bot.id}/messages?after=${ids[5]}`)).body).toEqual({
+      messages: [],
+      hasMore: false,
+      oldestId: ids[0],
+    });
+
+    // Cleared while the device was away: nothing older than oldestId is kept any more.
+    expect((await api("DELETE", `/api/bots/${bot.id}/messages`)).status).toBe(204);
+    expect((await api("GET", `/api/bots/${bot.id}/messages?after=${ids[5]}`)).body.oldestId).toBeNull();
+    await api("POST", `/api/bots/${bot.id}/inbox`, { text: "four" });
+    await app.runner.idle(bot.id);
+    const fresh = (await api("GET", `/api/bots/${bot.id}/messages?after=${ids[5]}`)).body;
+    expect(fresh.messages).toHaveLength(2);
+    expect(fresh.oldestId).toBe(fresh.messages[0].id);
+    expect(fresh.oldestId).toBeGreaterThan(ids[5]);
+
+    // Other threads and group chats page the same way.
+    app.runner.submit(app.store.bot(bot.id)!, "from another bot", { source: "call" }, "call:bot_other");
+    await app.runner.idle(bot.id);
+    const thread = `/api/bots/${bot.id}/threads/${encodeURIComponent("call:bot_other")}/messages`;
+    const call = (await api("GET", thread)).body;
+    expect(call.oldestId).toBe(call.messages[0].id);
+    expect((await api("GET", `${thread}?after=${call.messages[0].id}`)).body.messages).toHaveLength(1);
+
+    const other = (await api("POST", "/api/bots", { name: "Keeper Two" })).body as BotDTO;
+    const chat = (await api("POST", "/api/chats", { title: "Kept", botIds: [bot.id, other.id] })).body;
+    await api("POST", `/api/chats/${chat.id}/messages`, { text: "hello both" });
+    const first = (await api("GET", `/api/chats/${chat.id}/messages`)).body;
+    expect(first.oldestId).toBe(first.messages[0].id);
+    const later = await waitFor(async () => {
+      const p = (await api("GET", `/api/chats/${chat.id}/messages?after=${first.messages[0].id}`)).body;
+      return p.messages.length ? p : undefined;
+    });
+    expect(later.messages[0].id).toBeGreaterThan(first.messages[0].id);
+    expect(later.messages.every((m: { author: { kind: string } }) => m.author.kind === "bot")).toBe(true);
+  });
+});
+
 describe("calls between bots", () => {
   test("a call shows up for both bots", async () => {
     const asker = (await api("POST", "/api/bots", { name: "Asker" })).body as BotDTO;

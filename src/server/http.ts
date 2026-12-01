@@ -576,14 +576,35 @@ route("DELETE", "/api/bots/:id", async (ctx) => {
   return noContent();
 });
 
+/**
+ * A page of messages: the newest `limit`, those older than `before`, or those
+ * newer than `after` (oldest first, for apps that keep the history and only
+ * catch up). `hasMore` says more exist in that direction; `oldestId` is the
+ * oldest message still kept, so an app drops what it saved from before it.
+ */
+function messagePage(ctx: Ctx) {
+  const q = ctx.url.searchParams;
+  return {
+    limit: Math.min(Number(q.get("limit") ?? 100) || 100, 500),
+    before: Math.max(0, Number(q.get("before") ?? 0) || 0),
+    after: Math.max(0, Number(q.get("after") ?? 0) || 0),
+  };
+}
+
+function botMessages(ctx: Ctx, bot: BotRow, threadId: string) {
+  const { limit, before, after } = messagePage(ctx);
+  const store = ctx.app.store;
+  const rows =
+    after > 0
+      ? store.messagesAfter(bot.id, after, limit, threadId)
+      : before > 0
+        ? store.messagesBefore(bot.id, before, limit, threadId)
+        : store.messages(bot.id, { limit, threadId });
+  return json({ messages: rows.map(messageDTO), hasMore: rows.length === limit, oldestId: store.oldestMessageId(bot.id, threadId) });
+}
+
 // The conversation. Messages are written by the bot loop; people add input through the inbox.
-route("GET", "/api/bots/:id/messages", (ctx) => {
-  const bot = ownBot(ctx);
-  const limitN = Math.min(Number(ctx.url.searchParams.get("limit") ?? 100) || 100, 500);
-  const before = Number(ctx.url.searchParams.get("before") ?? 0);
-  const rows = before > 0 ? ctx.app.store.messagesBefore(bot.id, before, limitN) : ctx.app.store.messages(bot.id, { limit: limitN });
-  return json({ messages: rows.map(messageDTO), hasMore: rows.length === limitN });
-});
+route("GET", "/api/bots/:id/messages", (ctx) => botMessages(ctx, ownBot(ctx), MAIN_THREAD));
 
 // Clear the conversation.
 route("DELETE", "/api/bots/:id/messages", (ctx) => {
@@ -621,13 +642,7 @@ route("GET", "/api/bots/:id/threads/:threadId/messages", (ctx) => {
   const bot = ownBot(ctx);
   const threadId = ctx.params.threadId;
   if (!THREAD_RE.test(threadId)) throw new HttpError(404, "No such thread.");
-  const limitN = Math.min(Number(ctx.url.searchParams.get("limit") ?? 100) || 100, 500);
-  const before = Number(ctx.url.searchParams.get("before") ?? 0);
-  const rows =
-    before > 0
-      ? ctx.app.store.messagesBefore(bot.id, before, limitN, threadId)
-      : ctx.app.store.messages(bot.id, { limit: limitN, threadId });
-  return json({ messages: rows.map(messageDTO), hasMore: rows.length === limitN });
+  return botMessages(ctx, bot, threadId);
 });
 
 // Calls to and from this bot (ask_bot), newest first.
@@ -1357,10 +1372,17 @@ route("DELETE", "/api/chats/:chatId/members/:botId", async (ctx) => {
 
 route("GET", "/api/chats/:chatId/messages", (ctx) => {
   const chat = myChat(ctx);
-  const limitN = Math.min(Number(ctx.url.searchParams.get("limit") ?? 100) || 100, 500);
-  const before = Number(ctx.url.searchParams.get("before") ?? 0);
-  const rows = ctx.app.store.chatMessages(chat.id, before > 0 ? { beforeId: before, limit: limitN } : { limit: limitN });
-  return json({ messages: rows.map((m) => ctx.app.groups.dto(m)), hasMore: rows.length === limitN });
+  const { limit, before, after } = messagePage(ctx);
+  const store = ctx.app.store;
+  const rows =
+    after > 0
+      ? store.chatMessagesAfter(chat.id, after, limit)
+      : store.chatMessages(chat.id, before > 0 ? { beforeId: before, limit } : { limit });
+  return json({
+    messages: rows.map((m) => ctx.app.groups.dto(m)),
+    hasMore: rows.length === limit,
+    oldestId: store.oldestChatMessageId(chat.id),
+  });
 });
 
 // Writing in the group: the addressed bots answer later, so 202.

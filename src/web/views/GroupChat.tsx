@@ -4,7 +4,7 @@ import { api, errorText } from "../api.ts";
 import { Markdown } from "../markdown.tsx";
 import { loadChatMessages, loadOlderChat, refreshChats, tkey, toast, useStore } from "../store.ts";
 import { BotMark, Field, Led, Modal } from "../ui.tsx";
-import { ApprovalBar, threadHref, toolTitle } from "./Chat.tsx";
+import { ApprovalBar, OfflineNote, threadHref, toolTitle } from "./Chat.tsx";
 
 const MAX_BOTS = 8;
 
@@ -153,6 +153,7 @@ export function GroupChat({ chatId }: { chatId: string }) {
           </div>
         ) : null}
 
+        <OfflineNote />
         <GroupComposer chat={chat} members={members} meId={me.id} />
       </section>
       {showSettings ? <GroupSettings chat={chat} members={members} meId={me.id} onClose={() => setShowSettings(false)} /> : null}

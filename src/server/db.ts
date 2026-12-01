@@ -1521,6 +1521,21 @@ export class Store {
     return rows.reverse();
   }
 
+  /** Messages newer than `afterId`, oldest first: what a device that keeps the history is missing. */
+  messagesAfter(botId: string, afterId: number, limit: number, threadId: string = MAIN_THREAD): MessageRow[] {
+    return this.db
+      .query("SELECT * FROM messages WHERE bot_id = ? AND thread_id = ? AND id > ? ORDER BY id LIMIT ?")
+      .all(botId, threadId, afterId, limit) as MessageRow[];
+  }
+
+  /** The oldest message a thread still has (null when empty); a device drops what it keeps from before it. */
+  oldestMessageId(botId: string, threadId: string = MAIN_THREAD): number | null {
+    const row = this.db.query("SELECT MIN(id) AS id FROM messages WHERE bot_id = ? AND thread_id = ?").get(botId, threadId) as {
+      id: number | null;
+    };
+    return row.id ?? null;
+  }
+
   /** The last message the model sees in a thread (notices excluded). */
   lastConversationMessage(botId: string, threadId: string = MAIN_THREAD): MessageRow | null {
     return this.db
@@ -2000,6 +2015,18 @@ export class Store {
       (this.db.query("SELECT * FROM chat_messages WHERE chat_id = ? AND remote_id = ?").get(chatId, remoteId) as ChatMessageRow | null) ??
       null
     );
+  }
+
+  /** A group chat's messages newer than `afterId`, oldest first (for devices that keep the history). */
+  chatMessagesAfter(chatId: string, afterId: number, limit: number): ChatMessageRow[] {
+    return this.db
+      .query("SELECT * FROM chat_messages WHERE chat_id = ? AND id > ? ORDER BY id LIMIT ?")
+      .all(chatId, afterId, limit) as ChatMessageRow[];
+  }
+
+  oldestChatMessageId(chatId: string): number | null {
+    const row = this.db.query("SELECT MIN(id) AS id FROM chat_messages WHERE chat_id = ?").get(chatId) as { id: number | null };
+    return row.id ?? null;
   }
 
   chatMessages(chatId: string, opts: { afterId?: number; beforeId?: number; limit?: number } = {}): ChatMessageRow[] {

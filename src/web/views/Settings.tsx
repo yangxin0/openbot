@@ -1,7 +1,7 @@
 import { type FormEvent, useEffect, useState } from "react";
 import type { FederatedServerDTO, PushDeviceDTO, ServersDTO, SessionDTO } from "../../shared/api.ts";
 import { api, errorText } from "../api.ts";
-import { disconnectLive, setState, toast, useStore } from "../store.ts";
+import { disconnectLive, forgetDevice, setState, toast, useStore } from "../store.ts";
 import { Field, timeAgo } from "../ui.tsx";
 import { ComputersPanel } from "./Computers.tsx";
 
@@ -33,7 +33,9 @@ export function Settings({ focus }: { focus?: string }) {
   const signOut = async () => {
     await api.del("/api/session").catch(() => {});
     disconnectLive();
-    setState({ user: null, bots: [], computers: [], messages: {}, approvals: [] });
+    // The chat history this device saved goes too.
+    await forgetDevice();
+    setState({ user: null });
     location.hash = "#/";
   };
 

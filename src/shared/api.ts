@@ -181,6 +181,18 @@ export interface TemplateShareDTO {
 }
 
 /** Content blocks are stored in the Anthropic Messages format. */
+/**
+ * A page of a message list (GET .../messages): the newest, `before=<id>`, or
+ * `after=<id>` (oldest first). `hasMore`: more exist in that direction.
+ * `oldestId`: the oldest message still kept (null when none), so apps drop
+ * saved messages from before it (the chat was cleared).
+ */
+export interface MessagePage<T> {
+  messages: T[];
+  hasMore: boolean;
+  oldestId: number | null;
+}
+
 export interface MessageDTO {
   id: number;
   threadId: string;

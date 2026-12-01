@@ -95,6 +95,14 @@ keeps none. Set `"view": false` in a computer's `computer.json` to turn this off
 Each computer reports what it offers (coding agents, a browser, a desktop) when it connects;
 Settings → Computers shows it, and bots get only the tools their computer supports.
 
+## Chat history on your devices
+
+The apps (desktop, phone and the web app) keep your chats on the device. A chat opens at once
+from that copy, and only messages newer than the last one it has come from the server; nothing
+is downloaded again at each start. Without a connection you can still read saved chats ("You're
+offline. Showing saved messages."). The server keeps the conversations; signing out deletes the
+copy on that device.
+
 ## On your phone
 
 The web app installs like an app and works on phones (it needs HTTPS):
@@ -523,6 +531,11 @@ The web app uses a RESTful JSON API; you can script against it with a session co
 | `/hooks/:token`                            | POST (webhook routine)  |
 
 Live updates arrive over the WebSocket at `/api/ws`.
+
+Message lists come in pages: the newest (`?limit=`), older ones (`?before=<id>`), or, for an
+app that keeps the history, only newer ones (`?after=<id>`, oldest first). Each page also says
+`oldestId`, the oldest message the server still keeps, so an app drops saved messages from
+before it (the chat was cleared).
 
 ## Development
 

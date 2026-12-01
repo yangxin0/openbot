@@ -13,6 +13,7 @@ import type {
   InvitationDTO,
   MemoryDTO,
   MessageDTO,
+  MessagePage,
   RoutineDTO,
   ServerEvent,
   TemplateDTO,
@@ -21,6 +22,7 @@ import type {
   VaultRequestDTO,
 } from "../shared/api.ts";
 import { api } from "./api.ts";
+import { cancelSaves, history, type SavedList, savedList, saveSoon } from "./history.ts";
 
 export const MAIN = "main";
 
@@ -60,6 +62,8 @@ export interface State {
   /** Channels per bot, loaded when its settings open. */
   channels: Record<string, ChannelDTO[]>;
   live: boolean;
+  /** The server cannot be reached; the app shows what this device saved. */
+  offline: boolean;
   toast: { text: string; kind: "error" | "info" } | null;
 }
 
@@ -86,6 +90,7 @@ let state: State = {
   invitations: [],
   channels: {},
   live: false,
+  offline: false,
   toast: null,
 };
 
@@ -120,10 +125,52 @@ export function toast(text: string, kind: "error" | "info" = "error") {
 
 // ---------- loading ----------
 
+/** What the app shows at once when it starts on this device, before the server answers. */
+interface Snapshot {
+  user: UserDTO;
+  config: ConfigDTO | null;
+  bots: BotDTO[];
+  chats: ChatDTO[];
+  computers: ComputerDTO[];
+}
+
+let offlineTries = 0;
+
+/** A fetch that never reached the server (fetch rejects with a TypeError then). */
+const unreachable = (err: unknown) => err instanceof TypeError;
+
 export async function loadSession() {
-  const s = await api.get<{ user: UserDTO | null; signupOpen: boolean }>("/api/session");
-  setState({ user: s.user, signupOpen: s.signupOpen });
+  if (state.user === undefined) {
+    const saved = await history.get<Snapshot>("session");
+    if (saved?.user && state.user === undefined) {
+      // Bots shown as working when the copy was saved may have finished since.
+      const bots = saved.bots.map((b) => ({ ...b, state: "idle" as const }));
+      setState({ user: saved.user, config: saved.config, bots, chats: saved.chats, computers: saved.computers });
+    }
+  }
+  let s: { user: UserDTO | null; signupOpen: boolean };
+  try {
+    s = await api.get("/api/session");
+  } catch (err) {
+    if (!unreachable(err) || !state.user) throw err;
+    // Offline: keep showing what this device saved, and try again.
+    setState({ offline: true });
+    setTimeout(() => void loadSession().catch(() => {}), Math.min(15_000, 1000 * 2 ** offlineTries++));
+    return;
+  }
+  offlineTries = 0;
+  // Signed out on the server, or someone else signed in: the copy is not theirs.
+  if (!s.user || (state.user && state.user.id !== s.user.id)) await forgetDevice();
+  setState({ user: s.user, signupOpen: s.signupOpen, offline: false });
   if (s.user) await loadAll();
+}
+
+/** Deletes everything this device saved (signing out). */
+export async function forgetDevice() {
+  setState({ messages: {}, hasMore: {}, chatMessages: {}, chatHasMore: {}, bots: [], chats: [], computers: [], approvals: [] });
+  // After emptying the lists: that change schedules writes, which are dropped here.
+  cancelSaves();
+  await history.clear();
 }
 
 export async function loadAll() {
@@ -138,6 +185,128 @@ export async function loadAll() {
   ]);
   setState({ config, computers, bots, chats, approvals, vaultRequests, invitations });
   connectLive();
+  void pruneHistory();
+}
+
+// The last lists are saved too, so the app opens at once (and offline) on this device.
+let lastSnapshot: unknown[] = [];
+listeners.add(() => {
+  const user = state.user;
+  if (!user) return;
+  const parts = [user, state.config, state.bots, state.chats, state.computers];
+  if (parts.every((p, i) => p === lastSnapshot[i])) return;
+  lastSnapshot = parts;
+  saveSoon("session", (): Snapshot | undefined =>
+    state.user?.id === user.id
+      ? { user, config: state.config, bots: state.bots, chats: state.chats, computers: state.computers }
+      : undefined,
+  );
+});
+
+/** Forgets saved chats of bots and group chats that are gone. */
+async function pruneHistory() {
+  const user = state.user;
+  if (!user) return;
+  const bots = new Set(state.bots.map((b) => b.id));
+  const chats = new Set(state.chats.map((c) => c.id));
+  for (const key of await history.keys()) {
+    if (key === "session") continue;
+    const [owner, kind, id] = key.split("|");
+    if (owner !== user.id || (kind === "bot" && !bots.has(id)) || (kind === "chat" && !chats.has(id))) void history.delete(key);
+  }
+}
+
+// ---------- history: saved on this device, brought up to date from the server ----------
+
+const PAGE = 150;
+const CATCH_UP = 500;
+/** Further behind than this, the newest page replaces the saved copy. */
+const MAX_CATCH_UP = 2000;
+
+const threadKey = (botId: string, threadId: string) => (state.user ? `${state.user.id}|bot|${botId}|${threadId}` : null);
+const chatKey = (chatId: string) => (state.user ? `${state.user.id}|chat|${chatId}` : null);
+
+function mergeById<T extends { id: number }>(a: T[], b: T[]): T[] {
+  if (!b.length) return a;
+  const seen = new Set(a.map((m) => m.id));
+  return [...a, ...b.filter((m) => !seen.has(m.id))].sort((x, y) => x.id - y.id);
+}
+
+interface Synced<T> {
+  /** A fresh newest page (nothing was saved, or the copy was too far behind). */
+  replace?: T[];
+  /** Messages newer than the copy's last one. */
+  fresh: T[];
+  oldestId: number | null;
+  hasMore: boolean;
+}
+
+/**
+ * Brings a list up to date: without a copy, the newest page; with one, only
+ * the messages after its last one, a page at a time.
+ */
+async function catchUp<T extends { id: number }>(
+  have: T[] | undefined,
+  get: (query: string) => Promise<MessagePage<T>>,
+): Promise<Synced<T>> {
+  if (!have?.length) {
+    const p = await get(`limit=${PAGE}`);
+    return { replace: p.messages, fresh: [], oldestId: p.oldestId, hasMore: p.hasMore };
+  }
+  let after = have[have.length - 1].id;
+  const fresh: T[] = [];
+  for (;;) {
+    const p = await get(`after=${after}&limit=${CATCH_UP}`);
+    fresh.push(...p.messages);
+    if (!p.hasMore || !p.messages.length) return { fresh, oldestId: p.oldestId, hasMore: false };
+    if (fresh.length >= MAX_CATCH_UP) {
+      const newest = await get(`limit=${PAGE}`);
+      return { replace: newest.messages, fresh: [], oldestId: newest.oldestId, hasMore: newest.hasMore };
+    }
+    after = p.messages[p.messages.length - 1].id;
+  }
+}
+
+/** Merges a catch-up into the list now shown (live messages may have arrived meanwhile). */
+function applySynced<T extends { id: number }>(cur: T[] | undefined, r: Synced<T>): { list: T[]; more: boolean } {
+  if (r.replace) {
+    const last = r.replace.at(-1)?.id ?? 0;
+    return {
+      list: mergeById(
+        r.replace,
+        (cur ?? []).filter((m) => m.id > last),
+      ),
+      more: r.hasMore,
+    };
+  }
+  // Saved messages older than the server's oldest were cleared there.
+  const kept = r.oldestId === null ? [] : (cur ?? []).filter((m) => m.id >= (r.oldestId as number));
+  const list = mergeById(kept, r.fresh);
+  return { list, more: list.length > 0 && r.oldestId !== null && list[0].id > r.oldestId };
+}
+
+function saveThread(botId: string, threadId: string) {
+  const key = threadKey(botId, threadId);
+  const k = tkey(botId, threadId);
+  if (key)
+    saveSoon(key, () => (threadKey(botId, threadId) === key ? savedList(state.messages[k] ?? [], state.hasMore[k] ?? false) : undefined));
+}
+
+function saveChat(chatId: string) {
+  const key = chatKey(chatId);
+  if (key)
+    saveSoon(key, () =>
+      chatKey(chatId) === key ? savedList(state.chatMessages[chatId] ?? [], state.chatHasMore[chatId] ?? false) : undefined,
+    );
+}
+
+/** Offline with a saved copy shown: not an error worth a notice. */
+function offlineOk(err: unknown, shown: unknown[] | undefined) {
+  if (unreachable(err) && shown) {
+    setState({ offline: true });
+    return;
+  }
+  throw err;
 }
 
 export const refreshComputers = async () => setState({ computers: await api.get<ComputerDTO[]>("/api/computers") });
@@ -150,29 +319,39 @@ const threadPath = (botId: string, threadId: string) =>
   threadId === MAIN ? `/api/bots/${botId}/messages` : `/api/bots/${botId}/threads/${encodeURIComponent(threadId)}/messages`;
 
 export async function loadThread(botId: string, threadId: string) {
-  const [page, inbox] = await Promise.all([
-    api.get<{ messages: MessageDTO[]; hasMore: boolean }>(`${threadPath(botId, threadId)}?limit=150`),
-    api.get<InboxDTO[]>(`/api/bots/${botId}/inbox`),
-  ]);
   const k = tkey(botId, threadId);
-  setState((s) => ({
-    messages: { ...s.messages, [k]: page.messages },
-    hasMore: { ...s.hasMore, [k]: page.hasMore },
-    inbox: { ...s.inbox, [botId]: inbox },
-  }));
+  const key = threadKey(botId, threadId);
+  if (!state.messages[k] && key) {
+    const saved = await history.get<SavedList<MessageDTO>>(key);
+    if (saved && !state.messages[k])
+      setState((s) => ({ messages: { ...s.messages, [k]: saved.messages }, hasMore: { ...s.hasMore, [k]: saved.hasMore } }));
+  }
+  const path = threadPath(botId, threadId);
+  try {
+    const [r, inbox] = await Promise.all([
+      catchUp(state.messages[k], (q) => api.get<MessagePage<MessageDTO>>(`${path}?${q}`)),
+      api.get<InboxDTO[]>(`/api/bots/${botId}/inbox`),
+    ]);
+    setState((s) => {
+      const { list, more } = applySynced(s.messages[k], r);
+      return { messages: { ...s.messages, [k]: list }, hasMore: { ...s.hasMore, [k]: more }, inbox: { ...s.inbox, [botId]: inbox } };
+    });
+    saveThread(botId, threadId);
+  } catch (err) {
+    offlineOk(err, state.messages[k]);
+  }
 }
 
 export async function loadOlder(botId: string, threadId: string) {
   const k = tkey(botId, threadId);
   const current = state.messages[k] ?? [];
   if (!current.length) return;
-  const page = await api.get<{ messages: MessageDTO[]; hasMore: boolean }>(
-    `${threadPath(botId, threadId)}?limit=150&before=${current[0].id}`,
-  );
+  const page = await api.get<MessagePage<MessageDTO>>(`${threadPath(botId, threadId)}?limit=${PAGE}&before=${current[0].id}`);
   setState((s) => ({
-    messages: { ...s.messages, [k]: [...page.messages, ...(s.messages[k] ?? [])] },
+    messages: { ...s.messages, [k]: mergeById(page.messages, s.messages[k] ?? []) },
     hasMore: { ...s.hasMore, [k]: page.hasMore },
   }));
+  saveThread(botId, threadId);
 }
 
 export async function loadThreads(botId: string) {
@@ -181,23 +360,36 @@ export async function loadThreads(botId: string) {
 }
 
 export async function loadChatMessages(chatId: string) {
-  const page = await api.get<{ messages: ChatMessageDTO[]; hasMore: boolean }>(`/api/chats/${chatId}/messages?limit=150`);
-  setState((s) => ({
-    chatMessages: { ...s.chatMessages, [chatId]: page.messages },
-    chatHasMore: { ...s.chatHasMore, [chatId]: page.hasMore },
-  }));
+  const key = chatKey(chatId);
+  if (!state.chatMessages[chatId] && key) {
+    const saved = await history.get<SavedList<ChatMessageDTO>>(key);
+    if (saved && !state.chatMessages[chatId])
+      setState((s) => ({
+        chatMessages: { ...s.chatMessages, [chatId]: saved.messages },
+        chatHasMore: { ...s.chatHasMore, [chatId]: saved.hasMore },
+      }));
+  }
+  try {
+    const r = await catchUp(state.chatMessages[chatId], (q) => api.get<MessagePage<ChatMessageDTO>>(`/api/chats/${chatId}/messages?${q}`));
+    setState((s) => {
+      const { list, more } = applySynced(s.chatMessages[chatId], r);
+      return { chatMessages: { ...s.chatMessages, [chatId]: list }, chatHasMore: { ...s.chatHasMore, [chatId]: more } };
+    });
+    saveChat(chatId);
+  } catch (err) {
+    offlineOk(err, state.chatMessages[chatId]);
+  }
 }
 
 export async function loadOlderChat(chatId: string) {
   const current = state.chatMessages[chatId] ?? [];
   if (!current.length) return;
-  const page = await api.get<{ messages: ChatMessageDTO[]; hasMore: boolean }>(
-    `/api/chats/${chatId}/messages?limit=150&before=${current[0].id}`,
-  );
+  const page = await api.get<MessagePage<ChatMessageDTO>>(`/api/chats/${chatId}/messages?limit=${PAGE}&before=${current[0].id}`);
   setState((s) => ({
-    chatMessages: { ...s.chatMessages, [chatId]: [...page.messages, ...(s.chatMessages[chatId] ?? [])] },
+    chatMessages: { ...s.chatMessages, [chatId]: mergeById(page.messages, s.chatMessages[chatId] ?? []) },
     chatHasMore: { ...s.chatHasMore, [chatId]: page.hasMore },
   }));
+  saveChat(chatId);
 }
 
 export async function loadChannels(botId: string) {
@@ -227,7 +419,7 @@ function connectLive() {
   ws.onopen = () => {
     const reconnect = retry > 0;
     retry = 0;
-    setState({ live: true });
+    setState({ live: true, offline: false });
     sendPresence();
     // Events may have been missed while disconnected.
     if (reconnect) void resync();
@@ -237,6 +429,7 @@ function connectLive() {
     socket = null;
     setState({ live: false });
     if (!state.user) return;
+    setState({ offline: true });
     retry++;
     setTimeout(connectLive, Math.min(15_000, 500 * 2 ** retry));
   };
@@ -349,11 +542,13 @@ function apply(e: ServerEvent) {
           streaming: e.message.role === "assistant" ? { ...s.streaming, [k]: EMPTY } : s.streaming,
         };
       });
+      if (state.messages[k]) saveThread(e.botId, e.message.threadId);
       return;
     }
     case "messages.cleared": {
       const k = tkey(e.botId, e.threadId);
       setState((s) => ({ messages: { ...s.messages, [k]: [] }, hasMore: { ...s.hasMore, [k]: false } }));
+      saveThread(e.botId, e.threadId);
       return;
     }
     case "inbox":
@@ -384,6 +579,7 @@ function apply(e: ServerEvent) {
         if (!list || list.some((m) => m.id === e.message.id)) return {};
         return { chatMessages: { ...s.chatMessages, [e.chatId]: [...list, e.message] } };
       });
+      if (state.chatMessages[e.chatId]) saveChat(e.chatId);
       return;
     case "approval":
       setState((s) => ({ approvals: [...s.approvals.filter((a) => a.id !== e.approval.id), e.approval] }));
