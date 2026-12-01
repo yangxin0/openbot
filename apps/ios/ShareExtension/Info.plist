@@ -42,6 +42,8 @@
 		<key>NSExtensionPrincipalClass</key>
 		<string>$(PRODUCT_MODULE_NAME).ShareViewController</string>
 	</dict>
+	<key>OpenBotAppGroup</key>
+	<string>$(OPENBOT_APP_GROUP)</string>
 	<key>OpenBotKeychainGroup</key>
 	<string>$(AppIdentifierPrefix)dev.openbot.shared</string>
 </dict>

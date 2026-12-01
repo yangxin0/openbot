@@ -20,7 +20,8 @@ struct BotSummary: Codable, Identifiable, Hashable {
 }
 
 enum SharedDefaults {
-    static let group = "group.dev.openbot"
+    /// The App Group shared with the share extension (a build setting: names are unique across teams).
+    static let group = (Bundle.main.object(forInfoDictionaryKey: "OpenBotAppGroup") as? String) ?? "group.dev.openbot"
     /// The app group's defaults; the app's own when the group is not available (unsigned builds).
     static let store = UserDefaults(suiteName: group) ?? .standard
 }

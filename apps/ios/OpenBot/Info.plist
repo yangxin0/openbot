@@ -38,6 +38,8 @@
 	</dict>
 	<key>NSFaceIDUsageDescription</key>
 	<string>OpenBot can ask for Face ID before showing your bots.</string>
+	<key>OpenBotAppGroup</key>
+	<string>$(OPENBOT_APP_GROUP)</string>
 	<key>OpenBotKeychainGroup</key>
 	<string>$(AppIdentifierPrefix)dev.openbot.shared</string>
 	<key>UILaunchScreen</key>

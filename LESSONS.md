@@ -56,6 +56,20 @@ developer saw it.
 
 ## Phone apps
 
+- **Installing on an iPhone needs Xcode signed in to an Apple account.** `xcodebuild
+  -allowProvisioningUpdates` registers identifiers and makes profiles only with an account in
+  Xcode > Settings > Accounts; without one it fails with "No Accounts", even when old profiles
+  from another app (OpenBot-NC's) are still on the Mac. The developer's team makes 7-day profiles
+  without push, a free personal team: build with `scripts/ios-device.ts --no-push` (the app is
+  then signed with the share extension's entitlements). Never sign OpenBot with another app's
+  bundle id to reuse its profile: installing would replace that app on the phone.
+- **App Group names are unique across all of Apple, and the command line does not register
+  them for a free team.** `group.dev.openbot` could not be had, and with a per-team name Xcode
+  still made profiles with an empty group list ("doesn't match the entitlements file's value");
+  deleting the stale profiles did not help. The group is a build setting now
+  (`OPENBOT_APP_GROUP`, read by the Swift code from Info.plist); register it once from Xcode's
+  window, or build with `--no-group`.
+
 - **The Android app is only built in CI here** (no Android SDK locally: installing it means
   accepting Google's license for the developer). AGP 9 compiles Kotlin itself; do not add the
   Kotlin Android plugin. `androidx.core` 1.19 needs `compileSdk` 37 (the first CI build failed
