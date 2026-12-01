@@ -605,9 +605,18 @@ route("GET", "/api/bots/:id", (ctx) => {
   return json(fullBot(ctx.app, ownBot(ctx)));
 });
 
+// `readAt`: you read the bot's chat up to this time (the newest reply you saw, in server time).
+const botPatch = botFields.partial().extend({ readAt: z.number().int().nonnegative().optional() });
+
 route("PATCH", "/api/bots/:id", async (ctx) => {
   const bot = ownBot(ctx);
-  const input = await body(ctx.req, botFields.partial());
+  const { readAt, ...input } = await body(ctx.req, botPatch);
+  if (readAt !== undefined) {
+    // Never ahead of the server's clock and never back; every device of yours hears of it.
+    const at = Math.min(readAt, Date.now());
+    if (ctx.app.store.markBotRead(bot.id, at)) ctx.app.events.toUser(ctx.user.id, { type: "bot.read", botId: bot.id, readAt: at });
+    if (Object.values(input).every((v) => v === undefined)) return json(fullBot(ctx.app, ctx.app.store.bot(bot.id)!));
+  }
   if (input.pictureStyle === "image") {
     if (!ctx.app.store.botPicture(bot.id)) throw new HttpError(400, "Upload a picture first.");
     if (input.shape !== undefined) checkPicture("soft", input.shape);

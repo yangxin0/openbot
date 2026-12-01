@@ -182,6 +182,10 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   and themed) is made by `bun scripts/app-icons.ts`; never edit the files by hand, and
   `test/brand.test.ts` fails when they are out of date. The desktop tray takes its menu from
   the page (`src/web/desktop.ts` → `setTray`; checked by `tray.ts` in the main process).
+- What you have read lives on the server (`bots.read_at`), never on the device: a chat in view
+  sends the server time of the newest reply it has (`PATCH /api/bots/:id` with `readAt`); the
+  mark never goes back, and `bot.read` tells your other devices. Unread counts and the "done"
+  mood compare server times only, never the device's clock.
 - Chat history is kept on the device (`src/web/history.ts`, IndexedDB, keys start with the user
   id): a chat shows the saved copy, then asks only for messages after its last one
   (`?after=<id>`, oldest first) and drops saved messages older than the page's `oldestId` (a

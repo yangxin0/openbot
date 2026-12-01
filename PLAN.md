@@ -564,6 +564,8 @@ their own; steps fold, details open on demand; soft and round, no shadows on fla
     bots work together only by calling each other. Designed on the canvas first.
 74. [x] The composer's Send button in the bot's colour, like your bubbles (deepened for white
     text; amber and yellow keep their colour with a dark arrow). Designed on the canvas first.
+75. [x] The server remembers what you have read (`bots.read_at`, migration 22): reloads and
+    other devices no longer bring unread counts back; marks use server times only.
 
 ## Not planned yet
 

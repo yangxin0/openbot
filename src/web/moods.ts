@@ -12,13 +12,12 @@ export interface MoodFacts {
   computers: ComputerDTO[];
   approvals: ApprovalDTO[];
   vaultRequests: VaultRequestDTO[];
-  readAt: Record<string, number>;
   now?: number;
 }
 
 /** How many of a bot's replies came since you last looked ("9+" past nine). */
-export function unreadOf(bot: BotDTO, readAt: Record<string, number>): string | null {
-  const since = readAt[bot.id] ?? 0;
+export function unreadOf(bot: BotDTO): string | null {
+  const since = bot.readAt ?? 0;
   const n = (bot.recentReplies ?? []).filter((t) => t > since).length;
   if (n === 0) return null;
   return n >= 9 ? "9+" : String(n);
@@ -38,7 +37,7 @@ export function moodOf(bot: BotDTO, f: MoodFacts): Mood {
   const computer = bot.computerId ? f.computers.find((c) => c.id === bot.computerId) : null;
   if (computer && !computer.online) return "offline";
   if (bot.failure) return "failed";
-  if (bot.preview && bot.preview.author !== "you" && bot.preview.at > (f.readAt[bot.id] ?? 0)) return "done";
+  if (bot.preview && bot.preview.author !== "you" && bot.preview.at > (bot.readAt ?? 0)) return "done";
   const quiet = now - (bot.preview?.at ?? bot.createdAt) > DAY;
   const nothingDue = bot.nextRoutineAt === null || bot.nextRoutineAt - now > DAY;
   if (quiet && nothingDue) return "asleep";

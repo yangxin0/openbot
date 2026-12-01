@@ -20,6 +20,7 @@ const bot = (over: Partial<BotDTO> = {}): BotDTO =>
     failure: null,
     nextRoutineAt: null,
     createdAt: NOW - 30 * 24 * HOUR,
+    readAt: NOW,
     ...over,
   }) as BotDTO;
 
@@ -27,7 +28,6 @@ const facts = (over: Partial<MoodFacts> = {}): MoodFacts => ({
   computers: [{ id: "cmp_1", online: true } as ComputerDTO],
   approvals: [],
   vaultRequests: [],
-  readAt: { bot_a: NOW },
   now: NOW,
   ...over,
 });
@@ -44,9 +44,9 @@ describe("a bot's mood", () => {
 
   test("failed, done, asleep and idle come from its chat and routines", () => {
     expect(moodOf(bot({ failure: "overloaded" }), facts())).toBe("failed");
-    expect(moodOf(bot(), facts({ readAt: { bot_a: NOW - 2 * HOUR } }))).toBe("done");
+    expect(moodOf(bot({ readAt: NOW - 2 * HOUR }), facts())).toBe("done");
     // Your own last message is not unread.
-    expect(moodOf(bot({ preview: { text: "hi", at: NOW - HOUR, author: "you" } }), facts({ readAt: {} }))).toBe("idle");
+    expect(moodOf(bot({ preview: { text: "hi", at: NOW - HOUR, author: "you" }, readAt: null }), facts())).toBe("idle");
     const quiet = { text: "Done.", at: NOW - 30 * HOUR, author: null };
     expect(moodOf(bot({ preview: quiet }), facts())).toBe("asleep");
     expect(moodOf(bot({ preview: quiet, nextRoutineAt: NOW + 2 * HOUR }), facts())).toBe("idle");
@@ -56,10 +56,10 @@ describe("a bot's mood", () => {
 });
 
 describe("unread replies", () => {
-  test("count the replies since you last looked, nine at most", () => {
-    expect(unreadOf(bot({ recentReplies: [] }), {})).toBeNull();
-    expect(unreadOf(bot({ recentReplies: [NOW, NOW - HOUR, NOW - 3 * HOUR] }), { bot_a: NOW - 2 * HOUR })).toBe("2");
-    expect(unreadOf(bot({ recentReplies: [NOW] }), { bot_a: NOW })).toBeNull();
-    expect(unreadOf(bot({ recentReplies: Array.from({ length: 9 }, (_, i) => NOW - i) }), {})).toBe("9+");
+  test("count the replies since you last looked (the server's mark), nine at most", () => {
+    expect(unreadOf(bot({ recentReplies: [], readAt: null }))).toBeNull();
+    expect(unreadOf(bot({ recentReplies: [NOW, NOW - HOUR, NOW - 3 * HOUR], readAt: NOW - 2 * HOUR }))).toBe("2");
+    expect(unreadOf(bot({ recentReplies: [NOW], readAt: NOW }))).toBeNull();
+    expect(unreadOf(bot({ recentReplies: Array.from({ length: 9 }, (_, i) => NOW - i), readAt: null }))).toBe("9+");
   });
 });

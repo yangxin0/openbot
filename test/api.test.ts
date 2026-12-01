@@ -491,6 +491,28 @@ describe("pictures in chat input, and unread replies", () => {
     });
     expect(replies.length).toBe(1);
   });
+
+  test("the server remembers what you read, for every device", async () => {
+    const bot = (await api("POST", "/api/bots", { name: "Reader" })).body as BotDTO;
+    expect(bot.readAt).toBeNull();
+    await api("POST", `/api/bots/${bot.id}/inbox`, { text: "/say hello" });
+    const [reply] = await waitFor(async () => {
+      const b = (await api("GET", `/api/bots/${bot.id}`)).body as BotDTO;
+      return b.recentReplies.length ? b.recentReplies : undefined;
+    });
+    const seen: any[] = [];
+    const off = app.events.listen((_u, e) => seen.push(e));
+    const res = await api("PATCH", `/api/bots/${bot.id}`, { readAt: reply });
+    expect(res.status).toBe(200);
+    expect(res.body.readAt).toBe(reply);
+    expect(seen).toContainEqual({ type: "bot.read", botId: bot.id, readAt: reply });
+    // A reload (or another device) gets the same mark; it never goes back or past the server's clock.
+    expect(((await api("GET", "/api/bots")).body as BotDTO[]).find((b) => b.id === bot.id)?.readAt).toBe(reply);
+    expect((await api("PATCH", `/api/bots/${bot.id}`, { readAt: reply - 1000 })).body.readAt).toBe(reply);
+    expect((await api("PATCH", `/api/bots/${bot.id}`, { readAt: Date.now() + 3600_000 })).body.readAt).toBeLessThanOrEqual(Date.now());
+    expect((await api("PATCH", `/api/bots/${bot.id}`, { readAt: -1 })).status).toBe(400);
+    off();
+  });
 });
 
 describe("bot pictures", () => {

@@ -66,6 +66,8 @@ export interface BotRow {
   /** Provenance: the template the bot was made from (the id may point to a deleted one). */
   template_id: string | null;
   template_name: string | null;
+  /** When the owner last read the bot's chat, in server time (newest reply seen); null: never. */
+  read_at: number | null;
   created_at: number;
   updated_at: number;
 }
@@ -782,6 +784,15 @@ export const MIGRATIONS: { version: number; sql: string }[] = [
       UPDATE push_subscriptions SET prefs_json = json_remove(prefs_json, '$.invitations');
     `,
   },
+  {
+    // What you have read lives on the server, so every device and every reload agrees.
+    // Chats from before count as read.
+    version: 22,
+    sql: `
+      ALTER TABLE bots ADD COLUMN read_at INTEGER;
+      UPDATE bots SET read_at = CAST(strftime('%s', 'now') AS INTEGER) * 1000;
+    `,
+  },
 ];
 
 export interface ProviderRow {
@@ -1127,7 +1138,16 @@ export class Store {
   createBot(
     fields: Omit<
       BotRow,
-      "id" | "created_at" | "updated_at" | "perm_browser" | "perm_desktop" | "template_id" | "template_name" | "shape" | "picture_style"
+      | "id"
+      | "created_at"
+      | "updated_at"
+      | "perm_browser"
+      | "perm_desktop"
+      | "template_id"
+      | "template_name"
+      | "shape"
+      | "picture_style"
+      | "read_at"
     > &
       Partial<Pick<BotRow, "perm_browser" | "perm_desktop" | "template_id" | "template_name" | "shape" | "picture_style">>,
   ): BotRow {
@@ -1138,6 +1158,7 @@ export class Store {
       perm_desktop: "ask",
       template_id: null,
       template_name: null,
+      read_at: null,
       ...fields,
       id: newId("bot"),
       created_at: now(),
@@ -1220,6 +1241,11 @@ export class Store {
       updated_at: now(),
       id,
     });
+  }
+
+  /** The owner has read the bot's chat up to `at` (server time). Never goes back; true when it moved. */
+  markBotRead(id: string, at: number): boolean {
+    return this.db.query("UPDATE bots SET read_at = ? WHERE id = ? AND (read_at IS NULL OR read_at < ?)").run(at, id, at).changes > 0;
   }
 
   deleteBot(id: string) {

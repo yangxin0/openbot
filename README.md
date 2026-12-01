@@ -485,7 +485,7 @@ The web app uses a RESTful JSON API; you can script against it with a session co
 | `/api/users`, `/api/users/me`              | POST (sign up); GET, PATCH (password) |
 | `/api/computers`, `/api/computers/:id`     | GET, POST (enroll with a pairing code); GET, PATCH, DELETE |
 | `/api/pairing-codes`                       | POST                    |
-| `/api/bots`, `/api/bots/:id`               | GET, POST (optionally from a template); GET, PATCH, DELETE |
+| `/api/bots`, `/api/bots/:id`               | GET, POST (optionally from a template); GET, PATCH (also `readAt`: what you have read), DELETE |
 | `/api/bots/:id/messages`                   | GET, DELETE (clear chat) |
 | `/api/bots/:id/inbox`, `.../inbox/:id`     | GET, POST (talk to the bot); DELETE |
 | `/api/bots/:id/run`                        | DELETE (stop the bot)   |

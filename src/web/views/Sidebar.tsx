@@ -57,11 +57,10 @@ export function Sidebar({
 
   const computers = useStore((s) => s.computers);
   const vaultRequests = useStore((s) => s.vaultRequests);
-  const readAt = useStore((s) => s.readAt);
   const moods = useMemo(() => {
-    const f = { computers, approvals, vaultRequests, readAt };
+    const f = { computers, approvals, vaultRequests };
     return new Map(bots.map((b) => [b.id, moodOf(b, f)]));
-  }, [bots, computers, approvals, vaultRequests, readAt]);
+  }, [bots, computers, approvals, vaultRequests]);
   const mood = (b: BotDTO): Mood => moods.get(b.id) ?? "idle";
 
   const q = query?.trim().toLowerCase() ?? "";
@@ -93,7 +92,7 @@ export function Sidebar({
         aria-current={activeBot(b.id) ? "page" : undefined}
       >
         <BotMark bot={b} size={40} mood={mood(b)} decorative />
-        {mood(b) === "waiting" ? <span className="dot attention" /> : unreadOf(b, readAt) ? <span className="dot unread" /> : null}
+        {mood(b) === "waiting" ? <span className="dot attention" /> : unreadOf(b) ? <span className="dot unread" /> : null}
       </a>
     );
     const groups = [bots.filter((b) => mood(b) === "waiting").map(railBot), bots.filter((b) => mood(b) !== "waiting").map(railBot)].filter(
@@ -196,7 +195,7 @@ export function Sidebar({
           {shownBots.length ? (
             <ul className="nav-list">
               {shownBots.map((b) => (
-                <BotRow key={b.id} bot={b} mood={mood(b)} unread={unreadOf(b, readAt)} active={activeBot(b.id)} />
+                <BotRow key={b.id} bot={b} mood={mood(b)} unread={unreadOf(b)} active={activeBot(b.id)} />
               ))}
             </ul>
           ) : needBots.length ? null : (

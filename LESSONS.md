@@ -175,6 +175,11 @@ developer saw it.
 
 ## Web UI
 
+- **Read state on the device came back on every reload.** Read marks lived in each browser's
+  localStorage, stamped with that device's clock: reading a bot in the Mac app did not clear it
+  in Chrome, and a clock behind the server's kept replies "newer" than the mark. The developer
+  called it critical. Anything a person expects to follow them (read marks, settings) belongs on
+  the server, and comparisons use server times only.
 - **A second rule for the same selector further down the stylesheet silently wins.** An old
   `a.button` (inline-block) in the templates section pushed the console's button labels to the
   top, an old `.invitations li` kept the cobalt invitation boxes, and the console's `.facts`

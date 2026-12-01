@@ -56,8 +56,6 @@ export interface State {
   vaultRequests: VaultRequestDTO[];
   /** Channels per bot, loaded when its settings open. */
   channels: Record<string, ChannelDTO[]>;
-  /** When you last saw each bot's chat (kept on this device): newer replies are unread. */
-  readAt: Record<string, number>;
   live: boolean;
   /** The server cannot be reached; the app shows what this device saved. */
   offline: boolean;
@@ -82,7 +80,6 @@ let state: State = {
   templates: [],
   vaultRequests: [],
   channels: {},
-  readAt: {},
   live: false,
   offline: false,
   toast: null,
@@ -160,32 +157,32 @@ export async function loadSession() {
   offlineTries = 0;
   // Signed out on the server, or someone else signed in: the copy is not theirs.
   if (!s.user || (state.user && state.user.id !== s.user.id)) await forgetDevice();
-  setState({ user: s.user, signupOpen: s.signupOpen, offline: false, readAt: s.user ? readTimes(s.user.id) : {} });
+  setState({ user: s.user, signupOpen: s.signupOpen, offline: false });
   if (s.user) await loadAll();
 }
 
-const readKey = (userId: string) => `openbot.read.${userId}`;
-function readTimes(userId: string): Record<string, number> {
-  try {
-    return JSON.parse(localStorage.getItem(readKey(userId)) ?? "{}");
-  } catch {
-    return {};
-  }
+/**
+ * You are looking at a bot's chat: its replies so far are read. The server keeps the mark
+ * (in its own time: the newest reply this page has), so reloads and other devices agree.
+ */
+export function markRead(botId: string) {
+  const bot = state.bots.find((b) => b.id === botId);
+  if (!state.user || !bot || document.visibilityState !== "visible") return;
+  const list = state.messages[tkey(botId, MAIN)];
+  const at = Math.max(bot.preview?.at ?? 0, bot.recentReplies[0] ?? 0, list?.[list.length - 1]?.createdAt ?? 0);
+  if (at <= (bot.readAt ?? 0)) return;
+  setReadAt(botId, at);
+  void api.patch(`/api/bots/${botId}`, { readAt: at }).catch(() => {});
 }
 
-/** You are looking at a bot's chat: its replies so far are read. */
-export function markRead(botId: string) {
-  const user = state.user;
-  if (!user || document.visibilityState !== "visible") return;
-  const readAt = { ...state.readAt, [botId]: Date.now() };
-  setState({ readAt });
-  localStorage.setItem(readKey(user.id), JSON.stringify(readAt));
+/** A later read mark for a bot (marks never go back). */
+function setReadAt(botId: string, at: number) {
+  setState((s) => ({ bots: s.bots.map((b) => (b.id === botId && at > (b.readAt ?? 0) ? { ...b, readAt: at } : b)) }));
 }
 
 /** Deletes everything this device saved (signing out). */
 export async function forgetDevice() {
-  if (state.user) localStorage.removeItem(readKey(state.user.id));
-  setState({ messages: {}, hasMore: {}, bots: [], computers: [], approvals: [], readAt: {} });
+  setState({ messages: {}, hasMore: {}, bots: [], computers: [], approvals: [] });
   // After emptying the lists: that change schedules writes, which are dropped here.
   cancelSaves();
   await history.clear();
@@ -464,6 +461,9 @@ function apply(e: ServerEvent) {
     case "computers.changed":
       void refreshComputers();
       return;
+    case "bot.read":
+      setReadAt(e.botId, e.readAt);
+      return;
     case "bots.changed":
       void refreshBots();
       return;
@@ -571,7 +571,6 @@ export const moodFacts = (s: State): MoodFacts => ({
   computers: s.computers,
   approvals: s.approvals,
   vaultRequests: s.vaultRequests,
-  readAt: s.readAt,
 });
 
 /** A bot's mood, kept current. */

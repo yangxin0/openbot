@@ -67,6 +67,7 @@ export const botDTO = (
   ...pictureOf(b, pictureAt),
   preview,
   recentReplies: status.recentReplies ?? [],
+  readAt: b.read_at,
   instructions: b.instructions,
   model: b.model,
   effort: b.effort,

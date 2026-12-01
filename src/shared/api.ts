@@ -51,6 +51,8 @@ export interface BotDTO {
   preview: PreviewDTO | null;
   /** When its newest replies in your chat came (up to 9, newest first): newer than when you last looked is unread. */
   recentReplies: number[];
+  /** Up to when you have read its chat with you (server time; null: never). Newer replies are unread. */
+  readAt: number | null;
   instructions: string;
   model: string;
   effort: Effort;
@@ -429,6 +431,8 @@ export type ServerEvent =
   | { type: "memories.changed"; botId: string }
   | { type: "routines.changed"; botId: string }
   | { type: "channels.changed"; botId: string }
+  /** You read a bot's chat (on any device). */
+  | { type: "bot.read"; botId: string; readAt: number }
   | { type: "error"; botId: string; message: string }
   /** What a push notification would say; the desktop app shows it natively (browsers ignore it). */
   | { type: "notification"; kind: string; title: string; body: string; url: string; tag: string };
