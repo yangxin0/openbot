@@ -169,6 +169,10 @@ Use the Bun version in `.bun-version`.
   done, asleep, idle) drives the picture, the sidebar and the desktop app's count. Pictures stop
   moving off screen and with reduced motion. Your bubbles take the bot's colour, deepened for
   contrast (`transcript.ts`, which also folds steps and makes markers and cards).
+- The composer sends pictures as `images` with inbox input (at most four, made at most 1568 px
+  on the long side in the browser; checked by their first bytes) and text files inside the
+  text; the runner turns pictures into image blocks. Commands and file writes take an
+  optional `purpose`, the line under an approval card's title.
 - The app icon is a bot picture too: the violet drop with white eyes on a dark tile
   (`shared/brand.ts`). Every icon file (web, favicon, desktop, tray, iPhone, Android adaptive
   and themed) is made by `bun scripts/app-icons.ts`; never edit the files by hand, and

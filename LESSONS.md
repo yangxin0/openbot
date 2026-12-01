@@ -5,6 +5,17 @@ something new. Newest first.
 
 ## Design
 
+- **Check an implementation against the rendered design, not your memory of it.** The first
+  build of the new design missed the composer's + and microphone, put the logo and the
+  buttons of the sidebar in another order, kept a two-letter grey avatar and an apps menu,
+  and made every bubble 28 px narrower. The developer saw it at once. Render the boards
+  (the canvas runtime is the artifact's `artifact-type/dc-runtime.js`, served as
+  `support.js` next to the `.dc.html` files), put the app in the same state at the same size,
+  and compare region by region, design next to app.
+- **The design boards measure boxes without padding** (no `box-sizing: border-box`), the app
+  measures with it. A `max-width: 520px` bubble with 14 px padding is 548 px wide in the
+  design; copy widths as content plus padding.
+
 Three UI redesigns in two days (2026-11-30 to 12-01): a computer-centric sidebar, then a copy of
 Grok Bot's look, then an invented "machines at work" language that the developer called awful.
 Each was built into the app, committed, deployed to pub and rebuilt into the Mac app before the

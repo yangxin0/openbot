@@ -75,7 +75,7 @@ export function Chat({ botId, threadId = MAIN }: { botId: string; threadId?: str
             title={panel ? "Hide details" : "Show details"}
             onClick={() => showPanel(!panel)}
           >
-            <BotMark bot={bot} size={28} mood={mood} decorative />
+            <BotMark bot={bot} size={26} mood={mood} decorative />
             <h1>{bot.name}</h1>
             {threadId !== MAIN && thread ? <span className="nameplate-thread">{thread.title}</span> : null}
           </button>
@@ -92,20 +92,20 @@ export function Chat({ botId, threadId = MAIN }: { botId: string; threadId?: str
           )}
           <span className="head-spacer" />
           <ModelPill bot={bot} />
-          {sources.length ? (
+          {sources.length && (bot.state === "running" || watching) ? (
             <button type="button" className="pill" onClick={() => setWatching(true)} title={`See ${bot.name}'s browser or desktop live`}>
-              <Icon name="eye" size={16} /> Watch
+              <Icon name="eye" size={15} /> Watch
             </button>
           ) : null}
           <button
             type="button"
-            className={panel ? "round-icon pressed" : "round-icon"}
+            className={panel ? "icon-btn pressed" : "icon-btn"}
             aria-label="Details"
             aria-pressed={panel}
             title="Details"
             onClick={() => showPanel(!panel)}
           >
-            <Icon name="sidebar-right" />
+            <Icon name="sidebar-right" size={18} />
           </button>
         </header>
 
@@ -132,53 +132,109 @@ export function Chat({ botId, threadId = MAIN }: { botId: string; threadId?: str
   );
 }
 
-/** The model picker in the header. */
+export const EFFORTS: [string, string][] = [
+  ["low", "Low"],
+  ["medium", "Medium"],
+  ["high", "High"],
+  ["xhigh", "Extra high"],
+  ["max", "Max"],
+];
+
+/** A model's name without the vendor's prefix, and a few words on what it is good for. */
+export function modelWords(m: { id: string; label: string }): { name: string; note: string | null } {
+  const name = m.label.replace(/^Claude /, "");
+  const id = m.id.toLowerCase();
+  const note = id.includes("opus")
+    ? "Most capable"
+    : id.includes("sonnet")
+      ? "Fast and capable"
+      : id.includes("haiku")
+        ? "Fastest"
+        : id.includes("fable")
+          ? "Quick and light"
+          : /deepseek-(v4-pro|reasoner)|text-only/.test(id)
+            ? "No images"
+            : null;
+  return { name, note };
+}
+
+/** The model picker in the header: each model with a few words, then the effort. */
 function ModelPill({ bot }: { bot: BotDTO }) {
   const config = useStore((s) => s.config);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState<"models" | "effort" | null>(null);
   const models = config?.models ?? [];
   const current = models.find((m) => m.id === bot.model);
-  const label = (current?.label ?? bot.model.split("/").pop() ?? bot.model).replace(/^Claude /, "");
+  const label = current ? modelWords(current).name : (bot.model.split("/").pop() ?? bot.model);
+  const effort = EFFORTS.find(([v]) => v === bot.effort)?.[1] ?? bot.effort;
   return (
     <span className="menu-anchor">
-      <button type="button" className="pill" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button type="button" className="pill" aria-haspopup="menu" aria-expanded={!!open} onClick={() => setOpen(open ? null : "models")}>
         {label}
         <Icon name="down" size={15} />
       </button>
-      {open ? (
-        <Menu onClose={() => setOpen(false)} align="right">
-          {models.map((m) => (
-            <button
-              key={m.id}
-              type="button"
-              role="menuitemradio"
-              aria-checked={m.id === bot.model}
-              onClick={() => patchBot(bot, { model: m.id })}
-            >
-              <span className="menu-label">{m.label}</span>
-              {m.id === bot.model ? <Icon name="check" size={16} /> : null}
-            </button>
-          ))}
-          {bot.model.includes("claude") ? (
-            <>
-              <div className="menu-sep" />
-              <div className="menu-row">
-                <span>Effort</span>
-                <select
-                  aria-label="Effort"
-                  value={bot.effort}
-                  onClick={(e) => e.stopPropagation()}
-                  onChange={(e) => patchBot(bot, { effort: e.target.value })}
+      {open === "models" ? (
+        <Menu onClose={() => setOpen(null)} align="right">
+          <div className="model-menu">
+            {models.map((m) => {
+              const w = modelWords(m);
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={m.id === bot.model}
+                  className={m.id === bot.model ? "model-item on" : "model-item"}
+                  onClick={() => {
+                    patchBot(bot, { model: m.id });
+                    setOpen(null);
+                  }}
                 >
-                  {["low", "medium", "high", "xhigh", "max"].map((e) => (
-                    <option key={e} value={e}>
-                      {e}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </>
-          ) : null}
+                  <span className="menu-label">
+                    {w.name}
+                    {w.note ? <small>{w.note}</small> : null}
+                  </span>
+                  {m.id === bot.model ? <Icon name="check" size={15} /> : null}
+                </button>
+              );
+            })}
+            {bot.model.includes("claude") ? (
+              <>
+                <div className="menu-sep" />
+                <button type="button" className="model-item" onClick={() => setOpen("effort")}>
+                  <span className="menu-label">Effort</span>
+                  <span className="menu-value">{effort}</span>
+                  <Icon name="chevron" size={15} />
+                </button>
+              </>
+            ) : null}
+          </div>
+        </Menu>
+      ) : null}
+      {open === "effort" ? (
+        <Menu onClose={() => setOpen(null)} align="right">
+          <div className="model-menu">
+            <button type="button" className="model-item" onClick={() => setOpen("models")}>
+              <Icon name="back" size={15} />
+              <span className="menu-label">Effort</span>
+            </button>
+            <div className="menu-sep" />
+            {EFFORTS.map(([value, name]) => (
+              <button
+                key={value}
+                type="button"
+                role="menuitemradio"
+                aria-checked={bot.effort === value}
+                className={bot.effort === value ? "model-item on" : "model-item"}
+                onClick={() => {
+                  patchBot(bot, { effort: value });
+                  setOpen(null);
+                }}
+              >
+                <span className="menu-label">{name}</span>
+                {bot.effort === value ? <Icon name="check" size={15} /> : null}
+              </button>
+            ))}
+          </div>
         </Menu>
       ) : null}
     </span>
@@ -296,7 +352,8 @@ function Transcript(props: {
 
   if (!messages) return <div className="transcript loading">Loading…</div>;
 
-  const running = bot.state !== "idle" && bot.activeThread === props.threadId;
+  // The live row shows while it works; while it waits for you, its steps fold and the card stands alone.
+  const running = bot.state === "running" && bot.activeThread === props.threadId;
   // While it runs, the steps since your last message show under the live row.
   let liveSteps: Step[] = [];
   let shown = items;
@@ -320,7 +377,7 @@ function Transcript(props: {
       }}
       aria-live="polite"
     >
-      <div className="transcript-inner">
+      <div className={empty ? "transcript-inner centered" : "transcript-inner"}>
         {props.hasMore ? (
           <button
             type="button"
@@ -341,7 +398,17 @@ function Transcript(props: {
                 </p>
               );
             case "user":
-              return <UserText key={it.key} text={it.text} color={bot.color} />;
+              return it.images ? (
+                <div key={it.key} className="user-pictures">
+                  {it.images.map((src, n) => (
+                    <a key={`${it.key}-${n}`} href={src} target="_blank" rel="noreferrer">
+                      <img src={src} alt={`You sent this (${n + 1})`} />
+                    </a>
+                  ))}
+                </div>
+              ) : (
+                <UserText key={it.key} text={it.text} color={bot.color} />
+              );
             case "bot":
               return (
                 <div key={it.key} className={`bubble bot${it.joinUp ? " join-up" : ""}${it.joinDown ? " join-down" : ""}`}>
@@ -352,7 +419,7 @@ function Transcript(props: {
               const waiting = it.steps.filter((s) => pending(s));
               return (
                 <div key={it.key} className="steps-group">
-                  <StepsFold steps={it.steps} duration={it.end - it.start} ctx={ctx} open={waiting.length > 0} />
+                  <StepsFold steps={it.steps} duration={it.end - it.start} ctx={ctx} />
                   {waiting.map((s) => (
                     <PendingCard key={s.key} step={s} ctx={ctx} />
                   ))}
@@ -639,6 +706,18 @@ function LiveRow({
 }
 
 /** A centred line for what happened between messages: calls to other bots, routine runs. */
+/** What a working bot does now, from its loaded chat: its running step, else writing, thinking or working. */
+export function doingLabel(messages: MessageDTO[] | undefined, streaming: Streaming | undefined): string {
+  const last = messages?.at(-1);
+  if (last?.role === "assistant") {
+    const tool = [...last.content].reverse().find((c) => c?.type === "tool_use");
+    if (tool) return toolTitle(tool.name, tool.input, tool.toolset_name);
+  }
+  if (streaming?.text) return "Writing";
+  if (streaming?.thinking) return "Thinking";
+  return "Working";
+}
+
 function Marker({ item }: { item: Extract<Item, { kind: "marker" }> }) {
   const other = useStore((s) => s.bots.find((b) => b.name === item.bot));
   return (
@@ -832,6 +911,8 @@ function PendingCard({ step, ctx }: { step: Step; ctx: StepContext }) {
 /** What an approval asks, in words: a title, a line under it and the code it would run. */
 function approvalWords(a: ApprovalDTO, block: any, bot: BotDTO, computer: ComputerDTO | null) {
   const input = (block?.input ?? a.input) as Record<string, any>;
+  const purpose = typeof input.purpose === "string" && input.purpose.trim() ? input.purpose.trim() : null;
+  const on = computer?.name ?? "its computer";
   if (a.title)
     return {
       title: a.title,
@@ -845,16 +926,16 @@ function approvalWords(a: ApprovalDTO, block: any, bot: BotDTO, computer: Comput
         ? { title: "Take a screenshot", sub: `Of ${computer?.name ?? "its computer"}`, code: null, where: null }
         : {
             title: "Run a command",
-            sub: `On ${computer?.name ?? "its computer"}`,
+            sub: purpose,
             code: String(input.command ?? toolTitle(a.tool, input)),
-            where: input.cwd ?? bot.workspace,
+            where: `${on}  ${input.cwd ?? bot.workspace}`,
           };
     case "write":
       return {
         title: a.tool === "edit_file" ? "Change a file" : "Write a file",
-        sub: `On ${computer?.name ?? "its computer"}`,
+        sub: purpose,
         code: String(input.path ?? ""),
-        where: null,
+        where: on,
       };
     case "browser":
       return {
@@ -900,7 +981,7 @@ export function ApprovalCard({
       <div className="approval-top">
         <span className="card-text">
           <strong>{w.title}</strong>
-          <span className="muted">{w.sub}</span>
+          {w.sub ? <span className="muted">{w.sub}</span> : null}
         </span>
         <span className="wait-chip">Waiting for you</span>
       </div>
@@ -1062,30 +1143,167 @@ export function ApprovalBar({ approval }: { approval: ApprovalDTO }) {
 // ---------- composer ----------
 
 /** A pill that grows with the text; Stop while the bot works; your waiting messages underneath. */
+/** Something added to a message: a picture (made at most 1568 px on the long side) or a text file. */
+interface Attachment {
+  id: string;
+  name: string;
+  image?: { mediaType: "image/jpeg" | "image/png"; data: string; url: string };
+  text?: string;
+}
+
+const MAX_IMAGE_SIDE = 1568;
+const MAX_TEXT_FILE = 200_000;
+const TEXT_FILE =
+  /\.(txt|md|csv|tsv|json|jsonl|log|ya?ml|toml|xml|html?|css|js|mjs|ts|tsx|jsx|py|rb|go|rs|java|kt|swift|c|h|cpp|sh|sql|ini|env\.example)$/i;
+
+async function attachmentOf(file: File): Promise<Attachment> {
+  const id = crypto.randomUUID();
+  if (file.type.startsWith("image/")) {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, MAX_IMAGE_SIDE / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const g = canvas.getContext("2d");
+    if (!g) throw new Error("This browser cannot read pictures.");
+    // PNGs keep their transparency unless they get too big; everything else becomes JPEG.
+    let mediaType: "image/png" | "image/jpeg" = file.type === "image/png" ? "image/png" : "image/jpeg";
+    if (mediaType === "image/jpeg") {
+      g.fillStyle = "#fff";
+      g.fillRect(0, 0, canvas.width, canvas.height);
+    }
+    g.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    let url = canvas.toDataURL(mediaType, 0.86);
+    if (url.length > 1_300_000) {
+      mediaType = "image/jpeg";
+      g.globalCompositeOperation = "destination-over";
+      g.fillStyle = "#fff";
+      g.fillRect(0, 0, canvas.width, canvas.height);
+      url = canvas.toDataURL(mediaType, 0.8);
+    }
+    return { id, name: file.name || "Picture", image: { mediaType, data: url.slice(url.indexOf(",") + 1), url } };
+  }
+  if (file.type.startsWith("text/") || file.type === "application/json" || TEXT_FILE.test(file.name)) {
+    if (file.size > MAX_TEXT_FILE) throw new Error(`${file.name} is too big to add (200 KB at most).`);
+    return { id, name: file.name, text: await file.text() };
+  }
+  throw new Error(`${file.name}: only pictures and text files can be added.`);
+}
+
+/** Speech to text where the browser offers it (Chrome, Edge, Safari); the desktop app uses the system's dictation. */
+type Recognition = {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  start(): void;
+  stop(): void;
+  onresult: ((e: { resultIndex: number; results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> }) => void) | null;
+  onerror: ((e: { error: string }) => void) | null;
+  onend: (() => void) | null;
+};
+const SpeechRecognition =
+  (window as unknown as { SpeechRecognition?: new () => Recognition; webkitSpeechRecognition?: new () => Recognition }).SpeechRecognition ??
+  (window as unknown as { webkitSpeechRecognition?: new () => Recognition }).webkitSpeechRecognition;
+const IN_DESKTOP_APP = navigator.userAgent.includes("Electron");
+const CAN_LISTEN = !!SpeechRecognition && !IN_DESKTOP_APP;
+const NO_DICTATION = IN_DESKTOP_APP
+  ? "Use your computer's dictation here: on a Mac, press the microphone key or Fn twice."
+  : "This browser cannot take dictation. Chrome, Edge and Safari can.";
+
 function Composer({ bot, inbox }: { bot: BotDTO; inbox: InboxDTO[] }) {
   const [text, setText] = useState("");
+  const [files, setFiles] = useState<Attachment[]>([]);
   const [sending, setSending] = useState(false);
+  const [listening, setListening] = useState<"dictate" | "talk" | null>(null);
   const area = useRef<HTMLTextAreaElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  const recognition = useRef<Recognition | null>(null);
   const running = bot.state !== "idle";
+  const hasContent = text.trim().length > 0 || files.length > 0;
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: focus when switching bots
   useEffect(() => {
     area.current?.focus();
+    return () => recognition.current?.stop();
   }, [bot.id]);
 
-  async function send() {
-    const value = text.trim();
-    if (!value || sending) return;
+  async function send(override?: string) {
+    const value = (override ?? text).trim();
+    if ((!value && !files.length) || sending) return;
+    const docs = files.filter((f) => f.text !== undefined);
+    const images = files.flatMap((f) => (f.image ? [{ mediaType: f.image.mediaType, data: f.image.data }] : []));
+    const full = [value, ...docs.map((d) => `${d.name}:\n\`\`\`\n${d.text}\n\`\`\``)].filter(Boolean).join("\n\n");
     setSending(true);
     try {
-      await api.post(`/api/bots/${bot.id}/inbox`, { text: value, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone });
+      await api.post(`/api/bots/${bot.id}/inbox`, {
+        text: full,
+        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        ...(images.length ? { images } : {}),
+      });
       setText("");
+      setFiles([]);
     } catch (err) {
       toast(errorText(err));
     } finally {
       setSending(false);
       area.current?.focus();
     }
+  }
+
+  async function add(list: FileList | File[]) {
+    for (const file of Array.from(list)) {
+      if (files.length >= 4 && file.type.startsWith("image/")) {
+        toast("Four pictures at most in one message.");
+        break;
+      }
+      try {
+        const a = await attachmentOf(file);
+        setFiles((f) => [...f, a]);
+      } catch (err) {
+        toast(errorText(err));
+      }
+    }
+  }
+
+  /** Dictate into the box; talking sends what you said when you stop. */
+  function listen(mode: "dictate" | "talk") {
+    if (listening) {
+      recognition.current?.stop();
+      return;
+    }
+    if (!CAN_LISTEN || !SpeechRecognition) {
+      toast(NO_DICTATION, "info");
+      return;
+    }
+    const rec = new SpeechRecognition();
+    rec.lang = navigator.language || "en-US";
+    rec.continuous = mode === "dictate";
+    rec.interimResults = true;
+    const before = text.trim();
+    let said = "";
+    rec.onresult = (e) => {
+      let finals = "";
+      let interim = "";
+      for (let i = 0; i < e.results.length; i++) {
+        const r = e.results[i];
+        if (r.isFinal) finals += r[0].transcript;
+        else interim += r[0].transcript;
+      }
+      said = (finals + interim).trim();
+      setText([before, said].filter(Boolean).join(" "));
+    };
+    rec.onerror = (e) => {
+      if (e.error === "not-allowed" || e.error === "service-not-allowed") toast("Allow the microphone to dictate.", "info");
+      else if (e.error === "network") toast(NO_DICTATION, "info");
+    };
+    rec.onend = () => {
+      setListening(null);
+      recognition.current = null;
+      if (mode === "talk" && said) void send([before, said].filter(Boolean).join(" "));
+    };
+    recognition.current = rec;
+    setListening(mode);
+    rec.start();
   }
 
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -1104,31 +1322,98 @@ function Composer({ bot, inbox }: { bot: BotDTO; inbox: InboxDTO[] }) {
         void send();
       }}
     >
-      <div className={lines > 1 ? "composer-box tall" : "composer-box"}>
+      <div className={lines > 1 || files.length ? "composer-box tall" : "composer-box"}>
+        {files.length ? (
+          <ul className="attachments" aria-label="Added to this message">
+            {files.map((f) => (
+              <li key={f.id} className={f.image ? "attachment picture" : "attachment"}>
+                {f.image ? <img src={f.image.url} alt={f.name} /> : <Icon name="file" size={16} />}
+                {f.image ? null : <span className="attachment-name">{f.name}</span>}
+                <button
+                  type="button"
+                  className="attachment-remove"
+                  aria-label={`Remove ${f.name}`}
+                  onClick={() => setFiles((all) => all.filter((x) => x.id !== f.id))}
+                >
+                  <Icon name="close" size={12} />
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        <button
+          type="button"
+          className="icon-btn round"
+          aria-label="Add files"
+          title="Add pictures or text files"
+          onClick={() => picker.current?.click()}
+        >
+          <Icon name="plus" size={18} />
+        </button>
+        <input
+          ref={picker}
+          type="file"
+          multiple
+          hidden
+          accept="image/*,text/*,.md,.csv,.json,.log,.yaml,.yml,.toml"
+          onChange={(e) => {
+            if (e.target.files) void add(e.target.files);
+            e.target.value = "";
+          }}
+        />
         <textarea
           ref={area}
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={onKey}
+          onPaste={(e) => {
+            const pictures = Array.from(e.clipboardData.files).filter((f) => f.type.startsWith("image/"));
+            if (pictures.length) {
+              e.preventDefault();
+              void add(pictures);
+            }
+          }}
           rows={lines}
-          placeholder={`Message ${bot.name}`}
+          placeholder={listening ? "Listening…" : `Message ${bot.name}`}
           aria-label={`Message ${bot.name}`}
         />
-        {running && !text.trim() ? (
+        <span className="composer-actions">
           <button
             type="button"
-            className="send"
-            aria-label={`Stop ${bot.name}`}
-            title={`Stop ${bot.name}`}
-            onClick={() => api.del(`/api/bots/${bot.id}/run`).catch((err) => toast(errorText(err)))}
+            className={listening === "dictate" ? "icon-btn round listening" : "icon-btn round"}
+            aria-label={listening === "dictate" ? "Stop dictating" : "Dictate"}
+            aria-pressed={listening === "dictate"}
+            title={listening === "dictate" ? "Stop dictating" : "Dictate"}
+            onClick={() => listen("dictate")}
           >
-            <Icon name="stop" size={16} />
+            <Icon name="mic" size={18} />
           </button>
-        ) : (
-          <button type="submit" className="send" aria-label="Send" title="Send" disabled={!text.trim() || sending}>
-            <Icon name="arrow-up" size={18} />
-          </button>
-        )}
+          {running && !hasContent ? (
+            <button
+              type="button"
+              className="send"
+              aria-label={`Stop ${bot.name}`}
+              title={`Stop ${bot.name}`}
+              onClick={() => api.del(`/api/bots/${bot.id}/run`).catch((err) => toast(errorText(err)))}
+            >
+              <Icon name="stop" size={14} />
+            </button>
+          ) : hasContent || !CAN_LISTEN ? (
+            <button type="submit" className="send" aria-label="Send" title="Send" disabled={!hasContent || sending}>
+              <Icon name="arrow-up" size={18} />
+            </button>
+          ) : (
+            <button
+              type="button"
+              className={listening === "talk" ? "send listening" : "send"}
+              aria-label={listening === "talk" ? "Stop and send" : `Talk to ${bot.name}`}
+              title={listening === "talk" ? "Stop and send" : `Talk to ${bot.name}`}
+              onClick={() => listen("talk")}
+            >
+              <Icon name="wave" size={18} />
+            </button>
+          )}
+        </span>
       </div>
       {inbox.length ? (
         <ul className="waiting-tray" aria-label="Messages waiting to be read">
@@ -1136,8 +1421,7 @@ function Composer({ bot, inbox }: { bot: BotDTO; inbox: InboxDTO[] }) {
             <li key={item.id}>
               <Icon name="clock" size={15} />
               <span className="waiting-text">
-                {running ? "Waiting to be read: " : "Queued: "}
-                {item.text}
+                Waiting to send: {item.text || (item.pictures === 1 ? "a picture" : `${item.pictures} pictures`)}
               </span>
               <button
                 type="button"

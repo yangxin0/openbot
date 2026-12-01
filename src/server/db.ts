@@ -1856,6 +1856,18 @@ export class Store {
     ).n;
   }
 
+  /** When a bot's newest replies with text in your chat came (up to 9, newest first). */
+  recentReplies(botId: string): number[] {
+    return (
+      this.db
+        .query(
+          `SELECT created_at FROM messages WHERE bot_id = ? AND thread_id = 'main' AND role = 'assistant' AND content_json LIKE '%"type":"text"%'
+           ORDER BY id DESC LIMIT 9`,
+        )
+        .all(botId) as { created_at: number }[]
+    ).map((r) => r.created_at);
+  }
+
   /** The newest message of a thread, notices included. */
   lastMessage(botId: string, threadId: string = MAIN_THREAD): MessageRow | null {
     return this.db

@@ -2,10 +2,11 @@ import { useMemo, useState } from "react";
 import type { ApprovalDTO, BotDTO, ChatDTO, InvitationDTO, PreviewDTO, VaultRequestDTO } from "../../shared/api.ts";
 import { api, errorText } from "../api.ts";
 import { Icon } from "../icons.tsx";
-import { moodOf } from "../moods.ts";
+import { moodOf, unreadOf } from "../moods.ts";
 import type { Mood } from "../pictures.tsx";
-import { toast, useStore } from "../store.ts";
-import { AppMark, BotMark, Menu, UserMark, Working } from "../ui.tsx";
+import { MAIN, tkey, toast, useStore } from "../store.ts";
+import { BotMark, Menu, UserMark, Working } from "../ui.tsx";
+import { doingLabel } from "./Chat.tsx";
 
 /** A time for a list: the clock today, the weekday this week, else the date. */
 export function shortTime(at: number): string {
@@ -57,7 +58,6 @@ export function Sidebar({
   const live = useStore((s) => s.live);
   const offline = useStore((s) => s.offline);
   const [adding, setAdding] = useState(false);
-  const [apps, setApps] = useState(false);
   const [query, setQuery] = useState<string | null>(null);
 
   const computers = useStore((s) => s.computers);
@@ -89,28 +89,31 @@ export function Sidebar({
       </a>
     </Menu>
   );
-  const appsMenu = (
-    <Menu onClose={() => setApps(false)} align="up">
-      <a role="menuitem" href="#/templates">
-        <Icon name="layers" size={18} /> Templates
-      </a>
-      <a role="menuitem" href="#/vault">
-        <Icon name="vault" size={18} /> Vault
-      </a>
-      <a role="menuitem" href="#/settings">
-        <Icon name="gear" size={18} /> Settings
-      </a>
-      {user?.isAdmin ? (
-        <a role="menuitem" href="#/server">
-          <Icon name="server" size={18} /> Server console
-        </a>
-      ) : null}
-    </Menu>
-  );
-
   if (collapsed) {
     return (
       <nav className="sidebar rail" aria-label="Bots and chats">
+        <button type="button" className="icon-btn" aria-label="Show the sidebar" title="Show the sidebar" onClick={onToggle}>
+          <Icon name="sidebar" size={18} />
+        </button>
+        <span className="menu-anchor">
+          <button type="button" className="icon-btn" aria-label="New bot" title="New bot" onClick={() => setAdding(!adding)}>
+            <Icon name="plus" size={18} />
+          </button>
+          {adding ? addMenu : null}
+        </span>
+        <button
+          type="button"
+          className="icon-btn"
+          aria-label="Search"
+          title="Search"
+          onClick={() => {
+            setQuery("");
+            onToggle();
+          }}
+        >
+          <Icon name="search" size={18} />
+        </button>
+        <span className="rail-rule" />
         <div className="rail-list">
           {bots.map((b) => (
             <a
@@ -120,37 +123,22 @@ export function Sidebar({
               title={b.name}
               aria-current={activeBot(b.id) ? "page" : undefined}
             >
-              <BotMark bot={b} size={38} mood={mood(b)} decorative />
-              {mood(b) === "waiting" ? <span className="dot attention" /> : mood(b) === "done" ? <span className="dot unread" /> : null}
+              <BotMark bot={b} size={36} mood={mood(b)} decorative />
+              {mood(b) === "waiting" ? <span className="dot attention" /> : unreadOf(b, readAt) ? <span className="dot unread" /> : null}
             </a>
           ))}
-          {chats.length ? <hr /> : null}
           {chats.map((c) => (
             <a key={c.id} href={`#/chats/${c.id}`} className={route === `chats/${c.id}` ? "rail-item active" : "rail-item"} title={c.title}>
-              <GroupMark chat={c} size={40} />
+              <GroupMark chat={c} size={38} />
             </a>
           ))}
         </div>
-        <div className="rail-foot">
-          <button type="button" className="round-icon plain" aria-label="Show the sidebar" title="Show the sidebar" onClick={onToggle}>
-            <Icon name="sidebar" />
-          </button>
-          <span className="menu-anchor">
-            <button type="button" className="round-icon plain" aria-label="New bot" title="New bot" onClick={() => setAdding(!adding)}>
-              <Icon name="plus" />
-            </button>
-            {adding ? addMenu : null}
-          </span>
-          <span className="menu-anchor">
-            <button type="button" className="round-icon plain" aria-label="More" title="More" onClick={() => setApps(!apps)}>
-              <Icon name="apps" />
-            </button>
-            {apps ? appsMenu : null}
-          </span>
-          <a href="#/settings" className="rail-user" aria-label="Settings" title={user?.username}>
-            <UserMark name={user?.username ?? ""} size={36} />
-          </a>
-        </div>
+        <a href="#/settings" className="icon-btn" aria-label="Settings" title="Settings">
+          <Icon name="sliders" size={18} />
+        </a>
+        <a href="#/settings" className="rail-user" aria-label="Your account" title={user?.username}>
+          <UserMark name={user?.username ?? ""} size={32} />
+        </a>
       </nav>
     );
   }
@@ -158,30 +146,27 @@ export function Sidebar({
   return (
     <nav className="sidebar" aria-label="Bots and chats">
       <div className="sidebar-top">
-        <span className="brand">
-          <AppMark size={24} />
-          <span className="wordmark">OpenBot</span>
-        </span>
+        <span className="wordmark">OpenBot</span>
         {live ? null : <span className="offline-tag">{offline ? "Offline" : "Connecting"}</span>}
         <span className="top-buttons">
-          <button type="button" className="round-icon plain" aria-label="Hide the sidebar" title="Hide the sidebar" onClick={onToggle}>
-            <Icon name="sidebar" />
-          </button>
           <button
             type="button"
-            className={query === null ? "round-icon" : "round-icon pressed"}
+            className={query === null ? "icon-btn" : "icon-btn pressed"}
             aria-label="Search"
             title="Search"
             onClick={() => setQuery(query === null ? "" : null)}
           >
-            <Icon name="search" />
+            <Icon name="search" size={18} />
           </button>
           <span className="menu-anchor">
-            <button type="button" className="round-icon" aria-label="New bot" title="New bot" onClick={() => setAdding(!adding)}>
-              <Icon name="plus" />
+            <button type="button" className="icon-btn" aria-label="New bot" title="New bot" onClick={() => setAdding(!adding)}>
+              <Icon name="plus" size={18} />
             </button>
             {adding ? addMenu : null}
           </span>
+          <button type="button" className="icon-btn" aria-label="Hide the sidebar" title="Hide the sidebar" onClick={onToggle}>
+            <Icon name="sidebar" size={18} />
+          </button>
         </span>
       </div>
       {query !== null ? (
@@ -209,6 +194,7 @@ export function Sidebar({
                   key={b.id}
                   bot={b}
                   mood="waiting"
+                  unread={null}
                   active={activeBot(b.id)}
                   want={wantText(
                     approvals.find((a) => a.botId === b.id),
@@ -232,7 +218,7 @@ export function Sidebar({
           {shownBots.length ? (
             <ul className="nav-list">
               {shownBots.map((b) => (
-                <BotRow key={b.id} bot={b} mood={mood(b)} active={activeBot(b.id)} />
+                <BotRow key={b.id} bot={b} mood={mood(b)} unread={unreadOf(b, readAt)} active={activeBot(b.id)} />
               ))}
             </ul>
           ) : needBots.length ? null : (
@@ -258,17 +244,19 @@ export function Sidebar({
                       >
                         <GroupMark chat={c} size={44} />
                         <span className="nav-text">
-                          <span className="nav-name">{c.title}</span>
+                          <span className="nav-line">
+                            <span className="nav-name">{c.title}</span>
+                            <span className="nav-side">
+                              {cards ? (
+                                <span className="wait-chip">Approve</span>
+                              ) : busy ? (
+                                <Working label="Working" />
+                              ) : c.preview ? (
+                                <span className="nav-time">{shortTime(c.preview.at)}</span>
+                              ) : null}
+                            </span>
+                          </span>
                           <PreviewLine preview={c.preview} fallback={c.bots.map((b) => b.name).join(", ")} />
-                        </span>
-                        <span className="nav-side">
-                          {cards ? (
-                            <span className="wait-chip">Approve</span>
-                          ) : busy ? (
-                            <Working label="Working" />
-                          ) : c.preview ? (
-                            <span className="nav-time">{shortTime(c.preview.at)}</span>
-                          ) : null}
                         </span>
                       </a>
                     </li>
@@ -287,51 +275,83 @@ export function Sidebar({
       </div>
 
       <div className="sidebar-foot">
-        <a href="#/settings" className={route.startsWith("settings") ? "me-row active" : "me-row"} aria-label="Settings" title="Settings">
-          <UserMark name={user?.username ?? ""} size={36} />
-          <span className="me-name">{user?.username}</span>
+        <UserMark name={user?.username ?? ""} size={32} />
+        <span className="me-name">{user?.username}</span>
+        <a
+          href="#/settings"
+          className={route.startsWith("settings") ? "icon-btn pressed" : "icon-btn"}
+          aria-label="Settings"
+          title="Settings"
+        >
+          <Icon name="sliders" size={18} />
         </a>
-        <span className="menu-anchor">
-          <button type="button" className="round-icon" aria-label="More" title="More" onClick={() => setApps(!apps)}>
-            <Icon name="apps" />
-          </button>
-          {apps ? appsMenu : null}
-        </span>
       </div>
     </nav>
   );
 }
 
 /** A bot in the sidebar: its picture in its mood, its name, and its last words or what it wants. */
-function BotRow({ bot: b, mood, active, want }: { bot: BotDTO; mood: Mood; active: boolean; want?: string }) {
+function BotRow({
+  bot: b,
+  mood,
+  unread,
+  active,
+  want,
+}: {
+  bot: BotDTO;
+  mood: Mood;
+  unread: string | null;
+  active: boolean;
+  want?: string;
+}) {
   return (
     <li>
       <a className={active ? "nav-row active" : "nav-row"} href={`#/bots/${b.id}`} aria-current={active ? "page" : undefined}>
         <BotMark bot={b} size={44} mood={mood} decorative />
         <span className="nav-text">
-          <span className="nav-name">{b.name}</span>
+          <span className="nav-line">
+            <span className="nav-name">{b.name}</span>
+            <BotSide bot={b} mood={mood} unread={unread} want={want} />
+          </span>
           {want ? (
             <span className="nav-preview">{want}</span>
+          ) : mood === "working" ? (
+            <WorkingLine bot={b} />
           ) : mood === "failed" && b.failure ? (
             <span className="nav-preview">Stopped: {b.failure}</span>
           ) : (
             <PreviewLine preview={b.preview} fallback={b.state === "idle" ? "No messages yet" : "Working…"} />
           )}
         </span>
-        <span className="nav-side">
-          {mood === "waiting" ? (
-            <span className="wait-chip">{want?.startsWith("Asks for") ? "Answer" : "Approve"}</span>
-          ) : mood === "working" ? (
-            <Working label="Working" />
-          ) : mood === "done" ? (
-            <span className="badge unread unread-dot" role="img" aria-label="New reply" />
-          ) : b.preview ? (
-            <span className="nav-time">{shortTime(b.preview.at)}</span>
-          ) : null}
-        </span>
       </a>
     </li>
   );
+}
+
+/** Right of a bot's name: Approve or Answer, working dots, unread replies, or the time of its last message. */
+function BotSide({ bot: b, mood, unread, want }: { bot: BotDTO; mood: Mood; unread: string | null; want?: string }) {
+  return (
+    <span className="nav-side">
+      {mood === "waiting" ? (
+        <span className="wait-chip">{want?.startsWith("Asks for") ? "Answer" : "Approve"}</span>
+      ) : mood === "working" ? (
+        <Working label="Working" />
+      ) : unread ? (
+        <span className="badge unread" role="img" aria-label={`${unread} unread`}>
+          {unread}
+        </span>
+      ) : b.preview ? (
+        <span className="nav-time">{shortTime(b.preview.at)}</span>
+      ) : null}
+    </span>
+  );
+}
+
+/** A working bot's line in the sidebar: what it does now. */
+function WorkingLine({ bot: b }: { bot: BotDTO }) {
+  const k = tkey(b.id, b.activeThread ?? MAIN);
+  const label = useStore((s) => doingLabel(s.messages[k], s.streaming[k]));
+  return <span className="nav-preview">{label}</span>;
 }
 
 function PreviewLine({ preview, fallback }: { preview: PreviewDTO | null; fallback: string }) {
@@ -347,8 +367,9 @@ function PreviewLine({ preview, fallback }: { preview: PreviewDTO | null; fallba
 
 /** A group chat's picture: up to three of its bots, overlapping. */
 export function GroupMark({ chat, size }: { chat: ChatDTO; size: number }) {
-  const shown = chat.bots.slice(0, 3);
-  const each = Math.round(size * (shown.length > 1 ? 0.62 : 1));
+  const shown = chat.bots.slice(0, 2);
+  // Two or three small pictures (no antenna at this size), each in a ring of the background.
+  const each = shown.length > 1 ? Math.round(size * 0.59) : size;
   return (
     <span className={`groupmark n${shown.length}`} style={{ width: size, height: size }} aria-hidden="true">
       {shown.map((b) => (

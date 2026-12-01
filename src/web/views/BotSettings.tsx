@@ -7,6 +7,7 @@ import { PicturePicker } from "../pictures.tsx";
 import { loadMemories, loadRoutines, toast, useStore } from "../store.ts";
 import { accentStyle, BotMark, copy, Field, Menu, Modal, timeAgo } from "../ui.tsx";
 import { BotChannels } from "./Channels.tsx";
+import { EFFORTS } from "./Chat.tsx";
 import { PairDialog } from "./Computers.tsx";
 import { SaveAsTemplate } from "./Templates.tsx";
 
@@ -192,9 +193,9 @@ export function BotPage({ botId }: { botId: string }) {
                     <span className="row-hint">Higher effort thinks longer and costs more.</span>
                   </span>
                   <select value={bot.effort} onChange={(e) => patchBot(bot, { effort: e.target.value as Effort })}>
-                    {["low", "medium", "high", "xhigh", "max"].map((e) => (
-                      <option key={e} value={e}>
-                        {e}
+                    {EFFORTS.map(([value, name]) => (
+                      <option key={value} value={value}>
+                        {name}
                       </option>
                     ))}
                   </select>

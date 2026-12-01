@@ -1,7 +1,7 @@
 // A small Markdown renderer that builds React elements and never inserts raw
 // HTML, so model output (which may quote web pages) cannot inject scripts.
-// Supports: paragraphs, headings, fenced code, lists, quotes, rules, tables
-// (as preformatted text), **bold**, *italic*, `code`, [links](https://...).
+// Supports: paragraphs, headings, fenced code, lists, quotes, rules, tables,
+// **bold**, *italic*, `code`, [links](https://...).
 
 import type { ReactNode } from "react";
 
@@ -11,7 +11,24 @@ type Block =
   | { kind: "code"; lang: string; text: string }
   | { kind: "ul" | "ol"; items: string[] }
   | { kind: "quote"; text: string }
+  | { kind: "table"; head: string[]; align: Align[]; rows: string[][] }
   | { kind: "hr" };
+
+type Align = "left" | "right" | "center" | null;
+
+const SEPARATOR = /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/;
+
+/** A table row's cells: outer pipes dropped, split on pipes that are not escaped. */
+function cells(line: string): string[] {
+  const inner = line
+    .trim()
+    .replace(/^\|/, "")
+    .replace(/(?<!\\)\|$/, "");
+  return inner.split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, "|"));
+}
+
+/** A table starts with a row of cells and a separator row under it. */
+const tableAt = (lines: string[], i: number) => lines[i].includes("|") && i + 1 < lines.length && SEPARATOR.test(lines[i + 1]);
 
 function parseBlocks(src: string): Block[] {
   const lines = src.replace(/\r\n/g, "\n").split("\n");
@@ -61,6 +78,20 @@ function parseBlocks(src: string): Block[] {
       blocks.push({ kind: ordered ? "ol" : "ul", items });
       continue;
     }
+    if (tableAt(lines, i)) {
+      const head = cells(line);
+      const align = cells(lines[i + 1]).map(
+        (c): Align => (c.startsWith(":") && c.endsWith(":") ? "center" : c.endsWith(":") ? "right" : c.startsWith(":") ? "left" : null),
+      );
+      i += 2;
+      const rows: string[][] = [];
+      while (i < lines.length && lines[i].trim() && lines[i].includes("|")) {
+        const row = cells(lines[i++]);
+        rows.push(head.map((_, k) => row[k] ?? ""));
+      }
+      blocks.push({ kind: "table", head, align, rows });
+      continue;
+    }
     if (/^\s*\|.*\|\s*$/.test(line)) {
       const body: string[] = [];
       while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) body.push(lines[i++]);
@@ -68,7 +99,12 @@ function parseBlocks(src: string): Block[] {
       continue;
     }
     const para: string[] = [];
-    while (i < lines.length && lines[i].trim() && !/^(#{1,6}\s|\s*```|\s*~~~|\s*>|\s*([-*+]|\d+[.)])\s)/.test(lines[i]))
+    while (
+      i < lines.length &&
+      lines[i].trim() &&
+      !/^(#{1,6}\s|\s*```|\s*~~~|\s*>|\s*([-*+]|\d+[.)])\s)/.test(lines[i]) &&
+      !tableAt(lines, i)
+    )
       para.push(lines[i++]);
     if (para.length === 0) para.push(lines[i++]);
     blocks.push({ kind: "p", text: para.join("\n") });
@@ -153,6 +189,33 @@ export function Markdown({ text }: { text: string }) {
             );
           case "quote":
             return <blockquote key={key}>{withBreaks(b.text, key)}</blockquote>;
+          case "table":
+            return (
+              <div key={key} className="md-table">
+                <table>
+                  <thead>
+                    <tr>
+                      {b.head.map((h, j) => (
+                        <th key={`${key}-h${j}`} style={b.align[j] ? { textAlign: b.align[j] ?? undefined } : undefined}>
+                          {inline(h, `${key}-h${j}`)}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {b.rows.map((row, r) => (
+                      <tr key={`${key}-r${r}`}>
+                        {row.map((c, j) => (
+                          <td key={`${key}-${r}-${j}`} style={b.align[j] ? { textAlign: b.align[j] ?? undefined } : undefined}>
+                            {inline(c, `${key}-${r}-${j}`)}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            );
           case "hr":
             return <hr key={key} />;
           default:

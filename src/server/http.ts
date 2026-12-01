@@ -505,7 +505,11 @@ const fullBot = (app: App, b: BotRow, pictureAt = app.store.botPictureTimes([b.i
     app.store.siteGrants(b.id),
     botPreview(app.store.lastSaid(b.id)),
     pictureAt,
-    { failure: failureOf(app.store.lastMessage(b.id)), nextRoutineAt: nextRoutineAt(app, b.id) },
+    {
+      failure: failureOf(app.store.lastMessage(b.id)),
+      nextRoutineAt: nextRoutineAt(app, b.id),
+      recentReplies: app.store.recentReplies(b.id),
+    },
   );
 
 /** The soonest next run of a bot's routines. */
@@ -824,12 +828,35 @@ route("GET", "/api/bots/:id/calls", (ctx) => {
 route("GET", "/api/bots/:id/inbox", (ctx) => json(ctx.app.store.inbox(ownBot(ctx).id).map(inboxDTO)));
 // (All threads; each item names its thread.)
 
+/** Pictures sent with a message (the composer makes them at most 1568 px on the long side). */
+const INBOX_IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"] as const;
+
 route("POST", "/api/bots/:id/inbox", async (ctx) => {
   const bot = ownBot(ctx);
-  const { text, timezone } = await body(
+  const { text, timezone, images } = await body(
     ctx.req,
-    z.object({ text: z.string().trim().min(1).max(100_000), timezone: z.string().max(64).optional() }),
+    z.object({
+      text: z.string().trim().max(100_000),
+      timezone: z.string().max(64).optional(),
+      images: z
+        .array(
+          z.object({
+            mediaType: z.enum(INBOX_IMAGE_TYPES),
+            data: z
+              .string()
+              .max(1_400_000)
+              .regex(/^[A-Za-z0-9+/]+=*$/),
+          }),
+        )
+        .max(4)
+        .optional(),
+    }),
   );
+  if (!text && !images?.length) throw new HttpError(400, "Write something or add a picture.");
+  for (const img of images ?? []) {
+    if (pictureTypeOf(new Uint8Array(Buffer.from(img.data.slice(0, 64), "base64"))) !== img.mediaType)
+      throw new HttpError(400, "A picture is not the kind it says it is.");
+  }
   let tz: string | undefined;
   if (timezone) {
     try {
@@ -839,7 +866,7 @@ route("POST", "/api/bots/:id/inbox", async (ctx) => {
       tz = undefined;
     }
   }
-  const row = ctx.app.runner.submit(bot, text, { source: "chat", timezone: tz });
+  const row = ctx.app.runner.submit(bot, text, { source: "chat", timezone: tz, ...(images?.length ? { images } : {}) });
   return json(inboxDTO(row), 202, { location: `/api/bots/${bot.id}/inbox/${row.id}` });
 });
 
@@ -1957,6 +1984,7 @@ route("GET", "/api/server", (ctx) => {
       computersOnline: computers.filter((c) => app.hub.isOnline(c.id)).length,
       messagesToday: app.store.countMessagesSince(midnight.getTime()),
     },
+    working: consoleBots(app, bots.filter((b) => app.runner.state(b.id) !== "idle").slice(0, 3)),
     providers: app.models.providerList.map((p) => {
       const h = app.models.health.get(p.id);
       return { id: p.id, label: p.label, status: h ? (h.ok ? "ok" : "error") : "unknown", error: h?.error ?? null, at: h?.at ?? null };

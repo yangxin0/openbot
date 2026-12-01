@@ -49,6 +49,8 @@ export interface BotDTO {
   pictureUrl: string | null;
   /** The last message in its chat with you, or null. */
   preview: PreviewDTO | null;
+  /** When its newest replies in your chat came (up to 9, newest first): newer than when you last looked is unread. */
+  recentReplies: number[];
   instructions: string;
   model: string;
   effort: Effort;
@@ -227,6 +229,8 @@ export interface InboxDTO {
   id: number;
   threadId: string;
   text: string;
+  /** How many pictures came with it. */
+  pictures: number;
   meta: Record<string, unknown> | null;
   createdAt: number;
 }
@@ -352,6 +356,8 @@ export interface ServerOverviewDTO {
     computersOnline: number;
     messagesToday: number;
   };
+  /** Up to three bots at work now (their pictures). */
+  working: AdminUserDTO["bots"];
   providers: { id: string; label: string; status: "ok" | "error" | "unknown"; error: string | null; at: number | null }[];
   /** Things that need the admin, with the console section that fixes them. */
   attention: { kind: string; text: string; section: string }[];

@@ -39,6 +39,18 @@ const APPROVAL_TTL_AUTOMATED_MS = 30 * 60 * 1000;
 
 export type InputSource = "chat" | "routine" | "webhook" | "call" | "group" | "channel";
 
+/** Pictures sent with input (from the composer or a channel) become images for the model. */
+function imageBlocks(metas: InputMeta[]): unknown[] {
+  return metas.flatMap((m) =>
+    Array.isArray(m.images)
+      ? (m.images as { mediaType: string; data: string }[]).map((img) => ({
+          type: "image",
+          source: { type: "base64", media_type: img.mediaType, data: img.data },
+        }))
+      : [],
+  );
+}
+
 export interface InputMeta {
   source: InputSource;
   /** Someone other than the bot's owner asked for this (a person or another owner's bot). */
@@ -400,16 +412,11 @@ export class Runner {
       source: describeSources(metas),
       timezone: metas.find((m) => m.timezone)?.timezone ?? this.store.userById(bot.user_id)?.timezone,
     });
-    // Channel input may carry photos; they become images for the model.
-    const images = metas.flatMap((m) =>
-      Array.isArray(m.images)
-        ? (m.images as { mediaType: string; data: string }[]).map((img) => ({
-            type: "image",
-            source: { type: "base64", media_type: img.mediaType, data: img.data },
-          }))
-        : [],
-    );
-    const blocks = [{ type: "text", text: note }, ...items.map((i) => ({ type: "text", text: i.text })), ...images];
+    const blocks = [
+      { type: "text", text: note },
+      ...items.filter((i) => i.text).map((i) => ({ type: "text", text: i.text })),
+      ...imageBlocks(metas),
+    ];
     this.store.deleteInbox(items.map((i) => i.id));
     this.addMessage(bot, threadId, "user", blocks, { inputs: metas.map(({ images: _images, ...m }) => m) });
     this.emitInbox(bot);
@@ -422,14 +429,17 @@ export class Runner {
     if (items.length === 0) return { blocks: [], meta: undefined };
     const metas = items.map((i) => (i.meta_json ? JSON.parse(i.meta_json) : {})) as InputMeta[];
     run.directedBy ??= metas.find((m) => m.directedBy)?.directedBy ?? null;
-    const blocks = items.map((i, n) => ({
-      type: "text",
-      text: metas[n].source === "chat" ? `[The user sent this while you were working]\n${i.text}` : i.text,
-    }));
+    const blocks = [
+      ...items.map((i, n) => ({
+        type: "text",
+        text: metas[n].source === "chat" ? `[The user sent this while you were working]\n${i.text}` : i.text,
+      })),
+      ...imageBlocks(metas),
+    ];
     this.store.deleteInbox(items.map((i) => i.id));
     const bot = this.store.bot(run.botId);
     if (bot) this.emitInbox(bot);
-    return { blocks, meta: { inputs: metas } };
+    return { blocks, meta: { inputs: metas.map(({ images: _images, ...m }) => m) } };
   }
 
   private conversation(botId: string, threadId: string): ConversationMessage[] {

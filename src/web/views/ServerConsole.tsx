@@ -18,7 +18,7 @@ import { OtherServers } from "./Settings.tsx";
 /** The console's sections; each item names its section in the hash route (#/server/<id>). */
 export const CONSOLE_SECTIONS: { id: string; label: string; icon: string }[] = [
   { id: "overview", label: "Overview", icon: "gauge" },
-  { id: "people", label: "People", icon: "user" },
+  { id: "people", label: "People", icon: "users" },
   { id: "computers", label: "Computers", icon: "monitor" },
   { id: "models", label: "Models", icon: "sparkles" },
   { id: "push", label: "Push notifications", icon: "bell" },
@@ -70,7 +70,7 @@ export function ServerConsole({ section }: { section: string }) {
         ))}
         <span className="console-spacer" />
         <a className="console-link" href="#/">
-          <Icon name="back" size={18} />
+          <Icon name="arrow-left" size={18} />
           Back to chats
         </a>
         <div className="console-me">
@@ -146,7 +146,7 @@ function Overview({ overview: o }: { overview: ServerOverviewDTO | null }) {
             <div key={`${a.kind}-${a.text}`} className="attention-row">
               <span className="dot-inline" aria-hidden="true" />
               <span className="row-text">{a.text}</span>
-              <a className="button small" href={`#/server/${a.section}`}>
+              <a className="button" href={`#/server/${a.section}`}>
                 {a.section === "models"
                   ? "Open models"
                   : a.section === "push"
@@ -165,8 +165,34 @@ function Overview({ overview: o }: { overview: ServerOverviewDTO | null }) {
           value={o.counts.people}
           note={o.counts.invites ? `${o.counts.invites} invite${o.counts.invites === 1 ? "" : "s"} open` : "No open invites"}
         />
-        <Fact label="Bots" value={o.counts.bots} note={o.counts.botsWorking ? `${o.counts.botsWorking} working now` : "None working"} />
-        <Fact label="Computers" value={o.counts.computers} note={`${o.counts.computersOnline} online`} />
+        <Fact
+          label="Bots"
+          value={o.counts.bots}
+          note={
+            o.counts.botsWorking ? (
+              <>
+                <span className="fact-stack">
+                  {o.working.map((b) => (
+                    <BotMark key={b.id} bot={b} size={22} mood="working" still decorative />
+                  ))}
+                </span>
+                {o.counts.botsWorking} working
+              </>
+            ) : (
+              "None working"
+            )
+          }
+        />
+        <Fact
+          label="Computers"
+          value={o.counts.computers}
+          note={
+            <>
+              <span className={o.counts.computersOnline ? "led on" : "led"} aria-hidden="true" />
+              {o.counts.computersOnline} online
+            </>
+          }
+        />
         <Fact label="Messages today" value={o.counts.messagesToday} note="Yours and the bots'" />
       </section>
       <section className="card padded version-card" aria-label="Version">
@@ -183,8 +209,8 @@ function Overview({ overview: o }: { overview: ServerOverviewDTO | null }) {
           {o.https ? "HTTPS" : "No HTTPS"}
         </span>
         {latest && latest !== o.version ? (
-          <a className="button" href="https://github.com/yangxin0/openbot/releases" target="_blank" rel="noreferrer">
-            What's new
+          <a className="button" href="https://github.com/yangxin0/openbot#run-the-server" target="_blank" rel="noreferrer">
+            How to update
           </a>
         ) : null}
       </section>
@@ -227,12 +253,12 @@ export function tokens(n: number): string {
   return n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}K` : String(n);
 }
 
-function Fact({ label, value, note }: { label: string; value: number; note: string }) {
+function Fact({ label, value, note }: { label: string; value: number; note: ReactNode }) {
   return (
     <div className="fact">
       <span className="muted">{label}</span>
       <strong>{value.toLocaleString()}</strong>
-      <span className="muted">{note}</span>
+      <span className="muted fact-note">{note}</span>
     </div>
   );
 }

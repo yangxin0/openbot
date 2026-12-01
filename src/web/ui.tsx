@@ -111,11 +111,21 @@ export function BotMark({
 }
 
 /** A person: their initials on grey. */
+/** Muted colours for people, so bots keep the bright ones. */
+const PERSON_COLORS = ["#3f7d60", "#3b6fd8", "#b4572e", "#7a6a9a", "#9a7b2f", "#4a7f8c"];
+
+/** A person: their initial on a muted colour of their own. */
 export function UserMark({ name, size = 32 }: { name: string; size?: number }) {
-  const letters = name.trim().slice(0, 2).toUpperCase() || "?";
+  const letter = [...name.trim()][0]?.toUpperCase() ?? "?";
+  let seed = 0;
+  for (const ch of name) seed = (seed * 31 + ch.charCodeAt(0)) >>> 0;
   return (
-    <span className="usermark" style={{ width: size, height: size, fontSize: size * 0.38 }} aria-hidden="true">
-      {letters}
+    <span
+      className="usermark"
+      style={{ width: size, height: size, fontSize: Math.round(size * 0.41), background: PERSON_COLORS[seed % PERSON_COLORS.length] }}
+      aria-hidden="true"
+    >
+      {letter}
     </span>
   );
 }

@@ -568,8 +568,20 @@ function apply(e: ServerEvent) {
         const failure = e.message.role === "notice" && text.startsWith("Error: ") ? text.slice(7) : null;
         const preview =
           e.message.role === "notice" ? null : { text, at: e.message.createdAt, author: e.message.role === "user" ? "you" : null };
+        const reply =
+          e.message.role === "assistant" &&
+          e.message.content.some((c: { type?: string; text?: string }) => c.type === "text" && c.text?.trim());
         setState((s) => ({
-          bots: s.bots.map((b) => (b.id === e.botId ? { ...b, failure, ...(preview?.text ? { preview } : {}) } : b)),
+          bots: s.bots.map((b) =>
+            b.id === e.botId
+              ? {
+                  ...b,
+                  failure,
+                  ...(preview?.text ? { preview } : {}),
+                  ...(reply ? { recentReplies: [e.message.createdAt, ...(b.recentReplies ?? [])].slice(0, 9) } : {}),
+                }
+              : b,
+          ),
         }));
       }
       return;

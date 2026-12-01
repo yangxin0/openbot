@@ -5,22 +5,40 @@ import type { ReactNode } from "react";
 const PATHS: Record<string, ReactNode> = {
   "sidebar-right": (
     <>
-      <rect x="3.5" y="4.5" width="17" height="15" rx="3" />
-      <path d="M14.5 4.5v15" />
+      <rect x="3" y="4" width="18" height="16" rx="3" />
+      <path d="M15 4v16" />
     </>
   ),
   sidebar: (
     <>
-      <rect x="3.5" y="4.5" width="17" height="15" rx="3" />
-      <path d="M9.5 4.5v15" />
+      <rect x="3" y="4" width="18" height="16" rx="3" />
+      <path d="M9 4v16" />
     </>
   ),
   search: (
     <>
-      <circle cx="11" cy="11" r="6.5" />
-      <path d="m16 16 4 4" />
+      <circle cx="11" cy="11" r="7" />
+      <path d="m20 20-3.5-3.5" />
     </>
   ),
+  sliders: (
+    <>
+      <path d="M4 7h9M17 7h3M4 17h3M11 17h9" />
+      <circle cx="15" cy="7" r="2" />
+      <circle cx="9" cy="17" r="2" />
+    </>
+  ),
+  mic: (
+    <>
+      <rect x="9" y="3" width="6" height="11" rx="3" />
+      <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+    </>
+  ),
+  wave: <path d="M3 10v4M7 6v12M11 3v18M15 8v8M19 5v14" />,
+  users: (
+    <path d="M9 4.5a3.5 3.5 0 1 1 0 7a3.5 3.5 0 1 1 0-7M2.5 20c1-3.5 3.6-5.5 6.5-5.5s5.5 2 6.5 5.5M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5c1.8.7 3 2.6 3.5 5.5" />
+  ),
+  "arrow-left": <path d="M19 12H5M11 6l-6 6 6 6" />,
   plus: <path d="M12 5v14M5 12h14" />,
   apps: (
     <>
@@ -89,7 +107,7 @@ const PATHS: Record<string, ReactNode> = {
   ),
   pointer: <path d="m5 4 5.5 15 2.2-6.3L19 10.5 5 4Z" />,
   send: <path d="M12 19V5M6 11l6-6 6 6" />,
-  stop: <rect x="7" y="7" width="10" height="10" rx="2" />,
+  stop: <rect x="5" y="5" width="14" height="14" rx="3" fill="currentColor" stroke="none" />,
   clock: (
     <>
       <circle cx="12" cy="12" r="8.5" />

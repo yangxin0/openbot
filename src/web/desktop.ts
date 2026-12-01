@@ -6,7 +6,7 @@ import type { BotDTO } from "../shared/api.ts";
 import { moodOf } from "./moods.ts";
 import { stillPictureSvg } from "./pictures.tsx";
 import { getState, MAIN, moodFacts, needsYou, type State, subscribe, tkey } from "./store.ts";
-import { toolTitle } from "./views/Chat.tsx";
+import { doingLabel } from "./views/Chat.tsx";
 import { wantText } from "./views/Sidebar.tsx";
 
 interface TrayBot {
@@ -82,13 +82,8 @@ function icon(b: BotDTO): string | null {
 
 /** What a working bot is doing: its running step, if its chat is loaded. */
 function doing(s: State, b: BotDTO): string {
-  const list = s.messages[tkey(b.id, b.activeThread ?? MAIN)] ?? [];
-  const last = list[list.length - 1];
-  if (last?.role === "assistant") {
-    const tool = [...last.content].reverse().find((c) => c?.type === "tool_use");
-    if (tool) return toolTitle(tool.name, tool.input, tool.toolset_name);
-  }
-  return "Working";
+  const k = tkey(b.id, b.activeThread ?? MAIN);
+  return doingLabel(s.messages[k], s.streaming[k]);
 }
 
 export function summaryOf(s: State, computerId: string | null): TraySummary {

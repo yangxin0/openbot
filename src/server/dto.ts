@@ -59,13 +59,14 @@ export const botDTO = (
   allowedSites: string[] = [],
   preview: PreviewDTO | null = null,
   pictureAt: number | null = null,
-  status: { failure: string | null; nextRoutineAt: number | null } = { failure: null, nextRoutineAt: null },
+  status: { failure: string | null; nextRoutineAt: number | null; recentReplies?: number[] } = { failure: null, nextRoutineAt: null },
 ): BotDTO => ({
   id: b.id,
   name: b.name,
   color: b.color,
   ...pictureOf(b, pictureAt),
   preview,
+  recentReplies: status.recentReplies ?? [],
   instructions: b.instructions,
   model: b.model,
   effort: b.effort,
@@ -133,13 +134,18 @@ export const messageDTO = (m: MessageRow): MessageDTO => ({
   createdAt: m.created_at,
 });
 
-export const inboxDTO = (i: InboxRow): InboxDTO => ({
-  id: i.id,
-  threadId: i.thread_id,
-  text: i.text,
-  meta: parse(i.meta_json),
-  createdAt: i.created_at,
-});
+export const inboxDTO = (i: InboxRow): InboxDTO => {
+  // Pictures stay on the server; the app only shows how many there are.
+  const { images, ...meta } = (parse(i.meta_json) ?? {}) as Record<string, unknown>;
+  return {
+    id: i.id,
+    threadId: i.thread_id,
+    text: i.text,
+    pictures: Array.isArray(images) ? images.length : 0,
+    meta,
+    createdAt: i.created_at,
+  };
+};
 
 export const approvalDTO = (a: ApprovalRow): ApprovalDTO => ({
   id: a.id,

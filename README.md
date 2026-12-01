@@ -30,8 +30,12 @@ the colour and the motion.
 - Your messages are bubbles in the bot's colour. A bot's steps fold into one line ("3 steps in
   23s") that opens on a click; calls to other bots and routine runs are small lines between
   messages; while it works, a live row says what it does now.
-- Approvals, secrets and an offline computer show as cards in the chat. Bots that need you
-  come first in the sidebar.
+- Approvals, secrets and an offline computer show as cards in the chat; an approval says why
+  the bot wants it. Bots that need you come first in the sidebar, and unread replies are
+  counted.
+- The message box takes pictures (from + or pasted) and text files, and dictation where the
+  browser offers it: the microphone writes what you say; with an empty box, the round button
+  talks to the bot and sends when you stop. The desktop app uses the system's dictation.
 - Settings open as one dialog from your name. Light and dark follow the system, or choose one.
   The type is Inter.
 

@@ -40,7 +40,7 @@ export interface Step {
 
 export type Item =
   | { kind: "time"; key: string; at: number }
-  | { kind: "user"; key: string; text: string; at: number }
+  | { kind: "user"; key: string; text: string; at: number; images?: string[] }
   | { kind: "bot"; key: string; text: string; at: number; joinUp: boolean; joinDown: boolean }
   | { kind: "steps"; key: string; steps: Step[]; start: number; end: number }
   | { kind: "marker"; key: string; icon: string; before: string; bot?: string; after?: string; at: number }
@@ -78,6 +78,14 @@ export function itemsOf(messages: MessageDTO[], results: Map<string, any>): Item
         if (auto) items.push({ kind: "marker", key: `m-${m.id}-${i}`, icon: "clock", before: "Ran", bot: auto[2], at: m.createdAt });
         else items.push({ kind: "user", key: `u-${m.id}-${i}`, text: b.text, at: m.createdAt });
       });
+      // Pictures you sent show under your words.
+      const images = m.content
+        .filter((b: any) => b.type === "image" && b.source?.type === "base64")
+        .map((b: any) => `data:${b.source.media_type};base64,${b.source.data}`);
+      if (images.length) {
+        flush(m.createdAt);
+        items.push({ kind: "user", key: `p-${m.id}`, text: "", at: m.createdAt, images });
+      }
       continue;
     }
     m.content.forEach((b: any, i: number) => {
@@ -155,5 +163,7 @@ function nextRunOf(result: any): number | null {
 
 /** Messages that show something (tool results show inside their tool's step). */
 export function shows(m: MessageDTO): boolean {
-  return m.role !== "user" || m.content.some((b: any) => b.type === "text" && !String(b.text).startsWith(CONTEXT_PREFIX));
+  return (
+    m.role !== "user" || m.content.some((b: any) => (b.type === "text" && !String(b.text).startsWith(CONTEXT_PREFIX)) || b.type === "image")
+  );
 }

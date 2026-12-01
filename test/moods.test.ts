@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { BotDTO, ComputerDTO } from "../src/shared/api.ts";
-import { type MoodFacts, moodOf } from "../src/web/moods.ts";
+import { type MoodFacts, moodOf, unreadOf } from "../src/web/moods.ts";
 
 const NOW = Date.UTC(2026, 11, 1, 12);
 const HOUR = 3600_000;
@@ -52,5 +52,14 @@ describe("a bot's mood", () => {
     expect(moodOf(bot({ preview: quiet, nextRoutineAt: NOW + 2 * HOUR }), facts())).toBe("idle");
     // A new bot is not asleep.
     expect(moodOf(bot({ preview: null, createdAt: NOW - HOUR }), facts())).toBe("idle");
+  });
+});
+
+describe("unread replies", () => {
+  test("count the replies since you last looked, nine at most", () => {
+    expect(unreadOf(bot({ recentReplies: [] }), {})).toBeNull();
+    expect(unreadOf(bot({ recentReplies: [NOW, NOW - HOUR, NOW - 3 * HOUR] }), { bot_a: NOW - 2 * HOUR })).toBe("2");
+    expect(unreadOf(bot({ recentReplies: [NOW] }), { bot_a: NOW })).toBeNull();
+    expect(unreadOf(bot({ recentReplies: Array.from({ length: 9 }, (_, i) => NOW - i) }), {})).toBe("9+");
   });
 });

@@ -538,6 +538,11 @@ their own; steps fold, details open on demand; soft and round, no shadows on fla
     tests.
 66. [x] Icons: the app icon for desktop, iOS, Android (adaptive and themed) and the web app;
     the tray icon as a template glyph with its states and menu; Dock badge and tab title count.
+67. [x] Match the design boards exactly, checked side by side with the rendered boards: the
+    sidebar (header, rows, unread counts, what a working bot does, account row, rail), the
+    chat header, bubble widths and spacing, folded steps while a bot waits, the approval card
+    (with the bot's purpose), the composer (pictures and text files, dictation, talk, send,
+    stop), the model menu, the empty chat, the console; Markdown tables as tables.
 
 ## Not planned yet
 

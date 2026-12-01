@@ -490,6 +490,49 @@ describe("routines over HTTP", () => {
   });
 });
 
+describe("pictures in chat input, and unread replies", () => {
+  // A 1x1 PNG.
+  const PIXEL = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
+  test("a message may carry pictures; they reach the conversation as images and stay out of the inbox", async () => {
+    const bot = (await api("POST", "/api/bots", { name: "Looker" })).body as BotDTO;
+    const sent = await api("POST", `/api/bots/${bot.id}/inbox`, {
+      text: "/say I see it",
+      images: [{ mediaType: "image/png", data: PIXEL }],
+    });
+    expect(sent.status).toBe(202);
+    expect(sent.body.pictures).toBe(1);
+    expect(JSON.stringify(sent.body)).not.toContain(PIXEL);
+    const user = await waitFor(async () => {
+      const msgs = (await api("GET", `/api/bots/${bot.id}/messages`)).body.messages as MessageDTO[];
+      return msgs.find((m) => m.role === "user");
+    });
+    expect(user.content.some((b: any) => b.type === "image" && b.source.data === PIXEL)).toBe(true);
+    // Only a picture, no words.
+    expect((await api("POST", `/api/bots/${bot.id}/inbox`, { text: "", images: [{ mediaType: "image/png", data: PIXEL }] })).status).toBe(
+      202,
+    );
+    // Nothing at all, a picture that is not what it says, too many pictures.
+    expect((await api("POST", `/api/bots/${bot.id}/inbox`, { text: "  " })).status).toBe(400);
+    expect((await api("POST", `/api/bots/${bot.id}/inbox`, { text: "x", images: [{ mediaType: "image/jpeg", data: PIXEL }] })).status).toBe(
+      400,
+    );
+    const five = Array.from({ length: 5 }, () => ({ mediaType: "image/png", data: PIXEL }));
+    expect((await api("POST", `/api/bots/${bot.id}/inbox`, { text: "x", images: five })).status).toBe(400);
+  });
+
+  test("bots carry when their newest replies came, for unread counts", async () => {
+    const bot = (await api("POST", "/api/bots", { name: "Replier" })).body as BotDTO;
+    expect(bot.recentReplies).toEqual([]);
+    await api("POST", `/api/bots/${bot.id}/inbox`, { text: "/say one" });
+    const replies = await waitFor(async () => {
+      const b = (await api("GET", `/api/bots/${bot.id}`)).body as BotDTO;
+      return b.recentReplies.length ? b.recentReplies : undefined;
+    });
+    expect(replies.length).toBe(1);
+  });
+});
+
 describe("bot pictures", () => {
   const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
   const put = (botId: string, body: BodyInit, type: string, who = cookie) =>

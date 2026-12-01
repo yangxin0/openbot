@@ -59,6 +59,7 @@ export const TOOLS: ToolDef[] = [
         ),
       cwd: z.string().optional().describe("Folder to run in. Default: your working folder."),
       timeout_seconds: z.number().int().min(1).max(3600).optional().describe("Default 120, at most 3600."),
+      purpose: z.string().max(200).optional().describe("One short sentence on why, shown to the user when this needs approval."),
     }),
     timeoutSeconds: (i) => i.timeout_seconds ?? 120,
   },
@@ -81,7 +82,11 @@ export const TOOLS: ToolDef[] = [
     name: "write_file",
     permission: "write",
     description: "Create or overwrite a text file on your computer. Parent folders are created.",
-    schema: z.object({ path, content: z.string().describe("The full new content of the file.") }),
+    schema: z.object({
+      path,
+      content: z.string().describe("The full new content of the file."),
+      purpose: z.string().max(200).optional().describe("One short sentence on why, shown to the user when this needs approval."),
+    }),
     timeoutSeconds: () => 60,
   },
   {
@@ -96,6 +101,7 @@ export const TOOLS: ToolDef[] = [
       old_text: z.string().min(1),
       new_text: z.string(),
       replace_all: z.boolean().optional(),
+      purpose: z.string().max(200).optional().describe("One short sentence on why, shown to the user when this needs approval."),
     }),
     timeoutSeconds: () => 60,
   },

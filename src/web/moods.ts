@@ -16,6 +16,14 @@ export interface MoodFacts {
   now?: number;
 }
 
+/** How many of a bot's replies came since you last looked ("9+" past nine). */
+export function unreadOf(bot: BotDTO, readAt: Record<string, number>): string | null {
+  const since = readAt[bot.id] ?? 0;
+  const n = (bot.recentReplies ?? []).filter((t) => t > since).length;
+  if (n === 0) return null;
+  return n >= 9 ? "9+" : String(n);
+}
+
 /**
  * Working while it runs; waiting while an approval or a secret waits for you;
  * computer offline when its computer is not connected; failed when its last run
