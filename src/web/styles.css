@@ -1104,6 +1104,7 @@ a.card-row.action:hover {
   fill: none;
   stroke-linecap: round;
   opacity: 0;
+  transition: opacity 120ms;
 }
 
 .pic .pic-ring {
@@ -1121,10 +1122,19 @@ a.card-row.action:hover {
 
 .pic .pic-eyes {
   animation: pic-blink 5.2s var(--d, 0s) infinite;
+  transition: opacity 120ms;
 }
 
 .pic .pic-gaze {
   animation: pic-gaze 8s ease-in-out var(--d, 0s) infinite;
+  transition: transform 160ms var(--ease);
+}
+
+/* Each eye on its own, so a face can change one without undoing its tilt. */
+.pic .pic-eye-wrap {
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+  transition: transform 160ms var(--ease);
 }
 
 /* Soft shapes: white eyes. */
@@ -1317,6 +1327,72 @@ a.card-row.action:hover {
   fill: none;
   stroke: currentColor;
   stroke-width: 3px;
+}
+
+/* Pointing at a bot (idle, done or asleep): it hops once and makes a face (the canvas's
+   "Pointing at a bot" board). These outweigh the mood rules above; `still` still wins. */
+.pic.pic.has-face .pic-eyes {
+  opacity: 1;
+  animation: none;
+  transform: none;
+}
+
+.pic.pic.has-face :is(.pic-happy, .pic-shut, .pic-zz) {
+  opacity: 0;
+  animation: none;
+}
+
+.pic.pic.has-face .pic-gaze {
+  animation: none;
+  transform: none;
+}
+
+.pic.pic.has-face .pic-all,
+.pic.pic.has-face.image img {
+  animation: pic-hover-hop 520ms var(--ease);
+}
+
+.pic.face-wink .pic-eye-wrap:first-child {
+  transform: scaleY(0.12);
+}
+
+.pic.face-surprised .pic-eye-wrap {
+  transform: scale(1.35, 0.82);
+}
+
+.pic.pic.has-face.face-happy .pic-eyes {
+  opacity: 0;
+}
+
+.pic.pic.has-face.face-happy .pic-happy {
+  opacity: 1;
+}
+
+.pic.pic.has-face.face-curious .pic-gaze {
+  transform: translate(4px, -4px);
+}
+
+.pic.face-curious .pic-eye-wrap:last-child {
+  transform: scaleY(1.2);
+}
+
+.pic.face-attentive .pic-eye-wrap {
+  transform: scale(1.15);
+}
+
+@keyframes pic-hover-hop {
+  0% {
+    transform: none;
+  }
+  30% {
+    transform: scale(1.06, 0.93);
+  }
+  60% {
+    transform: translateY(-6%) scale(0.97, 1.04);
+  }
+  100% {
+    transform: none;
+  }
 }
 
 /* Repeated classes outweigh every mood rule above (at most four classes). */

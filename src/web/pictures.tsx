@@ -66,11 +66,61 @@ function useOnScreen<T extends Element>(): [React.RefObject<T | null>, boolean] 
   return [ref, on];
 }
 
+/** Faces a picture makes when you point at it (as in OpenBot-NC): never the same twice in a row. */
+const HOVER_FACES = ["wink", "surprised", "happy", "curious", "attentive"] as const;
+type HoverFace = (typeof HOVER_FACES)[number];
+/** Pointing at the row, link or button around a picture counts as pointing at it. */
+const HOVER_GROUP = "[data-picture-hover], a, button, label, [role='button'], [role='link'], [role='menuitem']";
+/** Moods that show the bot's state keep their face. */
+const REACTS: ReadonlySet<Mood> = new Set(["idle", "done", "asleep"]);
+
+function nextFace(previous: HoverFace | null): HoverFace {
+  const choices = HOVER_FACES.filter((f) => f !== previous);
+  return choices[Math.floor(Math.random() * choices.length)];
+}
+
+/** The face to show while the pointer (or keyboard focus) is on the picture or its row; null otherwise. */
+function useHoverFace<T extends Element>(ref: React.RefObject<T | null>, enabled: boolean): HoverFace | null {
+  const [face, setFace] = useState<HoverFace | null>(null);
+  const last = useRef<HoverFace | null>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !enabled) {
+      setFace(null);
+      return;
+    }
+    const target = el.closest<HTMLElement>(HOVER_GROUP) ?? (el as unknown as HTMLElement);
+    const enter = () => {
+      last.current = nextFace(last.current);
+      setFace(last.current);
+    };
+    const leave = () => setFace(null);
+    const focusIn = (e: FocusEvent) => {
+      if (e.target instanceof Element && e.target.matches(":focus-visible")) enter();
+    };
+    const focusOut = (e: FocusEvent) => {
+      if (!(e.relatedTarget instanceof Node) || !target.contains(e.relatedTarget)) leave();
+    };
+    target.addEventListener("pointerenter", enter);
+    target.addEventListener("pointerleave", leave);
+    target.addEventListener("focusin", focusIn);
+    target.addEventListener("focusout", focusOut);
+    return () => {
+      target.removeEventListener("pointerenter", enter);
+      target.removeEventListener("pointerleave", leave);
+      target.removeEventListener("focusin", focusIn);
+      target.removeEventListener("focusout", focusOut);
+    };
+  }, [ref, enabled]);
+  return face;
+}
+
 /**
  * A bot's picture. Moods: idle (blinks, glances around), working (eyes scan,
  * an outline ripples out), waiting (eyes up, it leans), done (happy eyes, a hop),
  * failed (eyes droop, colour drains), asleep (eyes shut, slow breath), offline
- * (outline only). Still with reduced motion, `still`, or off screen.
+ * (outline only). Still with reduced motion, `still`, or off screen. Pointed at
+ * while idle, done or asleep, it wakes and makes a face.
  */
 export function BotPicture({
   bot,
@@ -88,11 +138,13 @@ export function BotPicture({
 }) {
   const [ref, onScreen] = useOnScreen<HTMLSpanElement>();
   const reduced = useReducedMotion();
+  const face = useHoverFace(ref, !reduced && REACTS.has(mood));
   const seed = seedOf(bot.id ?? bot.name);
-  const moving = !still && onScreen && !reduced;
+  // A picture you point at wakes up even where it would hold still.
+  const moving = !reduced && (face !== null || (!still && onScreen));
   const style = { width: size, height: size, color: bot.color, "--d": `-${seed % 5000}ms` } as CSSProperties;
   const label = decorative ? { "aria-hidden": true as const } : { role: "img" as const, "aria-label": bot.name };
-  const cls = `pic mood-${mood}${moving ? "" : " still"}`;
+  const cls = `pic mood-${mood}${moving ? "" : " still"}${face ? ` has-face face-${face}` : ""}`;
 
   if (bot.pictureStyle === "image" && bot.pictureUrl) {
     return (
@@ -120,8 +172,12 @@ export function BotPicture({
             </g>
             <g className="pic-gaze">
               <g className="pic-eyes">
-                <rect className="pic-eye" x="30" y="39" width="13" height="23" rx="6.5" />
-                <rect className="pic-eye" x="57" y="39" width="13" height="23" rx="6.5" />
+                <g className="pic-eye-wrap">
+                  <rect className="pic-eye" x="30" y="39" width="13" height="23" rx="6.5" />
+                </g>
+                <g className="pic-eye-wrap">
+                  <rect className="pic-eye" x="57" y="39" width="13" height="23" rx="6.5" />
+                </g>
               </g>
             </g>
             <path className="pic-line pic-happy" d="M30 55Q36.5 43 43 55M57 55Q63.5 43 70 55" />
@@ -164,24 +220,28 @@ export function BotPicture({
           <g transform={`translate(${shape.fx} ${shape.fy})`}>
             <g className="pic-gaze">
               <g className="pic-eyes">
-                <rect
-                  className="pic-eye"
-                  x={-3.5 - ew}
-                  y={-eh / 2}
-                  width={ew}
-                  height={eh}
-                  rx={ew / 2}
-                  transform={`rotate(-10 ${-3.5 - ew / 2} 0)`}
-                />
-                <rect
-                  className="pic-eye"
-                  x="3.5"
-                  y={-eh / 2}
-                  width={ew}
-                  height={eh}
-                  rx={ew / 2}
-                  transform={`rotate(-10 ${3.5 + ew / 2} 0)`}
-                />
+                <g className="pic-eye-wrap">
+                  <rect
+                    className="pic-eye"
+                    x={-3.5 - ew}
+                    y={-eh / 2}
+                    width={ew}
+                    height={eh}
+                    rx={ew / 2}
+                    transform={`rotate(-10 ${-3.5 - ew / 2} 0)`}
+                  />
+                </g>
+                <g className="pic-eye-wrap">
+                  <rect
+                    className="pic-eye"
+                    x="3.5"
+                    y={-eh / 2}
+                    width={ew}
+                    height={eh}
+                    rx={ew / 2}
+                    transform={`rotate(-10 ${3.5 + ew / 2} 0)`}
+                  />
+                </g>
               </g>
             </g>
             <path className="pic-line pic-happy" d="M-11 2Q-7 -5 -3 2M3.5 2Q7.5 -5 11.5 2" />

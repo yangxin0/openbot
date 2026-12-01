@@ -549,6 +549,9 @@ their own; steps fold, details open on demand; soft and round, no shadows on fla
 69. [x] The tray menu after Grok Bot's: recent bots (those that need you first, with an amber
     dot on the picture), "This Mac is a computer", Open, Settings…, Quit; servers, start at
     login and updates move to the app's menu.
+70. [x] Pointing at a bot, learned from OpenBot-NC (designed on the canvas first): an idle,
+    done or asleep picture hops once and makes a face (wink, surprised, happy, curious,
+    attentive), never the same twice in a row; not with reduced motion.
 
 ## Not planned yet
 

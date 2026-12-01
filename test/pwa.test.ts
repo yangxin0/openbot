@@ -137,6 +137,20 @@ describe.skipIf(!chrome)("in a browser", () => {
       await page.waitForTimeout(100);
       expect(await eyes.evaluate((el) => getComputedStyle(el).animationName)).toBe("none");
       await page.emulateMedia({ reducedMotion: "no-preference" });
+      await page.waitForTimeout(100);
+      // Pointed at (its row), a picture makes a face and drops it when the pointer leaves;
+      // with reduced motion it does not react.
+      const row = page.locator(".nav-row").first();
+      await row.hover();
+      expect(await row.locator(".pic").getAttribute("class")).toMatch(/has-face face-(wink|surprised|happy|curious|attentive)/);
+      await page.mouse.move(900, 700);
+      expect(await row.locator(".pic").getAttribute("class")).not.toContain("has-face");
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.waitForTimeout(100);
+      await row.hover();
+      expect(await row.locator(".pic").getAttribute("class")).not.toContain("has-face");
+      await page.mouse.move(900, 700);
+      await page.emulateMedia({ reducedMotion: "no-preference" });
       expect(asked[0]).toMatch(new RegExp(`^/api/bots/${bot.id}/messages\\?after=\\d+&limit=500$`));
       await page.waitForTimeout(800);
 

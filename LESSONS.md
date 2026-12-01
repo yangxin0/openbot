@@ -5,6 +5,11 @@ something new. Newest first.
 
 ## Design
 
+- **The canvas comes first, even for a small change learned from a reference.** Asked to learn
+  OpenBot-NC's hover animation, I went straight to the code; the developer stopped it with
+  "update design first then implement!". Draw it on the canvas (here a "Pointing at a bot"
+  board), publish, then implement to match; the board is what the app is checked against.
+
 - **Check an implementation against the rendered design, not your memory of it.** The first
   build of the new design missed the composer's + and microphone, put the logo and the
   buttons of the sidebar in another order, kept a two-letter grey avatar and an apps menu,
