@@ -5,6 +5,10 @@ something new. Newest first.
 
 ## Design
 
+- **"Design first, then implement" is a principle, not a phase.** After the hover faces, a quick
+  fix for the Mac window's buttons went straight into the stylesheet again; the developer
+  restated it as a principle. It now opens AGENTS.md. A fix that changes what people see is a
+  design change: canvas first.
 - **The canvas comes first, even for a small change learned from a reference.** Asked to learn
   OpenBot-NC's hover animation, I went straight to the code; the developer stopped it with
   "update design first then implement!". Draw it on the canvas (here a "Pointing at a bot"

@@ -78,6 +78,13 @@ workflow must keep working without any secret. Both phone apps get the web app's
 
 Use the Bun version in `.bun-version`.
 
+## Principle: design first, then implement
+
+Every change people can see (a screen, a component, a size, a motion, a menu, even a small fix)
+is drawn on the design canvas first and published there; only then is it built, to match the
+canvas. Never the other way round, and not "just this once" for a quick fix. The canvas is the
+spec the app is compared against (LESSONS.md, Design, says how to render and compare it).
+
 ## Design rules
 
 - The server is a hub. Each computer agent keeps exactly ONE persistent WebSocket to the server
