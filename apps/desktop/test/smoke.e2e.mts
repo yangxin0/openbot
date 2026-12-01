@@ -247,6 +247,11 @@ test("starting again opens the same server, still signed in, with the agent runn
     },
     30_000,
   );
+  // The page shows it online too, without a reload (it started before the agent connected).
+  await page.evaluate(() => {
+    location.hash = "#/computers";
+  });
+  await page.locator(".computer-list").getByText("Online", { exact: true }).waitFor({ timeout: 15_000 });
 
   // Switching it off stops the agent.
   await page.evaluate(() => {

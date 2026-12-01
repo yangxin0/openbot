@@ -62,9 +62,17 @@ developer saw it.
   `titleBarStyle: "hidden"` with the traffic lights in the sidebar's top row; the page gets
   `titlebar-hidden` from the bridge (`titleBar`), leaves room for the lights and marks its top
   rows as drag regions (`-webkit-app-region`, with `no-drag` on everything you can click).
-- **A computer that connects while the page starts can show as offline.** The page loaded the
-  computers, then opened its live socket; the agent's "online" event fell in between. The
-  page now reloads computers and bots when its live socket first opens.
+- **A computer that connects while the page starts can show as offline.** The desktop app
+  starts its agent and its page together. The page loaded the computers (the agent's hello had
+  not arrived), then opened its live socket; the "online" event fell in between and nothing
+  loaded the list again, so the developer's MacBook showed offline after two restarts while
+  it was connected. Locally the gap is a few milliseconds and every test passed; against the
+  faraway server it is a few hundred. The page now reloads computers and bots when its
+  live socket first opens, and the smoke test checks the page after a restart, not only the
+  API. When the page and the server disagree, ask both: `--remote-debugging-port` on the app
+  and Playwright's `connectOverCDP` from node (not Bun) let you read the page's own requests.
+- **Load first, subscribe second loses events.** Anything that reads a list over HTTP and then
+  opens a socket for changes must read again once the socket is open (or subscribe first).
 
 - **Electron menu items show a second line only on macOS 14.4 and later** (`sublabel`), and
   `type: "header"` needs macOS 14. Elsewhere the sublabel is simply not drawn, so the tray
