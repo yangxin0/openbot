@@ -6,7 +6,7 @@ OpenBot is an alternative to xAI's Grok Bot with one difference: **a user can co
 computers, and each bot is bound to one of them.** Your writing bot can live on your Mac, your
 ops bot on a VPS, and your research bot on a cloud VM, all in one place.
 
-![A bot at work: its words and commands hang from its cable; the sidebar lists your bots with their last messages](docs/chat.png)
+![A bot at work: its steps fold under its replies; the sidebar lists your bots with their pictures and last messages](docs/chat.png)
 
 ## How it differs from Grok Bot
 
@@ -21,17 +21,17 @@ ops bot on a VPS, and your research bot on a cloud VM, all in one place.
 ## How it looks
 
 OpenBot learns from Grok Bot's structure (bots first, a bot's computer behind it, details on
-demand, settings in one place) and has a look of its own: machines at work.
+demand, settings in one place) and has a look of its own: neutral and soft, so the bots bring
+the colour and the motion.
 
-- Each bot is a little machine in its color (a screen, a laptop, a terminal, a robot and more)
-  whose LED eyes are alive: they blink, scan while the bot works and look up while it waits for
-  you (still, if your system asks for less motion).
-- Everything a bot says and does hangs from its cable, a line in its color down the
-  conversation: each command is a node on it, and an approval is a gate across it. Your messages
-  are cobalt notes.
-- The sidebar lists your bots with their last messages (collapse it to a rail). A bot's
-  nameplate at the top of its chat says what it does now; click it for its details (routines,
-  its computer, other conversations, memory), and the gear there opens its settings.
+- Each bot has a living picture: a soft shape with two white eyes, or a little character with
+  an antenna, in one of twelve colours (or a picture you upload). It shows what the bot is
+  doing: working, waiting for you, done, failed, asleep, or that its computer is offline.
+- Your messages are bubbles in the bot's colour. A bot's steps fold into one line ("3 steps in
+  23s") that opens on a click; calls to other bots and routine runs are small lines between
+  messages; while it works, a live row says what it does now.
+- Approvals, secrets and an offline computer show as cards in the chat. Bots that need you
+  come first in the sidebar.
 - Settings open as one dialog from your name. Light and dark follow the system, or choose one.
   The type is Inter.
 

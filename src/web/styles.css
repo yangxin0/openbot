@@ -690,7 +690,12 @@ a.card-row.action:hover {
   flex-direction: column;
   gap: 2px;
   font-size: 14px;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
+}
+
+.card-row select {
+  min-width: 0;
+  max-width: 62%;
 }
 
 .row-text strong {
@@ -848,7 +853,8 @@ a.card-row.action:hover {
   display: inline-block;
 }
 
-.groupmark > * {
+.groupmark > *,
+.groupmark > .pic {
   position: absolute;
 }
 

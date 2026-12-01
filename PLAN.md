@@ -527,7 +527,7 @@ their own; steps fold, details open on demand; soft and round, no shadows on fla
 62. [x] The chat: nameplate header, grouped bubbles in the bot's colour, time markers, call and
     routine markers, folded steps, the live row, approval card with Allow for this task or
     site, secret, routine and offline cards, the composer with waiting messages; tests.
-63. [ ] The rest of the app in the new language: empty chat, collapsed rail, details panel, bot
+63. [x] The rest of the app in the new language: empty chat, collapsed rail, details panel, bot
     settings, Settings dialog, group chats, live view, templates, vault, sign-in.
 64. [ ] Server console, part 1: the page, overview, people (invites, accounts made in the app,
     password resets, roles, disabling, sign-up policy), settings stored in the database with
