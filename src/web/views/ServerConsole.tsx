@@ -52,7 +52,7 @@ export function ServerConsole({ section }: { section: string }) {
         <div className="console-id">
           <AppMark size={38} />
           <span>
-            <strong>OpenBot server</strong>
+            <strong>OpenBot console</strong>
             <span className="muted">{overview?.name ?? location.host}</span>
           </span>
         </div>
@@ -159,7 +159,7 @@ function Overview({ overview: o }: { overview: ServerOverviewDTO | null }) {
           ))}
         </section>
       ) : null}
-      <section className="card padded facts" aria-label="At a glance">
+      <section className="card padded console-facts" aria-label="At a glance">
         <Fact
           label="People"
           value={o.counts.people}
@@ -209,7 +209,7 @@ function Overview({ overview: o }: { overview: ServerOverviewDTO | null }) {
           {o.https ? "HTTPS" : "No HTTPS"}
         </span>
         {latest && latest !== o.version ? (
-          <a className="button" href="https://github.com/yangxin0/openbot#run-the-server" target="_blank" rel="noreferrer">
+          <a className="button" href="https://github.com/yangxin0/openbot#running-the-server" target="_blank" rel="noreferrer">
             How to update
           </a>
         ) : null}

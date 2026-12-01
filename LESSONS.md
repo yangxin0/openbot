@@ -137,6 +137,13 @@ developer saw it.
 
 ## Web UI
 
+- **A second rule for the same selector further down the stylesheet silently wins.** An old
+  `a.button` (inline-block) in the templates section pushed the console's button labels to the
+  top, an old `.invitations li` kept the cobalt invitation boxes, and the console's `.facts`
+  grid replaced the definition lists in Settings. `test/styles.test.ts` now fails when a
+  selector has two top-level rules; extend the existing rule, or give a new element its own
+  class.
+
 - **Short class names collide across the stylesheet.** The sidebar's account row was `.me`,
   and your chat bubbles are `.bubble.me`, so every bubble became a flex row (a "Request from"
   label sat beside its text). Give layout classes specific names (`.me-row`), and when an
