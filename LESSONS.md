@@ -3,6 +3,37 @@
 Things that cost time or caused bugs. Read before working here; add to it when you learn
 something new. Newest first.
 
+## Design
+
+Three UI redesigns in two days (2026-11-30 to 12-01): a computer-centric sidebar, then a copy of
+Grok Bot's look, then an invented "machines at work" language that the developer called awful.
+Each was built into the app, committed, deployed to pub and rebuilt into the Mac app before the
+developer saw it.
+
+- **Design first; implement only when asked.** Make mockups of the key screens (sidebar,
+  chat, details, the new-bot dialog) in a few distinct directions with real content, share
+  them, and iterate on the mockups. Do not touch app code, commit, deploy or rebuild the apps
+  for a visual change until the developer picks a design and asks for it.
+- **Learn from a reference product; do not copy its look.** Asked to learn from Grok Bot, the
+  first redesign took its grey bubbles, floating name pill, blob pictures and pastel banner.
+  Take its structure and flows (bots first, a bot's computer behind it, details on demand,
+  settings in one place), not its pixels.
+- **An own design language needs the developer's eye before it ships.** The second attempt
+  derived everything from one metaphor (device-face pictures, a timeline "cable" through the
+  chat, grey-blue and cobalt, IBM Plex). It was coherent on paper and looked technical and
+  clip-art in the app. Show two or three directions side by side and let the developer choose.
+- **Ask what the developer likes about the reference, and look at their own work first.**
+  Details arrived late and one at a time: Grok Bot's bot pictures are animated, not static;
+  OpenBot-NC (`~/build/openbot`) already has chats and avatars the developer likes. Ask for the
+  reference points at the start, and study the developer's existing apps before designing from
+  scratch.
+- **Product design is not the GUI framework.** What to learn from another app is how its
+  screens are laid out, what they show and how they behave and move. Whether it is built with
+  SolidJS, React or native views does not matter to the design.
+- **Keep unapproved design out of the data model.** The bot picture became a `shape` column
+  (migration 17) and its values changed twice with the designs, so older values now need a
+  fallback. Put only settled concepts in the schema; a design experiment can live in the UI.
+
 ## Phone apps
 
 - **The Android app is only built in CI here** (no Android SDK locally: installing it means
@@ -70,11 +101,6 @@ something new. Newest first.
 
 ## Web UI
 
-- **Learn from a reference product; do not copy its look.** Asked to learn from Grok Bot, the
-  first redesign took its grey bubbles, floating name pill, blob pictures and pastel banner.
-  The developer wanted Grok Bot's structure with OpenBot's own design language. Take the
-  principles (flows, hierarchy, what is shown where), then derive the visuals from OpenBot's own
-  subject: machines at work.
 - **Short class names collide across the stylesheet.** The sidebar's account row was `.me`,
   and your chat bubbles are `.bubble.me`, so every bubble became a flex row (a "Request from"
   label sat beside its text). Give layout classes specific names (`.me-row`), and when an
