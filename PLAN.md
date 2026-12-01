@@ -524,7 +524,7 @@ their own; steps fold, details open on demand; soft and round, no shadows on fla
 61. [x] Bot states: the server reports a bot's last failure and next routine; the app derives
     the mood (unread replies are tracked on the device); the sidebar with Needs you, Bots and
     Group chats; tests.
-62. [ ] The chat: nameplate header, grouped bubbles in the bot's colour, time markers, call and
+62. [x] The chat: nameplate header, grouped bubbles in the bot's colour, time markers, call and
     routine markers, folded steps, the live row, approval card with Allow for this task or
     site, secret, routine and offline cards, the composer with waiting messages; tests.
 63. [ ] The rest of the app in the new language: empty chat, collapsed rail, details panel, bot

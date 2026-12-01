@@ -3,12 +3,14 @@ import type { ApprovalDTO, BotDTO, ComputerDTO, Decision, InboxDTO, MessageDTO, 
 import { api, errorText } from "../api.ts";
 import { Icon } from "../icons.tsx";
 import { Markdown } from "../markdown.tsx";
+import type { Mood } from "../pictures.tsx";
 import { loadOlder, loadThread, loadThreads, MAIN, markRead, type Streaming, tkey, toast, useMood, useStore } from "../store.ts";
-import { accentStyle, BotMark, Field, Working } from "../ui.tsx";
+import { bubbleColors, type Item, itemsOf, type Step, shows } from "../transcript.ts";
+import { accentStyle, BotMark, Field, Menu, Working } from "../ui.tsx";
 import { BotPanel } from "./BotPanel.tsx";
+import { describeCron, patchBot } from "./BotSettings.tsx";
 import { LiveView, viewSources } from "./LiveView.tsx";
 
-const CONTEXT_PREFIX = "<openbot-context>";
 const MIDRUN_PREFIX = "[The user sent this while you were working]\n";
 
 export const threadHref = (botId: string, threadId: string) =>
@@ -55,6 +57,7 @@ export function Chat({ botId, threadId = MAIN }: { botId: string; threadId?: str
   if (!bot) return <div className="empty-main">This bot does not exist anymore.</div>;
   const computer = computers.find((c) => c.id === bot.computerId) ?? null;
   const sources = viewSources(computer);
+  const thread = threads?.find((t) => t.id === threadId);
 
   const showPanel = (open: boolean) => {
     localStorage.setItem("openbot.panel", open ? "open" : "closed");
@@ -72,65 +75,55 @@ export function Chat({ botId, threadId = MAIN }: { botId: string; threadId?: str
             title={panel ? "Hide details" : "Show details"}
             onClick={() => showPanel(!panel)}
           >
-            <BotMark bot={bot} size={30} mood={mood} decorative />
-            <span className="nameplate-text">
-              <h1>{bot.name}</h1>
-              <BotStatus bot={bot} computer={computer} />
-            </span>
+            <BotMark bot={bot} size={28} mood={mood} decorative />
+            <h1>{bot.name}</h1>
+            {threadId !== MAIN && thread ? <span className="nameplate-thread">{thread.title}</span> : null}
           </button>
-          <div className="chat-actions">
-            {sources.length ? (
-              <button type="button" onClick={() => setWatching(true)} title={`See ${bot.name}'s browser or desktop live`}>
-                <Icon name="eye" size={18} /> Watch
-              </button>
-            ) : null}
-            {bot.state !== "idle" ? (
-              <button
-                type="button"
-                className="danger-outline"
-                onClick={() => api.del(`/api/bots/${bot.id}/run`).catch((err) => toast(errorText(err)))}
-              >
-                <Icon name="stop" size={16} /> Stop
-              </button>
-            ) : null}
-            <button
-              type="button"
-              className={panel ? "round-icon pressed" : "round-icon"}
-              aria-label="Details"
-              aria-pressed={panel}
-              title="Details"
-              onClick={() => showPanel(!panel)}
-            >
-              <Icon name="sidebar-right" />
+          {computer ? (
+            <span className="chip computer-chip" title={`${bot.name} works on this computer`}>
+              <span className={computer.online ? "led on" : "led"} aria-hidden="true" />
+              {computer.name}
+              {computer.online ? null : " offline"}
+            </span>
+          ) : (
+            <button type="button" className="chip computer-chip none" onClick={() => showPanel(true)}>
+              No computer
             </button>
-          </div>
+          )}
+          <span className="head-spacer" />
+          <ModelPill bot={bot} />
+          {sources.length ? (
+            <button type="button" className="pill" onClick={() => setWatching(true)} title={`See ${bot.name}'s browser or desktop live`}>
+              <Icon name="eye" size={16} /> Watch
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className={panel ? "round-icon pressed" : "round-icon"}
+            aria-label="Details"
+            aria-pressed={panel}
+            title="Details"
+            onClick={() => showPanel(!panel)}
+          >
+            <Icon name="sidebar-right" />
+          </button>
         </header>
 
         {watching ? <LiveView bot={bot} sources={sources} onClose={() => setWatching(false)} /> : null}
         {threads && threads.length > 1 ? <ThreadTabs bot={bot} threads={threads} current={threadId} /> : null}
         <Transcript
           bot={bot}
+          mood={mood}
           threadId={threadId}
           messages={messages}
           hasMore={!!hasMore}
-          inbox={inbox}
           streaming={streaming}
           approvals={approvals}
+          computer={computer}
+          onChooseComputer={() => showPanel(true)}
         />
-        {!computer && threadId === MAIN ? (
-          <p className="no-computer">
-            {bot.name} has no computer yet, so it can chat but not run commands.{" "}
-            <button type="button" className="link" onClick={() => showPanel(true)}>
-              Choose one
-            </button>
-          </p>
-        ) : null}
         <OfflineNote />
-        {threadId === MAIN ? (
-          <Composer bot={bot} />
-        ) : (
-          <ThreadNote threadId={threadId} title={threads?.find((t) => t.id === threadId)?.title} />
-        )}
+        {threadId === MAIN ? <Composer bot={bot} inbox={inbox} /> : <ThreadNote threadId={threadId} title={thread?.title} />}
       </section>
       {panel ? (
         <BotPanel bot={bot} onClose={() => showPanel(false)} onWatch={sources.length ? () => setWatching(true) : undefined} />
@@ -139,9 +132,62 @@ export function Chat({ botId, threadId = MAIN }: { botId: string; threadId?: str
   );
 }
 
-/** Under the bot's name: what it does now, and where. */
+/** The model picker in the header. */
+function ModelPill({ bot }: { bot: BotDTO }) {
+  const config = useStore((s) => s.config);
+  const [open, setOpen] = useState(false);
+  const models = config?.models ?? [];
+  const current = models.find((m) => m.id === bot.model);
+  const label = (current?.label ?? bot.model.split("/").pop() ?? bot.model).replace(/^Claude /, "");
+  return (
+    <span className="menu-anchor">
+      <button type="button" className="pill" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {label}
+        <Icon name="down" size={15} />
+      </button>
+      {open ? (
+        <Menu onClose={() => setOpen(false)} align="right">
+          {models.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              role="menuitemradio"
+              aria-checked={m.id === bot.model}
+              onClick={() => patchBot(bot, { model: m.id })}
+            >
+              <span className="menu-label">{m.label}</span>
+              {m.id === bot.model ? <Icon name="check" size={16} /> : null}
+            </button>
+          ))}
+          {bot.model.includes("claude") ? (
+            <>
+              <div className="menu-sep" />
+              <div className="menu-row">
+                <span>Effort</span>
+                <select
+                  aria-label="Effort"
+                  value={bot.effort}
+                  onClick={(e) => e.stopPropagation()}
+                  onChange={(e) => patchBot(bot, { effort: e.target.value })}
+                >
+                  {["low", "medium", "high", "xhigh", "max"].map((e) => (
+                    <option key={e} value={e}>
+                      {e}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </>
+          ) : null}
+        </Menu>
+      ) : null}
+    </span>
+  );
+}
+
+/** Under the bot's name in its details: what it does now, and where. */
 export function BotStatus({ bot, computer }: { bot: BotDTO; computer: ComputerDTO | null }) {
-  if (bot.state === "waiting_approval") return <span className="nameplate-status waiting">Waiting for your approval</span>;
+  if (bot.state === "waiting_approval") return <span className="nameplate-status waiting">Waiting for you</span>;
   if (bot.state !== "idle") return <span className="nameplate-status working">Working{computer ? ` on ${computer.name}` : ""}</span>;
   if (!computer) return <span className="nameplate-status">No computer</span>;
   return (
@@ -186,7 +232,7 @@ function ThreadNote({ threadId, title }: { threadId: string; title?: string }) {
   if (threadId.startsWith("chat:")) {
     return (
       <p className="thread-note">
-        This is the bot's side of a group chat, with its tool calls. <a href={`#/chats/${threadId.slice(5)}`}>Write in the group chat</a>.
+        This is the bot's side of a group chat, with its steps. <a href={`#/chats/${threadId.slice(5)}`}>Write in the group chat</a>.
       </p>
     );
   }
@@ -195,17 +241,38 @@ function ThreadNote({ threadId, title }: { threadId: string; title?: string }) {
 
 // ---------- transcript ----------
 
+/** "Today 9:55 PM", "Yesterday 9:55 PM", "Mon 9:55 PM", "Nov 30, 9:55 PM". */
+export function timeLabel(ms: number): string {
+  const d = new Date(ms);
+  const time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((day(new Date()) - day(d)) / 86_400_000);
+  if (days === 0) return `Today ${time}`;
+  if (days === 1) return `Yesterday ${time}`;
+  if (days < 7) return `${d.toLocaleDateString([], { weekday: "short" })} ${time}`;
+  const sameYear = d.getFullYear() === new Date().getFullYear();
+  return `${d.toLocaleDateString([], { month: "short", day: "numeric", ...(sameYear ? {} : { year: "numeric" }) })}, ${time}`;
+}
+
+const seconds = (ms: number) => {
+  const s = Math.max(1, Math.round(ms / 1000));
+  return s < 60 ? `${s}s` : s < 3600 ? `${Math.round(s / 60)} min` : `${Math.round(s / 3600)} h`;
+};
+
 function Transcript(props: {
   bot: BotDTO;
+  mood: Mood;
   threadId: string;
   messages: MessageDTO[] | undefined;
   hasMore: boolean;
-  inbox: InboxDTO[];
   streaming: Streaming | undefined;
   approvals: ApprovalDTO[];
+  computer: ComputerDTO | null;
+  onChooseComputer: () => void;
 }) {
-  const { bot, messages, inbox, streaming, approvals } = props;
+  const { bot, messages, streaming, approvals } = props;
   const toolOutput = useStore((s) => s.toolOutput);
+  const vaultRequests = useStore((s) => s.vaultRequests);
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
 
@@ -217,7 +284,7 @@ function Transcript(props: {
     }
     return map;
   }, [messages]);
-
+  const items = useMemo(() => itemsOf(messages ?? [], results), [messages, results]);
   const approvalFor = useMemo(() => new Map(approvals.map((a) => [a.toolUseId, a])), [approvals]);
 
   // Stay at the bottom while new output arrives, unless the reader scrolled up.
@@ -225,17 +292,23 @@ function Transcript(props: {
   useLayoutEffect(() => {
     const el = scroller.current;
     if (el && pinned.current) el.scrollTop = el.scrollHeight;
-  }, [messages, streaming, inbox, toolOutput, approvals]);
+  }, [messages, streaming, toolOutput, approvals]);
 
   if (!messages) return <div className="transcript loading">Loading…</div>;
 
   const running = bot.state !== "idle" && bot.activeThread === props.threadId;
-  const empty = messages.length === 0 && inbox.length === 0 && !running;
-  // What the bot does right now: the last tool call that has no result yet.
-  let lastShown: MessageDTO["role"] | null = null;
-  const lastCall = [...(messages.at(-1)?.role === "assistant" ? messages.at(-1)!.content : [])]
-    .reverse()
-    .find((b: any) => b.type === "tool_use" && !results.has(b.id));
+  // While it runs, the steps since your last message show under the live row.
+  let liveSteps: Step[] = [];
+  let shown = items;
+  if (running && items.at(-1)?.kind === "steps") {
+    liveSteps = (items.at(-1) as Extract<Item, { kind: "steps" }>).steps;
+    shown = items.slice(0, -1);
+  }
+  const runStart =
+    [...messages].reverse().find((m) => m.role === "user" && shows(m))?.createdAt ?? messages.at(-1)?.createdAt ?? Date.now();
+  const empty = messages.length === 0 && !running;
+  const pending = (s: Step) => approvalFor.get(s.block.id) ?? vaultRequests.find((r) => r.toolUseId === s.block.id);
+  const ctx = { bot, results, toolOutput, approvalFor, vaultRequests, computer: props.computer };
 
   return (
     <div
@@ -257,196 +330,393 @@ function Transcript(props: {
             Show earlier messages
           </button>
         ) : null}
-        {empty ? (
-          <div className="transcript-empty">
-            <BotMark bot={bot} size={72} />
-            <p className="empty-title">Tell {bot.name} what to do</p>
-            <p className="muted">It keeps one conversation with you and remembers what you ask it to.</p>
-            <p className="muted">Try: “Check the disk space on this computer and tell me what takes the most room.”</p>
-          </div>
-        ) : null}
+        {empty ? <EmptyChat bot={bot} computer={props.computer} /> : null}
 
-        {messages.map((m, i) => {
-          const time = startsNewTime(messages, i);
-          // A bot's turn hangs from its cable; the cable starts with its face after you speak.
-          const head = m.role === "assistant" && (lastShown !== "assistant" || time);
-          // Tool results show inside their steps; an empty row would cut the cable.
-          if (!shows(m) && !time) return null;
-          if (shows(m)) lastShown = m.role;
-          return (
-            <div key={m.id} className="message-group">
-              {time ? <p className="time-sep">{timeLabel(m.createdAt)}</p> : null}
-              <Message message={m} bot={bot} head={head} results={results} toolOutput={toolOutput} approvalFor={approvalFor} />
-            </div>
-          );
+        {shown.map((it) => {
+          switch (it.kind) {
+            case "time":
+              return (
+                <p key={it.key} className="time-sep">
+                  {timeLabel(it.at)}
+                </p>
+              );
+            case "user":
+              return <UserText key={it.key} text={it.text} color={bot.color} />;
+            case "bot":
+              return (
+                <div key={it.key} className={`bubble bot${it.joinUp ? " join-up" : ""}${it.joinDown ? " join-down" : ""}`}>
+                  <Markdown text={it.text} />
+                </div>
+              );
+            case "steps": {
+              const waiting = it.steps.filter((s) => pending(s));
+              return (
+                <div key={it.key} className="steps-group">
+                  <StepsFold steps={it.steps} duration={it.end - it.start} ctx={ctx} open={waiting.length > 0} />
+                  {waiting.map((s) => (
+                    <PendingCard key={s.key} step={s} ctx={ctx} />
+                  ))}
+                </div>
+              );
+            }
+            case "marker":
+              return <Marker key={it.key} item={it} />;
+            case "notice":
+              return (
+                <p key={it.key} className={it.error ? "notice error" : "notice"}>
+                  {it.error ? it.text.replace(/^Error: /, "Stopped: ") : it.text}
+                </p>
+              );
+            case "divider":
+              return (
+                <div key={it.key} className="divider">
+                  {it.text}
+                </div>
+              );
+            case "routine":
+              return <RoutineCard key={it.key} bot={bot} name={it.name} cron={it.cron} nextRunAt={it.nextRunAt} />;
+            default:
+              return null;
+          }
         })}
 
         {running ? (
-          <Live
-            head={lastShown !== "assistant"}
-            bot={bot}
-            streaming={streaming}
-            waiting={bot.state === "waiting_approval"}
-            activity={lastCall ? toolTitle(lastCall.name, lastCall.input, lastCall.toolset_name) : null}
-          />
+          <LiveRow bot={bot} mood={props.mood} steps={liveSteps} streaming={streaming} since={runStart} ctx={ctx} pending={pending} />
         ) : null}
 
-        {inbox.map((item) => (
-          <div key={item.id} className="turn user queued">
-            <div className="bubble me">
-              <p className="plain">{item.text}</p>
-            </div>
-            <p className="queued-label">
-              {running ? "Sent while it works; it reads this after the current step." : "Queued."}{" "}
-              <button
-                type="button"
-                className="link"
-                onClick={() => api.del(`/api/bots/${bot.id}/inbox/${item.id}`).catch((err) => toast(errorText(err)))}
-              >
-                Remove
-              </button>
-            </p>
-          </div>
-        ))}
+        {props.computer && !props.computer.online && props.threadId === MAIN ? <OfflineCard bot={bot} computer={props.computer} /> : null}
+        {!props.computer && props.threadId === MAIN && !empty ? (
+          <p className="no-computer">
+            {bot.name} has no computer yet, so it can chat but not act.{" "}
+            <button type="button" className="link" onClick={props.onChooseComputer}>
+              Choose one
+            </button>
+          </p>
+        ) : null}
       </div>
     </div>
   );
 }
 
-/** Messages that show something (tool results show inside their tool's step). */
-function shows(m: MessageDTO): boolean {
-  return m.role !== "user" || m.content.some((b: any) => b.type === "text" && !String(b.text).startsWith(CONTEXT_PREFIX));
+/** A new bot's chat: its picture, what it can do, and a faded example of it at work. */
+function EmptyChat({ bot, computer }: { bot: BotDTO; computer: ComputerDTO | null }) {
+  const can = computer
+    ? [
+        "the terminal",
+        computer.capabilities.browser ? "a browser" : null,
+        computer.capabilities.desktop?.input ? "the desktop" : null,
+        computer.capabilities.acp.length ? "coding agents" : null,
+      ].filter(Boolean)
+    : [];
+  return (
+    <div className="transcript-empty">
+      <BotMark bot={bot} size={80} decorative />
+      <h2 className="empty-title">
+        <span>{bot.name} is ready.</span>
+        <span className="muted">Ask for something, then watch it work.</span>
+      </h2>
+      <p className="empty-text">
+        {computer
+          ? `${bot.name} works on ${computer.name}, where it can use ${can.join(", ").replace(/, ([^,]*)$/, " and $1")}. It asks before it changes anything.`
+          : `${bot.name} can chat now. Give it a computer in its details to let it act.`}
+      </p>
+      <div className="ghost-demo" aria-hidden="true">
+        <div className="bubble me" style={bubbleColors(bot.color)}>
+          Every weekday at 8:00, check flights to Tokyo in May and tell me if one drops below $900.
+        </div>
+        <div className="live-row">
+          <BotMark bot={bot} size={30} mood="working" decorative />
+          <span className="live-label shine">Comparing prices on three airline sites</span>
+          <span className="live-time">6s</span>
+        </div>
+      </div>
+    </div>
+  );
 }
 
-/** A time line goes before the first message and after a pause of half an hour. */
-function startsNewTime(messages: MessageDTO[], i: number): boolean {
-  if (i === 0) return true;
-  return messages[i].createdAt - messages[i - 1].createdAt > 30 * 60_000;
-}
-
-/** "Today 9:55 PM", "Yesterday 9:55 PM", "Mon 9:55 PM", "Nov 30, 9:55 PM". */
-export function timeLabel(ms: number): string {
-  const d = new Date(ms);
-  const time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
-  const days = Math.round((day(new Date()) - day(d)) / 86_400_000);
-  if (days === 0) return `Today ${time}`;
-  if (days === 1) return `Yesterday ${time}`;
-  if (days < 7) return `${d.toLocaleDateString([], { weekday: "short" })} ${time}`;
-  const sameYear = d.getFullYear() === new Date().getFullYear();
-  return `${d.toLocaleDateString([], { month: "short", day: "numeric", ...(sameYear ? {} : { year: "numeric" }) })}, ${time}`;
-}
-
-function Message({
-  message,
-  bot,
-  head,
-  results,
-  toolOutput,
-  approvalFor,
-}: {
-  message: MessageDTO;
+interface StepContext {
   bot: BotDTO;
-  head: boolean;
   results: Map<string, any>;
   toolOutput: Record<string, string>;
   approvalFor: Map<string, ApprovalDTO>;
-}) {
-  if (message.role === "notice") {
-    const text = message.content.map((b: any) => b.text).join("\n");
-    return <div className={text.startsWith("Error:") ? "notice error" : "notice"}>{text}</div>;
-  }
+  vaultRequests: VaultRequestDTO[];
+  computer: ComputerDTO | null;
+}
 
-  if (message.role === "user") {
-    const texts = message.content.filter((b: any) => b.type === "text" && !String(b.text).startsWith(CONTEXT_PREFIX));
-    if (texts.length === 0) return null; // tool results show inside their tool cards
+/** Finished steps fold into one line: "4 steps in 26s". */
+function StepsFold({ steps, duration, ctx, open: start }: { steps: Step[]; duration: number; ctx: StepContext; open?: boolean }) {
+  const [open, setOpen] = useState(!!start);
+  const failed = steps.filter((s) => ctx.results.get(s.block.id)?.is_error).length;
+  return (
+    <div className="steps-fold">
+      <button type="button" className="steps-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Icon name={open ? "down" : "chevron"} size={15} />
+        <span>
+          {steps.length} {steps.length === 1 ? "step" : "steps"}
+          {duration > 0 ? ` in ${seconds(duration)}` : ""}
+          {failed ? (
+            <span className="steps-failed">, {failed === steps.length && failed === 1 ? "it failed" : `${failed} failed`}</span>
+          ) : null}
+        </span>
+      </button>
+      {open ? <StepList steps={steps} ctx={ctx} /> : null}
+    </div>
+  );
+}
+
+function StepList({ steps, ctx }: { steps: Step[]; ctx: StepContext }) {
+  return (
+    <ol className="step-list">
+      {steps.map((s) => (
+        <StepRow key={s.key} step={s} ctx={ctx} />
+      ))}
+    </ol>
+  );
+}
+
+const STEP_ICON: Record<string, string> = {
+  shell: "terminal",
+  read_file: "file",
+  list_files: "file",
+  write_file: "pencil",
+  edit_file: "pencil",
+  screenshot: "monitor",
+  memory_save: "memory",
+  memory_forget: "memory",
+  routine_create: "clock",
+  routine_list: "clock",
+  routine_delete: "clock",
+  browser: "globe",
+  computer: "monitor",
+  vault_list: "vault",
+  vault_request: "vault",
+};
+
+/** One step: its icon, what it did, and its output on a click. */
+function StepRow({ step, ctx }: { step: Step; ctx: StepContext }) {
+  const b = step.block;
+  if (step.kind === "thinking") {
+    const text = b.thinking ?? b.summary ?? "";
     return (
-      <>
-        {texts.map((b: any, i: number) => (
-          <UserText key={`${message.id}-${i}`} text={b.text} />
-        ))}
-      </>
+      <li className="step thinking">
+        <details>
+          <summary>
+            <Icon name="sparkles" size={15} />
+            <span className="step-title">{text.split("\n")[0].slice(0, 120) || "Thinking"}</span>
+          </summary>
+          <div className="step-body">
+            <Markdown text={text} />
+          </div>
+        </details>
+      </li>
     );
   }
-
+  if (step.kind === "search") {
+    return (
+      <li className="step">
+        <span className="step-head">
+          <Icon name="globe" size={15} />
+          <span className="step-title">
+            {b.name === "web_search"
+              ? `Searched the web for “${b.input?.query ?? ""}”`
+              : b.name === "web_fetch"
+                ? `Read ${b.input?.url ?? "a page"}`
+                : b.name}
+          </span>
+        </span>
+      </li>
+    );
+  }
+  const result = ctx.results.get(b.id);
+  const waiting = ctx.approvalFor.has(b.id) || ctx.vaultRequests.some((r) => r.toolUseId === b.id);
+  const status = waiting ? "waiting" : result ? (result.is_error ? "failed" : "done") : "running";
+  const content: any[] = result
+    ? typeof result.content === "string"
+      ? [{ type: "text", text: result.content }]
+      : (result.content ?? [])
+    : [];
+  const output = result
+    ? content
+        .filter((c) => c.type === "text")
+        .map((c) => c.text)
+        .join("\n")
+    : (ctx.toolOutput[b.id] ?? "");
+  const images = content.filter((c) => c.type === "image");
+  const icon = b.toolset_name === "browser" ? "globe" : b.toolset_name === "computer" ? "monitor" : (STEP_ICON[b.name] ?? "tool");
+  const title = toolTitle(b.name, b.input, b.toolset_name);
   return (
-    <div className={head ? "turn assistant head" : "turn assistant"}>
-      {head ? <TurnHead bot={bot} /> : null}
-      {message.content.map((b: any, i: number) => {
-        const key = `${message.id}-${i}`;
-        switch (b.type) {
-          case "text":
-            return b.text?.trim() ? (
-              <div key={key} className="say">
-                <Markdown text={b.text} />
-              </div>
-            ) : null;
-          case "thinking":
-            return b.thinking?.trim() ? (
-              <details key={key} className="thinking">
-                <summary>Thinking</summary>
-                <Markdown text={b.thinking} />
-              </details>
-            ) : null;
-          case "openai_reasoning":
-            return b.summary?.trim() ? (
-              <details key={key} className="thinking">
-                <summary>Thinking</summary>
-                <Markdown text={b.summary} />
-              </details>
-            ) : null;
-          case "tool_use":
-            return <ToolCard key={key} block={b} result={results.get(b.id)} live={toolOutput[b.id]} approval={approvalFor.get(b.id)} />;
-          case "server_tool_use":
-            return (
-              <p key={key} className="step-line">
-                {b.name === "web_search"
-                  ? `Searched the web for “${b.input?.query ?? ""}”`
-                  : b.name === "web_fetch"
-                    ? `Read ${b.input?.url ?? "a web page"}`
-                    : b.name}
-              </p>
-            );
-          case "compaction":
-            return (
-              <div key={key} className="divider">
-                Earlier messages were summarized to keep the conversation within the model's memory.
-              </div>
-            );
-          default:
-            return null;
-        }
-      })}
-      {message.meta?.note ? <p className="notice">{String(message.meta.note)}</p> : null}
-    </div>
+    <li className={`step ${status}`}>
+      <details>
+        <summary>
+          {status === "running" ? <span className="spinner" aria-hidden="true" /> : <Icon name={icon} size={15} />}
+          <span className={b.name === "shell" ? "step-title mono" : "step-title"}>{title}</span>
+          {status === "failed" ? (
+            <span className="step-status">Failed</span>
+          ) : status === "waiting" ? (
+            <span className="step-status">Waiting</span>
+          ) : null}
+        </summary>
+        {output || images.length ? (
+          <div className="step-body">
+            {output ? <pre className="output">{output}</pre> : null}
+            {images.map((img, i) => (
+              <img key={i} className="tool-image" alt="Step output" src={`data:${img.source?.media_type};base64,${img.source?.data}`} />
+            ))}
+          </div>
+        ) : null}
+      </details>
+    </li>
   );
 }
 
-/** The top of a bot's cable: its face and name. */
-export function TurnHead({
+/** While the bot works: its picture, what it does now, the time so far, and the steps. */
+function LiveRow({
   bot,
-  state,
-  extra,
+  mood,
+  steps,
+  streaming,
+  since,
+  ctx,
+  pending,
 }: {
-  bot: { name: string; color: string; shape: string };
-  state?: string;
-  extra?: ReactNode;
+  bot: BotDTO;
+  mood: Mood;
+  steps: Step[];
+  streaming: Streaming | undefined;
+  since: number;
+  ctx: StepContext;
+  pending: (s: Step) => ApprovalDTO | VaultRequestDTO | undefined;
 }) {
+  const [open, setOpen] = useState(true);
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => tick((n) => n + 1), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const text = streaming?.text ?? "";
+  const thinking = streaming?.thinking ?? "";
+  const waitingSteps = steps.filter((s) => pending(s));
+  const current = [...steps].reverse().find((s) => s.kind === "tool" && !ctx.results.has(s.block.id));
+  const label = waitingSteps.length
+    ? "Waiting for you"
+    : current
+      ? toolTitle(current.block.name, current.block.input, current.block.toolset_name)
+      : text
+        ? "Writing"
+        : thinking
+          ? "Thinking"
+          : "Working";
+  const elapsed = Date.now() - since;
   return (
-    <div className="turn-head">
-      <BotMark bot={bot} size={28} state={state} still={!state} />
-      <span className="turn-name">{bot.name}</span>
-      {extra}
+    <div className="live">
+      <div className="live-row">
+        <BotMark bot={bot} size={34} mood={waitingSteps.length ? "waiting" : mood === "waiting" ? "waiting" : "working"} decorative />
+        <span className={waitingSteps.length ? "live-label" : "live-label shine"}>{label}</span>
+        {elapsed >= 5000 ? <span className="live-time">{seconds(elapsed)}</span> : null}
+        {steps.length ? (
+          <button
+            type="button"
+            className="round-icon small"
+            aria-label={open ? "Hide steps" : "Show steps"}
+            aria-expanded={open}
+            onClick={() => setOpen(!open)}
+          >
+            <Icon name={open ? "down" : "chevron"} size={15} />
+          </button>
+        ) : null}
+      </div>
+      {open && steps.length ? <StepList steps={steps} ctx={ctx} /> : null}
+      {waitingSteps.map((s) => (
+        <PendingCard key={s.key} step={s} ctx={ctx} />
+      ))}
+      {text ? (
+        <div className="bubble bot">
+          <Markdown text={text} />
+        </div>
+      ) : null}
     </div>
   );
 }
 
-function UserText({ text }: { text: string }) {
+/** A centred line for what happened between messages: calls to other bots, routine runs. */
+function Marker({ item }: { item: Extract<Item, { kind: "marker" }> }) {
+  const other = useStore((s) => s.bots.find((b) => b.name === item.bot));
+  return (
+    <div className="marker">
+      <Icon name={item.icon} size={15} />
+      {item.before ? <span>{item.before}</span> : null}
+      {item.bot ? (
+        <span className="marker-tag">
+          {other ? <BotMark bot={other} size={16} decorative /> : null}
+          {item.bot}
+        </span>
+      ) : null}
+      {item.after ? <span className="marker-after">{item.after}</span> : null}
+      <span className="marker-time">{new Date(item.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>
+    </div>
+  );
+}
+
+/** A routine the bot just made: when it runs, and Pause. */
+function RoutineCard({ bot, name, cron, nextRunAt }: { bot: BotDTO; name: string; cron: string; nextRunAt: number | null }) {
+  const routines = useStore((s) => s.routines[bot.id]);
+  const routine = routines?.find((r) => r.name === name);
+  return (
+    <section className="card-in-chat routine-card" aria-label={`Routine ${name}`}>
+      <Icon name="clock" size={18} />
+      <span className="card-text">
+        <strong>{name}</strong>
+        <span className="muted">{describeCron(cron)}</span>
+        {nextRunAt ? <span className="muted">Next: {timeLabel(nextRunAt)}</span> : null}
+      </span>
+      {routine ? (
+        <span className="row-buttons">
+          <button
+            type="button"
+            className="small"
+            onClick={() => api.patch(`/api/routines/${routine.id}`, { enabled: !routine.enabled }).catch((err) => toast(errorText(err)))}
+          >
+            {routine.enabled ? "Pause" : "Resume"}
+          </button>
+        </span>
+      ) : null}
+    </section>
+  );
+}
+
+/** The bot's computer is off: it can talk, not act. Offers another computer that is online. */
+function OfflineCard({ bot, computer }: { bot: BotDTO; computer: ComputerDTO }) {
+  const other = useStore((s) => s.computers.find((c) => c.online && c.id !== computer.id));
+  const [hidden, setHidden] = useState(false);
+  if (hidden) return null;
+  return (
+    <section className="card-in-chat offline-card" aria-label="Computer offline">
+      <BotMark bot={bot} size={28} mood="offline" decorative />
+      <span className="card-text">
+        <strong>{computer.name} is offline</strong>
+        <span className="muted">
+          {bot.name} can talk, not act, until it is back{other ? `, or move it to ${other.name}` : ""}.
+        </span>
+      </span>
+      <span className="row-buttons">
+        <button type="button" className="small ghost" onClick={() => setHidden(true)}>
+          Not now
+        </button>
+        {other ? (
+          <button type="button" className="small primary" onClick={() => patchBot(bot, { computerId: other.id })}>
+            Move to {other.name}
+          </button>
+        ) : null}
+      </span>
+    </section>
+  );
+}
+
+function UserText({ text, color }: { text: string; color: string }) {
   let label: string | null = null;
   let body = text;
-  let payload: string | null = null;
   if (body.startsWith(MIDRUN_PREFIX)) {
-    label = "Sent while the bot was working";
+    label = "Sent while it was working";
     body = body.slice(MIDRUN_PREFIX.length);
   }
   const group = /^\[Group chat "([^"]*)"\]\n/.exec(body) ?? /^\[(Request from [^\]]+)\]\n/.exec(body);
@@ -454,69 +724,36 @@ function UserText({ text }: { text: string }) {
     label = group[0].startsWith("[Group") ? `Group chat “${group[1]}”` : group[1];
     body = body.slice(group[0].length);
   }
-  const auto = /^\[(Routine|Webhook) "([^"]*)" \([^)]*\)\]\n/.exec(body);
-  if (auto) {
-    label = `${auto[1]} “${auto[2]}”`;
-    body = body.slice(auto[0].length);
-    const p = /\n\nThe webhook request body follows[^\n]*\n<webhook-payload>\n([\s\S]*)\n<\/webhook-payload>$/.exec(body);
-    if (p) {
-      payload = p[1];
-      body = body.slice(0, p.index);
-    }
-  }
   return (
-    <div className={auto || group ? "turn user automated" : "turn user"}>
-      <div className="bubble me">
-        {label ? <p className="bubble-label">{label}</p> : null}
-        <p className="plain">{body}</p>
-        {payload !== null ? (
-          <details>
-            <summary>Request body</summary>
-            <pre>{payload}</pre>
-          </details>
-        ) : null}
-      </div>
+    <div className={group ? "bubble me from-elsewhere" : "bubble me"} style={group ? undefined : bubbleColors(color)}>
+      {label ? <p className="bubble-label">{label}</p> : null}
+      <p className="plain">{body}</p>
     </div>
   );
 }
 
-function Live({
-  head,
+/** The top of a bot's messages in a group chat: its picture and name. */
+export function TurnHead({
   bot,
-  streaming,
-  waiting,
-  activity,
+  state,
+  extra,
 }: {
-  head: boolean;
-  bot: BotDTO;
-  streaming: Streaming | undefined;
-  waiting: boolean;
-  activity: string | null;
+  bot: { name: string; color: string; shape: string; pictureStyle?: BotDTO["pictureStyle"]; pictureUrl?: string | null; id?: string };
+  state?: string;
+  extra?: ReactNode;
 }) {
-  const text = streaming?.text ?? "";
-  const thinking = streaming?.thinking ?? "";
   return (
-    <div className={head ? "turn assistant head live" : "turn assistant live"}>
-      {head ? <TurnHead bot={bot} state={bot.state} /> : null}
-      {thinking ? (
-        <details className="thinking" open={!text}>
-          <summary>Thinking</summary>
-          <Markdown text={thinking} />
-        </details>
-      ) : null}
-      {text ? (
-        <div className="say">
-          <Markdown text={text} />
-        </div>
-      ) : null}
-      <p className={waiting ? "status-line waiting" : "status-line"}>
-        <span className="status-text">{waiting ? "Waiting for your approval" : (activity ?? "Working")}</span>
-      </p>
+    <div className="turn-head">
+      <BotMark bot={bot} size={30} state={state} still={!state} decorative />
+      <span className="turn-name" style={{ color: bot.color }}>
+        {bot.name}
+      </span>
+      {extra}
     </div>
   );
 }
 
-// ---------- tool cards ----------
+// ---------- titles ----------
 
 function browserTitle(action: string, input: any): string {
   const target = input?.target?.type === "ref" ? input.target.ref : input?.target ? `(${input.target.x}, ${input.target.y})` : "";
@@ -545,108 +782,150 @@ export function toolTitle(name: string, input: any, toolset?: string): string {
   if (name === "computer") return desktopTitle(String(input?.action ?? ""), input);
   switch (name) {
     case "shell":
-      return `$ ${input?.command ?? ""}`;
+      return `${input?.command ?? ""}`;
     case "read_file":
       return `Read ${input?.path ?? ""}`;
     case "write_file":
-      return `Write ${input?.path ?? ""}`;
+      return `Wrote ${input?.path ?? ""}`;
     case "edit_file":
-      return `Edit ${input?.path ?? ""}`;
+      return `Edited ${input?.path ?? ""}`;
     case "list_files":
-      return `List ${input?.path ?? "working folder"}`;
+      return `Listed ${input?.path ?? "the working folder"}`;
     case "screenshot":
-      return "Take a screenshot";
+      return "Took a screenshot";
     case "memory_save":
-      return `Remember: ${input?.text ?? ""}`;
+      return `Remembered: ${input?.text ?? ""}`;
     case "memory_forget":
-      return `Forget memory ${input?.id ?? ""}`;
+      return `Forgot memory ${input?.id ?? ""}`;
     case "routine_create":
-      return `Create routine “${input?.name ?? ""}” (${input?.cron ?? ""}${input?.timezone ? `, ${input.timezone}` : ""})`;
+      return `Made the routine “${input?.name ?? ""}”`;
     case "routine_list":
-      return "List routines";
+      return "Listed routines";
     case "routine_delete":
-      return `Delete routine ${input?.id ?? ""}`;
+      return `Deleted routine ${input?.id ?? ""}`;
     case "list_bots":
-      return "List the other bots";
+      return "Listed the other bots";
     case "code_agent":
       return `${input?.agent ?? "Coding agent"}: ${input?.prompt ?? ""}`;
     case "ask_bot":
-      return `Ask ${input?.bot ?? "a bot"}: ${input?.message ?? ""}`;
+      return `Asked ${input?.bot ?? "a bot"}: ${input?.message ?? ""}`;
     case "vault_list":
-      return "List vault items";
+      return "Listed vault items";
     case "vault_request":
-      return `Ask for “${input?.name ?? ""}” in the vault`;
+      return `Asked for “${input?.name ?? ""}”`;
     default:
       return name;
   }
 }
 
-export function ToolCard({
-  block,
-  result,
-  live,
-  approval,
-}: {
-  block: any;
-  result: any;
-  live: string | undefined;
-  approval: ApprovalDTO | undefined;
-}) {
-  const vaultRequest = useStore((s) => s.vaultRequests.find((r) => r.toolUseId === block.id));
-  const status = approval || vaultRequest ? "approval" : result ? (result.is_error ? "failed" : "done") : "running";
-  const content: any[] = result
-    ? typeof result.content === "string"
-      ? [{ type: "text", text: result.content }]
-      : (result.content ?? [])
-    : [];
-  const output = result
-    ? content
-        .filter((c) => c.type === "text")
-        .map((c) => c.text)
-        .join("\n")
-    : (live ?? "");
-  const images = content.filter((c) => c.type === "image");
-  const isCommand = block.name === "shell";
-  const preview = block.name === "write_file" ? String(block.input?.content ?? "") : null;
+// ---------- cards that wait for you ----------
 
+/** An approval or a secret the bot needs, as a card in the chat. */
+function PendingCard({ step, ctx }: { step: Step; ctx: StepContext }) {
+  const approval = ctx.approvalFor.get(step.block.id);
+  const request = ctx.vaultRequests.find((r) => r.toolUseId === step.block.id);
+  if (request) return <VaultRequestCard request={request} />;
+  if (approval) return <ApprovalCard approval={approval} block={step.block} computer={ctx.computer} bot={ctx.bot} />;
+  return null;
+}
+
+/** What an approval asks, in words: a title, a line under it and the code it would run. */
+function approvalWords(a: ApprovalDTO, block: any, bot: BotDTO, computer: ComputerDTO | null) {
+  const input = (block?.input ?? a.input) as Record<string, any>;
+  if (a.title)
+    return {
+      title: a.title,
+      sub: `${bot.name} asks through ${toolTitle(a.tool, input)}`,
+      code: null as string | null,
+      where: null as string | null,
+    };
+  switch (a.group) {
+    case "shell":
+      return a.tool === "screenshot"
+        ? { title: "Take a screenshot", sub: `Of ${computer?.name ?? "its computer"}`, code: null, where: null }
+        : {
+            title: "Run a command",
+            sub: `On ${computer?.name ?? "its computer"}`,
+            code: String(input.command ?? toolTitle(a.tool, input)),
+            where: input.cwd ?? bot.workspace,
+          };
+    case "write":
+      return {
+        title: a.tool === "edit_file" ? "Change a file" : "Write a file",
+        sub: `On ${computer?.name ?? "its computer"}`,
+        code: String(input.path ?? ""),
+        where: null,
+      };
+    case "browser":
+      return {
+        title: a.site ? `Use the browser on ${a.site}` : "Use the browser",
+        sub: "Clicking or typing on a page",
+        code: toolTitle(a.tool, input, block?.toolset_name),
+        where: null,
+      };
+    case "desktop":
+      return {
+        title: "Use the desktop",
+        sub: `Mouse and keyboard on ${computer?.name ?? "its computer"}, for this task`,
+        code: toolTitle(a.tool, input, block?.toolset_name),
+        where: null,
+      };
+    case "vault":
+      return { title: "Use a vault item", sub: "The value is filled in after you allow it", code: toolTitle(a.tool, input), where: null };
+    default:
+      return {
+        title: "Act for someone else",
+        sub: "Someone other than you asked it to do this",
+        code: toolTitle(a.tool, input),
+        where: null,
+      };
+  }
+}
+
+export function ApprovalCard({
+  approval,
+  block,
+  bot,
+  computer,
+}: {
+  approval: ApprovalDTO;
+  block?: any;
+  bot: BotDTO;
+  computer: ComputerDTO | null;
+}) {
+  const w = approvalWords(approval, block, bot, computer);
+  const input = (block?.input ?? approval.input) as Record<string, any>;
   return (
-    <div className={`tool ${status}`}>
-      <details open={status !== "done"}>
-        <summary>
-          <span className={isCommand ? "tool-title mono" : "tool-title"}>{toolTitle(block.name, block.input, block.toolset_name)}</span>
-          <span className="tool-status">
-            {status === "running"
-              ? "Running"
-              : status === "approval"
-                ? vaultRequest
-                  ? "Needs your input"
-                  : "Needs approval"
-                : status === "failed"
-                  ? "Failed"
-                  : "Done"}
-          </span>
-        </summary>
-        {block.name === "edit_file" && status === "approval" ? (
-          <pre className="diff">
-            <span className="del">{String(block.input?.old_text ?? "")}</span>
-            {"\n"}
-            <span className="add">{String(block.input?.new_text ?? "")}</span>
-          </pre>
-        ) : null}
-        {preview !== null && status === "approval" ? <pre className="output">{preview.slice(0, 4000)}</pre> : null}
-        {output ? <pre className="output">{output}</pre> : null}
-        {images.map((img, i) => (
-          <img key={i} className="tool-image" alt="Tool output" src={`data:${img.source?.media_type};base64,${img.source?.data}`} />
-        ))}
-      </details>
-      {approval ? <ApprovalBar approval={approval} /> : null}
-      {vaultRequest ? <VaultRequestCard request={vaultRequest} /> : null}
-    </div>
+    <section className="card-in-chat approval-card" aria-label={`Approval for ${bot.name}`}>
+      <div className="approval-top">
+        <span className="card-text">
+          <strong>{w.title}</strong>
+          <span className="muted">{w.sub}</span>
+        </span>
+        <span className="wait-chip">Waiting for you</span>
+      </div>
+      {w.code ? (
+        <div className="approval-code">
+          {w.where ? <code className="muted">{w.where}</code> : null}
+          <code>{w.code}</code>
+        </div>
+      ) : null}
+      {approval.tool === "edit_file" ? (
+        <pre className="diff">
+          <span className="del">{String(input.old_text ?? "")}</span>
+          {"\n"}
+          <span className="add">{String(input.new_text ?? "")}</span>
+        </pre>
+      ) : null}
+      {approval.tool === "write_file" ? <pre className="output">{String(input.content ?? "").slice(0, 4000)}</pre> : null}
+      <ApprovalBar approval={approval} />
+    </section>
   );
 }
 
 /** A bot asks for a missing secret: typed here, saved straight to the vault, never shown in the chat. */
 export function VaultRequestCard({ request: r }: { request: VaultRequestDTO }) {
+  const bot = useStore((s) => s.bots.find((b) => b.id === r.botId));
   const [value, setValue] = useState("");
   const [username, setUsername] = useState(r.username ?? "");
   const [busy, setBusy] = useState(false);
@@ -665,35 +944,43 @@ export function VaultRequestCard({ request: r }: { request: VaultRequestDTO }) {
   const label = r.kind === "login" ? "Password" : r.kind === "note" ? "Note" : "Value";
   return (
     <form
-      className="vault-request"
+      className="card-in-chat vault-request"
       autoComplete="off"
       onSubmit={(e) => {
         e.preventDefault();
         if (value) void answer("fulfilled");
       }}
     >
-      <p className="vault-request-reason">
-        Save <strong className="mono">{r.name}</strong> ({r.kind}
-        {r.url ? ` for ${r.url}` : ""}) to your vault: {r.reason}
-      </p>
+      <div className="approval-top">
+        <span className="card-text">
+          <strong>
+            {bot?.name ?? "The bot"} asks for {r.name}
+          </strong>
+          <span className="muted">
+            {r.reason}
+            {r.url ? ` (${r.url})` : ""}
+          </span>
+        </span>
+        <span className="wait-chip">Waiting for you</span>
+      </div>
       {r.kind === "login" ? (
         <Field label="Username">
           <input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="off" />
         </Field>
       ) : null}
-      <Field label={label} hint="It goes straight to the vault, shared with this bot. The bot never sees it.">
+      <Field label={label} hint={`Saved straight to your vault. ${bot?.name ?? "The bot"} only ever sees its name.`}>
         {r.kind === "note" ? (
           <textarea rows={3} value={value} onChange={(e) => setValue(e.target.value)} spellCheck={false} />
         ) : (
           <input type="password" value={value} onChange={(e) => setValue(e.target.value)} autoComplete="new-password" />
         )}
       </Field>
-      <div className="row-buttons">
-        <button type="submit" className="primary small" disabled={busy || !value}>
-          Save to the vault
-        </button>
-        <button type="button" className="danger-outline small" disabled={busy} onClick={() => answer("declined")}>
+      <div className="row-buttons end">
+        <button type="button" className="ghost" disabled={busy} onClick={() => answer("declined")}>
           Decline
+        </button>
+        <button type="submit" className="primary" disabled={busy || !value}>
+          Save to vault
         </button>
       </div>
     </form>
@@ -709,8 +996,10 @@ const GROUP_LABEL: Record<ApprovalDTO["group"], string> = {
   others: "directions from others in this chat",
 };
 
+/** Deny, Always allow, and Allow (with a menu: for this task, or always on this site). */
 export function ApprovalBar({ approval }: { approval: ApprovalDTO }) {
   const [busy, setBusy] = useState(false);
+  const [more, setMore] = useState(false);
   const decide = async (decision: Decision) => {
     setBusy(true);
     try {
@@ -720,59 +1009,64 @@ export function ApprovalBar({ approval }: { approval: ApprovalDTO }) {
       setBusy(false);
     }
   };
+  // Desktop control takes many small steps; it is allowed for the whole task.
+  const desktop = approval.group === "desktop";
   return (
     <div className="approval-bar">
-      <span className="approval-text">
-        {approval.title ? `Allow: ${approval.title}?` : approval.site ? `Allow on ${approval.site}?` : "Allow this?"}
-      </span>
-      {approval.group === "desktop" ? (
-        // Desktop control takes many small steps; asking for each one would be useless.
-        <button
-          type="button"
-          className="primary small"
-          disabled={busy}
-          onClick={() => decide("run")}
-          title="Until the bot finishes this task"
-        >
-          Allow for this task
-        </button>
-      ) : null}
-      <button
-        type="button"
-        className={approval.group === "desktop" ? "small" : "primary small"}
-        disabled={busy}
-        onClick={() => decide("allow")}
-      >
-        Allow once
-      </button>
-      {approval.group === "browser" && approval.site ? (
-        <button type="button" className="small" disabled={busy} onClick={() => decide("site")}>
-          Always on {approval.site}
-        </button>
-      ) : null}
-      {approval.group === "desktop" ? null : (
-        <button type="button" className="small" disabled={busy} onClick={() => decide("run")} title="Until the bot finishes this task">
-          For this task
-        </button>
-      )}
-      {approval.group === "vault" ? null : (
-        <button type="button" className="small" disabled={busy} onClick={() => decide("always")}>
-          Always allow {GROUP_LABEL[approval.group]}
-        </button>
-      )}
-      <button type="button" className="danger-outline small" disabled={busy} onClick={() => decide("deny")}>
+      <button type="button" className="ghost" disabled={busy} onClick={() => decide("deny")}>
         Deny
       </button>
+      {approval.group === "vault" ? null : (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => decide("always")}
+          title={`Always allow ${GROUP_LABEL[approval.group]} for this bot`}
+        >
+          Always allow
+        </button>
+      )}
+      <span className="split menu-anchor">
+        <button type="button" className="primary" disabled={busy} onClick={() => decide(desktop ? "run" : "allow")}>
+          {desktop ? "Allow for this task" : "Allow"}
+        </button>
+        {desktop && !(approval.group === "browser" && approval.site) ? null : (
+          <button
+            type="button"
+            className="primary split-more"
+            aria-label="More ways to allow"
+            aria-expanded={more}
+            disabled={busy}
+            onClick={() => setMore(!more)}
+          >
+            <Icon name="down" size={15} />
+          </button>
+        )}
+        {more ? (
+          <Menu onClose={() => setMore(false)} align="up">
+            <button type="button" role="menuitem" onClick={() => decide("run")}>
+              Allow for this task
+            </button>
+            {approval.group === "browser" && approval.site ? (
+              <button type="button" role="menuitem" onClick={() => decide("site")}>
+                Always on {approval.site}
+              </button>
+            ) : null}
+          </Menu>
+        ) : null}
+      </span>
     </div>
   );
 }
 
 // ---------- composer ----------
 
-function Composer({ bot }: { bot: BotDTO }) {
+/** A pill that grows with the text; Stop while the bot works; your waiting messages underneath. */
+function Composer({ bot, inbox }: { bot: BotDTO; inbox: InboxDTO[] }) {
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
+  const running = bot.state !== "idle";
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: focus when switching bots
   useEffect(() => {
@@ -800,6 +1094,7 @@ function Composer({ bot }: { bot: BotDTO }) {
       void send();
     }
   };
+  const lines = Math.min(8, Math.max(1, text.split("\n").length));
 
   return (
     <form
@@ -809,20 +1104,54 @@ function Composer({ bot }: { bot: BotDTO }) {
         void send();
       }}
     >
-      <div className="composer-box">
+      <div className={lines > 1 ? "composer-box tall" : "composer-box"}>
         <textarea
           ref={area}
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={onKey}
-          rows={Math.min(8, Math.max(1, text.split("\n").length))}
+          rows={lines}
           placeholder={`Message ${bot.name}`}
           aria-label={`Message ${bot.name}`}
         />
-        <button type="submit" className="send" aria-label="Send" title="Send" disabled={!text.trim() || sending}>
-          <Icon name="send" size={20} />
-        </button>
+        {running && !text.trim() ? (
+          <button
+            type="button"
+            className="send"
+            aria-label={`Stop ${bot.name}`}
+            title={`Stop ${bot.name}`}
+            onClick={() => api.del(`/api/bots/${bot.id}/run`).catch((err) => toast(errorText(err)))}
+          >
+            <Icon name="stop" size={16} />
+          </button>
+        ) : (
+          <button type="submit" className="send" aria-label="Send" title="Send" disabled={!text.trim() || sending}>
+            <Icon name="arrow-up" size={18} />
+          </button>
+        )}
       </div>
+      {inbox.length ? (
+        <ul className="waiting-tray" aria-label="Messages waiting to be read">
+          {inbox.map((item) => (
+            <li key={item.id}>
+              <Icon name="clock" size={15} />
+              <span className="waiting-text">
+                {running ? "Waiting to be read: " : "Queued: "}
+                {item.text}
+              </span>
+              <button
+                type="button"
+                className="round-icon small"
+                aria-label="Remove this message"
+                title="Remove"
+                onClick={() => api.del(`/api/bots/${bot.id}/inbox/${item.id}`).catch((err) => toast(errorText(err)))}
+              >
+                <Icon name="close" size={15} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
     </form>
   );
 }

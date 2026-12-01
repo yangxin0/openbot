@@ -1,0 +1,91 @@
+import { describe, expect, test } from "bun:test";
+import type { MessageDTO } from "../src/shared/api.ts";
+import { bubbleColors, itemsOf } from "../src/web/transcript.ts";
+
+let id = 0;
+const T0 = Date.UTC(2026, 11, 1, 9, 0);
+const msg = (role: MessageDTO["role"], content: any[], secondsIn: number): MessageDTO => ({
+  id: ++id,
+  threadId: "main",
+  role,
+  content,
+  meta: null,
+  createdAt: T0 + secondsIn * 1000,
+});
+const resultsOf = (messages: MessageDTO[]) => {
+  const map = new Map<string, any>();
+  for (const m of messages) for (const b of m.content) if (b.type === "tool_result") map.set(b.tool_use_id, b);
+  return map;
+};
+
+describe("the transcript", () => {
+  test("steps fold between bubbles; calls and routine runs become markers; close replies join up", () => {
+    const messages = [
+      msg("user", [{ type: "text", text: "Write the notes." }], 0),
+      msg("assistant", [{ type: "tool_use", id: "a", name: "shell", input: { command: "git log" } }], 2),
+      msg("user", [{ type: "tool_result", tool_use_id: "a", content: "ok" }], 5),
+      msg(
+        "assistant",
+        [
+          { type: "text", text: "Read them." },
+          { type: "tool_use", id: "b", name: "ask_bot", input: { bot: "Ops", message: "When?" } },
+        ],
+        26,
+      ),
+      msg("user", [{ type: "tool_result", tool_use_id: "b", content: "Thursday." }], 40),
+      msg(
+        "assistant",
+        [
+          { type: "text", text: "Dated Thursday." },
+          { type: "text", text: "Anything else?" },
+        ],
+        44,
+      ),
+      msg("user", [{ type: "text", text: '[Routine "Flight check" (0 8 * * 1-5)]\nCheck the flights.' }], 4000),
+      msg("notice", [{ type: "text", text: "Error: overloaded" }], 4001),
+    ];
+    const items = itemsOf(messages, resultsOf(messages));
+    expect(items.map((i) => i.kind)).toEqual([
+      "time",
+      "user",
+      "steps",
+      "bot",
+      "marker",
+      "marker",
+      "bot",
+      "bot",
+      "time",
+      "marker",
+      "notice",
+    ]);
+    const steps = items.find((i) => i.kind === "steps") as any;
+    expect(steps.steps.length).toBe(1);
+    expect(steps.end - steps.start).toBe(24_000);
+    const [asked, answered] = items.filter((i) => i.kind === "marker") as any[];
+    expect([asked.before, asked.bot, answered.after]).toEqual(["Asked", "Ops", "answered"]);
+    const bots = items.filter((i) => i.kind === "bot") as any[];
+    expect([bots[1].joinDown, bots[2].joinUp, bots[0].joinDown]).toEqual([true, true, false]);
+    expect((items.at(-2) as any).bot).toBe("Flight check");
+  });
+
+  test("a routine the bot makes shows as a card", () => {
+    const messages = [
+      msg(
+        "assistant",
+        [{ type: "tool_use", id: "r", name: "routine_create", input: { name: "Daily", cron: "0 8 * * *", prompt: "x" } }],
+        0,
+      ),
+      msg("user", [{ type: "tool_result", tool_use_id: "r", content: "Created. Next run: 2026-12-02T08:00:00.000Z" }], 1),
+    ];
+    const card = itemsOf(messages, resultsOf(messages)).find((i) => i.kind === "routine") as any;
+    expect(card).toMatchObject({ name: "Daily", cron: "0 8 * * *", nextRunAt: Date.UTC(2026, 11, 2, 8) });
+  });
+
+  test("your bubbles take the bot's colour, deepened until white text reads clearly", () => {
+    expect(bubbleColors("#ffc800")).toEqual({ background: "#ffc800", color: "#141414" });
+    const violet = bubbleColors("#8b5cf6");
+    expect(violet.color).toBe("#fff");
+    expect(violet.background).not.toBe("#8b5cf6");
+    expect(bubbleColors("#3d3d3d")).toEqual({ background: "#3d3d3d", color: "#fff" });
+  });
+});

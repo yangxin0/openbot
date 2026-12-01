@@ -131,6 +131,25 @@ const PATHS: Record<string, ReactNode> = {
   menu: <path d="M4.5 7h15M4.5 12h15M4.5 17h15" />,
   more: <path d="M6 12h.01M12 12h.01M18 12h.01" strokeWidth="2.6" />,
   trash: <path d="M5 7h14M10 7V5h4v2M7 7l1 12.5h8L17 7" />,
+  sparkles: (
+    <>
+      <path d="M12 3l1.8 4.7 4.7 1.8-4.7 1.8L12 16l-1.8-4.7-4.7-1.8 4.7-1.8z" />
+      <path d="M19 15l.7 1.8 1.8.7-1.8.7L19 20l-.7-1.8-1.8-.7 1.8-.7z" />
+    </>
+  ),
+  terminal: <path d="m5 8 4 4-4 4M12 17h7" />,
+  file: (
+    <>
+      <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+      <path d="M14 3v5h5" />
+    </>
+  ),
+  pencil: <path d="M4 20h4L19 9l-4-4L4 16z" />,
+  "call-out": <path d="M7 17 17 7M9 7h8v8" />,
+  "call-in": <path d="M17 7 7 17M15 17H7V9" />,
+  check: <path d="m5 12 5 5 9-10" />,
+  tool: <path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3.6 17.4a1.4 1.4 0 0 0 2 2l5.7-5.7a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.1-.5-.5-2.1z" />,
+  "arrow-up": <path d="M12 19V5M5 12l7-7 7 7" />,
 };
 
 export type IconName = keyof typeof PATHS;
