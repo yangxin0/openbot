@@ -17,6 +17,7 @@ src/shared/      types shared by server, computer agent and web UI
   protocol.ts    server <-> computer WebSocket messages
   api.ts         REST/live-event shapes for the web UI
   toolsets.ts    members and halt texts of Anthropic's browser and computer toolsets
+  brand.ts       the app icon's geometry; scripts/app-icons.ts renders every icon from it
 src/server/      the OpenBot server (Bun)
   db.ts          SQLite schema and queries
   hub.ts         connected computers, tool-call dispatch
@@ -36,8 +37,9 @@ src/computer/    the computer agent (runs on each of the user's computers)
   desktop.ts     computer use; drivers/ per OS (macOS Swift helper, xdotool, Windows C#)
 src/web/         the web UI (React, bundled by Bun)
 apps/desktop/    the desktop app (Electron, its own package.json): main.ts (window, tray,
-                 links), preload.ts (the bridge), profiles.ts (servers and their sessions),
-                 agent.ts (the computer agent as a child process)
+                 links), tray.ts (tray glyphs and what the page sends), preload.ts (the
+                 bridge), profiles.ts (servers and their sessions), agent.ts (the computer
+                 agent as a child process)
 apps/ios/        the iPhone app (Swift; project.yml for XcodeGen): the web app in a WKWebView,
                  share extension, App Intents, APNs
 apps/android/    the Android app (Kotlin, Gradle): the web app in a WebView, share target,
@@ -167,6 +169,11 @@ Use the Bun version in `.bun-version`.
   done, asleep, idle) drives the picture, the sidebar and the desktop app's count. Pictures stop
   moving off screen and with reduced motion. Your bubbles take the bot's colour, deepened for
   contrast (`transcript.ts`, which also folds steps and makes markers and cards).
+- The app icon is a bot picture too: the violet drop with white eyes on a dark tile
+  (`shared/brand.ts`). Every icon file (web, favicon, desktop, tray, iPhone, Android adaptive
+  and themed) is made by `bun scripts/app-icons.ts`; never edit the files by hand, and
+  `test/brand.test.ts` fails when they are out of date. The desktop tray takes its menu from
+  the page (`src/web/desktop.ts` → `setTray`; checked by `tray.ts` in the main process).
 - Chat history is kept on the device (`src/web/history.ts`, IndexedDB, keys start with the user
   id): a chat shows the saved copy, then asks only for messages after its last one
   (`?after=<id>`, oldest first) and drops saved messages older than the page's `oldestId` (a

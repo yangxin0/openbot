@@ -25,7 +25,7 @@ describe("installable web app", () => {
     const res = await fetch(`${app.url}/manifest.webmanifest`);
     expect(res.headers.get("content-type")).toBe("application/manifest+json");
     const m = await res.json();
-    expect(m).toMatchObject({ name: "OpenBot", start_url: "/", display: "standalone", theme_color: "#3047d1" });
+    expect(m).toMatchObject({ name: "OpenBot", start_url: "/", display: "standalone", theme_color: "#1e1e1e" });
     for (const icon of m.icons) {
       const img = await fetch(app.url + icon.src);
       expect(img.status).toBe(200);

@@ -5,8 +5,10 @@ import "@fontsource/inter/latin-600.css";
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { errorText } from "./api.ts";
+import "./desktop.ts";
 import { Icon } from "./icons.tsx";
-import { loadSession, toast, useStore } from "./store.ts";
+import { loadSession, needsYou, toast, useStore } from "./store.ts";
+import { pageTitle } from "./title.ts";
 import { BotPage } from "./views/BotSettings.tsx";
 import { Chat } from "./views/Chat.tsx";
 import { GroupChat, NewGroup } from "./views/GroupChat.tsx";
@@ -86,6 +88,17 @@ function App() {
   useEffect(() => {
     if (user && !route && bots.length) location.hash = `#/bots/${bots[0].id}`;
   }, [user, route, bots]);
+
+  // The tab title counts what needs you and names the open chat.
+  const waiting = useStore((s) => (s.user ? needsYou(s) : 0));
+  const chatName = useStore((s) => {
+    const bot = /^bots\/([\w-]+)/.exec(page);
+    const chat = /^chats\/([\w-]+)$/.exec(page);
+    return (bot && s.bots.find((b) => b.id === bot[1])?.name) || (chat && s.chats.find((c) => c.id === chat[1])?.title) || null;
+  });
+  useEffect(() => {
+    document.title = pageTitle(waiting, chatName);
+  }, [waiting, chatName]);
 
   if (user === undefined) return <div className="boot">OpenBot</div>;
   const sharedMatch = /^shared\/([\w-]+)$/.exec(route);

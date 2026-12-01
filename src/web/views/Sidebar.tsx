@@ -5,7 +5,7 @@ import { Icon } from "../icons.tsx";
 import { moodOf } from "../moods.ts";
 import type { Mood } from "../pictures.tsx";
 import { toast, useStore } from "../store.ts";
-import { BotMark, Menu, UserMark, Working } from "../ui.tsx";
+import { AppMark, BotMark, Menu, UserMark, Working } from "../ui.tsx";
 
 /** A time for a list: the clock today, the weekday this week, else the date. */
 export function shortTime(at: number): string {
@@ -159,13 +159,7 @@ export function Sidebar({
     <nav className="sidebar" aria-label="Bots and chats">
       <div className="sidebar-top">
         <span className="brand">
-          <svg width="22" height="22" viewBox="0 0 100 100" aria-hidden="true">
-            <rect x="6" y="10" width="88" height="62" rx="15" fill="var(--cobalt-fill)" />
-            <rect x="43" y="70" width="14" height="12" fill="var(--cobalt-fill)" />
-            <rect x="27" y="80" width="46" height="9" rx="4.5" fill="var(--cobalt-fill)" />
-            <circle cx="38" cy="41" r="7" fill="#fff" />
-            <circle cx="62" cy="41" r="7" fill="#fff" />
-          </svg>
+          <AppMark size={24} />
           <span className="wordmark">OpenBot</span>
         </span>
         {live ? null : <span className="offline-tag">{offline ? "Offline" : "Connecting"}</span>}

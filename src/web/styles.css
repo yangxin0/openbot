@@ -4313,8 +4313,8 @@ a.button.small {
 
 .live-switch button[aria-pressed="true"],
 .live-control button[aria-pressed="true"] {
-  background: #3047d1;
-  color: #fff;
+  background: #f2f2f2;
+  color: #161616;
 }
 
 .live-status {

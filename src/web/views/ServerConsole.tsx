@@ -12,7 +12,7 @@ import type {
 import { api, errorText } from "../api.ts";
 import { Icon } from "../icons.tsx";
 import { toast, useStore } from "../store.ts";
-import { BotMark, copy, Menu, Modal, timeAgo, UserMark } from "../ui.tsx";
+import { AppMark, BotMark, copy, Menu, Modal, timeAgo, UserMark } from "../ui.tsx";
 import { OtherServers } from "./Settings.tsx";
 
 /** The console's sections; each item names its section in the hash route (#/server/<id>). */
@@ -103,24 +103,6 @@ export function ServerConsole({ section }: { section: string }) {
 }
 
 /** The app icon: a violet bot on a dark tile. */
-export function AppMark({ size }: { size: number }) {
-  return (
-    <svg className="app-mark" width={size} height={size} viewBox="0 0 100 100" aria-hidden="true">
-      <rect width="100" height="100" rx="22.4" fill="#262626" />
-      <g transform="translate(19 17) scale(.62)">
-        <path
-          fill="#8b5cf6"
-          d="M89.7 61.7C89.7 63.9 89.5 66.1 89 68.3C88.5 70.4 87.8 72.5 86.8 74.5C85.9 76.5 84.7 78.3 83.4 80.1C82.1 81.8 80.6 83.3 78.9 84.7C77.3 86.1 75.6 87.3 73.7 88.4C71.9 89.4 70 90.3 68 91C66.1 91.6 64.1 92.2 62 92.5C60 92.8 58 93 55.9 93C53.9 93 51.8 92.8 49.8 92.5C47.8 92.2 45.7 91.6 43.8 91C41.8 90.3 39.9 89.4 38.1 88.4C36.2 87.4 34.5 86.2 32.8 84.8C31.1 83.5 29.5 82 28 80.3C26.5 78.7 25.1 76.9 23.7 75C22.3 73.1 21 71.1 19.7 68.9C18.3 66.7 17 64.3 15.7 61.7C14.5 59 13.2 56.2 12.3 53C11.4 49.9 10.5 46.3 10.3 42.8C10 39.2 10.1 35.3 11 31.7C11.9 28.2 13.5 24.4 15.7 21.5C17.9 18.5 20.9 15.8 24.1 14.1C27.3 12.3 31.3 11.3 34.9 11C38.6 10.7 42.6 11.3 46.1 12.3C49.6 13.2 53 14.9 55.9 16.6C58.9 18.3 61.4 20.4 63.8 22.3C66.1 24.1 68 26.1 69.9 27.9C71.8 29.7 73.4 31.4 75 33.1C76.7 34.7 78.2 36.3 79.6 38C81 39.7 82.4 41.3 83.7 43.2C84.9 45 86 46.9 86.9 48.9C87.8 50.8 88.5 53 89 55.1C89.5 57.2 89.7 59.5 89.7 61.7Z"
-        />
-        <g transform="translate(53 48)" fill="#fff">
-          <rect x="-11" y="-8" width="7.5" height="16" rx="3.75" transform="rotate(-10 -7.25 0)" />
-          <rect x="3.5" y="-8" width="7.5" height="16" rx="3.75" transform="rotate(-10 7.25 0)" />
-        </g>
-      </g>
-    </svg>
-  );
-}
-
 export function Head({ title, sub, actions }: { title: string; sub?: string; actions?: ReactNode }) {
   return (
     <div className="console-head">

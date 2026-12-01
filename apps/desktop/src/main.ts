@@ -1,7 +1,7 @@
 // OpenBot for macOS, Windows and Linux: the web app of the user's own OpenBot
 // server in a window, with native notifications, a tray (or menu bar) icon
-// that shows what waits for approval, a global shortcut, starting at login and
-// openbot:// links. The page only ever shows the chosen server; other links
+// that shows who needs you and who is working, a global shortcut, starting at
+// login and openbot:// links. The page only ever shows the chosen server; other links
 // open in the default browser.
 
 import { hostname } from "node:os";
@@ -15,8 +15,10 @@ import {
   ipcMain,
   Menu,
   type MenuItemConstructorOptions,
+  type NativeImage,
   Notification,
   nativeImage,
+  nativeTheme,
   powerMonitor,
   session,
   shell,
@@ -26,6 +28,7 @@ import {
 import { type AgentState, agentCommand, ComputerAgent } from "./agent.ts";
 import { autostartEnabled, HIDDEN_FLAG, setAutostart } from "./autostart.ts";
 import { normalizeServer, type Profile, Profiles, routeOfLink } from "./profiles.ts";
+import { addDot, EMPTY_SUMMARY, FRAME_MS, glyphOf, namesText, parseSummary, type TrayBot, type TrayGlyph, tint } from "./tray.ts";
 import { Updates } from "./updates.ts";
 
 const SHORTCUT = "CommandOrControl+Shift+O";
@@ -41,6 +44,8 @@ const profiles = new Profiles(join(app.getPath("userData"), "profiles.json"));
 let win: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let waiting = 0;
+/** Who needs you, who is working, and which bots use this computer (from the page). */
+let summary = EMPTY_SUMMARY;
 let quitting = false;
 /** A page to open once the server's web app is loaded (from a link that started the app). */
 let pendingRoute: string | null = null;
@@ -65,6 +70,7 @@ const probe = {
   external: [] as string[],
   waitingReports: 0,
   waiting: () => waiting,
+  tray: () => ({ glyph: shownGlyph, summary, menu: trayMenu.map((i) => i.label ?? "") }),
   openLink: (link: string) => openLink(link),
   current: () => profiles.current?.url ?? null,
   setComputer: (on: boolean) => setComputer(on),
@@ -171,6 +177,8 @@ function reopen() {
     old.destroy();
   }
   createWindow(true);
+  summary = EMPTY_SUMMARY;
+  waiting = 0;
   refreshMenus();
 }
 
@@ -206,10 +214,11 @@ function agentFor(profile: Profile): ComputerAgent {
   return agent;
 }
 
-function computerState(): { enabled: boolean } & AgentState {
+function computerState(): { enabled: boolean; computerId: string | null } & AgentState {
   const p = profiles.current;
-  if (!p) return { enabled: false, status: "off", detail: "" };
-  return { enabled: !p.computerOff, ...agentFor(p).state };
+  if (!p) return { enabled: false, status: "off", detail: "", computerId: null };
+  const agent = agentFor(p);
+  return { enabled: !p.computerOff, ...agent.state, computerId: agent.computerId };
 }
 
 /** A pairing code from the server, asked for with this server's own sign-in. */
@@ -270,10 +279,24 @@ function computerItems(): MenuItemConstructorOptions[] {
     reconnecting: detail,
     error: detail,
   };
+  if (status === "connected" && summary.here.length) text.connected = `${detail}, used by ${namesText(summary.here)}`;
+  else if (status === "connected") text.connected = detail;
   const perms = enabled ? macPermissions() : null;
+  const label =
+    process.platform === "darwin"
+      ? "This Mac is a computer"
+      : process.platform === "win32"
+        ? "This PC is a computer"
+        : "Bots can use this computer";
+  const toggle = (item: { checked: boolean }) => void setComputer(item.checked);
+  const note = text[status] ?? status;
   return [
-    { label: "Let bots use this computer", type: "checkbox", checked: enabled, click: (item) => void setComputer(item.checked) },
-    { label: text[status] ?? status, enabled: false },
+    ...(SUBLABELS
+      ? [{ label, sublabel: note, type: "checkbox" as const, checked: enabled, click: toggle }]
+      : [
+          { label, type: "checkbox" as const, checked: enabled, click: toggle },
+          { label: note, enabled: false },
+        ]),
     ...(perms && !perms.screen
       ? [
           {
@@ -377,40 +400,153 @@ function refreshMenus() {
   if (!tray) return;
   tray.setToolTip(waiting ? `OpenBot: ${waiting} waiting for you` : "OpenBot");
   if (process.platform === "darwin") tray.setTitle(waiting ? String(waiting) : "");
-  tray.setContextMenu(
-    Menu.buildFromTemplate([
-      { label: waiting ? `${waiting} waiting for your approval` : "Nothing waits for you", enabled: waiting > 0, click: () => show() },
-      { label: "Open OpenBot", accelerator: SHORTCUT, click: () => show() },
-      { type: "separator" },
-      ...computerItems(),
-      { type: "separator" },
-      { label: "Server", submenu: serverItems() },
-      {
-        label: "Start at login",
-        type: "checkbox",
-        checked: !TEST && autostartEnabled(app),
-        enabled: !TEST,
-        click: (item) => setAutostart(app, item.checked),
-      },
-      ...(updates
-        ? [
-            {
-              label: updates.label(),
-              enabled: !["checking", "downloading"].includes(updates.state.status),
-              click: () => (updates?.state.status === "ready" ? updates.install() : void updates?.check()),
-            },
-          ]
-        : []),
-      { type: "separator" },
-      { label: "Quit OpenBot", click: () => app.quit() },
-    ]),
+  trayMenu = trayItems();
+  tray.setContextMenu(Menu.buildFromTemplate(trayMenu));
+  updateTray();
+}
+
+/** macOS 14.4 and later show a second line under a menu item, and headers from 14 on. */
+const MAC_VERSION = process.platform === "darwin" ? process.getSystemVersion().split(".").map(Number) : [];
+const macAtLeast = (major: number, minor: number) => MAC_VERSION[0] > major || (MAC_VERSION[0] === major && (MAC_VERSION[1] ?? 0) >= minor);
+const SUBLABELS = macAtLeast(14, 4);
+
+const header = (label: string): MenuItemConstructorOptions => (macAtLeast(14, 0) ? { type: "header", label } : { label, enabled: false });
+
+/** A bot in the tray menu: its picture, its name and what it wants or does; it opens its chat. */
+function botItem(b: TrayBot): MenuItemConstructorOptions {
+  const icon = b.icon
+    ? nativeImage.createFromBuffer(Buffer.from(b.icon.slice(b.icon.indexOf(",") + 1), "base64"), { scaleFactor: 2 })
+    : undefined;
+  const text = SUBLABELS ? { label: b.name, sublabel: b.what } : { label: b.what ? `${b.name}: ${b.what}` : b.name };
+  return { ...text, ...(icon && !icon.isEmpty() ? { icon } : {}), click: () => show(`bots/${b.id}`) };
+}
+
+let trayMenu: MenuItemConstructorOptions[] = [];
+
+/** The tray menu: the server, who needs you, who is working, this computer, then open, settings and quit. */
+function trayItems(): MenuItemConstructorOptions[] {
+  const p = profiles.current;
+  const host = p ? new URL(p.url).host : "No server yet";
+  const items: MenuItemConstructorOptions[] = [
+    {
+      ...(SUBLABELS ? { label: "OpenBot", sublabel: host } : { label: `OpenBot: ${host}` }),
+      submenu: [
+        ...serverItems(),
+        { type: "separator" },
+        {
+          label: "Start at login",
+          type: "checkbox",
+          checked: !TEST && autostartEnabled(app),
+          enabled: !TEST,
+          click: (item) => setAutostart(app, item.checked),
+        },
+        ...(updates
+          ? [
+              {
+                label: updates.label(),
+                enabled: !["checking", "downloading"].includes(updates.state.status),
+                click: () => (updates?.state.status === "ready" ? updates.install() : void updates?.check()),
+              },
+            ]
+          : []),
+      ],
+    },
+    { type: "separator" },
+  ];
+  if (summary.needs.length) items.push(header("Needs you"), ...summary.needs.map(botItem));
+  // An older server reports only how many things wait.
+  else if (waiting) items.push({ label: `${waiting} waiting for you`, click: () => show() });
+  if (summary.working.length) items.push(header("Working"), ...summary.working.map(botItem));
+  if (items.length > 2) items.push({ type: "separator" });
+  items.push(
+    ...computerItems(),
+    { type: "separator" },
+    { label: "Open OpenBot", accelerator: SHORTCUT, click: () => show() },
+    { label: "Settings", accelerator: "CommandOrControl+,", click: () => show("settings") },
+    ...(updates?.state.status === "ready" ? [{ label: updates.label(), click: () => updates?.install() }] : []),
+    { label: "Quit OpenBot", accelerator: "CommandOrControl+Q", click: () => app.quit() },
   );
+  return items;
+}
+
+// The tray glyph: the bot shape in one colour, its eyes cut out (assets/tray).
+const trayImages = new Map<string, NativeImage>();
+let shownGlyph: TrayGlyph = "ready";
+let shownKey = "";
+let frame = 0;
+let animation: ReturnType<typeof setInterval> | null = null;
+let trayState = { computerOn: true, working: false, still: false };
+
+/** A template image on macOS (it tints it for the bar); white or black elsewhere, with an amber dot when something waits. */
+function trayImage(glyph: TrayGlyph, dot: boolean): NativeImage {
+  const mac = process.platform === "darwin";
+  // Windows says whether its taskbar is dark; Linux panels mostly are.
+  const black = process.platform === "win32" && !nativeTheme.shouldUseDarkColorsForSystemIntegratedUI;
+  const key = `${glyph}|${mac ? "template" : black ? "black" : "white"}|${dot && !mac}`;
+  let image = trayImages.get(key);
+  if (image) return image;
+  if (mac) {
+    image = nativeImage.createFromPath(join(ASSETS, "tray", `${glyph}Template.png`));
+    image.setTemplateImage(true);
+  } else {
+    const src = nativeImage.createFromPath(join(ASSETS, "tray", `${glyph}Template@2x.png`));
+    const { width, height } = src.getSize();
+    let bitmap = tint(src.toBitmap(), black ? [0, 0, 0] : [255, 255, 255]);
+    if (dot) bitmap = addDot(bitmap, width, height);
+    image = nativeImage.createFromBitmap(Buffer.from(bitmap), { width, height, scaleFactor: 2 });
+  }
+  trayImages.set(key, image);
+  return image;
+}
+
+function reducedMotion(): boolean {
+  try {
+    return systemPreferences.getAnimationSettings().prefersReducedMotion;
+  } catch {
+    return false;
+  }
+}
+
+/** Outline while bots cannot use this computer; the eyes glance while a bot works. */
+function updateTray() {
+  const { enabled, status } = computerState();
+  trayState = {
+    computerOn: enabled && status !== "off" && status !== "error",
+    working: summary.working.length > 0,
+    still: reducedMotion(),
+  };
+  const animate = trayState.computerOn && trayState.working && !trayState.still;
+  if (animate && !animation) {
+    animation = setInterval(() => {
+      frame++;
+      paintTray();
+    }, FRAME_MS);
+  } else if (!animate && animation) {
+    clearInterval(animation);
+    animation = null;
+    frame = 0;
+  }
+  paintTray();
+}
+
+function paintTray() {
+  if (!tray) return;
+  const glyph = glyphOf(trayState, frame);
+  const key = `${glyph}|${waiting > 0}`;
+  if (key === shownKey) return;
+  shownKey = key;
+  shownGlyph = glyph;
+  tray.setImage(trayImage(glyph, waiting > 0));
 }
 
 function createTray() {
-  const image = nativeImage.createFromPath(join(ASSETS, "icon.png")).resize({ width: 18, height: 18 });
-  tray = new Tray(image);
+  tray = new Tray(trayImage("ready", false));
   tray.on("click", () => show());
+  nativeTheme.on("updated", () => {
+    trayImages.clear();
+    shownKey = "";
+    paintTray();
+  });
   refreshMenus();
 }
 
@@ -443,6 +579,12 @@ ipcMain.on("openbot:waiting", (e, count: unknown) => {
   waiting = Number.isInteger(count) ? Math.max(0, Math.min(999, count as number)) : 0;
   probe.waitingReports++;
   if (!TEST) app.setBadgeCount(waiting);
+  refreshMenus();
+});
+
+ipcMain.on("openbot:tray", (e, raw: unknown) => {
+  if (!fromServer(e)) return;
+  summary = parseSummary(raw);
   refreshMenus();
 });
 
@@ -513,6 +655,8 @@ if (!app.requestSingleInstanceLock()) {
         console.warn(`The shortcut ${SHORTCUT} is taken by another app.`);
       }
     }
+    // The packaged app has its icon; a development build shows it in the Dock too.
+    if (process.platform === "darwin" && !app.isPackaged && !TEST) app.dock?.setIcon(join(ASSETS, "icon-mac.png"));
     createTray();
     createWindow(!process.argv.includes(HIDDEN_FLAG));
     for (const p of profiles.list()) {

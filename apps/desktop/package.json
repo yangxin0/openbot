@@ -51,7 +51,7 @@
         "zip"
       ],
       "category": "public.app-category.productivity",
-      "icon": "assets/icon.png",
+      "icon": "assets/icon-mac.png",
       "extraResources": [
         {
           "from": "../../dist/openbot-computer-darwin-${arch}",

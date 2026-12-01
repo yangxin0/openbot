@@ -5,7 +5,7 @@
 // belong to the app. The agent's own output tells the status.
 
 import { type ChildProcess, spawn } from "node:child_process";
-import { existsSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 export type AgentStatus = "off" | "pairing" | "starting" | "connected" | "reconnecting" | "error";
@@ -46,6 +46,16 @@ export class ComputerAgent {
 
   get state(): AgentState {
     return this.current;
+  }
+
+  /** The computer's id on the server once paired (from the agent's settings; the token is not read out). */
+  get computerId(): string | null {
+    try {
+      const id = (JSON.parse(readFileSync(join(this.opts.home, "computer.json"), "utf8")) as { computerId?: unknown }).computerId;
+      return typeof id === "string" ? id : null;
+    } catch {
+      return null;
+    }
   }
 
   /** Paired with a server before (the agent's settings exist). */

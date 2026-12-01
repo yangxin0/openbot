@@ -198,6 +198,25 @@ export function BotPicture({
   );
 }
 
+/**
+ * A still picture as a standalone SVG document with its colours written in (no
+ * stylesheet): the desktop app's tray menu draws it. Uploaded pictures are not
+ * covered (draw the image itself).
+ */
+export function stillPictureSvg(bot: PictureSource, size: number): string {
+  const open = (box: string) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${box}" width="${size}" height="${size}">`;
+  if (bot.pictureStyle === "antenna") {
+    const body = ANTENNA_BODIES[shapeFor("antenna", bot.shape ?? "", bot.id ?? bot.name)] ?? ANTENNA_BODIES.round;
+    const round = body.round ? ` stroke="${bot.color}" stroke-width="12" stroke-linejoin="round"` : "";
+    return `${open("4 4 92 92")}<path d="${body.d}" fill="${bot.color}"${round}/><rect x="30" y="39" width="13" height="23" rx="6.5" fill="#151515"/><rect x="57" y="39" width="13" height="23" rx="6.5" fill="#151515"/></svg>`;
+  }
+  const shape = SOFT_PATHS[shapeFor("soft", bot.shape ?? "", bot.id ?? bot.name)] ?? SOFT_PATHS.circle;
+  const [ew, eh] = size <= 20 ? [9.5, 19] : [7.5, 16];
+  const eye = (x: number, pivot: number) =>
+    `<rect x="${x}" y="${-eh / 2}" width="${ew}" height="${eh}" rx="${ew / 2}" fill="#fff" transform="rotate(-10 ${pivot} 0)"/>`;
+  return `${open("0 0 100 100")}<path d="${shape.a}" fill="${bot.color}"/><g transform="translate(${shape.fx} ${shape.fy})">${eye(-3.5 - ew, -3.5 - ew / 2)}${eye(3.5, 3.5 + ew / 2)}</g></svg>`;
+}
+
 export interface PictureChoice {
   pictureStyle: PictureStyle;
   shape: string;

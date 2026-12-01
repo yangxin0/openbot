@@ -177,6 +177,21 @@ test("pick a server, sign in, and use the app", async () => {
   await page.evaluate(() => (window as any).openbotDesktop.setWaiting(3));
   await waitFor("the count", async () => (await probe<number>(app, "waiting")) === 3);
 
+  // The tray menu lists who needs you (from the page), then this computer, Open, Settings and Quit.
+  await page.evaluate(() =>
+    (window as any).openbotDesktop.setTray({
+      needs: [{ id: "b1", name: "Ops", what: "Run a command", icon: null }],
+      working: [],
+      here: [],
+    }),
+  );
+  const tray = await waitFor("the tray menu", async () => {
+    const t = await probe<{ glyph: string; menu: string[] }>(app, "tray");
+    return t.menu.includes("Needs you") ? t : null;
+  });
+  for (const item of ["Open OpenBot", "Settings", "Quit OpenBot"]) assert.ok(tray.menu.includes(item), item);
+  assert.ok(tray.menu.some((label) => label.startsWith("Ops")));
+
   // Bob invites Alice to a chat: the server's live notification becomes a native one
   // (the window is hidden in tests, so it is shown).
   const bob = await signIn("bob");

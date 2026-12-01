@@ -46,6 +46,14 @@ developer saw it.
 
 ## Desktop app
 
+- **Electron menu items show a second line only on macOS 14.4 and later** (`sublabel`), and
+  `type: "header"` needs macOS 14. Elsewhere the sublabel is simply not drawn, so the tray
+  joins name and detail into one label there (`SUBLABELS` in main.ts). Check the platform
+  notes in `electron.d.ts` before relying on a menu feature.
+- **Opaque icons must be written without an alpha channel.** The App Store refuses an iPhone
+  icon with one, and canvas and screenshot PNGs are RGBA. `scripts/app-icons.ts` encodes PNGs
+  itself and writes RGB when every pixel is opaque.
+
 - **Being a computer is the point of the desktop app, not an option.** It first shipped with
   "Let bots use this computer" off until you switched it on, so a signed-in desktop was not one
   of your computers; the developer called that a big mistake. Grok Bot lists every desktop with

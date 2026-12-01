@@ -102,6 +102,12 @@ let state: State = {
 
 const listeners = new Set<() => void>();
 
+/** Calls fn after every change of the state; returns a function that stops it. */
+export function subscribe(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
 export function getState(): State {
   return state;
 }
@@ -477,10 +483,9 @@ async function resync() {
 
 const EMPTY: Streaming = { text: "", thinking: "" };
 
-/** The desktop app's bridge (apps/desktop/src/preload.ts), when OpenBot runs inside it. */
+/** The desktop app's bridge (apps/desktop/src/preload.ts), when OpenBot runs inside it (the tray: desktop.ts). */
 interface DesktopBridge {
   notify(n: { title: string; body: string; url?: string; tag?: string }): void;
-  setWaiting(count: number): void;
   onPresence?(fn: (active: boolean) => void): void;
 }
 const desktop = (window as unknown as { openbotDesktop?: DesktopBridge }).openbotDesktop;
@@ -494,17 +499,6 @@ if (phoneApp) {
     if (bots === lastBots) return;
     lastBots = bots;
     phoneApp.setBots(JSON.parse(bots));
-  });
-}
-
-// The desktop app's tray and badge show how many approvals and vault requests wait.
-if (desktop) {
-  let last = -1;
-  listeners.add(() => {
-    const count = needsYou(state);
-    if (count === last) return;
-    last = count;
-    desktop.setWaiting(count);
   });
 }
 
@@ -650,7 +644,7 @@ function apply(e: ServerEvent) {
 
 // ---------- moods ----------
 
-const moodFacts = (s: State): MoodFacts => ({
+export const moodFacts = (s: State): MoodFacts => ({
   computers: s.computers,
   approvals: s.approvals,
   vaultRequests: s.vaultRequests,

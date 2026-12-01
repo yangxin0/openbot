@@ -174,7 +174,12 @@ Windows and Linux:
 - Pick your server once (or several: each keeps its own sign-in), then sign in as in the
   browser. The window shows only your server; other links open in your browser.
 - Native notifications for approvals, vault requests, invitations and replies while the window
-  is not in front, and a tray or menu bar icon with the number of approvals waiting for you.
+  is not in front. The tray or menu bar icon is the bot shape in one colour: filled when this
+  computer is on, an outline when bots cannot use it, its eyes glancing while a bot works, and
+  the number of things waiting for you beside it (a small amber dot on Windows and Linux). Its
+  menu lists the bots that need you and those working, each opening its chat, and whether this
+  computer is one of your computers and which bots use it. The Dock badge and the browser
+  tab's title ("(2) Writer · OpenBot") count what waits too.
 - **Notifications go where you are.** While the app is open and you are at that computer, your
   phone gets no replies, and approvals, vault requests and invitations only if you have not
   answered them within 3 minutes.

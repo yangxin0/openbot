@@ -536,7 +536,7 @@ their own; steps fold, details open on demand; soft and round, no shadows on fla
     models, default), token usage per person and model, push credentials, other servers,
     security and data (vault key rotation, backup, signing everyone out, recent problems);
     tests.
-66. [ ] Icons: the app icon for desktop, iOS, Android (adaptive and themed) and the web app;
+66. [x] Icons: the app icon for desktop, iOS, Android (adaptive and themed) and the web app;
     the tray icon as a template glyph with its states and menu; Dock badge and tab title count.
 
 ## Not planned yet

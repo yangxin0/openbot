@@ -1,6 +1,7 @@
 // The bridge between the page and the app: the server's web app reports
-// notifications and how many things wait for you; the server picker adds a
-// server. Nothing else of Electron or Node reaches the page.
+// notifications, how many things wait for you and who needs you or is working
+// (the tray); the server picker adds a server. Nothing else of Electron or Node
+// reaches the page.
 
 import { contextBridge, ipcRenderer } from "electron";
 
@@ -10,10 +11,13 @@ contextBridge.exposeInMainWorld("openbotDesktop", {
   notify: (n: { title: string; body: string; url?: string; tag?: string }) => ipcRenderer.send("openbot:notify", n),
   /** Approvals and vault requests waiting for you: the tray and the dock badge show the count. */
   setWaiting: (count: number) => ipcRenderer.send("openbot:waiting", count),
+  /** The tray menu: bots that need you, bots at work (name, what, a small picture) and the bots on this computer. */
+  setTray: (summary: unknown) => ipcRenderer.send("openbot:tray", summary),
   /** This computer (on by default once signed in): the agent's state, and turning it off or on again. */
-  computer: (): Promise<{ enabled: boolean; status: string; detail: string }> => ipcRenderer.invoke("openbot:computer"),
+  computer: (): Promise<{ enabled: boolean; status: string; detail: string; computerId: string | null }> =>
+    ipcRenderer.invoke("openbot:computer"),
   setComputer: (on: boolean): Promise<void> => ipcRenderer.invoke("openbot:set-computer", on),
-  onComputer: (fn: (s: { enabled: boolean; status: string; detail: string }) => void) => {
+  onComputer: (fn: (s: { enabled: boolean; status: string; detail: string; computerId: string | null }) => void) => {
     ipcRenderer.on("openbot:computer", (_e, s) => fn(s));
   },
   /** Whether you are at this computer; the web app passes it to the server over its live socket. */
