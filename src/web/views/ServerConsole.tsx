@@ -52,7 +52,7 @@ export function ServerConsole({ section }: { section: string }) {
         <div className="console-id">
           <AppMark size={38} />
           <span>
-            <strong>OpenBot console</strong>
+            <strong>OpenBot Console</strong>
             <span className="muted">{overview?.name ?? location.host}</span>
           </span>
         </div>
