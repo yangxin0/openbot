@@ -19,6 +19,10 @@ describe("the app icon", () => {
     expect(read(`${res}/drawable/ic_launcher_foreground.xml`)).toContain(eyePaths("normal"));
     expect(read(`${res}/drawable/ic_launcher_monochrome.xml`)).toContain(`${DROP}${eyePaths("normal")}`);
     expect(read(`${res}/mipmap-anydpi-v26/ic_launcher.xml`)).toContain("@drawable/ic_launcher_monochrome");
+    // The desktop app's server picker shows the same icon.
+    expect(read("apps/desktop/assets/picker.html")).toContain(
+      iconSvg("tile", 56).replace("<svg ", '<svg class="mark" aria-hidden="true" '),
+    );
   });
 
   test("the desktop app has its icons and a template image for every tray glyph", () => {

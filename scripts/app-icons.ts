@@ -9,7 +9,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { deflateSync } from "node:zlib";
 import { chromium } from "playwright-core";
-import { BRAND, DROP, eyePaths, type IconKind, iconSvg, TRAY_GLYPHS, trayGlyphSvg } from "../src/shared/brand.ts";
+import { BRAND, CREW, DROP, eyePaths, type IconKind, iconSvg, TRAY_GLYPHS, trayGlyphSvg } from "../src/shared/brand.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
@@ -114,6 +114,13 @@ const html = readFileSync(join(ROOT, "src/web/index.html"), "utf8").replace(
 );
 write("src/web/index.html", html);
 
+// The desktop app's server picker shows the icon too.
+const picker = readFileSync(join(ROOT, "apps/desktop/assets/picker.html"), "utf8").replace(
+  /<svg class="mark"[\s\S]*?<\/svg>/,
+  iconSvg("tile", 56).replace("<svg ", '<svg class="mark" aria-hidden="true" '),
+);
+write("apps/desktop/assets/picker.html", picker);
+
 // The desktop app: Windows and Linux, macOS, and the tray glyphs (template images: macOS tints them).
 await icon("apps/desktop/assets/icon.png", "rounded", 1024);
 await icon("apps/desktop/assets/icon-mac.png", "mac", 1024);
@@ -137,8 +144,24 @@ for (const [dpi, size] of [
 ] as const) {
   await icon(`${RES}/mipmap-${dpi}/ic_launcher.png`, "circle", size);
 }
-// The 100-unit tile maps to the 72 dp the mask shows (of 108); the bot keeps its place on the tile.
+// The 100-unit tile maps to the 72 dp the mask shows (of 108). The three bots sit as on the
+// round icon (scaled 0.8 into the safe circle); the themed icon is the single drop.
 const group = 'android:translateX="31.68" android:translateY="30.24" android:scaleX="0.4464" android:scaleY="0.4464"';
+const crewGroup = (c: (typeof CREW)[number]) => {
+  const f = (n: number) => Number(n.toFixed(4));
+  return `    <group android:translateX="${f(25.2 + 0.576 * c.tx)}" android:translateY="${f(25.2 + 0.576 * c.ty)}" android:scaleX="${f(0.576 * c.k)}" android:scaleY="${f(0.576 * c.k)}">
+        <path android:fillColor="${c.color}" android:pathData="${c.d}" />
+        <path android:fillColor="${BRAND.eye}" android:pathData="${eyePaths("normal", c.face)}" />
+    </group>`;
+};
+const vectorHead = `<?xml version="1.0" encoding="utf-8"?>
+<!-- Made by scripts/app-icons.ts from src/shared/brand.ts. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+`;
 const vector = (paths: string) =>
   `<?xml version="1.0" encoding="utf-8"?>
 <!-- Made by scripts/app-icons.ts from src/shared/brand.ts. -->
@@ -154,8 +177,9 @@ ${paths}
 `;
 write(
   `${RES}/drawable/ic_launcher_foreground.xml`,
-  vector(`        <path android:fillColor="${BRAND.body}" android:pathData="${DROP}" />
-        <path android:fillColor="${BRAND.eye}" android:pathData="${eyePaths("normal")}" />`),
+  `${vectorHead}${CREW.map(crewGroup).join("\n")}
+</vector>
+`,
 );
 write(
   `${RES}/drawable/ic_launcher_monochrome.xml`,

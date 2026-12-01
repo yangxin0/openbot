@@ -191,7 +191,8 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   on the long side in the browser; checked by their first bytes) and text files inside the
   text; the runner turns pictures into image blocks. Commands and file writes take an
   optional `purpose`, the line under an approval card's title.
-- The app icon is a bot picture too: the violet drop with white eyes on a dark tile
+- The app icon is bot pictures too ("Crew", chosen on the canvas): three bots together on a
+  light tile; at 32 px and below and in the browser tab one violet drop with white eyes
   (`shared/brand.ts`). Every icon file (web, favicon, desktop, tray, iPhone, Android adaptive
   and themed) is made by `bun scripts/app-icons.ts`; never edit the files by hand, and
   `test/brand.test.ts` fails when they are out of date. The desktop tray takes its menu from

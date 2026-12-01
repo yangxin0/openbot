@@ -555,6 +555,9 @@ their own; steps fold, details open on demand; soft and round, no shadows on fla
 71. [x] A simple folded sidebar after Grok Bot's (designed on the canvas first): 86 px, the
     bots on top in groups under a line (those that need you, the others, group chats), the
     sidebar, new bot, settings and you at the bottom; the Mac window's buttons fit above it.
+72. [x] The app icon after the developer's pick on the canvas, "Crew": three bots on a light
+    tile on every platform (one drop at 32 px and below, the themed Android icon and the tray
+    keep the single shape).
 
 ## Not planned yet
 

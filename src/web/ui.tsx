@@ -1,6 +1,6 @@
 import { type CSSProperties, type ReactNode, useEffect, useRef } from "react";
 import type { ComputerDTO } from "../shared/api.ts";
-import { BRAND, DROP, eyeRects, FACE, ON_TILE } from "../shared/brand.ts";
+import { BRAND, CREW, DROP, eyeRects, FACE } from "../shared/brand.ts";
 import { BotPicture, type Mood, type PictureSource } from "./pictures.tsx";
 
 /** Three hopping dots: a bot is working (still with reduced motion). */
@@ -162,21 +162,35 @@ export function copy(text: string) {
   void navigator.clipboard?.writeText(text);
 }
 
-/** OpenBot's app icon (src/shared/brand.ts): at 32 px and below, one shape with bigger eyes. */
+/** OpenBot's app icon (src/shared/brand.ts): three bots on a light tile; at 32 px and below, one with bigger eyes. */
 export function AppMark({ size }: { size: number }) {
   const small = size <= 32;
+  const eyes = (kind: "normal" | "big", face: { x: number; y: number }) => (
+    <g transform={`translate(${face.x} ${face.y})`} fill={BRAND.eye}>
+      {eyeRects(kind).map((e) => (
+        <rect key={e.x} x={e.x} y={e.y} width={e.w} height={e.h} rx={e.r} transform={`rotate(-10 ${e.pivot} 0)`} />
+      ))}
+    </g>
+  );
   return (
     <svg className="app-mark" width={size} height={size} viewBox="0 0 100 100" aria-hidden="true">
       <rect width="100" height="100" rx="22.4" fill={BRAND.tile} />
-      {small ? null : <rect x="0.5" y="0.5" width="99" height="99" rx="22" fill="none" stroke={BRAND.edge} />}
-      <g transform={small ? "translate(12 10) scale(.76)" : ON_TILE}>
-        <path fill={BRAND.body} d={DROP} />
-        <g transform={`translate(${FACE.x} ${FACE.y})`} fill={BRAND.eye}>
-          {eyeRects(small ? "big" : "normal").map((e) => (
-            <rect key={e.x} x={e.x} y={e.y} width={e.w} height={e.h} rx={e.r} transform={`rotate(-10 ${e.pivot} 0)`} />
-          ))}
+      {small ? (
+        <g transform="translate(12 10) scale(.76)">
+          <path fill={BRAND.body} d={DROP} />
+          {eyes("big", FACE)}
         </g>
-      </g>
+      ) : (
+        <>
+          <rect x="0.5" y="0.5" width="99" height="99" rx="22" fill="none" stroke={BRAND.edge} />
+          {CREW.map((c) => (
+            <g key={c.color} transform={c.transform}>
+              <path fill={c.color} d={c.d} />
+              {eyes("normal", c.face)}
+            </g>
+          ))}
+        </>
+      )}
     </svg>
   );
 }
