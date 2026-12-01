@@ -293,14 +293,11 @@ function computerItems(): MenuItemConstructorOptions[] {
         ? "This PC is a computer"
         : "Bots can use this computer";
   const toggle = (item: { checked: boolean }) => void setComputer(item.checked);
-  const note = text[status] ?? status;
+  // One ticked line, as in the design; what went wrong shows only when something did.
+  const trouble = status === "error" || status === "pairing" ? text[status] : null;
   return [
-    ...(SUBLABELS
-      ? [{ label, sublabel: note, type: "checkbox" as const, checked: enabled, click: toggle }]
-      : [
-          { label, type: "checkbox" as const, checked: enabled, click: toggle },
-          { label: note, enabled: false },
-        ]),
+    { label, type: "checkbox" as const, checked: enabled, click: toggle, toolTip: text[status] ?? status },
+    ...(trouble ? [{ label: trouble, enabled: false }] : []),
     ...(perms && !perms.screen
       ? [
           {
@@ -312,7 +309,7 @@ function computerItems(): MenuItemConstructorOptions[] {
     ...(perms && !perms.input
       ? [{ label: "Allow OpenBot to use the mouse and keyboard…", click: () => systemPreferences.isTrustedAccessibilityClient(true) }]
       : []),
-    ...(enabled && status !== "pairing"
+    ...(perms && (!perms.screen || !perms.input)
       ? [
           {
             // The agent looks at its permissions and apps again when it starts.
@@ -382,9 +379,49 @@ function serverItems(): MenuItemConstructorOptions[] {
   ];
 }
 
+/** The app's own settings in its menu: start at login, updates, settings (the tray keeps only the essentials). */
+function appItems(): MenuItemConstructorOptions[] {
+  return [
+    { label: "Settings…", accelerator: "CommandOrControl+,", click: () => show("settings") },
+    {
+      label: "Start at login",
+      type: "checkbox",
+      checked: !TEST && autostartEnabled(app),
+      enabled: !TEST,
+      click: (item) => setAutostart(app, item.checked),
+    },
+    ...(updates
+      ? [
+          {
+            label: updates.label(),
+            enabled: !["checking", "downloading"].includes(updates.state.status),
+            click: () => (updates?.state.status === "ready" ? updates.install() : void updates?.check()),
+          },
+        ]
+      : []),
+  ];
+}
+
 function refreshMenus() {
   const template: MenuItemConstructorOptions[] = [
-    ...(process.platform === "darwin" ? [{ role: "appMenu" as const }] : []),
+    process.platform === "darwin"
+      ? {
+          label: app.name,
+          submenu: [
+            { role: "about" },
+            { type: "separator" },
+            ...appItems(),
+            { type: "separator" },
+            { role: "services" },
+            { type: "separator" },
+            { role: "hide" },
+            { role: "hideOthers" },
+            { role: "unhide" },
+            { type: "separator" },
+            { role: "quit" },
+          ],
+        }
+      : { label: "OpenBot", submenu: [...appItems(), { type: "separator" }, { role: "quit" }] },
     { role: "editMenu" },
     {
       label: "View",
@@ -409,65 +446,43 @@ function refreshMenus() {
   updateTray();
 }
 
-/** macOS 14.4 and later show a second line under a menu item, and headers from 14 on. */
+/** macOS 14 and later draw menu headers. */
 const MAC_VERSION = process.platform === "darwin" ? process.getSystemVersion().split(".").map(Number) : [];
 const macAtLeast = (major: number, minor: number) => MAC_VERSION[0] > major || (MAC_VERSION[0] === major && (MAC_VERSION[1] ?? 0) >= minor);
-const SUBLABELS = macAtLeast(14, 4);
 
 const header = (label: string): MenuItemConstructorOptions => (macAtLeast(14, 0) ? { type: "header", label } : { label, enabled: false });
 
-/** A bot in the tray menu: its picture, its name and what it wants or does; it opens its chat. */
+/** A bot in the tray menu: its picture (an amber dot when it needs you) and its name; it opens its chat. */
 function botItem(b: TrayBot): MenuItemConstructorOptions {
   const icon = b.icon
     ? nativeImage.createFromBuffer(Buffer.from(b.icon.slice(b.icon.indexOf(",") + 1), "base64"), { scaleFactor: 2 })
     : undefined;
-  const text = SUBLABELS ? { label: b.name, sublabel: b.what } : { label: b.what ? `${b.name}: ${b.what}` : b.name };
-  return { ...text, ...(icon && !icon.isEmpty() ? { icon } : {}), click: () => show(`bots/${b.id}`) };
+  return {
+    label: b.name,
+    ...(b.needs ? { toolTip: b.what ? `${b.name}: ${b.what}` : `${b.name} needs you` } : {}),
+    ...(icon && !icon.isEmpty() ? { icon } : {}),
+    click: () => show(`bots/${b.id}`),
+  };
 }
 
 let trayMenu: MenuItemConstructorOptions[] = [];
 
-/** The tray menu: the server, who needs you, who is working, this computer, then open, settings and quit. */
+/**
+ * The tray menu, after Grok Bot's: your recent bots (those that need you first, with an amber
+ * dot), whether this computer is one of yours, then Open, Settings and Quit.
+ */
 function trayItems(): MenuItemConstructorOptions[] {
-  const p = profiles.current;
-  const host = p ? new URL(p.url).host : "No server yet";
-  const items: MenuItemConstructorOptions[] = [
-    {
-      ...(SUBLABELS ? { label: "OpenBot", sublabel: host } : { label: `OpenBot: ${host}` }),
-      submenu: [
-        ...serverItems(),
-        { type: "separator" },
-        {
-          label: "Start at login",
-          type: "checkbox",
-          checked: !TEST && autostartEnabled(app),
-          enabled: !TEST,
-          click: (item) => setAutostart(app, item.checked),
-        },
-        ...(updates
-          ? [
-              {
-                label: updates.label(),
-                enabled: !["checking", "downloading"].includes(updates.state.status),
-                click: () => (updates?.state.status === "ready" ? updates.install() : void updates?.check()),
-              },
-            ]
-          : []),
-      ],
-    },
-    { type: "separator" },
-  ];
-  if (summary.needs.length) items.push(header("Needs you"), ...summary.needs.map(botItem));
+  const items: MenuItemConstructorOptions[] = [];
+  if (summary.recent.length) items.push(header("Recent bots"), ...summary.recent.map(botItem), { type: "separator" });
   // An older server reports only how many things wait.
-  else if (waiting) items.push({ label: `${waiting} waiting for you`, click: () => show() });
-  if (summary.working.length) items.push(header("Working"), ...summary.working.map(botItem));
-  if (items.length > 2) items.push({ type: "separator" });
+  else if (waiting) items.push({ label: `${waiting} waiting for you`, click: () => show() }, { type: "separator" });
+  const computer = computerItems();
+  if (computer.length) items.push(...computer, { type: "separator" });
   items.push(
-    ...computerItems(),
-    { type: "separator" },
     { label: "Open OpenBot", accelerator: SHORTCUT, click: () => show() },
-    { label: "Settings", accelerator: "CommandOrControl+,", click: () => show("settings") },
+    { label: "Settings…", accelerator: "CommandOrControl+,", click: () => show("settings") },
     ...(updates?.state.status === "ready" ? [{ label: updates.label(), click: () => updates?.install() }] : []),
+    { type: "separator" },
     { label: "Quit OpenBot", accelerator: "CommandOrControl+Q", click: () => app.quit() },
   );
   return items;

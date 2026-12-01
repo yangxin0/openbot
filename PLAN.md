@@ -546,6 +546,9 @@ their own; steps fold, details open on demand; soft and round, no shadows on fla
 68. [x] The macOS desktop window without a title bar (traffic lights in the sidebar's top row,
     draggable top rows, the server picker in the new design); computers that connect while
     the page starts no longer show as offline.
+69. [x] The tray menu after Grok Bot's: recent bots (those that need you first, with an amber
+    dot on the picture), "This Mac is a computer", Open, Settings…, Quit; servers, start at
+    login and updates move to the app's menu.
 
 ## Not planned yet
 

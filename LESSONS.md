@@ -57,6 +57,11 @@ developer saw it.
 
 ## Desktop app
 
+- **The smoke test runs whatever is in `apps/desktop/dist`.** `bun run test` used to start the
+  smoke test without building, so it tested the main process from before the change and
+  failed with the old tray menu. The script builds first now; after changing `src/` there,
+  never trust a smoke run that did not build.
+
 - **The design has no title bar; the desktop window must not add one.** The Mac app shipped
   with the system's white title bar above a dark page. On macOS the window uses
   `titleBarStyle: "hidden"` with the traffic lights in the sidebar's top row; the page gets

@@ -66,41 +66,45 @@ export interface TrayBot {
   id: string;
   name: string;
   what: string;
-  /** A small PNG of the bot's picture (a data URL), or null. */
+  /** A small PNG of the bot's picture (a data URL; with an amber dot when it needs you), or null. */
   icon: string | null;
+  /** It waits for you (an approval or a secret). */
+  needs: boolean;
 }
 
 export interface TraySummary {
+  /** The menu's bots: those that need you first, then the ones used last. */
+  recent: TrayBot[];
   needs: TrayBot[];
   working: TrayBot[];
   here: string[];
 }
 
-export const EMPTY_SUMMARY: TraySummary = { needs: [], working: [], here: [] };
+export const EMPTY_SUMMARY: TraySummary = { recent: [], needs: [], working: [], here: [] };
 const ICON_PREFIX = "data:image/png;base64,";
 const MAX_ICON = 24_000;
 
 const str = (v: unknown, n: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, n) : "");
 
-function bot(v: unknown): TrayBot | null {
+function bot(v: unknown, needs?: boolean): TrayBot | null {
   if (!v || typeof v !== "object") return null;
   const o = v as Record<string, unknown>;
   const id = str(o.id, 64);
   const name = str(o.name, 60);
   if (!/^[\w-]+$/.test(id) || !name) return null;
   const icon = typeof o.icon === "string" && o.icon.startsWith(ICON_PREFIX) && o.icon.length <= MAX_ICON ? o.icon : null;
-  return { id, name, what: str(o.what, 80), icon };
+  return { id, name, what: str(o.what, 80), icon, needs: needs ?? o.needs === true };
 }
 
 /** What the page sent, checked: at most 8 bots in each list, short plain text, small PNG pictures. */
 export function parseSummary(raw: unknown): TraySummary {
   if (!raw || typeof raw !== "object") return EMPTY_SUMMARY;
   const o = raw as Record<string, unknown>;
-  const list = (v: unknown) =>
+  const list = (v: unknown, needs?: boolean) =>
     Array.isArray(v)
       ? v
           .slice(0, 8)
-          .map(bot)
+          .map((x) => bot(x, needs))
           .filter((b): b is TrayBot => !!b)
       : [];
   const here = Array.isArray(o.here)
@@ -109,7 +113,13 @@ export function parseSummary(raw: unknown): TraySummary {
         .map((n) => str(n, 60))
         .filter(Boolean)
     : [];
-  return { needs: list(o.needs), working: list(o.working), here };
+  const needs = list(o.needs, true);
+  const working = list(o.working, false);
+  // An older server sends only who needs you and who works.
+  const recent = Array.isArray(o.recent)
+    ? list(o.recent)
+    : [...needs, ...working.filter((w) => !needs.some((n) => n.id === w.id))].slice(0, 8);
+  return { recent, needs, working, here };
 }
 
 /** "Writer", "Writer and Scout", "Writer, Scout and 2 more". */

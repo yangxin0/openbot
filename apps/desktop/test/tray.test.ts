@@ -53,12 +53,29 @@ describe("what the page sends", () => {
       here: ["Writer", 3, "Scout"],
     });
     expect(s.needs).toEqual([
-      { id: "b1", name: "Ops", what: "Run a command now", icon },
-      { id: "b2", name: "Writer", what: "Asks for github-token", icon: null },
+      { id: "b1", name: "Ops", what: "Run a command now", icon, needs: true },
+      { id: "b2", name: "Writer", what: "Asks for github-token", icon: null, needs: true },
     ]);
     expect(s.working.length).toBe(8);
     expect(s.here).toEqual(["Writer", "Scout"]);
-    expect(parseSummary("nonsense")).toEqual({ needs: [], working: [], here: [] });
+    // An older page sends no recent list: those that need you, then those at work.
+    expect(s.recent.map((b) => b.id)).toEqual(["b1", "b2", "w0", "w1", "w2", "w3", "w4", "w5"]);
+    expect(parseSummary("nonsense")).toEqual({ recent: [], needs: [], working: [], here: [] });
+  });
+
+  test("the recent list keeps its order and who needs you", () => {
+    const s = parseSummary({
+      recent: [
+        { id: "b1", name: "Ops", what: "Run a command", icon: null, needs: true },
+        { id: "b2", name: "Writer", what: "", icon: null, needs: false },
+        { id: "b3", name: "Scout", what: "", icon: null, needs: "yes" },
+      ],
+    });
+    expect(s.recent.map((b) => [b.name, b.needs])).toEqual([
+      ["Ops", true],
+      ["Writer", false],
+      ["Scout", false],
+    ]);
   });
 
   test("names read as a list", () => {

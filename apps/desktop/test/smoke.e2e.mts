@@ -177,20 +177,25 @@ test("pick a server, sign in, and use the app", async () => {
   await page.evaluate(() => (window as any).openbotDesktop.setWaiting(3));
   await waitFor("the count", async () => (await probe<number>(app, "waiting")) === 3);
 
-  // The tray menu lists who needs you (from the page), then this computer, Open, Settings and Quit.
+  // The tray menu lists recent bots (from the page), then this computer, Open, Settings and Quit.
   await page.evaluate(() =>
     (window as any).openbotDesktop.setTray({
-      needs: [{ id: "b1", name: "Ops", what: "Run a command", icon: null }],
+      recent: [
+        { id: "b1", name: "Ops", what: "Run a command", icon: null, needs: true },
+        { id: "b2", name: "Writer", what: "", icon: null, needs: false },
+      ],
+      needs: [],
       working: [],
       here: [],
     }),
   );
   const tray = await waitFor("the tray menu", async () => {
     const t = await probe<{ glyph: string; menu: string[] }>(app, "tray");
-    return t.menu.includes("Needs you") ? t : null;
+    return t.menu.includes("Recent bots") ? t : null;
   });
-  for (const item of ["Open OpenBot", "Settings", "Quit OpenBot"]) assert.ok(tray.menu.includes(item), item);
-  assert.ok(tray.menu.some((label) => label.startsWith("Ops")));
+  const expected = ["Ops", "Writer", "Open OpenBot", "Settings…", "Quit OpenBot"];
+  if (process.platform === "darwin") expected.push("This Mac is a computer");
+  for (const item of expected) assert.ok(tray.menu.includes(item), item);
 
   // Bob invites Alice to a chat: the server's live notification becomes a native one
   // (the window is hidden in tests, so it is shown).
