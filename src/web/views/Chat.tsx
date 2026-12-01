@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ApprovalDTO, BotDTO, ComputerDTO, Decision, InboxDTO, MessageDTO, ThreadDTO, VaultRequestDTO } from "../../shared/api.ts";
 import { api, errorText } from "../api.ts";
 import { Icon } from "../icons.tsx";
@@ -804,6 +804,12 @@ function UserText({ text, color }: { text: string; color: string }) {
   );
 }
 
+/** Your colour in a bot's chat (its colour, deepened for white text) as CSS variables. */
+function ownColors(color: string): CSSProperties {
+  const c = bubbleColors(color);
+  return { "--own-bg": c.background, "--own-fg": c.color } as CSSProperties;
+}
+
 // ---------- titles ----------
 
 function browserTitle(action: string, input: any): string {
@@ -1371,7 +1377,15 @@ function Composer({ bot, inbox }: { bot: BotDTO; inbox: InboxDTO[] }) {
               <Icon name="stop" size={14} />
             </button>
           ) : hasContent || !CAN_LISTEN ? (
-            <button type="submit" className="send" aria-label="Send" title="Send" disabled={!hasContent || sending}>
+            // Send takes the bot's colour, the colour your message will have.
+            <button
+              type="submit"
+              className="send own"
+              aria-label="Send"
+              title="Send"
+              disabled={!hasContent || sending}
+              style={ownColors(bot.color)}
+            >
               <Icon name="arrow-up" size={18} />
             </button>
           ) : (

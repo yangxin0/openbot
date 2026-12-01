@@ -169,8 +169,9 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   done, asleep, idle) drives the picture, the sidebar and the desktop app's count. Pictures stop
   moving off screen and with reduced motion. Pointed at (or its row, link or button), an idle,
   done or asleep picture hops once and makes one of five faces, never the same twice in a row
-  (the canvas's "Pointing at a bot" board). Your bubbles take the bot's colour, deepened for
-  contrast (`transcript.ts`, which also folds steps and makes markers and cards).
+  (the canvas's "Pointing at a bot" board). Your bubbles and the composer's Send button take
+  the bot's colour, deepened for contrast (`transcript.ts`, which also folds steps and makes
+  markers and cards).
 - The composer sends pictures as `images` with inbox input (at most four, made at most 1568 px
   on the long side in the browser; checked by their first bytes) and text files inside the
   text; the runner turns pictures into image blocks. Commands and file writes take an

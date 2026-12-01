@@ -562,6 +562,8 @@ their own; steps fold, details open on demand; soft and round, no shadows on fla
     others and cost far too many tokens. Their routes, views, invitations, the console's
     "Other servers" and the tables go (migration 21 drops them with the bots' group threads);
     bots work together only by calling each other. Designed on the canvas first.
+74. [x] The composer's Send button in the bot's colour, like your bubbles (deepened for white
+    text; amber and yellow keep their colour with a dark arrow). Designed on the canvas first.
 
 ## Not planned yet
 
