@@ -418,7 +418,7 @@ textarea:focus {
   letter-spacing: -0.01em;
 }
 
-/* ---------- sidebar: bots plugged into machines ---------- */
+/* ---------- sidebar: bots and group chats ---------- */
 
 .sidebar {
   display: flex;
@@ -444,7 +444,7 @@ textarea:focus {
   width: 100%;
 }
 
-.machines {
+.nav-lists {
   flex: 1;
   overflow: auto;
   display: flex;
@@ -454,49 +454,17 @@ textarea:focus {
   padding: 0 4px;
 }
 
-.machine-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 2px 4px;
-  color: var(--ink);
-  font-weight: 650;
-  font-size: 13px;
-}
-
-.machine-head:hover {
-  text-decoration: none;
-}
-
-.machine-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.machine.unbound .machine-head {
-  color: var(--ink-2);
-  font-weight: 500;
-}
-
-/* The cable: bots hang off their computer; it lights up while the computer is online. */
-.bot-list,
-.machine-empty {
-  margin: 4px 0 0 7px;
-  padding: 0 0 0 10px;
-  border-left: 2px solid var(--line);
+.bot-list {
+  margin: 4px 0 0;
+  padding: 0;
   list-style: none;
 }
 
-.machine.online .bot-list {
-  border-left-color: color-mix(in srgb, var(--green) 55%, var(--line));
-}
-
-.machine-empty {
+.nav-empty {
+  margin: 4px 0 0;
+  padding: 2px 4px;
   font-size: 12px;
   color: var(--ink-2);
-  padding-top: 2px;
-  padding-bottom: 2px;
 }
 
 .bot-link {
@@ -527,7 +495,7 @@ textarea:focus {
 
 .sidebar-foot {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, 1fr);
   gap: 2px 4px;
   border-top: 1px solid var(--line);
   padding-top: 8px;
@@ -1339,13 +1307,15 @@ details[open] > summary .tool-title {
   border-radius: var(--radius-m);
 }
 
+/* The list lives in a Settings panel: the facts get a line of their own. */
 .computer {
   display: grid;
-  grid-template-columns: minmax(220px, 1.2fr) 2fr auto;
+  grid-template-columns: 1fr auto;
   grid-template-areas:
-    "main facts remove"
-    "caps caps caps"
-    "bots bots bots";
+    "main remove"
+    "facts facts"
+    "caps caps"
+    "bots bots";
   gap: 10px 18px;
   align-items: center;
   padding: 14px 16px;
@@ -1616,15 +1586,6 @@ details[open] > summary .tool-title {
     width: min(360px, 92vw);
     z-index: 5;
     box-shadow: -10px 0 30px rgb(15 20 30 / 0.2);
-  }
-
-  .computer {
-    grid-template-columns: 1fr auto;
-    grid-template-areas:
-      "main remove"
-      "facts facts"
-      "caps caps"
-      "bots bots";
   }
 }
 
@@ -2431,16 +2392,27 @@ h1 .server-tag {
   white-space: nowrap;
 }
 
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
 .this-computer {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
-  margin-bottom: 18px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
 }
 
-.this-computer h2 {
-  margin-top: 0;
+.this-computer h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 650;
 }
 
 .this-computer p {

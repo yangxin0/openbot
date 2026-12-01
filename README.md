@@ -6,7 +6,7 @@ OpenBot is an alternative to xAI's Grok Bot with one difference: **a user can co
 computers, and each bot is bound to one of them.** Your writing bot can live on your Mac, your
 ops bot on a VPS, and your research bot on a cloud VM, all in one place.
 
-![A bot working on a Mac, with bots grouped by the computer they are bound to](docs/chat.png)
+![A bot at work: the sidebar lists your bots, and each bot's chat says which computer it works on](docs/chat.png)
 
 ## How it differs from Grok Bot
 
@@ -93,7 +93,7 @@ over the computer's existing connection only while you watch, a few per second, 
 keeps none. Set `"view": false` in a computer's `computer.json` to turn this off.
 
 Each computer reports what it offers (coding agents, a browser, a desktop) when it connects;
-the computers page shows it, and bots get only the tools their computer supports.
+Settings → Computers shows it, and bots get only the tools their computer supports.
 
 ## On your phone
 
@@ -149,7 +149,7 @@ Windows and Linux:
 - `openbot://` links open pages of OpenBot, for example `openbot://settings`.
 - **The app is one of your computers.** Once you sign in, it pairs the computer it runs on with
   your server and runs the computer agent while the app is open, with nothing to type, on macOS,
-  Windows and Linux. You can turn that off for a server on the Computers page or in the tray
+  Windows and Linux. You can turn that off for a server in Settings → Computers or in the tray
   (removing the computer in the web app turns it off too). On macOS, Screen Recording and
   Accessibility are asked for OpenBot itself; the tray links to those settings when they are
   missing. Each bot's permissions still decide what it may do.
@@ -350,7 +350,8 @@ such as Caddy, or `OPENBOT_TLS_CERT` and `OPENBOT_TLS_KEY`).
 
 The [desktop app](#on-your-desktop) makes the computer it runs on one of yours as soon as you
 sign in. For any other machine, such as a Linux server or cloud VM without a desktop, open
-**Computers → Add a computer** in the web app. You get a one-time code and a command to
+**Settings → Computers → Add a computer** in the web app (or **Add a computer…** in a bot's
+settings, which also moves that bot to it). You get a one-time code and a command to
 run on the computer you want to add:
 
 ```sh
@@ -368,12 +369,13 @@ openbot-computer install-service                            # keep it running
 On Linux servers, run `sudo loginctl enable-linger $USER` so the agent keeps running when you
 are logged out. Run the agent as a normal user, not root: bots act as that user.
 
-![Computers page](docs/computers.png)
+![Your computers, in Settings](docs/computers.png)
 
 ### 3. Create a bot
 
-Click **New bot**, choose the computer it works on, a model, and optionally its role. Then tell
-it what to do. You can move it to another computer in its settings at any time.
+Click **New bot** and give it a name (a model and its role are optional). It works on the
+computer of the desktop app you use, or on one that is online; you can move it to another
+computer in its settings at any time. Then tell it what to do.
 
 ## Configuration
 

@@ -4,29 +4,31 @@ import { api, errorText } from "../api.ts";
 import { toast, useStore } from "../store.ts";
 import { BotMark, copy, Field, Led, Modal, osLabel, timeAgo } from "../ui.tsx";
 
-export function Computers() {
+/**
+ * Your computers, in Settings. Like Grok Bot, the rest of the app shows a
+ * computer only behind the bot that works on it (its chat header and
+ * settings); here you rename, remove and add them.
+ */
+export function ComputersPanel() {
   const computers = useStore((s) => s.computers);
   const bots = useStore((s) => s.bots);
   const [pairing, setPairing] = useState(false);
 
   return (
-    <div className="page">
-      <header className="page-head">
-        <div>
-          <h1>Computers</h1>
-          <p className="muted">Each computer runs the OpenBot agent. Bind each bot to the computer it should work on.</p>
-        </div>
-        <button type="button" className="primary" onClick={() => setPairing(true)}>
+    <section className="panel" id="computers" aria-labelledby="computers-title">
+      <div className="panel-head">
+        <h2 id="computers-title">Computers</h2>
+        <button type="button" className="small" onClick={() => setPairing(true)}>
           Add a computer
         </button>
-      </header>
-
+      </div>
+      <p className="muted">
+        Your bots work on these computers; each bot's settings say which one. The OpenBot desktop app makes the computer it runs on one of
+        them; add a server or another machine here.
+      </p>
       <ThisComputer />
-
       {computers.length === 0 ? (
-        <div className="empty-block">
-          <p>No computers yet. Add your laptop, a home server or a cloud VM; your bots run commands there.</p>
-        </div>
+        <p className="muted">No computers yet. Until you add one, bots can chat but not run commands.</p>
       ) : (
         <ul className="computer-list">
           {computers.map((c) => (
@@ -35,17 +37,33 @@ export function Computers() {
         </ul>
       )}
       {pairing ? <PairDialog onClose={() => setPairing(false)} /> : null}
-    </div>
+    </section>
   );
 }
 
+interface DesktopState {
+  enabled: boolean;
+  status: string;
+  detail: string;
+}
 interface DesktopComputer {
-  computer(): Promise<{ enabled: boolean; status: string; detail: string }>;
+  computer(): Promise<DesktopState>;
   setComputer(on: boolean): Promise<void>;
-  onComputer(fn: (s: { enabled: boolean; status: string; detail: string }) => void): void;
+  onComputer(fn: (s: DesktopState) => void): void;
 }
 /** The desktop app's bridge, when OpenBot runs inside it. */
 const desktop = (window as unknown as { openbotDesktop?: Partial<DesktopComputer> }).openbotDesktop;
+
+/** In the desktop app: the state of the computer the app runs on (null elsewhere). */
+export function useThisComputer(): DesktopState | null {
+  const [state, setState] = useState<DesktopState | null>(null);
+  useEffect(() => {
+    if (!desktop?.computer || !desktop.onComputer) return;
+    void desktop.computer().then(setState);
+    desktop.onComputer(setState);
+  }, []);
+  return state;
+}
 
 const STATUS: Record<string, string> = {
   off: "Bots cannot use this computer.",
@@ -56,13 +74,8 @@ const STATUS: Record<string, string> = {
 
 /** In the desktop app: the computer the app runs on is one of yours, with no command to type. */
 function ThisComputer() {
-  const [state, setState] = useState<{ enabled: boolean; status: string; detail: string } | null>(null);
+  const state = useThisComputer();
   const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    if (!desktop?.computer || !desktop.onComputer) return;
-    void desktop.computer().then(setState);
-    desktop.onComputer(setState);
-  }, []);
   if (!desktop?.setComputer || !state) return null;
   const toggle = async () => {
     setBusy(true);
@@ -78,9 +91,9 @@ function ThisComputer() {
           ? `${state.detail} ${STATUS.off}`
           : STATUS[state.status];
   return (
-    <section className="panel this-computer">
+    <div className="this-computer">
       <div>
-        <h2>This computer</h2>
+        <h3>This computer</h3>
         <p className={state.status === "error" ? "error-text" : "muted"}>{line}</p>
         <p className="field-hint">
           While the OpenBot app is open, your bots can work on this computer; you can turn that off here or in the tray. Each bot's
@@ -90,7 +103,7 @@ function ThisComputer() {
       <button type="button" className={state.enabled ? "" : "primary"} disabled={busy} onClick={toggle}>
         {state.enabled ? "Stop letting bots use it" : "Let bots use this computer"}
       </button>
-    </section>
+    </div>
   );
 }
 
@@ -184,7 +197,19 @@ function Capabilities({ computer: c }: { computer: ComputerDTO }) {
   );
 }
 
-function PairDialog({ onClose }: { onClose: () => void }) {
+/**
+ * A one-time code and the command that adds a computer. Opened from a bot's
+ * settings, `forBot` names the bot and `onJoined` moves it to the new computer.
+ */
+export function PairDialog({
+  onClose,
+  forBot,
+  onJoined,
+}: {
+  onClose: () => void;
+  forBot?: string;
+  onJoined?: (computer: ComputerDTO) => void;
+}) {
   const computers = useStore((s) => s.computers);
   const config = useStore((s) => s.config);
   const [name, setName] = useState("");
@@ -192,6 +217,12 @@ function PairDialog({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState("");
   const known = useRef(new Set(computers.map((c) => c.id)));
   const joined = useMemo(() => computers.find((c) => !known.current.has(c.id)), [computers]);
+  const reported = useRef(false);
+  useEffect(() => {
+    if (!joined || !onJoined || reported.current) return;
+    reported.current = true;
+    onJoined(joined);
+  }, [joined, onJoined]);
 
   const create = async () => {
     setError("");
@@ -219,6 +250,7 @@ function PairDialog({ onClose }: { onClose: () => void }) {
         <div className="stack">
           <p className="success">
             <Led on={joined.online} /> <strong>{joined.name}</strong> is connected.
+            {forBot ? ` ${forBot} now works on it.` : ""}
           </p>
           <p className="muted">
             To keep it connected after a restart, run <code>openbot-computer install-service</code> on it.

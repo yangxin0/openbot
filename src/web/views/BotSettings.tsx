@@ -4,6 +4,7 @@ import { api, errorText } from "../api.ts";
 import { loadMemories, loadRoutines, toast, useStore } from "../store.ts";
 import { copy, Field, Modal, timeAgo } from "../ui.tsx";
 import { BotChannels } from "./Channels.tsx";
+import { PairDialog } from "./Computers.tsx";
 import { SaveAsTemplate } from "./Templates.tsx";
 
 async function patchBot(bot: BotDTO, patch: Record<string, unknown>) {
@@ -14,6 +15,9 @@ async function patchBot(bot: BotDTO, patch: Record<string, unknown>) {
   }
 }
 
+/** The computer picker's last choice: opens "Add a computer" instead of choosing one. */
+const ADD_COMPUTER = "add";
+
 export function BotSettings({ bot, onClose }: { bot: BotDTO; onClose: () => void }) {
   const computers = useStore((s) => s.computers);
   const config = useStore((s) => s.config);
@@ -21,6 +25,7 @@ export function BotSettings({ bot, onClose }: { bot: BotDTO; onClose: () => void
   const [workspace, setWorkspace] = useState(bot.workspace);
   const [name, setName] = useState(bot.name);
   const [saving, setSaving] = useState(false);
+  const [pairing, setPairing] = useState(false);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset drafts when another bot is shown
   useEffect(() => {
@@ -43,10 +48,16 @@ export function BotSettings({ bot, onClose }: { bot: BotDTO; onClose: () => void
       <section>
         <h2>Computer</h2>
         <Field
-          label="Runs on"
+          label="Works on"
           hint="Commands and file changes happen on this computer. You can move the bot to another computer at any time."
         >
-          <select value={bot.computerId ?? ""} onChange={(e) => patchBot(bot, { computerId: e.target.value || null })}>
+          <select
+            value={bot.computerId ?? ""}
+            onChange={(e) => {
+              if (e.target.value === ADD_COMPUTER) setPairing(true);
+              else patchBot(bot, { computerId: e.target.value || null });
+            }}
+          >
             <option value="">No computer (chat only)</option>
             {computers.map((c) => (
               <option key={c.id} value={c.id}>
@@ -54,8 +65,12 @@ export function BotSettings({ bot, onClose }: { bot: BotDTO; onClose: () => void
                 {c.online ? "" : " (offline)"}
               </option>
             ))}
+            <option value={ADD_COMPUTER}>Add a computer…</option>
           </select>
         </Field>
+        {pairing ? (
+          <PairDialog forBot={bot.name} onJoined={(c) => patchBot(bot, { computerId: c.id })} onClose={() => setPairing(false)} />
+        ) : null}
         <Field label="Working folder" hint="Relative paths in commands start here. Created when first used.">
           <input
             value={workspace}

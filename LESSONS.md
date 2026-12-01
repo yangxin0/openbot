@@ -70,6 +70,10 @@ something new. Newest first.
 
 ## Web UI
 
+- **Bots first; computers stay behind the bot.** The first UI grouped the sidebar by computer,
+  had a Computers page and asked for a computer before a bot, because many computers is
+  OpenBot's difference. The developer pointed at Grok Bot, where the sidebar lists only bots and
+  the computer sits behind them. Keep the difference in the data model, not in the navigation.
 - **Do not reuse a state class as a component class.** The tool card's state class `approval`
   also styled the approval button bar, so the whole card turned into a bar. State classes on
   `.tool` (`running`, `failed`, `approval`) must not match any standalone component class.

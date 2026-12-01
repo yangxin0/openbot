@@ -3,13 +3,19 @@ import type { FederatedServerDTO, PushDeviceDTO, ServersDTO, SessionDTO } from "
 import { api, errorText } from "../api.ts";
 import { disconnectLive, setState, toast, useStore } from "../store.ts";
 import { Field, timeAgo } from "../ui.tsx";
+import { ComputersPanel } from "./Computers.tsx";
 
-export function Settings() {
+/** Settings; `focus` scrolls to one panel (#/computers opens the computers). */
+export function Settings({ focus }: { focus?: string }) {
   const user = useStore((s) => s.user);
   const config = useStore((s) => s.config);
   const [currentPassword, setCurrent] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (focus) document.getElementById(focus)?.scrollIntoView({ block: "start" });
+  }, [focus]);
 
   const change = async (e: FormEvent) => {
     e.preventDefault();
@@ -45,6 +51,8 @@ export function Settings() {
           Sign out
         </button>
       </header>
+
+      <ComputersPanel />
 
       <section className="panel">
         <h2>Change password</h2>

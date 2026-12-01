@@ -1,29 +1,20 @@
 import { useMemo } from "react";
-import type { BotDTO, ComputerDTO, InvitationDTO } from "../../shared/api.ts";
+import type { InvitationDTO } from "../../shared/api.ts";
 import { api, errorText } from "../api.ts";
 import { toast, useStore } from "../store.ts";
-import { BotMark, Led, osLabel } from "../ui.tsx";
+import { BotMark } from "../ui.tsx";
 
-interface Group {
-  computer: ComputerDTO | null;
-  bots: BotDTO[];
-}
-
+/**
+ * Your bots and group chats. Like Grok Bot, the sidebar shows no computers:
+ * each bot's computer sits behind it (its chat and settings), and the list of
+ * computers is in Settings.
+ */
 export function Sidebar({ route, onNewBot, onNewGroup }: { route: string; onNewBot: () => void; onNewGroup: () => void }) {
   const bots = useStore((s) => s.bots);
   const chats = useStore((s) => s.chats);
-  const computers = useStore((s) => s.computers);
   const approvals = useStore((s) => s.approvals);
   const invitations = useStore((s) => s.invitations);
   const live = useStore((s) => s.live);
-
-  // Bots sit under the computer they are bound to; that binding is the point of OpenBot.
-  const groups = useMemo<Group[]>(() => {
-    const list: Group[] = computers.map((c) => ({ computer: c, bots: bots.filter((b) => b.computerId === c.id) }));
-    const unbound = bots.filter((b) => !b.computerId || !computers.some((c) => c.id === b.computerId));
-    if (unbound.length) list.push({ computer: null, bots: unbound });
-    return list;
-  }, [bots, computers]);
 
   const waiting = useMemo(() => {
     const m = new Map<string, number>();
@@ -32,7 +23,7 @@ export function Sidebar({ route, onNewBot, onNewGroup }: { route: string; onNewB
   }, [approvals]);
 
   return (
-    <nav className="sidebar" aria-label="Bots and computers">
+    <nav className="sidebar" aria-label="Bots and chats">
       <div className="brand">
         <span className="wordmark">OpenBot</span>
         {!live ? <span className="offline-tag">Reconnecting</span> : null}
@@ -41,7 +32,42 @@ export function Sidebar({ route, onNewBot, onNewGroup }: { route: string; onNewB
         New bot
       </button>
 
-      <div className="machines">
+      <div className="nav-lists">
+        <section className="bots">
+          <div className="section-head">
+            <span>Bots</span>
+          </div>
+          {bots.length ? (
+            <ul className="bot-list">
+              {bots.map((b) => {
+                const active = route === `bots/${b.id}` || route.startsWith(`bots/${b.id}/`);
+                const cards = waiting.get(b.id) ?? 0;
+                return (
+                  <li key={b.id}>
+                    <a
+                      className={active ? "bot-link active" : "bot-link"}
+                      href={`#/bots/${b.id}`}
+                      aria-current={active ? "page" : undefined}
+                    >
+                      <BotMark name={b.name} color={b.color} size={20} />
+                      <span className="bot-name">{b.name}</span>
+                      {cards ? (
+                        <span className="badge attention" title="Waiting for your approval">
+                          {cards}
+                        </span>
+                      ) : b.state === "running" ? (
+                        <span className="working" title="Working" />
+                      ) : null}
+                    </a>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className="nav-empty">Create a bot and tell it what to do.</p>
+          )}
+        </section>
+
         <section className="groups">
           <div className="section-head">
             <span>Group chats</span>
@@ -118,64 +144,19 @@ export function Sidebar({ route, onNewBot, onNewGroup }: { route: string; onNewB
               })}
             </ul>
           ) : (
-            <p className="machine-empty">Put several bots in one conversation.</p>
+            <p className="nav-empty">Put several bots in one conversation.</p>
           )}
         </section>
-
-        {groups.map((g) => (
-          <section
-            key={g.computer?.id ?? "unbound"}
-            className={g.computer ? (g.computer.online ? "machine online" : "machine") : "machine unbound"}
-          >
-            <a className="machine-head" href={g.computer ? "#/computers" : undefined} title={g.computer ? osLabel(g.computer) : undefined}>
-              {g.computer ? <Led on={g.computer.online} /> : <span className="led none" aria-hidden="true" />}
-              <span className="machine-name">{g.computer ? g.computer.name : "Not bound to a computer"}</span>
-            </a>
-            {g.bots.length ? (
-              <ul className="bot-list">
-                {g.bots.map((b) => {
-                  const active = route === `bots/${b.id}`;
-                  const cards = waiting.get(b.id) ?? 0;
-                  return (
-                    <li key={b.id}>
-                      <a
-                        className={active ? "bot-link active" : "bot-link"}
-                        href={`#/bots/${b.id}`}
-                        aria-current={active ? "page" : undefined}
-                      >
-                        <BotMark name={b.name} color={b.color} size={20} />
-                        <span className="bot-name">{b.name}</span>
-                        {cards ? (
-                          <span className="badge attention" title="Waiting for your approval">
-                            {cards}
-                          </span>
-                        ) : b.state === "running" ? (
-                          <span className="working" title="Working" />
-                        ) : null}
-                      </a>
-                    </li>
-                  );
-                })}
-              </ul>
-            ) : (
-              <p className="machine-empty">No bots here yet</p>
-            )}
-          </section>
-        ))}
-        {groups.length === 0 ? <p className="machine-empty">Add a computer to get started.</p> : null}
       </div>
 
       <div className="sidebar-foot">
-        <a href="#/computers" className={route === "computers" ? "active" : undefined}>
-          Computers
-        </a>
         <a href="#/templates" className={route === "templates" ? "active" : undefined}>
           Templates
         </a>
         <a href="#/vault" className={route === "vault" ? "active" : undefined}>
           Vault
         </a>
-        <a href="#/settings" className={route === "settings" ? "active" : undefined}>
+        <a href="#/settings" className={route === "settings" || route === "computers" ? "active" : undefined}>
           Settings
         </a>
       </div>

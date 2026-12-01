@@ -64,7 +64,12 @@ export function Chat({ botId, threadId = MAIN }: { botId: string; threadId?: str
               ) : (
                 <>
                   <span className="led none" aria-hidden="true" />
-                  <span className="muted">Not bound to a computer. It can chat but not run commands.</span>
+                  <span className="muted">No computer: it can chat but not run commands.</span>{" "}
+                  {showSettings ? null : (
+                    <button type="button" className="link" onClick={toggleSettings}>
+                      Choose one
+                    </button>
+                  )}
                 </>
               )}
             </p>

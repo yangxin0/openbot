@@ -3,7 +3,6 @@ import { createRoot } from "react-dom/client";
 import { errorText } from "./api.ts";
 import { loadSession, toast, useStore } from "./store.ts";
 import { Chat } from "./views/Chat.tsx";
-import { Computers } from "./views/Computers.tsx";
 import { GroupChat, NewGroup } from "./views/GroupChat.tsx";
 import { JoinChat } from "./views/JoinChat.tsx";
 import { Login } from "./views/Login.tsx";
@@ -38,7 +37,7 @@ function installable() {
 }
 installable();
 
-/** Hash routes: #/bots/<id>, #/computers, #/settings. */
+/** Hash routes: #/bots/<id>, #/chats/<id>, #/settings (#/computers opens its computers panel). */
 function useRoute(): string {
   const read = readRoute;
   const [route, setRoute] = useState(read);
@@ -53,7 +52,6 @@ function useRoute(): string {
 function App() {
   const user = useStore((s) => s.user);
   const bots = useStore((s) => s.bots);
-  const computers = useStore((s) => s.computers);
   const notice = useStore((s) => s.toast);
   const route = useRoute();
   const [newBot, setNewBot] = useState(false);
@@ -89,9 +87,9 @@ function App() {
   else if (sharedMatch) main = <SharedTemplate key={sharedMatch[1]} token={sharedMatch[1]} />;
   else if (route === "templates") main = <Templates />;
   else if (route === "vault") main = <VaultPage />;
-  else if (route === "computers") main = <Computers />;
-  else if (route === "settings") main = <Settings />;
-  else main = <Welcome hasComputers={computers.length > 0} onNewBot={() => setNewBot(true)} />;
+  else if (route === "computers") main = <Settings key="computers" focus="computers" />;
+  else if (route === "settings") main = <Settings key="settings" />;
+  else main = <Welcome onNewBot={() => setNewBot(true)} />;
 
   return (
     <div className={drawer ? "app drawer-open" : "app"}>
@@ -125,17 +123,13 @@ function App() {
   );
 }
 
-function Welcome({ hasComputers, onNewBot }: { hasComputers: boolean; onNewBot: () => void }) {
+function Welcome({ onNewBot }: { onNewBot: () => void }) {
   return (
     <div className="welcome">
-      <h1>Put a bot to work on one of your computers.</h1>
+      <h1>Put a bot to work.</h1>
       <ol className="steps">
-        <li className={hasComputers ? "done" : undefined}>
-          <strong>Connect a computer.</strong> Run one command on your laptop, a home server or a cloud VM.{" "}
-          <a href="#/computers">Add a computer</a>
-        </li>
         <li>
-          <strong>Create a bot and bind it to that computer.</strong> Each bot works in its own folder there.{" "}
+          <strong>Create a bot.</strong> Give it a name; it works on one of your computers, and you can move it to another later.{" "}
           <button type="button" className="link" onClick={onNewBot}>
             Create a bot
           </button>
@@ -144,6 +138,10 @@ function Welcome({ hasComputers, onNewBot }: { hasComputers: boolean; onNewBot: 
           <strong>Tell it what to do.</strong> It runs commands, edits files, remembers what matters and can work on a schedule.
         </li>
       </ol>
+      <p className="muted">
+        Bots work on your own computers. The OpenBot desktop app makes the computer it runs on one of them; for a server,{" "}
+        <a href="#/computers">add a computer</a>.
+      </p>
     </div>
   );
 }

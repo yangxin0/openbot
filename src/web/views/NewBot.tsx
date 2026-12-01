@@ -3,6 +3,7 @@ import type { BotDTO, TemplateContent, TemplateDTO } from "../../shared/api.ts";
 import { api, errorText } from "../api.ts";
 import { refreshBots, refreshTemplates, useStore } from "../store.ts";
 import { Field, Modal } from "../ui.tsx";
+import { useThisComputer } from "./Computers.tsx";
 
 /** What a bot made from a template starts with; shown wherever a template can be used. */
 export const FROM_TEMPLATE_NOTE =
@@ -25,10 +26,16 @@ export function NewBot({
   const computers = useStore((s) => s.computers);
   const config = useStore((s) => s.config);
   const templates = useStore((s) => s.templates);
-  const firstOnline = computers.find((c) => c.online) ?? computers[0];
+  const here = useThisComputer();
+  // Like Grok Bot, a new bot asks nothing about computers. It works on the computer
+  // of the desktop app you use, else on one that is online; its settings can move it.
+  const computer =
+    computers.find((c) => c.online && here?.status === "connected" && c.name === here.detail) ??
+    computers.find((c) => c.online) ??
+    computers[0] ??
+    null;
   const [templateId, setTemplateId] = useState(given?.id ?? "");
   const [name, setName] = useState("");
-  const [computerId, setComputerId] = useState(firstOnline?.id ?? "");
   const [model, setModel] = useState("");
   const [instructions, setInstructions] = useState("");
   const [error, setError] = useState("");
@@ -44,7 +51,7 @@ export function NewBot({
     e.preventDefault();
     setBusy(true);
     try {
-      const common = { computerId: computerId || null, ...(name.trim() ? { name } : {}), ...(model ? { model } : {}) };
+      const common = { computerId: computer?.id ?? null, ...(name.trim() ? { name } : {}), ...(model ? { model } : {}) };
       const bot = await api.post<BotDTO>(
         "/api/bots",
         shared
@@ -95,22 +102,6 @@ export function NewBot({
             maxLength={64}
           />
         </Field>
-        <Field
-          label="Computer"
-          hint={
-            computers.length ? "Where the bot runs commands. You can change it later." : "Add a computer first to let the bot run commands."
-          }
-        >
-          <select value={computerId} onChange={(e) => setComputerId(e.target.value)}>
-            <option value="">No computer (chat only)</option>
-            {computers.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-                {c.online ? "" : " (offline)"}
-              </option>
-            ))}
-          </select>
-        </Field>
         <Field label="Model">
           <select value={model} onChange={(e) => setModel(e.target.value)}>
             <option value="">
@@ -135,6 +126,15 @@ export function NewBot({
             <textarea rows={4} value={instructions} onChange={(e) => setInstructions(e.target.value)} />
           </Field>
         )}
+        {computers.length > 1 && computer ? (
+          <p className="field-hint">
+            It works on <strong>{computer.name}</strong>; you can move it to another computer in its settings.
+          </p>
+        ) : computers.length === 0 ? (
+          <p className="field-hint">
+            Until you add a computer (in Settings, or with the OpenBot desktop app), it can chat but not run commands.
+          </p>
+        ) : null}
         {error ? <p className="error-text">{error}</p> : null}
         <div className="row-buttons end">
           <button type="button" onClick={onClose}>
