@@ -22,6 +22,8 @@
   "dependencies": {
     "@agentclientprotocol/sdk": "2.12.0",
     "@anthropic-ai/sdk": "^1.14.0",
+    "@fontsource/ibm-plex-mono": "5",
+    "@fontsource/ibm-plex-sans": "5",
     "croner": "^11.0.1",
     "imapflow": "^2.12.2",
     "nodemailer": "^10.6.2",

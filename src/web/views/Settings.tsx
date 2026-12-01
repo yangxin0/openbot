@@ -31,11 +31,14 @@ export function applyTheme(theme = localStorage.getItem("openbot.theme") ?? "sys
 export function Settings({ section = "general", onClose }: { section?: string; onClose: () => void }) {
   const user = useStore((s) => s.user);
   const ref = useRef<HTMLDialogElement>(null);
+  const content = useRef<HTMLDivElement>(null);
   const shown = SECTIONS.filter((s) => !("admin" in s) || user?.isAdmin);
   const current = shown.find((s) => s.id === section) ?? shown[0];
   useEffect(() => {
     const d = ref.current;
     if (d && !d.open) d.showModal();
+    // Start in the content, not on the first section link.
+    content.current?.focus();
   }, []);
 
   return (
@@ -62,9 +65,7 @@ export function Settings({ section = "general", onClose }: { section?: string; o
           </a>
         ))}
       </nav>
-      {/* Opening the dialog focuses its content, not the first section link. */}
-      {/* biome-ignore lint/a11y/noAutofocus: the dialog needs a starting point for keyboard users */}
-      <div className="settings-content" tabIndex={-1} autoFocus>
+      <div ref={content} className="settings-content" tabIndex={-1}>
         <button type="button" className="round-icon plain dialog-close" aria-label="Close settings" title="Close" onClick={onClose}>
           <Icon name="close" />
         </button>

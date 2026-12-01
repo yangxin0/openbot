@@ -41,7 +41,7 @@ export const botDTO = (
   id: b.id,
   name: b.name,
   color: b.color,
-  shape: (BOT_SHAPES as readonly string[]).includes(b.shape) ? (b.shape as BotShape) : "circle",
+  shape: (BOT_SHAPES as readonly string[]).includes(b.shape) ? (b.shape as BotShape) : "screen",
   preview,
   instructions: b.instructions,
   model: b.model,

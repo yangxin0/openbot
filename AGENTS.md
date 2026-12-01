@@ -152,14 +152,17 @@ Use the Bun version in `.bun-version`.
   `openbot-computer` program, bundled from `scripts/build-computer.ts`, one settings folder per
   server, stopped before the app quits. Being a computer is the default; the tray and
   Settings → Computers only turn it off. Machines without a desktop use `openbot-computer` itself.
-- The web UI follows Grok Bot's design. The sidebar lists bots and group chats only, each with
-  its picture and last message (`preview` on BotDTO and ChatDTO); it collapses to a rail. A
-  chat has the bot's name in a floating pill that opens its details panel (`BotPanel.tsx`:
-  routines, computer, conversations, memory); the gear there opens the bot's settings page
-  (`#/bots/<id>/settings`). Settings is one dialog over the page (`#/settings/<section>`;
-  `#/computers` opens Computers). A bot's picture is a shape (`BOT_SHAPES`) and a color; your
-  messages use the bot's color (`accentStyle`). A computer appears only behind the bot that
-  works on it and in Settings → Computers; "Create a bot" asks nothing about computers.
+- The web UI takes Grok Bot's structure but never its look; OpenBot's own language is
+  "machines at work" (header of `styles.css`). The sidebar lists bots and group chats only,
+  each with its picture and last message (`preview` on BotDTO and ChatDTO); it collapses to a
+  rail. A chat's nameplate (picture, name, live status) opens the details panel
+  (`BotPanel.tsx`: routines, computer, conversations, memory); the gear there opens the bot's
+  settings page (`#/bots/<id>/settings`). Settings is one dialog over the page
+  (`#/settings/<section>`; `#/computers` opens Computers). A bot's picture is a machine
+  (`BOT_SHAPES`) in its color with living LED eyes (`BotMark`: blink, scan while running, look
+  up while waiting; none with reduced motion). A bot's turn hangs from its cable (`--bot`,
+  `accentStyle`); commands are nodes, approvals gates. A computer appears only behind the bot
+  that works on it and in Settings → Computers; "Create a bot" asks nothing about computers.
 - Chat history is kept on the device (`src/web/history.ts`, IndexedDB, keys start with the user
   id): a chat shows the saved copy, then asks only for messages after its last one
   (`?after=<id>`, oldest first) and drops saved messages older than the page's `oldestId` (a

@@ -29,21 +29,11 @@ export interface ComputerDTO {
   botIds: string[];
 }
 
-/** The shapes a bot's picture can take (with its color, chosen when it is made). */
-export const BOT_SHAPES = [
-  "circle",
-  "rounded",
-  "hexagon",
-  "diamond",
-  "flower",
-  "cloud",
-  "shield",
-  "capsule",
-  "burst",
-  "octagon",
-  "leaf",
-  "ticket",
-] as const;
+/**
+ * A bot's picture is a little machine with a face, in the bot's color: these
+ * are the machines to choose from (chosen when it is made).
+ */
+export const BOT_SHAPES = ["screen", "laptop", "terminal", "phone", "robot", "tv", "server", "chip", "handheld", "watch"] as const;
 export type BotShape = (typeof BOT_SHAPES)[number];
 
 /** The last thing said in a conversation, for the sidebar. */

@@ -1,5 +1,5 @@
-import { type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { ApprovalDTO, BotDTO, Decision, InboxDTO, MessageDTO, ThreadDTO, VaultRequestDTO } from "../../shared/api.ts";
+import { type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { ApprovalDTO, BotDTO, ComputerDTO, Decision, InboxDTO, MessageDTO, ThreadDTO, VaultRequestDTO } from "../../shared/api.ts";
 import { api, errorText } from "../api.ts";
 import { Icon } from "../icons.tsx";
 import { Markdown } from "../markdown.tsx";
@@ -52,33 +52,45 @@ export function Chat({ botId, threadId = MAIN }: { botId: string; threadId?: str
   return (
     <div className={panel ? "chat with-panel" : "chat"} style={accentStyle(bot.color)}>
       <section className="chat-main" aria-label={`Chat with ${bot.name}`}>
-        <h1 className="sr-only">{bot.name}</h1>
-        <header className="chat-top">
+        <header className="chat-head">
           <button
             type="button"
-            className="name-pill"
+            className="nameplate"
             aria-expanded={panel}
             title={panel ? "Hide details" : "Show details"}
             onClick={() => showPanel(!panel)}
           >
-            <BotMark name={bot.name} color={bot.color} shape={bot.shape} size={26} />
-            <span>{bot.name}</span>
+            <BotMark name={bot.name} color={bot.color} shape={bot.shape} size={38} state={bot.state} />
+            <span className="nameplate-text">
+              <h1>{bot.name}</h1>
+              <BotStatus bot={bot} computer={computer} />
+            </span>
           </button>
-          <div className="top-right">
+          <div className="chat-actions">
             {sources.length ? (
-              <button type="button" className="pill" onClick={() => setWatching(true)} title={`See ${bot.name}'s browser or desktop live`}>
+              <button type="button" onClick={() => setWatching(true)} title={`See ${bot.name}'s browser or desktop live`}>
                 <Icon name="eye" size={18} /> Watch
               </button>
             ) : null}
             {bot.state !== "idle" ? (
               <button
                 type="button"
-                className="pill danger"
+                className="danger-outline"
                 onClick={() => api.del(`/api/bots/${bot.id}/run`).catch((err) => toast(errorText(err)))}
               >
                 <Icon name="stop" size={16} /> Stop
               </button>
             ) : null}
+            <button
+              type="button"
+              className={panel ? "round-icon pressed" : "round-icon"}
+              aria-label="Details"
+              aria-pressed={panel}
+              title="Details"
+              onClick={() => showPanel(!panel)}
+            >
+              <Icon name="sidebar-right" />
+            </button>
           </div>
         </header>
 
@@ -115,7 +127,19 @@ export function Chat({ botId, threadId = MAIN }: { botId: string; threadId?: str
   );
 }
 
-/** Like Grok Bot: without a connection, the chat shows what this device saved. */
+/** Under the bot's name: what it does now, and where. */
+export function BotStatus({ bot, computer }: { bot: BotDTO; computer: ComputerDTO | null }) {
+  if (bot.state === "waiting_approval") return <span className="nameplate-status waiting">Waiting for your approval</span>;
+  if (bot.state !== "idle") return <span className="nameplate-status working">Working{computer ? ` on ${computer.name}` : ""}</span>;
+  if (!computer) return <span className="nameplate-status">No computer</span>;
+  return (
+    <span className={computer.online ? "nameplate-status online" : "nameplate-status"}>
+      {computer.online ? `On ${computer.name}` : `${computer.name} is offline`}
+    </span>
+  );
+}
+
+/** Without a connection, the chat shows what this device saved. */
 export function OfflineNote() {
   const offline = useStore((s) => s.offline);
   return offline ? (
@@ -200,6 +224,7 @@ function Transcript(props: {
   const running = bot.state !== "idle" && bot.activeThread === props.threadId;
   const empty = messages.length === 0 && inbox.length === 0 && !running;
   // What the bot does right now: the last tool call that has no result yet.
+  let lastShown: MessageDTO["role"] | null = null;
   const lastCall = [...(messages.at(-1)?.role === "assistant" ? messages.at(-1)!.content : [])]
     .reverse()
     .find((b: any) => b.type === "tool_use" && !results.has(b.id));
@@ -233,15 +258,24 @@ function Transcript(props: {
           </div>
         ) : null}
 
-        {messages.map((m, i) => (
-          <div key={m.id} className="message-group">
-            {startsNewTime(messages, i) ? <p className="time-sep">{timeLabel(m.createdAt)}</p> : null}
-            <Message message={m} results={results} toolOutput={toolOutput} approvalFor={approvalFor} />
-          </div>
-        ))}
+        {messages.map((m, i) => {
+          const time = startsNewTime(messages, i);
+          // A bot's turn hangs from its cable; the cable starts with its face after you speak.
+          const head = m.role === "assistant" && (lastShown !== "assistant" || time);
+          // Tool results show inside their steps; an empty row would cut the cable.
+          if (!shows(m) && !time) return null;
+          if (shows(m)) lastShown = m.role;
+          return (
+            <div key={m.id} className="message-group">
+              {time ? <p className="time-sep">{timeLabel(m.createdAt)}</p> : null}
+              <Message message={m} bot={bot} head={head} results={results} toolOutput={toolOutput} approvalFor={approvalFor} />
+            </div>
+          );
+        })}
 
         {running ? (
           <Live
+            head={lastShown !== "assistant"}
             bot={bot}
             streaming={streaming}
             waiting={bot.state === "waiting_approval"}
@@ -271,6 +305,11 @@ function Transcript(props: {
   );
 }
 
+/** Messages that show something (tool results show inside their tool's step). */
+function shows(m: MessageDTO): boolean {
+  return m.role !== "user" || m.content.some((b: any) => b.type === "text" && !String(b.text).startsWith(CONTEXT_PREFIX));
+}
+
 /** A time line goes before the first message and after a pause of half an hour. */
 function startsNewTime(messages: MessageDTO[], i: number): boolean {
   if (i === 0) return true;
@@ -292,11 +331,15 @@ export function timeLabel(ms: number): string {
 
 function Message({
   message,
+  bot,
+  head,
   results,
   toolOutput,
   approvalFor,
 }: {
   message: MessageDTO;
+  bot: BotDTO;
+  head: boolean;
   results: Map<string, any>;
   toolOutput: Record<string, string>;
   approvalFor: Map<string, ApprovalDTO>;
@@ -319,13 +362,14 @@ function Message({
   }
 
   return (
-    <div className="turn assistant">
+    <div className={head ? "turn assistant head" : "turn assistant"}>
+      {head ? <TurnHead bot={bot} /> : null}
       {message.content.map((b: any, i: number) => {
         const key = `${message.id}-${i}`;
         switch (b.type) {
           case "text":
             return b.text?.trim() ? (
-              <div key={key} className="bubble bot">
+              <div key={key} className="say">
                 <Markdown text={b.text} />
               </div>
             ) : null;
@@ -370,6 +414,25 @@ function Message({
   );
 }
 
+/** The top of a bot's cable: its face and name. */
+export function TurnHead({
+  bot,
+  state,
+  extra,
+}: {
+  bot: { name: string; color: string; shape: string };
+  state?: string;
+  extra?: ReactNode;
+}) {
+  return (
+    <div className="turn-head">
+      <BotMark name={bot.name} color={bot.color} shape={bot.shape} size={28} state={state} still={!state} />
+      <span className="turn-name">{bot.name}</span>
+      {extra}
+    </div>
+  );
+}
+
 function UserText({ text }: { text: string }) {
   let label: string | null = null;
   let body = text;
@@ -410,11 +473,13 @@ function UserText({ text }: { text: string }) {
 }
 
 function Live({
+  head,
   bot,
   streaming,
   waiting,
   activity,
 }: {
+  head: boolean;
   bot: BotDTO;
   streaming: Streaming | undefined;
   waiting: boolean;
@@ -423,7 +488,8 @@ function Live({
   const text = streaming?.text ?? "";
   const thinking = streaming?.thinking ?? "";
   return (
-    <div className="turn assistant live">
+    <div className={head ? "turn assistant head live" : "turn assistant live"}>
+      {head ? <TurnHead bot={bot} state={bot.state} /> : null}
       {thinking ? (
         <details className="thinking" open={!text}>
           <summary>Thinking</summary>
@@ -431,15 +497,12 @@ function Live({
         </details>
       ) : null}
       {text ? (
-        <div className="bubble bot">
+        <div className="say">
           <Markdown text={text} />
         </div>
       ) : null}
-      <p className="status-line">
-        <BotMark name={bot.name} color={bot.color} shape={bot.shape} size={24} />
-        <span className={waiting ? "status-text" : "status-text shimmer"}>
-          {waiting ? "Waiting for your approval" : activity ? `${activity}` : "Working"}
-        </span>
+      <p className={waiting ? "status-line waiting" : "status-line"}>
+        <span className="status-text">{waiting ? "Waiting for your approval" : (activity ?? "Working")}</span>
       </p>
     </div>
   );

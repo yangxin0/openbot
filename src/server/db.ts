@@ -1025,7 +1025,7 @@ export class Store {
       Partial<Pick<BotRow, "perm_browser" | "perm_desktop" | "template_id" | "template_name" | "shape">>,
   ): BotRow {
     const row: BotRow = {
-      shape: "circle",
+      shape: "screen",
       perm_browser: "ask",
       perm_desktop: "ask",
       template_id: null,

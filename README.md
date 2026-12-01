@@ -6,7 +6,7 @@ OpenBot is an alternative to xAI's Grok Bot with one difference: **a user can co
 computers, and each bot is bound to one of them.** Your writing bot can live on your Mac, your
 ops bot on a VPS, and your research bot on a cloud VM, all in one place.
 
-![A bot at work: the sidebar lists your bots with their last messages; the chat shows yours in the bot's color](docs/chat.png)
+![A bot at work: its words and commands hang from its cable; the sidebar lists your bots with their last messages](docs/chat.png)
 
 ## How it differs from Grok Bot
 
@@ -20,12 +20,20 @@ ops bot on a VPS, and your research bot on a cloud VM, all in one place.
 
 ## How it looks
 
-Like Grok Bot: the sidebar lists your bots and group chats, each with its picture and its last
-message (collapse it to a rail of pictures). A chat has the bot's name in a floating pill: click
-it for the bot's details (its routines, its computer, its other conversations and what it
-remembers); the gear there opens its settings. Your messages show in the bot's color. Settings
-(your account, theme, computers, notifications, devices and the vault) open as one dialog from
-your name at the bottom of the sidebar. Light and dark follow the system, or choose one.
+OpenBot learns from Grok Bot's structure (bots first, a bot's computer behind it, details on
+demand, settings in one place) and has a look of its own: machines at work.
+
+- Each bot is a little machine in its color (a screen, a laptop, a terminal, a robot and more)
+  whose LED eyes are alive: they blink, scan while the bot works and look up while it waits for
+  you (still, if your system asks for less motion).
+- Everything a bot says and does hangs from its cable, a line in its color down the
+  conversation: each command is a node on it, and an approval is a gate across it. Your messages
+  are cobalt notes.
+- The sidebar lists your bots with their last messages (collapse it to a rail). A bot's
+  nameplate at the top of its chat says what it does now; click it for its details (routines,
+  its computer, other conversations, memory), and the gear there opens its settings.
+- Settings open as one dialog from your name. Light and dark follow the system, or choose one.
+  The type is IBM Plex.
 
 ## What a bot can do
 
@@ -390,8 +398,8 @@ are logged out. Run the agent as a normal user, not root: bots act as that user.
 
 ### 3. Create a bot
 
-Click **+** and **Create a bot**: give it a name and pick its picture, a shape and a color (a
-model and its role are under "More options"). It works on the computer of the desktop app you
+Click **+** and **Create a bot**: give it a name and pick its picture, a machine and a color
+(a model and its role are under "More options"). It works on the computer of the desktop app you
 use, or on one that is online; click its name in the chat to see its details, where you can
 move it to another computer at any time. Then tell it what to do.
 

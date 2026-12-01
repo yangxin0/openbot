@@ -4,7 +4,7 @@ import { Icon } from "../icons.tsx";
 import { useStore } from "../store.ts";
 import { BotMark, timeAgo } from "../ui.tsx";
 import { ComputerSelect, MemoryList, RoutineList } from "./BotSettings.tsx";
-import { threadHref } from "./Chat.tsx";
+import { BotStatus, threadHref } from "./Chat.tsx";
 
 /**
  * A bot's details, opened from its name like Grok Bot's: its picture and name,
@@ -13,6 +13,7 @@ import { threadHref } from "./Chat.tsx";
  */
 export function BotPanel({ bot, onClose, onWatch }: { bot: BotDTO; onClose: () => void; onWatch?: () => void }) {
   const [tab, setTab] = useState<"activity" | "memory">("activity");
+  const computer = useStore((s) => s.computers.find((c) => c.id === bot.computerId));
   return (
     <aside className="side-panel" aria-label={`${bot.name} details`}>
       <div className="side-top">
@@ -24,8 +25,9 @@ export function BotPanel({ bot, onClose, onWatch }: { bot: BotDTO; onClose: () =
         </button>
       </div>
       <div className="side-hero">
-        <BotMark name={bot.name} color={bot.color} shape={bot.shape} size={88} />
+        <BotMark name={bot.name} color={bot.color} shape={bot.shape} size={84} state={bot.state} />
         <h2>{bot.name}</h2>
+        <BotStatus bot={bot} computer={computer ?? null} />
       </div>
       <div className="tabs" role="tablist" aria-label={`${bot.name} details`}>
         <button type="button" role="tab" aria-selected={tab === "activity"} onClick={() => setTab("activity")}>

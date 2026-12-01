@@ -129,6 +129,13 @@ describe.skipIf(!chrome)("in a browser", () => {
       await page.goto(`${app.url}/#/bots/${bot.id}`);
       await page.locator(".transcript").getByText("Echo: four").waitFor();
       expect(asked.length).toBe(1);
+
+      // Bot pictures are alive: the eyes blink, and stay still for people who ask for less motion.
+      const lids = page.locator(".nav-row .botmark .lids").first();
+      expect(await lids.evaluate((el) => getComputedStyle(el).animationName)).toBe("blink");
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      expect(await lids.evaluate((el) => getComputedStyle(el).animationName)).toBe("none");
+      await page.emulateMedia({ reducedMotion: "no-preference" });
       expect(asked[0]).toMatch(new RegExp(`^/api/bots/${bot.id}/messages\\?after=\\d+&limit=500$`));
       await page.waitForTimeout(800);
 

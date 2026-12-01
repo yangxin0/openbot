@@ -118,26 +118,26 @@ export function BotPage({ botId }: { botId: string }) {
 
   return (
     <div className="bot-page" style={accentStyle(bot.color)}>
-      <div className="bot-banner">
-        <a className="round-icon floating" href={`#/bots/${bot.id}`} aria-label="Close settings" title="Close settings">
-          <Icon name="close" />
-        </a>
-      </div>
       <div className="bot-page-body">
-        <span className="hero-mark">
-          <BotMark name={bot.name} color={bot.color} shape={bot.shape} size={104} />
-        </span>
-        <input
-          className="hero-name"
-          aria-label="Name"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          onBlur={() => name.trim() && name !== bot.name && patchBot(bot, { name })}
-          onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
-        />
-        <p className="hero-facts">
-          {model?.label ?? bot.model} · {computer ? `works on ${computer.name}` : "no computer"}
-        </p>
+        <div className="bot-hero">
+          <BotMark name={bot.name} color={bot.color} shape={bot.shape} size={88} state={bot.state} />
+          <div className="bot-hero-text">
+            <input
+              className="hero-name"
+              aria-label="Name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              onBlur={() => name.trim() && name !== bot.name && patchBot(bot, { name })}
+              onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+            />
+            <p className="hero-facts">
+              {model?.label ?? bot.model}, {computer ? `works on ${computer.name}` : "no computer yet"}
+            </p>
+          </div>
+          <a className="round-icon" href={`#/bots/${bot.id}`} aria-label="Close settings" title="Close settings">
+            <Icon name="close" />
+          </a>
+        </div>
 
         <div className="tabs" role="tablist" aria-label={`${bot.name} settings`}>
           <button type="button" role="tab" aria-selected={tab === "general"} onClick={() => setTab("general")}>

@@ -84,7 +84,7 @@ export function Sidebar({
               title={b.name}
               aria-current={activeBot(b.id) ? "page" : undefined}
             >
-              <BotMark name={b.name} color={b.color} shape={b.shape} size={40} />
+              <BotMark name={b.name} color={b.color} shape={b.shape} size={40} state={b.state} />
               {waiting.get(b.id) ? <span className="dot attention" /> : b.state === "running" ? <span className="dot busy" /> : null}
             </a>
           ))}
@@ -122,6 +122,16 @@ export function Sidebar({
   return (
     <nav className="sidebar" aria-label="Bots and chats">
       <div className="sidebar-top">
+        <span className="brand">
+          <svg width="22" height="22" viewBox="0 0 100 100" aria-hidden="true">
+            <rect x="6" y="10" width="88" height="62" rx="15" fill="var(--cobalt-fill)" />
+            <rect x="43" y="70" width="14" height="12" fill="var(--cobalt-fill)" />
+            <rect x="27" y="80" width="46" height="9" rx="4.5" fill="var(--cobalt-fill)" />
+            <circle cx="38" cy="41" r="7" fill="#fff" />
+            <circle cx="62" cy="41" r="7" fill="#fff" />
+          </svg>
+          <span className="wordmark">OpenBot</span>
+        </span>
         {live ? null : <span className="offline-tag">{offline ? "Offline" : "Connecting"}</span>}
         <span className="top-buttons">
           <button type="button" className="round-icon plain" aria-label="Hide the sidebar" title="Hide the sidebar" onClick={onToggle}>
@@ -182,7 +192,7 @@ export function Sidebar({
                       href={`#/bots/${b.id}`}
                       aria-current={activeBot(b.id) ? "page" : undefined}
                     >
-                      <BotMark name={b.name} color={b.color} shape={b.shape} size={40} />
+                      <BotMark name={b.name} color={b.color} shape={b.shape} size={40} state={b.state} />
                       <span className="nav-text">
                         <span className="nav-name">{b.name}</span>
                         <PreviewLine preview={b.preview} fallback={b.state === "idle" ? "No messages yet" : "Working…"} />

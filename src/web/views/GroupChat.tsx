@@ -4,8 +4,8 @@ import { api, errorText } from "../api.ts";
 import { Icon } from "../icons.tsx";
 import { Markdown } from "../markdown.tsx";
 import { loadChatMessages, loadOlderChat, refreshChats, tkey, toast, useStore } from "../store.ts";
-import { BotMark, Field, Led, Modal } from "../ui.tsx";
-import { ApprovalBar, OfflineNote, threadHref, timeLabel, toolTitle } from "./Chat.tsx";
+import { accentStyle, BotMark, Field, Led, Modal } from "../ui.tsx";
+import { ApprovalBar, OfflineNote, TurnHead, threadHref, timeLabel, toolTitle } from "./Chat.tsx";
 import { GroupMark } from "./Sidebar.tsx";
 
 const MAX_BOTS = 8;
@@ -45,33 +45,51 @@ export function GroupChat({ chatId }: { chatId: string }) {
   return (
     <div className={showSettings ? "chat with-panel" : "chat"}>
       <section className="chat-main" aria-label={`Group chat ${chat.title}`}>
-        <h1 className="sr-only">{chat.title}</h1>
-        <header className="chat-top">
+        <header className="chat-head">
           <button
             type="button"
-            className="name-pill"
+            className="nameplate"
             aria-expanded={showSettings}
             title={showSettings ? "Hide details" : "Show details"}
             onClick={() => setShowSettings(!showSettings)}
           >
-            <GroupMark chat={chat} size={26} />
-            <span>{chat.title}</span>
-            {chat.home ? (
-              <span className="server-tag" title={`This chat lives on ${chat.home}; this server keeps a copy`}>
-                on {chat.home}
+            <GroupMark chat={chat} size={38} />
+            <span className="nameplate-text">
+              <h1>
+                {chat.title}
+                {chat.home ? (
+                  <span className="server-tag" title={`This chat lives on ${chat.home}; this server keeps a copy`}>
+                    on {chat.home}
+                  </span>
+                ) : null}
+              </h1>
+              <span className={working.length ? "nameplate-status working" : "nameplate-status"}>
+                {working.length
+                  ? `${working.map((w) => w.name).join(", ")} ${working.length === 1 ? "is" : "are"} working`
+                  : `${members.length} bots${shared ? `, ${chat.people.length} people` : ""}`}
               </span>
-            ) : null}
+            </span>
           </button>
-          <div className="top-right">
+          <div className="chat-actions">
             {canStop ? (
               <button
                 type="button"
-                className="pill danger"
+                className="danger-outline"
                 onClick={() => api.del(`/api/chats/${chat.id}/run`).catch((err) => toast(errorText(err)))}
               >
                 <Icon name="stop" size={16} /> Stop
               </button>
             ) : null}
+            <button
+              type="button"
+              className={showSettings ? "round-icon pressed" : "round-icon"}
+              aria-label="Details"
+              aria-pressed={showSettings}
+              title="Details"
+              onClick={() => setShowSettings(!showSettings)}
+            >
+              <Icon name="sidebar-right" />
+            </button>
           </div>
         </header>
         <div className="member-strip">
@@ -247,22 +265,25 @@ function GroupTranscript(props: {
           return (
             <div key={m.id} className="message-group">
               {time}
-              <div className="turn assistant group-reply">
-                <div className="reply-head">
-                  {bot ? <BotMark name={bot.name} color={bot.color} shape={bot.shape} size={22} /> : null}
-                  <strong>{m.author.name}</strong>
-                  {c ? (
-                    <span className="muted">on {c.name}</span>
-                  ) : bot && !bot.mine ? (
-                    <span className="muted">{bot.ownerName}'s bot</span>
-                  ) : null}
-                  {bot?.mine ? (
-                    <a className="show-work" href={threadHref(bot.id, threadId)}>
-                      Show work
-                    </a>
-                  ) : null}
-                </div>
-                <div className="bubble bot">
+              <div className="turn assistant head group-reply" style={accentStyle(bot?.color ?? "#7b8597")}>
+                <TurnHead
+                  bot={{ name: m.author.name, color: bot?.color ?? "#7b8597", shape: bot?.shape ?? "screen" }}
+                  extra={
+                    <>
+                      {c ? (
+                        <span className="turn-meta">on {c.name}</span>
+                      ) : bot && !bot.mine ? (
+                        <span className="turn-meta">{bot.ownerName}'s bot</span>
+                      ) : null}
+                      {bot?.mine ? (
+                        <a className="show-work" href={threadHref(bot.id, threadId)}>
+                          Show work
+                        </a>
+                      ) : null}
+                    </>
+                  }
+                />
+                <div className="say">
                   <Markdown text={m.text} />
                 </div>
               </div>
@@ -281,22 +302,27 @@ function GroupTranscript(props: {
                 : `is waiting for ${b.waitingFor ?? b.ownerName}'s approval`
               : `is working${c ? ` on ${c.name}` : ""}`;
           return (
-            <div key={b.id} className="turn assistant group-reply live">
+            <div key={b.id} className="turn assistant head group-reply live" style={accentStyle(b.color)}>
+              <TurnHead
+                bot={b}
+                state={state}
+                extra={
+                  b.mine ? (
+                    <a className="show-work" href={threadHref(b.id, threadId)}>
+                      Show work
+                    </a>
+                  ) : null
+                }
+              />
               {live?.text ? (
-                <div className="bubble bot">
+                <div className="say">
                   <Markdown text={live.text} />
                 </div>
               ) : null}
-              <p className="status-line">
-                <BotMark name={b.name} color={b.color} shape={b.shape} size={24} />
-                <span className={state === "waiting_approval" ? "status-text" : "status-text shimmer"}>
+              <p className={state === "waiting_approval" ? "status-line waiting" : "status-line"}>
+                <span className="status-text">
                   {b.name} {status}
                 </span>
-                {b.mine ? (
-                  <a className="show-work" href={threadHref(b.id, threadId)}>
-                    Show work
-                  </a>
-                ) : null}
               </p>
             </div>
           );

@@ -70,6 +70,11 @@ something new. Newest first.
 
 ## Web UI
 
+- **Learn from a reference product; do not copy its look.** Asked to learn from Grok Bot, the
+  first redesign took its grey bubbles, floating name pill, blob pictures and pastel banner.
+  The developer wanted Grok Bot's structure with OpenBot's own design language. Take the
+  principles (flows, hierarchy, what is shown where), then derive the visuals from OpenBot's own
+  subject: machines at work.
 - **Short class names collide across the stylesheet.** The sidebar's account row was `.me`,
   and your chat bubbles are `.bubble.me`, so every bubble became a flex row (a "Request from"
   label sat beside its text). Give layout classes specific names (`.me-row`), and when an

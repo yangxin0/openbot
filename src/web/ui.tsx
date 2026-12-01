@@ -60,18 +60,18 @@ export function Field({ label, hint, children }: { label: string; hint?: ReactNo
 
 /** Colors to pick for a bot's picture (any #rrggbb also works). */
 export const PICTURE_COLORS = [
-  "#1d1d1f",
-  "#a0673a",
-  "#f0303f",
-  "#ff6a13",
-  "#f59e0b",
-  "#f2c200",
-  "#16b364",
-  "#12a594",
-  "#1e7cf2",
-  "#8b5cf6",
-  "#ec4899",
-  "#8e8e93",
+  "#2b3240",
+  "#3047d1",
+  "#1d8fe1",
+  "#0f9e8f",
+  "#2e9a4f",
+  "#7aa619",
+  "#e3a008",
+  "#e8590c",
+  "#d6363c",
+  "#c2367f",
+  "#7048e8",
+  "#7b8597",
 ];
 
 /** How light a color is (0 black, 1 white). */
@@ -85,71 +85,183 @@ function luminance(hex: string): number {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
-/** Dark text on light colors (yellow, amber), white on the rest. */
+/** Dark text on light colors (yellow, lime), white on the rest. */
 export function onColor(hex: string): string {
-  return luminance(hex) > 0.45 ? "#1d1d1f" : "#fff";
+  return luminance(hex) > 0.4 ? "#1a2130" : "#fff";
 }
 
-/** The bot's color for its chat: your messages, the send button, focus rings. */
-export const accentStyle = (color: string) => ({ "--accent": color, "--on-accent": onColor(color) }) as CSSProperties;
+/** The bot's color for its chat: its cable, its name, focus rings. */
+export const accentStyle = (color: string) => ({ "--bot": color, "--on-bot": onColor(color) }) as CSSProperties;
 
-/** The outline of each picture shape, in a 100×100 box. */
-const SHAPE_SVG: Record<string, ReactNode> = {
-  circle: <circle cx="50" cy="50" r="46" />,
-  rounded: <rect x="6" y="6" width="88" height="88" rx="28" />,
-  hexagon: <path d="M50 5 89 27.5v45L50 95 11 72.5v-45Z" strokeWidth="9" strokeLinejoin="round" />,
-  diamond: <rect x="20" y="20" width="60" height="60" rx="16" transform="rotate(45 50 50)" />,
-  flower: (
-    <>
-      <circle cx="50" cy="27" r="23" />
-      <circle cx="73" cy="50" r="23" />
-      <circle cx="50" cy="73" r="23" />
-      <circle cx="27" cy="50" r="23" />
-      <circle cx="50" cy="50" r="26" />
-    </>
-  ),
-  cloud: (
-    <>
-      <circle cx="32" cy="58" r="24" />
-      <circle cx="56" cy="40" r="30" />
-      <circle cx="72" cy="62" r="22" />
-      <rect x="32" y="56" width="40" height="28" />
-    </>
-  ),
-  shield: <path d="M50 5 89 18v31c0 24-16 40-39 46C27 89 11 73 11 49V18Z" />,
-  capsule: <rect x="4" y="20" width="92" height="60" rx="30" />,
-  burst: (
-    <path
-      d="M50 4 61 17 77 11 79 28 95 33 87 48 95 63 79 69 77 86 61 81 50 94 39 81 23 86 21 69 5 63 13 48 5 33 21 28 23 11 39 17Z"
-      strokeWidth="6"
-      strokeLinejoin="round"
-    />
-  ),
-  octagon: <path d="M33 5h34l28 28v34L67 95H33L5 67V33Z" strokeWidth="8" strokeLinejoin="round" />,
-  leaf: <path d="M34 6h60v60c0 15.5-12.5 28-28 28H6V34C6 18.5 18.5 6 34 6Z" />,
-  ticket: (
-    <path d="M18 14h64a12 12 0 0 1 12 12v12a12 12 0 0 0 0 24v12a12 12 0 0 1-12 12H18A12 12 0 0 1 6 74V62a12 12 0 0 0 0-24V26a12 12 0 0 1 12-12Z" />
-  ),
+/**
+ * The machines a bot's picture can be, in a 100×100 box: the body (in the
+ * bot's color), small details (drawn like the eyes, fainter) and where the
+ * two LED eyes sit.
+ */
+const MACHINES: Record<string, { body: ReactNode; detail?: ReactNode; eyes: [number, number, number]; r?: number }> = {
+  screen: {
+    body: (
+      <>
+        <rect x="6" y="10" width="88" height="62" rx="15" />
+        <rect x="43" y="70" width="14" height="12" />
+        <rect x="27" y="80" width="46" height="9" rx="4.5" />
+      </>
+    ),
+    eyes: [38, 62, 41],
+  },
+  laptop: {
+    body: (
+      <>
+        <rect x="14" y="14" width="72" height="52" rx="11" />
+        <rect x="4" y="69" width="92" height="12" rx="6" />
+      </>
+    ),
+    eyes: [40, 60, 40],
+  },
+  terminal: {
+    body: <rect x="6" y="12" width="88" height="76" rx="15" />,
+    detail: (
+      <>
+        <circle cx="19" cy="25" r="3.4" />
+        <circle cx="30" cy="25" r="3.4" />
+        <circle cx="41" cy="25" r="3.4" />
+      </>
+    ),
+    eyes: [38, 62, 56],
+  },
+  phone: {
+    body: <rect x="25" y="4" width="50" height="92" rx="15" />,
+    detail: <rect x="42" y="11" width="16" height="4" rx="2" />,
+    eyes: [40, 60, 48],
+    r: 6.5,
+  },
+  robot: {
+    body: (
+      <>
+        <rect x="47" y="10" width="6" height="18" rx="3" />
+        <circle cx="50" cy="10" r="7" />
+        <rect x="3" y="46" width="12" height="22" rx="5" />
+        <rect x="85" y="46" width="12" height="22" rx="5" />
+        <rect x="11" y="26" width="78" height="64" rx="20" />
+      </>
+    ),
+    eyes: [37, 63, 57],
+  },
+  tv: {
+    body: (
+      <>
+        <path d="M50 28 33 8M50 28 67 8" fill="none" strokeWidth="6" strokeLinecap="round" />
+        <rect x="6" y="26" width="88" height="64" rx="17" />
+      </>
+    ),
+    eyes: [38, 62, 58],
+  },
+  server: {
+    body: <rect x="16" y="5" width="68" height="90" rx="13" />,
+    detail: (
+      <>
+        <rect x="28" y="64" width="44" height="5" rx="2.5" />
+        <rect x="28" y="76" width="44" height="5" rx="2.5" />
+      </>
+    ),
+    eyes: [39, 61, 34],
+  },
+  chip: {
+    body: (
+      <>
+        {[30, 47, 64].map((x) => (
+          <g key={x}>
+            <rect x={x - 3} y="6" width="6" height="14" rx="2" />
+            <rect x={x - 3} y="80" width="6" height="14" rx="2" />
+            <rect x="6" y={x - 3} width="14" height="6" rx="2" />
+            <rect x="80" y={x - 3} width="14" height="6" rx="2" />
+          </g>
+        ))}
+        <rect x="17" y="17" width="66" height="66" rx="14" />
+      </>
+    ),
+    eyes: [39, 61, 50],
+  },
+  handheld: {
+    body: <rect x="22" y="4" width="56" height="92" rx="15" />,
+    detail: (
+      <>
+        <rect x="30" y="69" width="15" height="5" rx="2" />
+        <rect x="35" y="64" width="5" height="15" rx="2" />
+        <circle cx="62" cy="67" r="3.6" />
+        <circle cx="69" cy="75" r="3.6" />
+      </>
+    ),
+    eyes: [40, 60, 33],
+    r: 6.5,
+  },
+  watch: {
+    body: (
+      <>
+        <rect x="33" y="2" width="34" height="96" rx="10" opacity="0.55" />
+        <rect x="16" y="22" width="68" height="56" rx="20" />
+      </>
+    ),
+    eyes: [40, 60, 50],
+  },
 };
 
-/** A bot's picture: its shape in its color, with two eyes. */
-export function BotMark({ name, color, shape = "circle", size = 22 }: { name: string; color: string; shape?: string; size?: number }) {
-  const eyes = onColor(color) === "#fff" ? "#fff" : "#1d1d1f";
+/** A stable number from a name, so each bot blinks at its own moment. */
+function seed(name: string): number {
+  let h = 0;
+  for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return h;
+}
+
+/**
+ * A bot's picture: a little machine in its color whose LED eyes are alive.
+ * They blink now and then, scan while the bot works and look up while it
+ * waits for you (still for people who ask for reduced motion, and with `still`).
+ */
+export function BotMark({
+  name,
+  color,
+  shape = "screen",
+  size = 22,
+  state,
+  still,
+}: {
+  name: string;
+  color: string;
+  shape?: string;
+  size?: number;
+  state?: string;
+  still?: boolean;
+}) {
+  const m = MACHINES[shape] ?? MACHINES.screen;
+  const eyes = onColor(color);
+  const r = m.r ?? 7;
+  const mood = still ? "still" : state === "running" ? "working" : state === "waiting_approval" ? "waiting" : "idle";
+  const s = seed(name);
+  const style = { "--blink-delay": `-${s % 6000}ms`, "--blink-every": `${4800 + (s % 2400)}ms` } as CSSProperties;
   return (
     <svg
-      className={luminance(color) < 0.03 ? "botmark deep" : "botmark"}
+      className={`botmark ${mood}${luminance(color) < 0.03 ? " deep" : ""}`}
       width={size}
       height={size}
       viewBox="0 0 100 100"
       role="img"
       aria-label={name}
+      style={style}
     >
       <g fill={color} stroke={color}>
-        {SHAPE_SVG[shape] ?? SHAPE_SVG.circle}
+        {m.body}
       </g>
-      <g fill={eyes}>
-        <circle cx="38" cy="50" r="7.5" />
-        <circle cx="62" cy="50" r="7.5" />
+      {m.detail ? (
+        <g fill={eyes} opacity="0.55">
+          {m.detail}
+        </g>
+      ) : null}
+      <g className="eyes">
+        <g className="lids" fill={eyes}>
+          <circle cx={m.eyes[0]} cy={m.eyes[2]} r={r} />
+          <circle cx={m.eyes[1]} cy={m.eyes[2]} r={r} />
+        </g>
       </g>
     </svg>
   );
