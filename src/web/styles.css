@@ -1137,13 +1137,13 @@ a.card-row.action:hover {
   stroke-width: 3.6px;
 }
 
-/* The antenna character: dark eyes, an antenna light for the state. */
+/* The antenna character: white eyes, an antenna light for the state. */
 .pic.antenna .pic-eye {
-  fill: #151515;
+  fill: #fff;
 }
 
 .pic.antenna .pic-line {
-  stroke: #151515;
+  stroke: #fff;
   stroke-width: 6px;
 }
 

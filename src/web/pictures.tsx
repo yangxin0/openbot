@@ -1,5 +1,5 @@
 // Bot pictures: soft shapes (one flat outline with two white eyes, its body
-// slowly morphing) or the antenna character (a body, dark capsule eyes and an
+// slowly morphing) or the antenna character (a body, white capsule eyes and an
 // antenna light), in seven moods; or a picture the owner uploaded.
 
 import { type CSSProperties, useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -208,7 +208,7 @@ export function stillPictureSvg(bot: PictureSource, size: number): string {
   if (bot.pictureStyle === "antenna") {
     const body = ANTENNA_BODIES[shapeFor("antenna", bot.shape ?? "", bot.id ?? bot.name)] ?? ANTENNA_BODIES.round;
     const round = body.round ? ` stroke="${bot.color}" stroke-width="12" stroke-linejoin="round"` : "";
-    return `${open("4 4 92 92")}<path d="${body.d}" fill="${bot.color}"${round}/><rect x="30" y="39" width="13" height="23" rx="6.5" fill="#151515"/><rect x="57" y="39" width="13" height="23" rx="6.5" fill="#151515"/></svg>`;
+    return `${open("4 4 92 92")}<path d="${body.d}" fill="${bot.color}"${round}/><rect x="30" y="39" width="13" height="23" rx="6.5" fill="#fff"/><rect x="57" y="39" width="13" height="23" rx="6.5" fill="#fff"/></svg>`;
   }
   const shape = SOFT_PATHS[shapeFor("soft", bot.shape ?? "", bot.id ?? bot.name)] ?? SOFT_PATHS.circle;
   const [ew, eh] = size <= 20 ? [9.5, 19] : [7.5, 16];

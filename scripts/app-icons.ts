@@ -118,8 +118,8 @@ write("src/web/index.html", html);
 await icon("apps/desktop/assets/icon.png", "rounded", 1024);
 await icon("apps/desktop/assets/icon-mac.png", "mac", 1024);
 for (const glyph of TRAY_GLYPHS) {
-  write(`apps/desktop/assets/tray/${glyph}Template.png`, png(await pixels(trayGlyphSvg(glyph, 18), 18), 18));
-  write(`apps/desktop/assets/tray/${glyph}Template@2x.png`, png(await pixels(trayGlyphSvg(glyph, 36), 36), 36));
+  write(`apps/desktop/assets/tray/${glyph}Template.png`, png(await pixels(trayGlyphSvg(glyph, 20), 20), 20));
+  write(`apps/desktop/assets/tray/${glyph}Template@2x.png`, png(await pixels(trayGlyphSvg(glyph, 40), 40), 40));
 }
 
 // The iPhone app: a full square, iOS rounds it.

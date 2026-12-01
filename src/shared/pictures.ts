@@ -17,7 +17,7 @@ export const SOFT_SHAPES = [
   "sun",
   "blob",
 ] as const;
-/** The antenna character: a body, dark capsule eyes and an antenna light. */
+/** The antenna character: a body, white capsule eyes and an antenna light. */
 export const ANTENNA_SHAPES = ["round", "wide", "tile", "gem", "dome"] as const;
 export const PICTURE_STYLES = ["soft", "antenna", "image"] as const;
 
