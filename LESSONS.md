@@ -15,6 +15,10 @@ something new. Newest first.
 
 ## Desktop app
 
+- **Being a computer is the point of the desktop app, not an option.** It first shipped with
+  "Let bots use this computer" off until you switched it on, so a signed-in desktop was not one
+  of your computers; the developer called that a big mistake. Grok Bot lists every desktop with
+  its own setting. Check how Grok Bot behaves before making a core feature opt-in.
 - **Playwright cannot attach to Electron under Bun (1.3.11).** `_electron.launch` connects to
   Electron's Node inspector over a WebSocket, and under Bun that handshake fails with "unexpected
   response 101 Switching Protocols" (Playwright's browser launch works because it uses pipes).

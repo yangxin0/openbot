@@ -12,8 +12,11 @@ export interface Profile {
   /** The Electron session that keeps this server's cookies. */
   partition: string;
   addedAt: number;
-  /** "Let bots use this computer" for this server. */
-  computer?: boolean;
+  /**
+   * Bots may not use this computer for this server. Unset by default: a
+   * desktop app that is signed in is one of your computers.
+   */
+  computerOff?: boolean;
 }
 
 interface Saved {
@@ -86,7 +89,8 @@ export class Profiles {
   setComputer(url: string, on: boolean) {
     const p = this.data.profiles.find((x) => x.url === url);
     if (!p) return;
-    p.computer = on;
+    if (on) delete p.computerOff;
+    else p.computerOff = true;
     this.save();
   }
 

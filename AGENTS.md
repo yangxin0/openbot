@@ -146,9 +146,12 @@ Use the Bun version in `.bun-version`.
 - The desktop app shows only the chosen server's web app (other links open in the browser; only
   that server may ask for permissions). The page gets nothing of Node or Electron except the
   small bridge in `preload.ts`; check every bridge message in the main process. Each server
-  has its own persistent session partition. The computer agent runs as the app's child process
-  (`agent.ts`): the same `openbot-computer` program, bundled from `scripts/build-computer.ts`,
-  one settings folder per server, stopped before the app quits.
+  has its own persistent session partition. A desktop app signed in to a server is one of your
+  computers there: it pairs by itself on sign-in (the session cookie appearing in its
+  partition) and runs the computer agent as its child process (`agent.ts`): the same
+  `openbot-computer` program, bundled from `scripts/build-computer.ts`, one settings folder per
+  server, stopped before the app quits. Being a computer is the default; the tray and the
+  Computers page only turn it off. Machines without a desktop use `openbot-computer` itself.
 - Notifications go where you are: a desktop app reports `{ type: "presence", active }` on its
   live socket (the only message event sockets accept); while one is active, the notifier sends
   phones no replies and holds the rest 3 minutes, then sends only what still waits.

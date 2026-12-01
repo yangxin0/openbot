@@ -1,7 +1,8 @@
 # OpenBot desktop app
 
 Electron app for macOS, Windows and Linux: your OpenBot server's web app in a window, native
-notifications, a tray icon, and the computer agent built in ("Let bots use this computer").
+notifications, a tray icon, and the computer agent built in: signed in, the app is one of your
+computers (turn it off per server in the tray or on the Computers page).
 
 ## Build and run
 

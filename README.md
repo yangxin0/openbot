@@ -147,11 +147,12 @@ Windows and Linux:
 - `Ctrl+Shift+O` (`Cmd+Shift+O` on a Mac) opens OpenBot from anywhere; it can start at login,
   in the tray; closing the window keeps it running there.
 - `openbot://` links open pages of OpenBot, for example `openbot://settings`.
-- **The app can be one of your computers.** "Let bots use this computer" (on the Computers page
-  or in the tray) pairs it with your server and runs the computer agent while the app is open,
-  with nothing to type. Each server you use has its own switch. On macOS, Screen Recording and
-  Accessibility are then asked for OpenBot itself; the tray links to those settings when they
-  are missing. Each bot's permissions still decide what it may do.
+- **The app is one of your computers.** Once you sign in, it pairs the computer it runs on with
+  your server and runs the computer agent while the app is open, with nothing to type, on macOS,
+  Windows and Linux. You can turn that off for a server on the Computers page or in the tray
+  (removing the computer in the web app turns it off too). On macOS, Screen Recording and
+  Accessibility are asked for OpenBot itself; the tray links to those settings when they are
+  missing. Each bot's permissions still decide what it may do.
 
 Build it from source (packages come from CI for now; signed releases are planned):
 
@@ -347,7 +348,9 @@ such as Caddy, or `OPENBOT_TLS_CERT` and `OPENBOT_TLS_KEY`).
 
 ### 2. Add a computer
 
-In the web app, open **Computers → Add a computer**. You get a one-time code and a command to
+The [desktop app](#on-your-desktop) makes the computer it runs on one of yours as soon as you
+sign in. For any other machine, such as a Linux server or cloud VM without a desktop, open
+**Computers → Add a computer** in the web app. You get a one-time code and a command to
 run on the computer you want to add:
 
 ```sh

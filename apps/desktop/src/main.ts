@@ -48,9 +48,16 @@ let pendingRoute: string | null = null;
 /** Packaged builds update themselves from GitHub releases (not in tests or with OPENBOT_NO_UPDATES=1). */
 let updates: Updates | null = null;
 
-/** One computer agent per server profile ("Let bots use this computer"). */
+/**
+ * One computer agent per server profile: a desktop app signed in to a server is
+ * one of your computers there, unless you turn that off for the server.
+ */
 const agents = new Map<string, ComputerAgent>();
 let agentsStopped = false;
+/** The server's sign-in cookie (src/server/auth.ts); setting it pairs this computer. */
+const SESSION_COOKIE = "openbot_session";
+/** Partitions whose sign-ins are watched. */
+const watched = new Set<string>();
 
 /** What tests can look at (OPENBOT_DESKTOP_TEST=1). */
 const probe = {
@@ -176,15 +183,22 @@ function openLink(link: string) {
 
 // ---------- this computer ----------
 
+function computerChanged() {
+  refreshMenus();
+  win?.webContents.send("openbot:computer", computerState());
+}
+
 function agentFor(profile: Profile): ComputerAgent {
   let agent = agents.get(profile.url);
   if (!agent) {
     agent = new ComputerAgent({
       command: agentCommand(process.env, process.resourcesPath, APP_DIR, app.isPackaged),
       home: join(app.getPath("userData"), "computers", profile.partition.replace(/^persist:/, "")),
-      onChange: () => {
-        refreshMenus();
-        win?.webContents.send("openbot:computer", computerState());
+      onChange: computerChanged,
+      // Removed in the web app: keep it off for this server instead of pairing it right back.
+      onRemoved: () => {
+        profiles.setComputer(profile.url, false);
+        computerChanged();
       },
     });
     agents.set(profile.url, agent);
@@ -195,7 +209,7 @@ function agentFor(profile: Profile): ComputerAgent {
 function computerState(): { enabled: boolean } & AgentState {
   const p = profiles.current;
   if (!p) return { enabled: false, status: "off", detail: "" };
-  return { enabled: !!p.computer, ...agentFor(p).state };
+  return { enabled: !p.computerOff, ...agentFor(p).state };
 }
 
 /** A pairing code from the server, asked for with this server's own sign-in. */
@@ -213,6 +227,17 @@ async function pairingCode(profile: Profile): Promise<string> {
 
 function runAgent(profile: Profile) {
   void agentFor(profile).enable(profile.url, () => pairingCode(profile), hostname().replace(/\.local$/, ""));
+}
+
+/** Signing in to a server makes this computer one of yours there (unless turned off for it). */
+function watchSignIn(profile: Profile) {
+  if (watched.has(profile.partition)) return;
+  watched.add(profile.partition);
+  session.fromPartition(profile.partition).cookies.on("changed", (_e, cookie, _cause, removed) => {
+    if (removed || cookie.name !== SESSION_COOKIE) return;
+    const p = profiles.list().find((x) => x.url === profile.url);
+    if (p && !p.computerOff) runAgent(p);
+  });
 }
 
 async function setComputer(on: boolean) {
@@ -238,7 +263,7 @@ function computerItems(): MenuItemConstructorOptions[] {
   if (!p) return [];
   const { enabled, status, detail } = computerState();
   const text: Record<string, string> = {
-    off: "Bots cannot use this computer",
+    off: detail || "Bots cannot use this computer",
     pairing: detail,
     starting: "Starting…",
     connected: `Bots can use this computer ("${detail}")`,
@@ -440,7 +465,7 @@ ipcMain.handle("openbot:add-server", async (e, raw: unknown) => {
   } catch {
     return { error: `No OpenBot server answers at ${url}.` };
   }
-  profiles.add(url);
+  watchSignIn(profiles.add(url));
   reopen();
   return {};
 });
@@ -490,7 +515,10 @@ if (!app.requestSingleInstanceLock()) {
     }
     createTray();
     createWindow(!process.argv.includes(HIDDEN_FLAG));
-    for (const p of profiles.list()) if (p.computer) runAgent(p);
+    for (const p of profiles.list()) {
+      watchSignIn(p);
+      if (!p.computerOff) runAgent(p);
+    }
 
     setInterval(reportPresence, 30_000);
     powerMonitor.on("lock-screen", () => {

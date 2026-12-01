@@ -458,9 +458,10 @@ package.json), `apps/ios` (Swift) and `apps/android` (Kotlin).
 - **Desktop (Electron)**: the web app in a window with a small preload bridge (notifications,
   badge, tray state), a menu bar or tray icon that shows bots waiting for approval, a global
   shortcut to open the chat, and starting at login.
-- **The desktop app is a computer**: "Let bots use this computer" pairs through the API and
-  runs the computer agent, built as one binary (`bun build --compile`), as a child process of
-  the app; switching it off stops the agent. On macOS the Screen Recording and Accessibility
+- **The desktop app is a computer**: signed in to a server, it pairs through the API by itself
+  and runs the computer agent, built as one binary (`bun build --compile`), as a child process
+  of the app (like Grok Bot, where every desktop is listed with its own setting); turning it off
+  for a server stops the agent. On macOS the Screen Recording and Accessibility
   permissions then belong to the app (a clear prompt instead of a terminal), and the tray shows
   the agent's status. Each bot's permissions still decide what it may do there.
 - **Notifications go where you are**: while the desktop app is in use, notifications show

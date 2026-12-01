@@ -12,7 +12,7 @@ afterAll(() => {
   for (const d of dirs) rmSync(d, { recursive: true, force: true });
 });
 
-function agent(mode = "stay") {
+function agent(mode = "stay", onRemoved?: () => void) {
   const home = mkdtempSync(join(tmpdir(), "openbot-agent-"));
   dirs.push(home);
   const states: AgentState[] = [];
@@ -22,6 +22,7 @@ function agent(mode = "stay") {
     home,
     firstRetryMs: 50,
     onChange: (s) => states.push(s),
+    onRemoved,
   });
   return { a, home, states };
 }
@@ -85,12 +86,29 @@ describe("the computer agent in the desktop app", () => {
     await a.stop();
   });
 
-  test("removed in the web app: the pairing is forgotten", async () => {
-    const { a, home } = agent("removed");
+  test("a sign-in and the app's start at once pair only once", async () => {
+    const { a } = agent();
+    let asked = 0;
+    const code = async () => {
+      asked++;
+      await Bun.sleep(50);
+      return "good-code";
+    };
+    await Promise.all([a.enable("https://x.example", code, "m"), a.enable("https://x.example", code, "m")]);
+    await waitFor(() => a.state.status === "connected");
+    expect(asked).toBe(1);
+    await a.stop();
+  });
+
+  test("removed in the web app: the pairing is forgotten and it stays off", async () => {
+    let removed = 0;
+    const { a, home } = agent("removed", () => removed++);
     await a.enable("https://x.example", async () => "good-code", "m");
-    await waitFor(() => a.state.status === "error");
-    expect(a.state.detail).toBe("This computer was removed in OpenBot. Turn it on again to pair it anew.");
+    await waitFor(() => removed === 1);
+    expect(a.state).toEqual({ status: "off", detail: "This computer was removed in OpenBot." });
     expect(existsSync(join(home, "computer.json"))).toBe(false);
+    await Bun.sleep(200);
+    expect(a.state.status).toBe("off");
   });
 
   test("where the agent program is", () => {

@@ -203,10 +203,11 @@ test("pick a server, sign in, and use the app", async () => {
   assert.deepEqual(await probe(app, "external"), ["https://example.com/docs", "https://example.com/elsewhere"]);
   assert.equal(new URL(page.url()).origin, serverUrl);
 
-  // "Let bots use this computer": the app pairs with the server and runs the real agent.
+  // Signed in, the app is one of your computers: it paired by itself and runs the real agent.
+  assert.equal((await probe<{ enabled: boolean }>(app, "computer")).enabled, true);
   await app.evaluate((_electron, link) => (globalThis as any).openbotDesktop.openLink(link), "openbot://computers");
-  await page.getByRole("button", { name: "Let bots use this computer" }).click();
   await page.getByText(/Bots can use this computer as/).waitFor({ timeout: 30_000 });
+  await page.getByRole("button", { name: "Stop letting bots use it" }).waitFor();
   const alice = await signIn("alice");
   await waitFor("the computer online", async () =>
     ((await api(alice, "GET", "/api/computers")) as { online: boolean }[]).some((c) => c.online),

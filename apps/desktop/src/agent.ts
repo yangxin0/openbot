@@ -1,8 +1,8 @@
-// The computer agent inside the desktop app: with "Let bots use this
-// computer" on, the app pairs this machine with the server and runs the agent
-// (the same openbot-computer program) as its child process. On macOS the
-// agent's Screen Recording and Accessibility permissions then belong to the
-// app. The agent's own output tells the status.
+// The computer agent inside the desktop app: once you sign in to a server, the
+// app pairs this machine with it and runs the agent (the same openbot-computer
+// program) as its child process, unless you turned that off for the server.
+// On macOS the agent's Screen Recording and Accessibility permissions then
+// belong to the app. The agent's own output tells the status.
 
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, rmSync } from "node:fs";
@@ -30,6 +30,8 @@ export interface AgentOptions {
   firstRetryMs?: number;
   /** A log line from the agent (kept by the app for troubleshooting). */
   onLog?: (line: string) => void;
+  /** The computer was removed in the web app (the agent stays off until turned on again). */
+  onRemoved?: () => void;
 }
 
 export class ComputerAgent {
@@ -38,6 +40,7 @@ export class ComputerAgent {
   private retry: ReturnType<typeof setTimeout> | null = null;
   private failures = 0;
   private current: AgentState = { status: "off", detail: "" };
+  private enabling: Promise<void> | null = null;
 
   constructor(private opts: AgentOptions) {}
 
@@ -50,8 +53,19 @@ export class ComputerAgent {
     return existsSync(join(this.opts.home, "computer.json"));
   }
 
-  /** Pairs with a code from the server (unless already paired), then runs the agent. */
-  async enable(server: string, pairingCode: () => Promise<string>, name: string) {
+  /**
+   * Pairs with a code from the server (unless already paired), then runs the
+   * agent. Calls while one is pairing wait for it, so a sign-in and the app's
+   * start never pair the computer twice.
+   */
+  enable(server: string, pairingCode: () => Promise<string>, name: string): Promise<void> {
+    this.enabling ??= this.pairAndStart(server, pairingCode, name).finally(() => {
+      this.enabling = null;
+    });
+    return this.enabling;
+  }
+
+  private async pairAndStart(server: string, pairingCode: () => Promise<string>, name: string) {
     this.stopping = false;
     if (!this.joined) {
       this.set("pairing", "Pairing with the server…");
@@ -103,9 +117,10 @@ export class ComputerAgent {
       if (this.child === child) this.child = null;
       if (this.stopping) return this.set("off", "");
       if (code === REMOVED_EXIT) {
-        // Removed in the web app: forget the pairing; turning it on again pairs anew.
+        // Removed in the web app: forget the pairing and stay off; turning it on again pairs anew.
         this.forget();
-        this.set("error", "This computer was removed in OpenBot. Turn it on again to pair it anew.");
+        this.set("off", "This computer was removed in OpenBot.");
+        this.opts.onRemoved?.();
         return;
       }
       const delay = Math.min(MAX_BACKOFF_MS, (this.opts.firstRetryMs ?? 1000) * 2 ** this.failures++);

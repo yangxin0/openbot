@@ -22,6 +22,17 @@ describe("server addresses", () => {
 });
 
 describe("profiles", () => {
+  test("bots may use this computer unless it is turned off for a server", () => {
+    const file = join(dir, "computer.json");
+    const p = new Profiles(file);
+    const a = p.add("bots.example.com");
+    expect(a.computerOff).toBeUndefined();
+    p.setComputer(a.url, false);
+    expect(new Profiles(file).current?.computerOff).toBe(true);
+    p.setComputer(a.url, true);
+    expect(new Profiles(file).current?.computerOff).toBeUndefined();
+  });
+
   test("each server has its own session; the current one is remembered", () => {
     const file = join(dir, "profiles.json");
     const p = new Profiles(file);

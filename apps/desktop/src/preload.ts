@@ -10,7 +10,7 @@ contextBridge.exposeInMainWorld("openbotDesktop", {
   notify: (n: { title: string; body: string; url?: string; tag?: string }) => ipcRenderer.send("openbot:notify", n),
   /** Approvals and vault requests waiting for you: the tray and the dock badge show the count. */
   setWaiting: (count: number) => ipcRenderer.send("openbot:waiting", count),
-  /** "Let bots use this computer": the agent's state, and switching it on or off. */
+  /** This computer (on by default once signed in): the agent's state, and turning it off or on again. */
   computer: (): Promise<{ enabled: boolean; status: string; detail: string }> => ipcRenderer.invoke("openbot:computer"),
   setComputer: (on: boolean): Promise<void> => ipcRenderer.invoke("openbot:set-computer", on),
   onComputer: (fn: (s: { enabled: boolean; status: string; detail: string }) => void) => {

@@ -54,7 +54,7 @@ const STATUS: Record<string, string> = {
   reconnecting: "Reconnecting…",
 };
 
-/** In the desktop app: let bots use the computer the app runs on, with no command to type. */
+/** In the desktop app: the computer the app runs on is one of yours, with no command to type. */
 function ThisComputer() {
   const [state, setState] = useState<{ enabled: boolean; status: string; detail: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -74,15 +74,17 @@ function ThisComputer() {
       ? `Bots can use this computer as “${state.detail}”.`
       : state.status === "error"
         ? state.detail
-        : STATUS[state.status];
+        : state.status === "off" && state.detail
+          ? `${state.detail} ${STATUS.off}`
+          : STATUS[state.status];
   return (
     <section className="panel this-computer">
       <div>
         <h2>This computer</h2>
         <p className={state.status === "error" ? "error-text" : "muted"}>{line}</p>
         <p className="field-hint">
-          The OpenBot app runs the agent for you while it is open (also in the tray). Each bot's permissions still decide what it may do
-          here.
+          While the OpenBot app is open, your bots can work on this computer; you can turn that off here or in the tray. Each bot's
+          permissions still decide what it may do here.
         </p>
       </div>
       <button type="button" className={state.enabled ? "" : "primary"} disabled={busy} onClick={toggle}>
