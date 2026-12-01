@@ -123,13 +123,13 @@ export function Sidebar({
               title={b.name}
               aria-current={activeBot(b.id) ? "page" : undefined}
             >
-              <BotMark bot={b} size={36} mood={mood(b)} decorative />
+              <BotMark bot={b} size={40} mood={mood(b)} decorative />
               {mood(b) === "waiting" ? <span className="dot attention" /> : unreadOf(b, readAt) ? <span className="dot unread" /> : null}
             </a>
           ))}
           {chats.map((c) => (
             <a key={c.id} href={`#/chats/${c.id}`} className={route === `chats/${c.id}` ? "rail-item active" : "rail-item"} title={c.title}>
-              <GroupMark chat={c} size={38} />
+              <GroupMark chat={c} size={42} />
             </a>
           ))}
         </div>
