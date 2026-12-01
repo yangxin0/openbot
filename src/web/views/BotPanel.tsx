@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { BotDTO } from "../../shared/api.ts";
 import { Icon } from "../icons.tsx";
-import { useStore } from "../store.ts";
+import { useMood, useStore } from "../store.ts";
 import { BotMark, timeAgo, Working } from "../ui.tsx";
 import { ComputerSelect, MemoryList, RoutineList } from "./BotSettings.tsx";
 import { BotStatus, threadHref } from "./Chat.tsx";
@@ -14,6 +14,7 @@ import { BotStatus, threadHref } from "./Chat.tsx";
 export function BotPanel({ bot, onClose, onWatch }: { bot: BotDTO; onClose: () => void; onWatch?: () => void }) {
   const [tab, setTab] = useState<"activity" | "memory">("activity");
   const computer = useStore((s) => s.computers.find((c) => c.id === bot.computerId));
+  const mood = useMood(bot);
   return (
     <aside className="side-panel" aria-label={`${bot.name} details`}>
       <div className="side-top">
@@ -25,7 +26,7 @@ export function BotPanel({ bot, onClose, onWatch }: { bot: BotDTO; onClose: () =
         </button>
       </div>
       <div className="side-hero">
-        <BotMark bot={bot} size={84} state={bot.state} />
+        <BotMark bot={bot} size={84} mood={mood} decorative />
         <h2>{bot.name}</h2>
         <BotStatus bot={bot} computer={computer ?? null} />
       </div>

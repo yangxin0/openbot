@@ -70,6 +70,7 @@ import {
   botDTO,
   botPreview,
   computerDTO,
+  failureOf,
   inboxDTO,
   memoryDTO,
   messageDTO,
@@ -468,7 +469,18 @@ const fullBot = (app: App, b: BotRow, pictureAt = app.store.botPictureTimes([b.i
     app.store.siteGrants(b.id),
     botPreview(app.store.lastSaid(b.id)),
     pictureAt,
+    { failure: failureOf(app.store.lastMessage(b.id)), nextRoutineAt: nextRoutineAt(app, b.id) },
   );
+
+/** The soonest next run of a bot's routines. */
+function nextRoutineAt(app: App, botId: string): number | null {
+  let soonest: number | null = null;
+  for (const r of app.store.routinesOf(botId)) {
+    const at = r.enabled ? app.routines.nextRun(r.id) : null;
+    if (at !== null && (soonest === null || at < soonest)) soonest = at;
+  }
+  return soonest;
+}
 
 route("GET", "/api/bots", (ctx) => {
   const bots = ctx.app.store.botsOf(ctx.user.id);

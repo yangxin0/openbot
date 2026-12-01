@@ -24,6 +24,8 @@ import type {
 import { previewText } from "../shared/preview.ts";
 import { api } from "./api.ts";
 import { cancelSaves, history, type SavedList, savedList, saveSoon } from "./history.ts";
+import { type MoodFacts, moodOf } from "./moods.ts";
+import type { Mood } from "./pictures.tsx";
 
 export const MAIN = "main";
 
@@ -62,6 +64,8 @@ export interface State {
   invitations: InvitationDTO[];
   /** Channels per bot, loaded when its settings open. */
   channels: Record<string, ChannelDTO[]>;
+  /** When you last saw each bot's chat (kept on this device): newer replies are unread. */
+  readAt: Record<string, number>;
   live: boolean;
   /** The server cannot be reached; the app shows what this device saved. */
   offline: boolean;
@@ -90,6 +94,7 @@ let state: State = {
   vaultRequests: [],
   invitations: [],
   channels: {},
+  readAt: {},
   live: false,
   offline: false,
   toast: null,
@@ -162,13 +167,32 @@ export async function loadSession() {
   offlineTries = 0;
   // Signed out on the server, or someone else signed in: the copy is not theirs.
   if (!s.user || (state.user && state.user.id !== s.user.id)) await forgetDevice();
-  setState({ user: s.user, signupOpen: s.signupOpen, offline: false });
+  setState({ user: s.user, signupOpen: s.signupOpen, offline: false, readAt: s.user ? readTimes(s.user.id) : {} });
   if (s.user) await loadAll();
+}
+
+const readKey = (userId: string) => `openbot.read.${userId}`;
+function readTimes(userId: string): Record<string, number> {
+  try {
+    return JSON.parse(localStorage.getItem(readKey(userId)) ?? "{}");
+  } catch {
+    return {};
+  }
+}
+
+/** You are looking at a bot's chat: its replies so far are read. */
+export function markRead(botId: string) {
+  const user = state.user;
+  if (!user || document.visibilityState !== "visible") return;
+  const readAt = { ...state.readAt, [botId]: Date.now() };
+  setState({ readAt });
+  localStorage.setItem(readKey(user.id), JSON.stringify(readAt));
 }
 
 /** Deletes everything this device saved (signing out). */
 export async function forgetDevice() {
-  setState({ messages: {}, hasMore: {}, chatMessages: {}, chatHasMore: {}, bots: [], chats: [], computers: [], approvals: [] });
+  if (state.user) localStorage.removeItem(readKey(state.user.id));
+  setState({ messages: {}, hasMore: {}, chatMessages: {}, chatHasMore: {}, bots: [], chats: [], computers: [], approvals: [], readAt: {} });
   // After emptying the lists: that change schedules writes, which are dropped here.
   cancelSaves();
   await history.clear();
@@ -477,7 +501,7 @@ if (phoneApp) {
 if (desktop) {
   let last = -1;
   listeners.add(() => {
-    const count = state.approvals.length + state.vaultRequests.length;
+    const count = needsYou(state);
     if (count === last) return;
     last = count;
     desktop.setWaiting(count);
@@ -544,11 +568,15 @@ function apply(e: ServerEvent) {
         };
       });
       if (state.messages[k]) saveThread(e.botId, e.message.threadId);
-      // The sidebar shows the last words of each bot's chat with you.
-      if (e.message.threadId === MAIN && e.message.role !== "notice") {
+      // The sidebar shows the last words of each bot's chat with you, and whether its last run failed.
+      if (e.message.threadId === MAIN) {
         const text = previewText(e.message.content);
-        const preview = { text, at: e.message.createdAt, author: e.message.role === "user" ? "you" : null };
-        if (text) setState((s) => ({ bots: s.bots.map((b) => (b.id === e.botId ? { ...b, preview } : b)) }));
+        const failure = e.message.role === "notice" && text.startsWith("Error: ") ? text.slice(7) : null;
+        const preview =
+          e.message.role === "notice" ? null : { text, at: e.message.createdAt, author: e.message.role === "user" ? "you" : null };
+        setState((s) => ({
+          bots: s.bots.map((b) => (b.id === e.botId ? { ...b, failure, ...(preview?.text ? { preview } : {}) } : b)),
+        }));
       }
       return;
     }
@@ -613,8 +641,29 @@ function apply(e: ServerEvent) {
       return;
     case "routines.changed":
       if (state.routines[e.botId]) void loadRoutines(e.botId);
+      void refreshBots(); // its next run
       return;
     case "error":
       return; // shown as a notice in the chat
   }
+}
+
+// ---------- moods ----------
+
+const moodFacts = (s: State): MoodFacts => ({
+  computers: s.computers,
+  approvals: s.approvals,
+  vaultRequests: s.vaultRequests,
+  readAt: s.readAt,
+});
+
+/** A bot's mood, kept current. */
+export function useMood(bot: BotDTO | undefined): Mood {
+  return useStore((s) => (bot ? moodOf(s.bots.find((b) => b.id === bot.id) ?? bot, moodFacts(s)) : "idle"));
+}
+
+/** How many things wait for you: bots that need you and invitations. */
+export function needsYou(s: State): number {
+  const f = moodFacts(s);
+  return s.bots.filter((b) => moodOf(b, f) === "waiting").length + s.invitations.length;
 }

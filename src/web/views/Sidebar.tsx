@@ -1,9 +1,35 @@
 import { useMemo, useState } from "react";
-import type { ChatDTO, InvitationDTO, PreviewDTO } from "../../shared/api.ts";
+import type { ApprovalDTO, BotDTO, ChatDTO, InvitationDTO, PreviewDTO, VaultRequestDTO } from "../../shared/api.ts";
 import { api, errorText } from "../api.ts";
 import { Icon } from "../icons.tsx";
+import { moodOf } from "../moods.ts";
+import type { Mood } from "../pictures.tsx";
 import { toast, useStore } from "../store.ts";
 import { BotMark, Menu, UserMark, Working } from "../ui.tsx";
+
+/** A time for a list: the clock today, the weekday this week, else the date. */
+export function shortTime(at: number): string {
+  const d = new Date(at);
+  const now = new Date();
+  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  if (now.getTime() - at < 6 * 24 * 3600 * 1000) return d.toLocaleDateString([], { weekday: "short" });
+  return d.toLocaleDateString([], { month: "short", day: "numeric" });
+}
+
+/** What a bot that needs you wants, in a few words. */
+export function wantText(a: ApprovalDTO | undefined, r: VaultRequestDTO | undefined): string {
+  if (r) return `Asks for ${r.name}`;
+  if (!a) return "Needs you";
+  if (a.title) return a.title;
+  const input = a.input as Record<string, unknown>;
+  if (a.group === "shell" && typeof input.command === "string") return `Wants to run ${input.command}`;
+  if (a.group === "write" && typeof input.path === "string") return `Wants to change ${input.path}`;
+  if (a.group === "browser") return a.site ? `Wants to act on ${a.site}` : "Wants to use the browser";
+  if (a.group === "desktop") return "Wants to use the desktop";
+  if (a.group === "vault") return "Wants to use a vault item";
+  if (a.group === "others") return "Someone else asked it to act";
+  return "Needs you";
+}
 
 /**
  * Your bots and group chats, like Grok Bot's sidebar: each with its picture
@@ -34,14 +60,19 @@ export function Sidebar({
   const [apps, setApps] = useState(false);
   const [query, setQuery] = useState<string | null>(null);
 
-  const waiting = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const a of approvals) m.set(a.botId, (m.get(a.botId) ?? 0) + 1);
-    return m;
-  }, [approvals]);
+  const computers = useStore((s) => s.computers);
+  const vaultRequests = useStore((s) => s.vaultRequests);
+  const readAt = useStore((s) => s.readAt);
+  const moods = useMemo(() => {
+    const f = { computers, approvals, vaultRequests, readAt };
+    return new Map(bots.map((b) => [b.id, moodOf(b, f)]));
+  }, [bots, computers, approvals, vaultRequests, readAt]);
+  const mood = (b: BotDTO): Mood => moods.get(b.id) ?? "idle";
 
   const q = query?.trim().toLowerCase() ?? "";
-  const shownBots = q ? bots.filter((b) => b.name.toLowerCase().includes(q)) : bots;
+  const matching = q ? bots.filter((b) => b.name.toLowerCase().includes(q)) : bots;
+  const needBots = matching.filter((b) => mood(b) === "waiting");
+  const shownBots = matching.filter((b) => mood(b) !== "waiting");
   const shownChats = q ? chats.filter((c) => c.title.toLowerCase().includes(q)) : chats;
   const activeBot = (id: string) => route === `bots/${id}` || route.startsWith(`bots/${id}/`);
 
@@ -84,8 +115,8 @@ export function Sidebar({
               title={b.name}
               aria-current={activeBot(b.id) ? "page" : undefined}
             >
-              <BotMark bot={b} size={40} state={b.state} />
-              {waiting.get(b.id) ? <span className="dot attention" /> : b.state === "running" ? <span className="dot busy" /> : null}
+              <BotMark bot={b} size={38} mood={mood(b)} decorative />
+              {mood(b) === "waiting" ? <span className="dot attention" /> : mood(b) === "done" ? <span className="dot unread" /> : null}
             </a>
           ))}
           {chats.length ? <hr /> : null}
@@ -168,14 +199,32 @@ export function Sidebar({
       ) : null}
 
       <div className="nav-lists">
-        {invitations.length ? (
+        {needBots.length || invitations.length ? (
           <section>
-            <h2 className="nav-head">Invitations</h2>
-            <ul className="invitations" aria-label="Invitations">
-              {invitations.map((i) => (
-                <Invitation key={i.id} invitation={i} />
+            <h2 className="nav-head">
+              Needs you <span className="badge attention">{needBots.length + invitations.length}</span>
+            </h2>
+            <ul className="nav-list">
+              {needBots.map((b) => (
+                <BotRow
+                  key={b.id}
+                  bot={b}
+                  mood="waiting"
+                  active={activeBot(b.id)}
+                  want={wantText(
+                    approvals.find((a) => a.botId === b.id),
+                    vaultRequests.find((r) => r.botId === b.id),
+                  )}
+                />
               ))}
             </ul>
+            {invitations.length ? (
+              <ul className="invitations" aria-label="Invitations">
+                {invitations.map((i) => (
+                  <Invitation key={i.id} invitation={i} />
+                ))}
+              </ul>
+            ) : null}
           </section>
         ) : null}
 
@@ -183,33 +232,11 @@ export function Sidebar({
           <h2 className="nav-head">Bots</h2>
           {shownBots.length ? (
             <ul className="nav-list">
-              {shownBots.map((b) => {
-                const cards = waiting.get(b.id) ?? 0;
-                return (
-                  <li key={b.id}>
-                    <a
-                      className={activeBot(b.id) ? "nav-row active" : "nav-row"}
-                      href={`#/bots/${b.id}`}
-                      aria-current={activeBot(b.id) ? "page" : undefined}
-                    >
-                      <BotMark bot={b} size={40} state={b.state} />
-                      <span className="nav-text">
-                        <span className="nav-name">{b.name}</span>
-                        <PreviewLine preview={b.preview} fallback={b.state === "idle" ? "No messages yet" : "Working…"} />
-                      </span>
-                      {cards ? (
-                        <span className="badge attention" title="Waiting for your approval">
-                          {cards}
-                        </span>
-                      ) : b.state === "running" ? (
-                        <Working label="Working" />
-                      ) : null}
-                    </a>
-                  </li>
-                );
-              })}
+              {shownBots.map((b) => (
+                <BotRow key={b.id} bot={b} mood={mood(b)} active={activeBot(b.id)} />
+              ))}
             </ul>
-          ) : (
+          ) : needBots.length ? null : (
             <p className="nav-empty">{q ? "No bot by that name." : "Create a bot and tell it what to do."}</p>
           )}
         </section>
@@ -230,18 +257,20 @@ export function Sidebar({
                         href={`#/chats/${c.id}`}
                         aria-current={active ? "page" : undefined}
                       >
-                        <GroupMark chat={c} size={40} />
+                        <GroupMark chat={c} size={44} />
                         <span className="nav-text">
                           <span className="nav-name">{c.title}</span>
                           <PreviewLine preview={c.preview} fallback={c.bots.map((b) => b.name).join(", ")} />
                         </span>
-                        {cards ? (
-                          <span className="badge attention" title="Waiting for your approval">
-                            {cards}
-                          </span>
-                        ) : busy ? (
-                          <Working label="Working" />
-                        ) : null}
+                        <span className="nav-side">
+                          {cards ? (
+                            <span className="wait-chip">Approve</span>
+                          ) : busy ? (
+                            <Working label="Working" />
+                          ) : c.preview ? (
+                            <span className="nav-time">{shortTime(c.preview.at)}</span>
+                          ) : null}
+                        </span>
                       </a>
                     </li>
                   );
@@ -271,6 +300,38 @@ export function Sidebar({
         </span>
       </div>
     </nav>
+  );
+}
+
+/** A bot in the sidebar: its picture in its mood, its name, and its last words or what it wants. */
+function BotRow({ bot: b, mood, active, want }: { bot: BotDTO; mood: Mood; active: boolean; want?: string }) {
+  return (
+    <li>
+      <a className={active ? "nav-row active" : "nav-row"} href={`#/bots/${b.id}`} aria-current={active ? "page" : undefined}>
+        <BotMark bot={b} size={44} mood={mood} decorative />
+        <span className="nav-text">
+          <span className="nav-name">{b.name}</span>
+          {want ? (
+            <span className="nav-preview">{want}</span>
+          ) : mood === "failed" && b.failure ? (
+            <span className="nav-preview">Stopped: {b.failure}</span>
+          ) : (
+            <PreviewLine preview={b.preview} fallback={b.state === "idle" ? "No messages yet" : "Working…"} />
+          )}
+        </span>
+        <span className="nav-side">
+          {mood === "waiting" ? (
+            <span className="wait-chip">{want?.startsWith("Asks for") ? "Answer" : "Approve"}</span>
+          ) : mood === "working" ? (
+            <Working label="Working" />
+          ) : mood === "done" ? (
+            <span className="badge unread unread-dot" role="img" aria-label="New reply" />
+          ) : b.preview ? (
+            <span className="nav-time">{shortTime(b.preview.at)}</span>
+          ) : null}
+        </span>
+      </a>
+    </li>
   );
 }
 

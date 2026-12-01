@@ -50,6 +50,7 @@ export class MockProvider implements ModelProvider {
     const id = `toolu_mock_${crypto.randomUUID().slice(0, 8)}`;
 
     if (text.startsWith("/say ")) return this.say(req, text.slice(5));
+    if (text.startsWith("/fail ")) throw new Error(text.slice(6));
     const call = parseCommand(text);
     if (call) {
       await tick(req);

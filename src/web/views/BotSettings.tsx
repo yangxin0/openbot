@@ -104,7 +104,7 @@ export function BotPage({ botId }: { botId: string }) {
     <div className="bot-page" style={accentStyle(bot.color)}>
       <div className="bot-page-body">
         <div className="bot-hero">
-          <BotMark bot={bot} size={88} state={bot.state} />
+          <BotMark bot={bot} size={88} state={bot.state} decorative />
           <div className="bot-hero-text">
             <input
               className="hero-name"

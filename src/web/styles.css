@@ -1430,7 +1430,7 @@ a.card-row.action:hover {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  padding: 12px 10px 10px;
+  padding: 10px 8px 10px;
   gap: 4px;
   background: var(--canvas);
   border-right: 1px solid var(--line);
@@ -1440,8 +1440,8 @@ a.card-row.action:hover {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 40px;
-  padding: 0 4px 6px;
+  min-height: 44px;
+  padding: 0 2px 6px 10px;
 }
 
 .top-buttons {
@@ -1451,12 +1451,12 @@ a.card-row.action:hover {
 }
 
 .offline-tag {
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--amber);
   background: var(--amber-tint);
-  padding: 1px 8px;
-  border-radius: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
 }
 
 .sidebar-search {
@@ -1469,16 +1469,19 @@ a.card-row.action:hover {
   overflow: auto;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 12px;
   margin: 0 -4px;
-  padding: 0 4px;
+  padding: 2px 4px 8px;
 }
 
 .nav-head {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--ink-3);
-  padding: 12px 10px 6px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink-2);
+  padding: 6px 10px 4px;
 }
 
 .nav-list {
@@ -1493,10 +1496,10 @@ a.card-row.action:hover {
 .nav-row {
   display: flex;
   align-items: center;
-  gap: 11px;
-  padding: 7px 9px;
+  gap: 12px;
+  min-height: 62px;
+  padding: 8px 10px;
   border-radius: 12px;
-  border: 1px solid transparent;
   color: var(--ink);
 }
 
@@ -1506,9 +1509,7 @@ a.card-row.action:hover {
 }
 
 .nav-row.active {
-  background: var(--raised);
-  border-color: var(--line);
-  box-shadow: 0 1px 2px rgb(20 30 50 / 0.05);
+  background: var(--selected);
 }
 
 .nav-text {
@@ -1516,33 +1517,55 @@ a.card-row.action:hover {
   min-width: 0;
   display: flex;
   flex-direction: column;
+  gap: 2px;
 }
 
 .nav-name {
   font-size: 15px;
-  font-weight: 500;
+  font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .nav-preview {
-  font-size: 13px;
+  font-size: 14px;
   color: var(--ink-2);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.nav-empty {
+.nav-side {
+  flex: none;
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  min-height: 22px;
+  margin-top: 1px;
+}
+
+.nav-time {
   font-size: 13px;
+  color: var(--ink-2);
+}
+
+.badge.unread-dot {
+  min-width: 10px;
+  width: 10px;
+  height: 10px;
+  padding: 0;
+}
+
+.nav-empty {
+  font-size: 14px;
   color: var(--ink-2);
   padding: 4px 10px;
 }
 
 .invitations {
   list-style: none;
-  margin: 0;
+  margin: 4px 0 0;
   padding: 0;
   display: flex;
   flex-direction: column;
@@ -1552,19 +1575,19 @@ a.card-row.action:hover {
 .invitations li {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px;
+  gap: 10px;
+  padding: 12px 14px;
   background: var(--raised);
   border: 1px solid var(--line);
-  border-radius: 12px;
-  font-size: 13.5px;
+  border-radius: 14px;
+  font-size: 14px;
 }
 
 .sidebar-foot {
   display: flex;
   align-items: center;
   gap: 4px;
-  padding-top: 8px;
+  padding: 10px 2px 0;
   border-top: 1px solid var(--line);
 }
 
@@ -1574,8 +1597,8 @@ a.card-row.action:hover {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 5px 6px;
-  border-radius: 10px;
+  padding: 4px 8px;
+  border-radius: 12px;
   color: var(--ink);
 }
 
@@ -1586,17 +1609,17 @@ a.card-row.action:hover {
 }
 
 .me-name {
-  font-size: 14.5px;
+  font-size: 14px;
   font-weight: 500;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-/* Collapsed: a rail of pictures. */
+/* Collapsed: a strip of pictures with status dots. */
 .sidebar.rail {
   align-items: center;
-  padding: 14px 0 12px;
+  padding: 12px 0;
 }
 
 .rail-list {
@@ -1610,18 +1633,17 @@ a.card-row.action:hover {
 }
 
 .rail-list hr {
-  width: 36px;
+  width: 32px;
   border: 0;
-  border-top: 1px solid var(--line-strong);
+  border-top: 1px solid var(--line);
   margin: 6px 0;
 }
 
 .rail-item {
   position: relative;
-  width: 54px;
-  height: 54px;
+  width: 52px;
+  height: 52px;
   border-radius: 14px;
-  border: 1px solid transparent;
   display: grid;
   place-items: center;
 }
@@ -1631,22 +1653,25 @@ a.card-row.action:hover {
 }
 
 .rail-item.active {
-  background: var(--raised);
-  border-color: var(--line);
+  background: var(--selected);
 }
 
 .dot {
   position: absolute;
-  top: 5px;
-  right: 5px;
+  top: 7px;
+  right: 7px;
   width: 10px;
   height: 10px;
   border-radius: 50%;
-  border: 2px solid var(--canvas);
+  box-shadow: 0 0 0 2px var(--canvas);
 }
 
 .dot.attention {
   background: var(--amber-led);
+}
+
+.dot.unread {
+  background: var(--cobalt-fill);
 }
 
 .dot.busy {

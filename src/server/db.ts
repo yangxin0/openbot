@@ -1585,6 +1585,13 @@ export class Store {
    * sidebar's preview). Large rows (screenshots in tool results) are skipped:
    * they carry no words worth showing, and parsing them would be slow.
    */
+  /** The newest message of a thread, notices included. */
+  lastMessage(botId: string, threadId: string = MAIN_THREAD): MessageRow | null {
+    return this.db
+      .query("SELECT * FROM messages WHERE bot_id = ? AND thread_id = ? ORDER BY id DESC LIMIT 1")
+      .get(botId, threadId) as MessageRow | null;
+  }
+
   lastSaid(botId: string, threadId: string = MAIN_THREAD): MessageRow[] {
     return this.db
       .query(

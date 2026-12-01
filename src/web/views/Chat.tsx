@@ -3,7 +3,7 @@ import type { ApprovalDTO, BotDTO, ComputerDTO, Decision, InboxDTO, MessageDTO, 
 import { api, errorText } from "../api.ts";
 import { Icon } from "../icons.tsx";
 import { Markdown } from "../markdown.tsx";
-import { loadOlder, loadThread, loadThreads, MAIN, type Streaming, tkey, toast, useStore } from "../store.ts";
+import { loadOlder, loadThread, loadThreads, MAIN, markRead, type Streaming, tkey, toast, useMood, useStore } from "../store.ts";
 import { accentStyle, BotMark, Field, Working } from "../ui.tsx";
 import { BotPanel } from "./BotPanel.tsx";
 import { LiveView, viewSources } from "./LiveView.tsx";
@@ -35,6 +35,18 @@ export function Chat({ botId, threadId = MAIN }: { botId: string; threadId?: str
     loadThreads(botId).catch(() => {});
   }, [botId, threadId]);
 
+  // Replies in your chat are read while it is open and the window is in view.
+  const lastAt = messages?.[messages.length - 1]?.createdAt ?? 0;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: mark read again when a new message arrives
+  useEffect(() => {
+    if (threadId !== MAIN) return;
+    markRead(botId);
+    const seen = () => markRead(botId);
+    document.addEventListener("visibilitychange", seen);
+    return () => document.removeEventListener("visibilitychange", seen);
+  }, [botId, threadId, lastAt]);
+  const mood = useMood(bot);
+
   const approvals = useMemo(
     () => allApprovals.filter((a) => a.botId === botId && a.threadId === threadId),
     [allApprovals, botId, threadId],
@@ -60,7 +72,7 @@ export function Chat({ botId, threadId = MAIN }: { botId: string; threadId?: str
             title={panel ? "Hide details" : "Show details"}
             onClick={() => showPanel(!panel)}
           >
-            <BotMark bot={bot} size={38} state={bot.state} />
+            <BotMark bot={bot} size={30} mood={mood} decorative />
             <span className="nameplate-text">
               <h1>{bot.name}</h1>
               <BotStatus bot={bot} computer={computer} />

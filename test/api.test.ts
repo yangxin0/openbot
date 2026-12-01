@@ -543,3 +543,26 @@ describe("bot pictures", () => {
     expect(shown.shape).toBe(bot.shape);
   });
 });
+
+describe("bot states", () => {
+  test("a failed run shows on the bot until the next message; the next routine run is reported", async () => {
+    const bot = (await api("POST", "/api/bots", { name: "Fragile" })).body as BotDTO;
+    expect(bot.failure).toBeNull();
+    expect(bot.nextRoutineAt).toBeNull();
+    await api("POST", `/api/bots/${bot.id}/inbox`, { text: "/fail the model is overloaded" });
+    const failed = await waitFor(async () => {
+      const b = (await api("GET", `/api/bots/${bot.id}`)).body as BotDTO;
+      return b.state === "idle" && b.failure ? b : undefined;
+    });
+    expect(failed.failure).toBe("the model is overloaded");
+    await api("POST", `/api/bots/${bot.id}/inbox`, { text: "hello again" });
+    await waitFor(async () => {
+      const b = (await api("GET", `/api/bots/${bot.id}`)).body as BotDTO;
+      return b.state === "idle" && b.failure === null && b.preview?.text === "Echo: hello again";
+    });
+
+    await api("POST", `/api/bots/${bot.id}/routines`, { name: "Daily", kind: "schedule", cron: "0 8 * * *", prompt: "Morning." });
+    const next = (await api("GET", `/api/bots/${bot.id}`)).body as BotDTO;
+    expect(next.nextRoutineAt).toBeGreaterThan(Date.now());
+  });
+});

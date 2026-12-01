@@ -60,6 +60,10 @@ export interface BotDTO {
   state: RunState;
   /** The thread the bot works on now ("main", "chat:<id>", "call:<bot>"), or null. */
   activeThread: string | null;
+  /** Why its last run in your chat failed, while that is the newest thing there; else null. */
+  failure: string | null;
+  /** When its next routine runs, or null. */
+  nextRoutineAt: number | null;
   /** The template the bot was made from (the id is null when that template is gone). */
   template: { id: string | null; name: string } | null;
   createdAt: number;

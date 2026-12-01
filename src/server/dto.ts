@@ -30,6 +30,13 @@ export function botPreview(rows: MessageRow[]): PreviewDTO | null {
   return null;
 }
 
+/** The failure a notice records ("Error: ..."), or null for any other message. */
+export function failureOf(m: MessageRow | null): string | null {
+  if (m?.role !== "notice") return null;
+  const text = (parse(m.content_json) as { type: string; text?: string }[]).find((b) => b.type === "text")?.text ?? "";
+  return text.startsWith("Error: ") ? text.slice(7) : null;
+}
+
 /**
  * A bot's picture as the apps draw it: an uploaded image (when one is stored)
  * or a drawn style with its shape resolved (a stored shape that does not fit
@@ -52,6 +59,7 @@ export const botDTO = (
   allowedSites: string[] = [],
   preview: PreviewDTO | null = null,
   pictureAt: number | null = null,
+  status: { failure: string | null; nextRoutineAt: number | null } = { failure: null, nextRoutineAt: null },
 ): BotDTO => ({
   id: b.id,
   name: b.name,
@@ -67,6 +75,8 @@ export const botDTO = (
   allowedSites,
   state,
   activeThread,
+  failure: status.failure,
+  nextRoutineAt: status.nextRoutineAt,
   template: b.template_name ? { id: b.template_id, name: b.template_name } : null,
   createdAt: b.created_at,
 });

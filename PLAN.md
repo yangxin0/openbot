@@ -521,7 +521,7 @@ their own; steps fold, details open on demand; soft and round, no shadows on fla
 60. [x] Bot pictures: the soft and antenna styles with seven moods (paused off screen, still
     with reduced motion), migration for the picture style, the picker (style, shapes, colours,
     upload, reset), uploaded pictures stored and served by the server; tests.
-61. [ ] Bot states: the server reports a bot's last failure and next routine; the app derives
+61. [x] Bot states: the server reports a bot's last failure and next routine; the app derives
     the mood (unread replies are tracked on the device); the sidebar with Needs you, Bots and
     Group chats; tests.
 62. [ ] The chat: nameplate header, grouped bubbles in the bot's colour, time markers, call and
