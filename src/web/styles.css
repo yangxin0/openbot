@@ -2639,6 +2639,16 @@ button.computer-chip {
   border-color: var(--ink-2);
 }
 
+/* Files dragged over the chat: they will land here (--own-bg is the bot's colour, set on the box). */
+.composer-box.dropping {
+  border: 1.5px dashed var(--own-bg);
+  background: color-mix(in srgb, var(--own-bg) 8%, var(--raised));
+}
+
+.composer-box.dropping textarea::placeholder {
+  color: var(--ink);
+}
+
 .composer textarea {
   display: block;
   min-width: 0;
@@ -2688,7 +2698,7 @@ button.computer-chip {
   opacity: 0.35;
 }
 
-/* Send in the bot's colour, like your bubbles (--own-bg and --own-fg are set on the button). */
+/* Send in the bot's colour, like your bubbles (--own-bg and --own-fg are set on the composer box). */
 .send.own {
   background: var(--own-bg);
   color: var(--own-fg);

@@ -1195,7 +1195,9 @@ function Composer({ bot, inbox }: { bot: BotDTO; inbox: InboxDTO[] }) {
   const [listening, setListening] = useState<"dictate" | "talk" | null>(null);
   const area = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
+  const form = useRef<HTMLFormElement>(null);
   const recognition = useRef<Recognition | null>(null);
+  const [dropping, setDropping] = useState(false);
   const running = bot.state !== "idle";
   const hasContent = text.trim().length > 0 || files.length > 0;
 
@@ -1203,6 +1205,48 @@ function Composer({ bot, inbox }: { bot: BotDTO; inbox: InboxDTO[] }) {
   useEffect(() => {
     area.current?.focus();
     return () => recognition.current?.stop();
+  }, [bot.id]);
+
+  // Files dragged anywhere over the chat land here; dropped elsewhere they are ignored (the
+  // page never opens a dropped file).
+  // biome-ignore lint/correctness/useExhaustiveDependencies: add() reads the latest state
+  useEffect(() => {
+    const zone = form.current?.closest("main") ?? document.body;
+    let depth = 0;
+    const carriesFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes("Files");
+    const enter = (e: DragEvent) => {
+      if (!carriesFiles(e)) return;
+      depth++;
+      setDropping(true);
+    };
+    const leave = (e: DragEvent) => {
+      if (carriesFiles(e) && --depth <= 0) {
+        depth = 0;
+        setDropping(false);
+      }
+    };
+    const over = (e: DragEvent) => {
+      if (!carriesFiles(e)) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = zone.contains(e.target as Node) ? "copy" : "none";
+    };
+    const drop = (e: DragEvent) => {
+      if (!carriesFiles(e)) return;
+      e.preventDefault();
+      depth = 0;
+      setDropping(false);
+      if (zone.contains(e.target as Node) && e.dataTransfer?.files.length) void add(e.dataTransfer.files);
+    };
+    zone.addEventListener("dragenter", enter);
+    zone.addEventListener("dragleave", leave);
+    window.addEventListener("dragover", over);
+    window.addEventListener("drop", drop);
+    return () => {
+      zone.removeEventListener("dragenter", enter);
+      zone.removeEventListener("dragleave", leave);
+      window.removeEventListener("dragover", over);
+      window.removeEventListener("drop", drop);
+    };
   }, [bot.id]);
 
   async function send(override?: string) {
@@ -1228,19 +1272,23 @@ function Composer({ bot, inbox }: { bot: BotDTO; inbox: InboxDTO[] }) {
     }
   }
 
+  /** Adds pictures and text files (picked, dropped or pasted). */
   async function add(list: FileList | File[]) {
+    let pictures = files.filter((f) => f.image).length;
     for (const file of Array.from(list)) {
-      if (files.length >= 4 && file.type.startsWith("image/")) {
+      if (file.type.startsWith("image/") && pictures >= 4) {
         toast("Four pictures at most in one message.");
-        break;
+        continue;
       }
       try {
         const a = await attachmentOf(file);
+        if (a.image) pictures++;
         setFiles((f) => [...f, a]);
       } catch (err) {
         toast(errorText(err));
       }
     }
+    area.current?.focus();
   }
 
   /** Dictate into the box; talking sends what you said when you stop. */
@@ -1294,13 +1342,17 @@ function Composer({ bot, inbox }: { bot: BotDTO; inbox: InboxDTO[] }) {
 
   return (
     <form
+      ref={form}
       className="composer"
       onSubmit={(e) => {
         e.preventDefault();
         void send();
       }}
     >
-      <div className={lines > 1 || files.length ? "composer-box tall" : "composer-box"}>
+      <div
+        className={["composer-box", lines > 1 || files.length ? "tall" : "", dropping ? "dropping" : ""].filter(Boolean).join(" ")}
+        style={ownColors(bot.color)}
+      >
         {files.length ? (
           <ul className="attachments" aria-label="Added to this message">
             {files.map((f) => (
@@ -1345,14 +1397,15 @@ function Composer({ bot, inbox }: { bot: BotDTO; inbox: InboxDTO[] }) {
           onChange={(e) => setText(e.target.value)}
           onKeyDown={onKey}
           onPaste={(e) => {
-            const pictures = Array.from(e.clipboardData.files).filter((f) => f.type.startsWith("image/"));
-            if (pictures.length) {
+            // A pasted picture or file is added like a picked one.
+            const pasted = Array.from(e.clipboardData.files);
+            if (pasted.length) {
               e.preventDefault();
-              void add(pictures);
+              void add(pasted);
             }
           }}
           rows={lines}
-          placeholder={listening ? "Listening…" : `Message ${bot.name}`}
+          placeholder={dropping ? "Drop pictures or text files to add them" : listening ? "Listening…" : `Message ${bot.name}`}
           aria-label={`Message ${bot.name}`}
         />
         <span className="composer-actions">
@@ -1378,14 +1431,7 @@ function Composer({ bot, inbox }: { bot: BotDTO; inbox: InboxDTO[] }) {
             </button>
           ) : hasContent || !CAN_LISTEN ? (
             // Send takes the bot's colour, the colour your message will have.
-            <button
-              type="submit"
-              className="send own"
-              aria-label="Send"
-              title="Send"
-              disabled={!hasContent || sending}
-              style={ownColors(bot.color)}
-            >
+            <button type="submit" className="send own" aria-label="Send" title="Send" disabled={!hasContent || sending}>
               <Icon name="arrow-up" size={18} />
             </button>
           ) : (

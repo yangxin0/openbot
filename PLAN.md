@@ -566,6 +566,8 @@ their own; steps fold, details open on demand; soft and round, no shadows on fla
     text; amber and yellow keep their colour with a dark arrow). Designed on the canvas first.
 75. [x] The server remembers what you have read (`bots.read_at`, migration 22): reloads and
     other devices no longer bring unread counts back; marks use server times only.
+76. [x] Drop pictures and text files anywhere over the chat, or paste them, to add them to a
+    message (designed on the canvas first: the composer's drop state and what was added).
 
 ## Not planned yet
 

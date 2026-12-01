@@ -174,8 +174,10 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   markers and cards).
 - The composer sends pictures as `images` with inbox input (at most four, made at most 1568 px
   on the long side in the browser; checked by their first bytes) and text files inside the
-  text; the runner turns pictures into image blocks. Commands and file writes take an
-  optional `purpose`, the line under an approval card's title.
+  text; the runner turns pictures into image blocks. Files come from +, from dropping them
+  anywhere over the chat (the composer shows where they land) or from pasting; a file dropped
+  elsewhere is ignored, never opened by the page. Commands and file writes take an optional
+  `purpose`, the line under an approval card's title.
 - The app icon is bot pictures too ("Crew", chosen on the canvas): three bots together on a
   light tile; at 32 px and below and in the browser tab one violet drop with white eyes
   (`shared/brand.ts`). Every icon file (web, favicon, desktop, tray, iPhone, Android adaptive
