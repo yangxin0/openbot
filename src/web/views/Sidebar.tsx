@@ -1,20 +1,38 @@
-import { useMemo } from "react";
-import type { InvitationDTO } from "../../shared/api.ts";
+import { useMemo, useState } from "react";
+import type { ChatDTO, InvitationDTO, PreviewDTO } from "../../shared/api.ts";
 import { api, errorText } from "../api.ts";
+import { Icon } from "../icons.tsx";
 import { toast, useStore } from "../store.ts";
-import { BotMark } from "../ui.tsx";
+import { BotMark, Menu, UserMark } from "../ui.tsx";
 
 /**
- * Your bots and group chats. Like Grok Bot, the sidebar shows no computers:
- * each bot's computer sits behind it (its chat and settings), and the list of
- * computers is in Settings.
+ * Your bots and group chats, like Grok Bot's sidebar: each with its picture
+ * and its last message. No computers here: a bot's computer sits behind it.
+ * Collapsed, it is a rail of pictures.
  */
-export function Sidebar({ route, onNewBot, onNewGroup }: { route: string; onNewBot: () => void; onNewGroup: () => void }) {
+export function Sidebar({
+  route,
+  collapsed,
+  onToggle,
+  onNewBot,
+  onNewGroup,
+}: {
+  route: string;
+  collapsed: boolean;
+  onToggle: () => void;
+  onNewBot: () => void;
+  onNewGroup: () => void;
+}) {
   const bots = useStore((s) => s.bots);
   const chats = useStore((s) => s.chats);
+  const user = useStore((s) => s.user);
   const approvals = useStore((s) => s.approvals);
   const invitations = useStore((s) => s.invitations);
   const live = useStore((s) => s.live);
+  const offline = useStore((s) => s.offline);
+  const [adding, setAdding] = useState(false);
+  const [apps, setApps] = useState(false);
+  const [query, setQuery] = useState<string | null>(null);
 
   const waiting = useMemo(() => {
     const m = new Map<string, number>();
@@ -22,35 +40,153 @@ export function Sidebar({ route, onNewBot, onNewGroup }: { route: string; onNewB
     return m;
   }, [approvals]);
 
+  const q = query?.trim().toLowerCase() ?? "";
+  const shownBots = q ? bots.filter((b) => b.name.toLowerCase().includes(q)) : bots;
+  const shownChats = q ? chats.filter((c) => c.title.toLowerCase().includes(q)) : chats;
+  const activeBot = (id: string) => route === `bots/${id}` || route.startsWith(`bots/${id}/`);
+
+  const addMenu = (
+    <Menu onClose={() => setAdding(false)} align={collapsed ? "up" : "right"}>
+      <button type="button" role="menuitem" onClick={onNewBot}>
+        <Icon name="plus" size={18} /> Create a bot
+      </button>
+      <button type="button" role="menuitem" onClick={onNewGroup}>
+        <Icon name="chats" size={18} /> New group chat
+      </button>
+      <a role="menuitem" href="#/templates">
+        <Icon name="layers" size={18} /> Browse templates
+      </a>
+    </Menu>
+  );
+  const appsMenu = (
+    <Menu onClose={() => setApps(false)} align="up">
+      <a role="menuitem" href="#/templates">
+        <Icon name="layers" size={18} /> Templates
+      </a>
+      <a role="menuitem" href="#/vault">
+        <Icon name="vault" size={18} /> Vault
+      </a>
+      <a role="menuitem" href="#/settings">
+        <Icon name="gear" size={18} /> Settings
+      </a>
+    </Menu>
+  );
+
+  if (collapsed) {
+    return (
+      <nav className="sidebar rail" aria-label="Bots and chats">
+        <div className="rail-list">
+          {bots.map((b) => (
+            <a
+              key={b.id}
+              href={`#/bots/${b.id}`}
+              className={activeBot(b.id) ? "rail-item active" : "rail-item"}
+              title={b.name}
+              aria-current={activeBot(b.id) ? "page" : undefined}
+            >
+              <BotMark name={b.name} color={b.color} shape={b.shape} size={40} />
+              {waiting.get(b.id) ? <span className="dot attention" /> : b.state === "running" ? <span className="dot busy" /> : null}
+            </a>
+          ))}
+          {chats.length ? <hr /> : null}
+          {chats.map((c) => (
+            <a key={c.id} href={`#/chats/${c.id}`} className={route === `chats/${c.id}` ? "rail-item active" : "rail-item"} title={c.title}>
+              <GroupMark chat={c} size={40} />
+            </a>
+          ))}
+        </div>
+        <div className="rail-foot">
+          <button type="button" className="round-icon plain" aria-label="Show the sidebar" title="Show the sidebar" onClick={onToggle}>
+            <Icon name="sidebar" />
+          </button>
+          <span className="menu-anchor">
+            <button type="button" className="round-icon plain" aria-label="New bot" title="New bot" onClick={() => setAdding(!adding)}>
+              <Icon name="plus" />
+            </button>
+            {adding ? addMenu : null}
+          </span>
+          <span className="menu-anchor">
+            <button type="button" className="round-icon plain" aria-label="More" title="More" onClick={() => setApps(!apps)}>
+              <Icon name="apps" />
+            </button>
+            {apps ? appsMenu : null}
+          </span>
+          <a href="#/settings" className="rail-user" aria-label="Settings" title={user?.username}>
+            <UserMark name={user?.username ?? ""} size={36} />
+          </a>
+        </div>
+      </nav>
+    );
+  }
+
   return (
     <nav className="sidebar" aria-label="Bots and chats">
-      <div className="brand">
-        <span className="wordmark">OpenBot</span>
-        {!live ? <span className="offline-tag">Reconnecting</span> : null}
+      <div className="sidebar-top">
+        {live ? null : <span className="offline-tag">{offline ? "Offline" : "Connecting"}</span>}
+        <span className="top-buttons">
+          <button type="button" className="round-icon plain" aria-label="Hide the sidebar" title="Hide the sidebar" onClick={onToggle}>
+            <Icon name="sidebar" />
+          </button>
+          <button
+            type="button"
+            className={query === null ? "round-icon" : "round-icon pressed"}
+            aria-label="Search"
+            title="Search"
+            onClick={() => setQuery(query === null ? "" : null)}
+          >
+            <Icon name="search" />
+          </button>
+          <span className="menu-anchor">
+            <button type="button" className="round-icon" aria-label="New bot" title="New bot" onClick={() => setAdding(!adding)}>
+              <Icon name="plus" />
+            </button>
+            {adding ? addMenu : null}
+          </span>
+        </span>
       </div>
-      <button type="button" className="primary new-bot" onClick={onNewBot}>
-        New bot
-      </button>
+      {query !== null ? (
+        <input
+          className="sidebar-search"
+          // biome-ignore lint/a11y/noAutofocus: the field opens when you ask to search
+          autoFocus
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => e.key === "Escape" && setQuery(null)}
+          placeholder="Search bots and chats"
+          aria-label="Search bots and chats"
+        />
+      ) : null}
 
       <div className="nav-lists">
-        <section className="bots">
-          <div className="section-head">
-            <span>Bots</span>
-          </div>
-          {bots.length ? (
-            <ul className="bot-list">
-              {bots.map((b) => {
-                const active = route === `bots/${b.id}` || route.startsWith(`bots/${b.id}/`);
+        {invitations.length ? (
+          <section>
+            <h2 className="nav-head">Invitations</h2>
+            <ul className="invitations" aria-label="Invitations">
+              {invitations.map((i) => (
+                <Invitation key={i.id} invitation={i} />
+              ))}
+            </ul>
+          </section>
+        ) : null}
+
+        <section>
+          <h2 className="nav-head">Bots</h2>
+          {shownBots.length ? (
+            <ul className="nav-list">
+              {shownBots.map((b) => {
                 const cards = waiting.get(b.id) ?? 0;
                 return (
                   <li key={b.id}>
                     <a
-                      className={active ? "bot-link active" : "bot-link"}
+                      className={activeBot(b.id) ? "nav-row active" : "nav-row"}
                       href={`#/bots/${b.id}`}
-                      aria-current={active ? "page" : undefined}
+                      aria-current={activeBot(b.id) ? "page" : undefined}
                     >
-                      <BotMark name={b.name} color={b.color} size={20} />
-                      <span className="bot-name">{b.name}</span>
+                      <BotMark name={b.name} color={b.color} shape={b.shape} size={40} />
+                      <span className="nav-text">
+                        <span className="nav-name">{b.name}</span>
+                        <PreviewLine preview={b.preview} fallback={b.state === "idle" ? "No messages yet" : "Working…"} />
+                      </span>
                       {cards ? (
                         <span className="badge attention" title="Waiting for your approval">
                           {cards}
@@ -64,102 +200,124 @@ export function Sidebar({ route, onNewBot, onNewGroup }: { route: string; onNewB
               })}
             </ul>
           ) : (
-            <p className="nav-empty">Create a bot and tell it what to do.</p>
+            <p className="nav-empty">{q ? "No bot by that name." : "Create a bot and tell it what to do."}</p>
           )}
         </section>
 
-        <section className="groups">
-          <div className="section-head">
-            <span>Group chats</span>
-            <button type="button" className="icon add" aria-label="New group chat" title="New group chat" onClick={onNewGroup}>
-              +
-            </button>
-          </div>
-          {invitations.length ? (
-            <ul className="invitations" aria-label="Invitations">
-              {invitations.map((i) => (
-                <li key={i.id}>
-                  <span>
-                    <strong>{i.invitedBy}</strong> invites you to “{i.chatTitle}”
-                    {i.server ? <span className="server-tag">{i.server}</span> : null}
-                  </span>
-                  <span className="row-buttons">
-                    <button
-                      type="button"
-                      className="primary small"
-                      onClick={() =>
-                        api
-                          .patch<InvitationDTO>(`/api/invitations/${i.id}`, { status: "accepted" })
-                          .then((res) => {
-                            // A chat on another server gets its id here when you join.
-                            location.hash = `#/chats/${res.chatId || i.chatId}`;
-                          })
-                          .catch((err) => toast(errorText(err)))
-                      }
-                    >
-                      Join
-                    </button>
-                    <button
-                      type="button"
-                      className="small"
-                      onClick={() => api.patch(`/api/invitations/${i.id}`, { status: "declined" }).catch((err) => toast(errorText(err)))}
-                    >
-                      Decline
-                    </button>
-                  </span>
-                </li>
-              ))}
-            </ul>
-          ) : null}
-          {chats.length ? (
-            <ul className="bot-list group-list">
-              {chats.map((c) => {
-                const active = route === `chats/${c.id}`;
-                const members = c.bots;
-                const busy = bots.some((b) => b.activeThread === `chat:${c.id}`) || c.bots.some((b) => !b.mine && b.state !== "idle");
-                const cards = approvals.filter((a) => a.threadId === `chat:${c.id}`).length;
-                return (
-                  <li key={c.id}>
-                    <a
-                      className={active ? "bot-link active" : "bot-link"}
-                      href={`#/chats/${c.id}`}
-                      aria-current={active ? "page" : undefined}
-                    >
-                      <span className="stacked-marks" aria-hidden="true">
-                        {members.slice(0, 3).map((b) => (
-                          <BotMark key={b.id} name={b.name} color={b.color} size={16} />
-                        ))}
-                      </span>
-                      <span className="bot-name">{c.title}</span>
-                      {cards ? (
-                        <span className="badge attention" title="Waiting for your approval">
-                          {cards}
+        {shownChats.length || !q ? (
+          <section>
+            <h2 className="nav-head">Group chats</h2>
+            {shownChats.length ? (
+              <ul className="nav-list">
+                {shownChats.map((c) => {
+                  const active = route === `chats/${c.id}`;
+                  const busy = bots.some((b) => b.activeThread === `chat:${c.id}`) || c.bots.some((b) => !b.mine && b.state !== "idle");
+                  const cards = approvals.filter((a) => a.threadId === `chat:${c.id}`).length;
+                  return (
+                    <li key={c.id}>
+                      <a
+                        className={active ? "nav-row active" : "nav-row"}
+                        href={`#/chats/${c.id}`}
+                        aria-current={active ? "page" : undefined}
+                      >
+                        <GroupMark chat={c} size={40} />
+                        <span className="nav-text">
+                          <span className="nav-name">{c.title}</span>
+                          <PreviewLine preview={c.preview} fallback={c.bots.map((b) => b.name).join(", ")} />
                         </span>
-                      ) : busy ? (
-                        <span className="working" title="Working" />
-                      ) : null}
-                    </a>
-                  </li>
-                );
-              })}
-            </ul>
-          ) : (
-            <p className="nav-empty">Put several bots in one conversation.</p>
-          )}
-        </section>
+                        {cards ? (
+                          <span className="badge attention" title="Waiting for your approval">
+                            {cards}
+                          </span>
+                        ) : busy ? (
+                          <span className="working" title="Working" />
+                        ) : null}
+                      </a>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p className="nav-empty">
+                <button type="button" className="link" onClick={onNewGroup}>
+                  Put several bots in one conversation
+                </button>
+              </p>
+            )}
+          </section>
+        ) : null}
       </div>
 
       <div className="sidebar-foot">
-        <a href="#/templates" className={route === "templates" ? "active" : undefined}>
-          Templates
+        <a href="#/settings" className={route.startsWith("settings") ? "me-row active" : "me-row"} aria-label="Settings" title="Settings">
+          <UserMark name={user?.username ?? ""} size={36} />
+          <span className="me-name">{user?.username}</span>
         </a>
-        <a href="#/vault" className={route === "vault" ? "active" : undefined}>
-          Vault
-        </a>
-        <a href="#/settings" className={route === "settings" || route === "computers" ? "active" : undefined}>
-          Settings
-        </a>
+        <span className="menu-anchor">
+          <button type="button" className="round-icon" aria-label="More" title="More" onClick={() => setApps(!apps)}>
+            <Icon name="apps" />
+          </button>
+          {apps ? appsMenu : null}
+        </span>
       </div>
     </nav>
+  );
+}
+
+function PreviewLine({ preview, fallback }: { preview: PreviewDTO | null; fallback: string }) {
+  if (!preview) return <span className="nav-preview">{fallback}</span>;
+  const who = preview.author === "you" ? "You: " : preview.author ? `${preview.author}: ` : "";
+  return (
+    <span className="nav-preview">
+      {who}
+      {preview.text}
+    </span>
+  );
+}
+
+/** A group chat's picture: up to three of its bots, overlapping. */
+export function GroupMark({ chat, size }: { chat: ChatDTO; size: number }) {
+  const shown = chat.bots.slice(0, 3);
+  const each = Math.round(size * (shown.length > 1 ? 0.62 : 1));
+  return (
+    <span className={`groupmark n${shown.length}`} style={{ width: size, height: size }} aria-hidden="true">
+      {shown.map((b) => (
+        <BotMark key={b.id} name={b.name} color={b.color} shape={b.shape} size={each} />
+      ))}
+    </span>
+  );
+}
+
+function Invitation({ invitation: i }: { invitation: InvitationDTO }) {
+  return (
+    <li>
+      <span>
+        <strong>{i.invitedBy}</strong> invites you to “{i.chatTitle}”{i.server ? <span className="server-tag">{i.server}</span> : null}
+      </span>
+      <span className="row-buttons">
+        <button
+          type="button"
+          className="primary small"
+          onClick={() =>
+            api
+              .patch<InvitationDTO>(`/api/invitations/${i.id}`, { status: "accepted" })
+              .then((res) => {
+                // A chat on another server gets its id here when you join.
+                location.hash = `#/chats/${res.chatId || i.chatId}`;
+              })
+              .catch((err) => toast(errorText(err)))
+          }
+        >
+          Join
+        </button>
+        <button
+          type="button"
+          className="small"
+          onClick={() => api.patch(`/api/invitations/${i.id}`, { status: "declined" }).catch((err) => toast(errorText(err)))}
+        >
+          Decline
+        </button>
+      </span>
+    </li>
   );
 }

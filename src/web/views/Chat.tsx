@@ -1,10 +1,11 @@
 import { type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ApprovalDTO, BotDTO, Decision, InboxDTO, MessageDTO, ThreadDTO, VaultRequestDTO } from "../../shared/api.ts";
 import { api, errorText } from "../api.ts";
+import { Icon } from "../icons.tsx";
 import { Markdown } from "../markdown.tsx";
 import { loadOlder, loadThread, loadThreads, MAIN, type Streaming, tkey, toast, useStore } from "../store.ts";
-import { BotMark, Field, Led } from "../ui.tsx";
-import { BotSettings } from "./BotSettings.tsx";
+import { accentStyle, BotMark, Field } from "../ui.tsx";
+import { BotPanel } from "./BotPanel.tsx";
 import { LiveView, viewSources } from "./LiveView.tsx";
 
 const CONTEXT_PREFIX = "<openbot-context>";
@@ -24,9 +25,9 @@ export function Chat({ botId, threadId = MAIN }: { botId: string; threadId?: str
   const allApprovals = useStore((s) => s.approvals);
   const threads = useStore((s) => s.threads[botId]);
   const [watching, setWatching] = useState(false);
-  // On narrow screens the panel covers the chat, so it starts closed there.
-  const [showSettings, setShowSettings] = useState(
-    () => window.matchMedia("(min-width: 961px)").matches && localStorage.getItem("openbot.settings") !== "closed",
+  // Like Grok Bot, the bot's details open from its name; wide windows remember the choice.
+  const [panel, setPanel] = useState(
+    () => window.matchMedia("(min-width: 1100px)").matches && localStorage.getItem("openbot.panel") === "open",
   );
 
   useEffect(() => {
@@ -41,61 +42,47 @@ export function Chat({ botId, threadId = MAIN }: { botId: string; threadId?: str
   const inbox = useMemo(() => (allInbox ?? []).filter((i) => i.threadId === threadId), [allInbox, threadId]);
   if (!bot) return <div className="empty-main">This bot does not exist anymore.</div>;
   const computer = computers.find((c) => c.id === bot.computerId) ?? null;
+  const sources = viewSources(computer);
 
-  const toggleSettings = () => {
-    localStorage.setItem("openbot.settings", showSettings ? "closed" : "open");
-    setShowSettings(!showSettings);
+  const showPanel = (open: boolean) => {
+    localStorage.setItem("openbot.panel", open ? "open" : "closed");
+    setPanel(open);
   };
 
   return (
-    <div className={showSettings ? "chat with-settings" : "chat"}>
+    <div className={panel ? "chat with-panel" : "chat"} style={accentStyle(bot.color)}>
       <section className="chat-main" aria-label={`Chat with ${bot.name}`}>
-        <header className="chat-head">
-          <BotMark name={bot.name} color={bot.color} size={28} />
-          <div className="chat-title">
-            <h1>{bot.name}</h1>
-            <p className="binding">
-              {computer ? (
-                <>
-                  <Led on={computer.online} />
-                  Works on <strong>{computer.name}</strong>
-                  {computer.online ? null : <span className="muted"> (offline)</span>}
-                </>
-              ) : (
-                <>
-                  <span className="led none" aria-hidden="true" />
-                  <span className="muted">No computer: it can chat but not run commands.</span>{" "}
-                  {showSettings ? null : (
-                    <button type="button" className="link" onClick={toggleSettings}>
-                      Choose one
-                    </button>
-                  )}
-                </>
-              )}
-            </p>
-          </div>
-          <div className="chat-actions">
-            {viewSources(computer).length ? (
-              <button type="button" className="ghost" onClick={() => setWatching(true)} title={`See ${bot.name}'s browser or desktop live`}>
-                Watch
+        <h1 className="sr-only">{bot.name}</h1>
+        <header className="chat-top">
+          <button
+            type="button"
+            className="name-pill"
+            aria-expanded={panel}
+            title={panel ? "Hide details" : "Show details"}
+            onClick={() => showPanel(!panel)}
+          >
+            <BotMark name={bot.name} color={bot.color} shape={bot.shape} size={26} />
+            <span>{bot.name}</span>
+          </button>
+          <div className="top-right">
+            {sources.length ? (
+              <button type="button" className="pill" onClick={() => setWatching(true)} title={`See ${bot.name}'s browser or desktop live`}>
+                <Icon name="eye" size={18} /> Watch
               </button>
             ) : null}
             {bot.state !== "idle" ? (
               <button
                 type="button"
-                className="danger-outline"
+                className="pill danger"
                 onClick={() => api.del(`/api/bots/${bot.id}/run`).catch((err) => toast(errorText(err)))}
               >
-                Stop
+                <Icon name="stop" size={16} /> Stop
               </button>
             ) : null}
-            <button type="button" className={showSettings ? "ghost pressed" : "ghost"} aria-pressed={showSettings} onClick={toggleSettings}>
-              Settings
-            </button>
           </div>
         </header>
 
-        {watching ? <LiveView bot={bot} sources={viewSources(computer)} onClose={() => setWatching(false)} /> : null}
+        {watching ? <LiveView bot={bot} sources={sources} onClose={() => setWatching(false)} /> : null}
         {threads && threads.length > 1 ? <ThreadTabs bot={bot} threads={threads} current={threadId} /> : null}
         <Transcript
           bot={bot}
@@ -106,6 +93,14 @@ export function Chat({ botId, threadId = MAIN }: { botId: string; threadId?: str
           streaming={streaming}
           approvals={approvals}
         />
+        {!computer && threadId === MAIN ? (
+          <p className="no-computer">
+            {bot.name} has no computer yet, so it can chat but not run commands.{" "}
+            <button type="button" className="link" onClick={() => showPanel(true)}>
+              Choose one
+            </button>
+          </p>
+        ) : null}
         <OfflineNote />
         {threadId === MAIN ? (
           <Composer bot={bot} />
@@ -113,7 +108,9 @@ export function Chat({ botId, threadId = MAIN }: { botId: string; threadId?: str
           <ThreadNote threadId={threadId} title={threads?.find((t) => t.id === threadId)?.title} />
         )}
       </section>
-      {showSettings ? <BotSettings bot={bot} onClose={toggleSettings} /> : null}
+      {panel ? (
+        <BotPanel bot={bot} onClose={() => showPanel(false)} onWatch={sources.length ? () => setWatching(true) : undefined} />
+      ) : null}
     </div>
   );
 }
@@ -202,6 +199,10 @@ function Transcript(props: {
 
   const running = bot.state !== "idle" && bot.activeThread === props.threadId;
   const empty = messages.length === 0 && inbox.length === 0 && !running;
+  // What the bot does right now: the last tool call that has no result yet.
+  const lastCall = [...(messages.at(-1)?.role === "assistant" ? messages.at(-1)!.content : [])]
+    .reverse()
+    .find((b: any) => b.type === "tool_use" && !results.has(b.id));
 
   return (
     <div
@@ -213,33 +214,48 @@ function Transcript(props: {
       }}
       aria-live="polite"
     >
-      {props.hasMore ? (
-        <button
-          type="button"
-          className="link older"
-          onClick={() => loadOlder(bot.id, props.threadId).catch((err) => toast(errorText(err)))}
-        >
-          Show earlier messages
-        </button>
-      ) : null}
-      {empty ? (
-        <div className="transcript-empty">
-          <p>Tell {bot.name} what to do. It keeps this one conversation and remembers what you ask it to.</p>
-          <p className="muted">Try: “Check the disk space on this computer and tell me what takes the most room.”</p>
-        </div>
-      ) : null}
+      <div className="transcript-inner">
+        {props.hasMore ? (
+          <button
+            type="button"
+            className="link older"
+            onClick={() => loadOlder(bot.id, props.threadId).catch((err) => toast(errorText(err)))}
+          >
+            Show earlier messages
+          </button>
+        ) : null}
+        {empty ? (
+          <div className="transcript-empty">
+            <BotMark name={bot.name} color={bot.color} shape={bot.shape} size={72} />
+            <p className="empty-title">Tell {bot.name} what to do</p>
+            <p className="muted">It keeps one conversation with you and remembers what you ask it to.</p>
+            <p className="muted">Try: “Check the disk space on this computer and tell me what takes the most room.”</p>
+          </div>
+        ) : null}
 
-      {messages.map((m) => (
-        <Message key={m.id} message={m} results={results} toolOutput={toolOutput} approvalFor={approvalFor} />
-      ))}
+        {messages.map((m, i) => (
+          <div key={m.id} className="message-group">
+            {startsNewTime(messages, i) ? <p className="time-sep">{timeLabel(m.createdAt)}</p> : null}
+            <Message message={m} results={results} toolOutput={toolOutput} approvalFor={approvalFor} />
+          </div>
+        ))}
 
-      {running ? <Live streaming={streaming} waiting={bot.state === "waiting_approval"} /> : null}
+        {running ? (
+          <Live
+            bot={bot}
+            streaming={streaming}
+            waiting={bot.state === "waiting_approval"}
+            activity={lastCall ? toolTitle(lastCall.name, lastCall.input, lastCall.toolset_name) : null}
+          />
+        ) : null}
 
-      {inbox.map((item) => (
-        <div key={item.id} className="turn user queued">
-          <div className="bubble">
+        {inbox.map((item) => (
+          <div key={item.id} className="turn user queued">
+            <div className="bubble me">
+              <p className="plain">{item.text}</p>
+            </div>
             <p className="queued-label">
-              {running ? "Sent while working; the bot reads it after the current step" : "Queued"}
+              {running ? "Sent while it works; it reads this after the current step." : "Queued."}{" "}
               <button
                 type="button"
                 className="link"
@@ -248,12 +264,30 @@ function Transcript(props: {
                 Remove
               </button>
             </p>
-            <p className="plain">{item.text}</p>
           </div>
-        </div>
-      ))}
+        ))}
+      </div>
     </div>
   );
+}
+
+/** A time line goes before the first message and after a pause of half an hour. */
+function startsNewTime(messages: MessageDTO[], i: number): boolean {
+  if (i === 0) return true;
+  return messages[i].createdAt - messages[i - 1].createdAt > 30 * 60_000;
+}
+
+/** "Today 9:55 PM", "Yesterday 9:55 PM", "Mon 9:55 PM", "Nov 30, 9:55 PM". */
+export function timeLabel(ms: number): string {
+  const d = new Date(ms);
+  const time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((day(new Date()) - day(d)) / 86_400_000);
+  if (days === 0) return `Today ${time}`;
+  if (days === 1) return `Yesterday ${time}`;
+  if (days < 7) return `${d.toLocaleDateString([], { weekday: "short" })} ${time}`;
+  const sameYear = d.getFullYear() === new Date().getFullYear();
+  return `${d.toLocaleDateString([], { month: "short", day: "numeric", ...(sameYear ? {} : { year: "numeric" }) })}, ${time}`;
 }
 
 function Message({
@@ -290,18 +324,22 @@ function Message({
         const key = `${message.id}-${i}`;
         switch (b.type) {
           case "text":
-            return b.text?.trim() ? <Markdown key={key} text={b.text} /> : null;
+            return b.text?.trim() ? (
+              <div key={key} className="bubble bot">
+                <Markdown text={b.text} />
+              </div>
+            ) : null;
           case "thinking":
             return b.thinking?.trim() ? (
               <details key={key} className="thinking">
-                <summary>Reasoning</summary>
+                <summary>Thinking</summary>
                 <Markdown text={b.thinking} />
               </details>
             ) : null;
           case "openai_reasoning":
             return b.summary?.trim() ? (
               <details key={key} className="thinking">
-                <summary>Reasoning</summary>
+                <summary>Thinking</summary>
                 <Markdown text={b.summary} />
               </details>
             ) : null;
@@ -309,7 +347,7 @@ function Message({
             return <ToolCard key={key} block={b} result={results.get(b.id)} live={toolOutput[b.id]} approval={approvalFor.get(b.id)} />;
           case "server_tool_use":
             return (
-              <p key={key} className="server-tool">
+              <p key={key} className="step-line">
                 {b.name === "web_search"
                   ? `Searched the web for “${b.input?.query ?? ""}”`
                   : b.name === "web_fetch"
@@ -357,7 +395,7 @@ function UserText({ text }: { text: string }) {
   }
   return (
     <div className={auto || group ? "turn user automated" : "turn user"}>
-      <div className="bubble">
+      <div className="bubble me">
         {label ? <p className="bubble-label">{label}</p> : null}
         <p className="plain">{body}</p>
         {payload !== null ? (
@@ -371,21 +409,37 @@ function UserText({ text }: { text: string }) {
   );
 }
 
-function Live({ streaming, waiting }: { streaming: Streaming | undefined; waiting: boolean }) {
+function Live({
+  bot,
+  streaming,
+  waiting,
+  activity,
+}: {
+  bot: BotDTO;
+  streaming: Streaming | undefined;
+  waiting: boolean;
+  activity: string | null;
+}) {
   const text = streaming?.text ?? "";
   const thinking = streaming?.thinking ?? "";
   return (
     <div className="turn assistant live">
       {thinking ? (
         <details className="thinking" open={!text}>
-          <summary>Reasoning</summary>
+          <summary>Thinking</summary>
           <Markdown text={thinking} />
         </details>
       ) : null}
-      {text ? <Markdown text={text} /> : null}
+      {text ? (
+        <div className="bubble bot">
+          <Markdown text={text} />
+        </div>
+      ) : null}
       <p className="status-line">
-        <span className="working" aria-hidden="true" />
-        {waiting ? "Waiting for your approval" : "Working"}
+        <BotMark name={bot.name} color={bot.color} shape={bot.shape} size={24} />
+        <span className={waiting ? "status-text" : "status-text shimmer"}>
+          {waiting ? "Waiting for your approval" : activity ? `${activity}` : "Working"}
+        </span>
       </p>
     </div>
   );
@@ -684,18 +738,20 @@ function Composer({ bot }: { bot: BotDTO }) {
         void send();
       }}
     >
-      <textarea
-        ref={area}
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        onKeyDown={onKey}
-        rows={Math.min(8, Math.max(1, text.split("\n").length))}
-        placeholder={`Message ${bot.name}`}
-        aria-label={`Message ${bot.name}`}
-      />
-      <button type="submit" className="primary" disabled={!text.trim() || sending}>
-        Send
-      </button>
+      <div className="composer-box">
+        <textarea
+          ref={area}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={onKey}
+          rows={Math.min(8, Math.max(1, text.split("\n").length))}
+          placeholder={`Message ${bot.name}`}
+          aria-label={`Message ${bot.name}`}
+        />
+        <button type="submit" className="send" aria-label="Send" title="Send" disabled={!text.trim() || sending}>
+          <Icon name="send" size={20} />
+        </button>
+      </div>
     </form>
   );
 }

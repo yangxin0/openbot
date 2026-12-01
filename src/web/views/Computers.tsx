@@ -15,29 +15,31 @@ export function ComputersPanel() {
   const [pairing, setPairing] = useState(false);
 
   return (
-    <section className="panel" id="computers" aria-labelledby="computers-title">
-      <div className="panel-head">
-        <h2 id="computers-title">Computers</h2>
-        <button type="button" className="small" onClick={() => setPairing(true)}>
+    <div id="computers">
+      <p className="section-intro">
+        Your bots work on these computers; each bot's details say which one. The OpenBot desktop app makes the computer it runs on one of
+        them. Add a server or another machine with one command.
+      </p>
+      <ThisComputer />
+      <div className="card-head-row">
+        <h3 className="card-head">Your computers</h3>
+        <button type="button" onClick={() => setPairing(true)}>
           Add a computer
         </button>
       </div>
-      <p className="muted">
-        Your bots work on these computers; each bot's settings say which one. The OpenBot desktop app makes the computer it runs on one of
-        them; add a server or another machine here.
-      </p>
-      <ThisComputer />
       {computers.length === 0 ? (
-        <p className="muted">No computers yet. Until you add one, bots can chat but not run commands.</p>
+        <div className="card">
+          <p className="card-empty">No computers yet. Until you add one, bots can chat but not run commands.</p>
+        </div>
       ) : (
-        <ul className="computer-list">
+        <ul className="card computer-list">
           {computers.map((c) => (
             <ComputerRow key={c.id} computer={c} bots={bots.filter((b) => b.computerId === c.id)} />
           ))}
         </ul>
       )}
       {pairing ? <PairDialog onClose={() => setPairing(false)} /> : null}
-    </section>
+    </div>
   );
 }
 
@@ -91,7 +93,7 @@ function ThisComputer() {
           ? `${state.detail} ${STATUS.off}`
           : STATUS[state.status];
   return (
-    <div className="this-computer">
+    <div className="card this-computer">
       <div>
         <h3>This computer</h3>
         <p className={state.status === "error" ? "error-text" : "muted"}>{line}</p>
@@ -107,7 +109,7 @@ function ThisComputer() {
   );
 }
 
-function ComputerRow({ computer: c, bots }: { computer: ComputerDTO; bots: { id: string; name: string; color: string }[] }) {
+function ComputerRow({ computer: c, bots }: { computer: ComputerDTO; bots: { id: string; name: string; color: string; shape: string }[] }) {
   const [name, setName] = useState(c.name);
   useEffect(() => setName(c.name), [c.name]);
 
@@ -153,7 +155,7 @@ function ComputerRow({ computer: c, bots }: { computer: ComputerDTO; bots: { id:
         {bots.length ? (
           bots.map((b) => (
             <a key={b.id} href={`#/bots/${b.id}`} className="chip">
-              <BotMark name={b.name} color={b.color} size={16} />
+              <BotMark name={b.name} color={b.color} shape={b.shape} size={16} />
               {b.name}
             </a>
           ))

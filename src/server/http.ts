@@ -7,19 +7,23 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import type {
-  ChannelDTO,
-  ChatDTO,
-  ConfigDTO,
-  FederatedServerDTO,
-  InvitationDTO,
-  RemoteInvitationDTO,
-  ServersDTO,
-  TemplateContent,
-  ThreadDTO,
-  VaultItemDTO,
-  VaultUseDTO,
+import {
+  BOT_SHAPES,
+  type BotShape,
+  type ChannelDTO,
+  type ChatDTO,
+  type ConfigDTO,
+  type FederatedServerDTO,
+  type InvitationDTO,
+  type PreviewDTO,
+  type RemoteInvitationDTO,
+  type ServersDTO,
+  type TemplateContent,
+  type ThreadDTO,
+  type VaultItemDTO,
+  type VaultUseDTO,
 } from "../shared/api.ts";
+import { previewText } from "../shared/preview.ts";
 import { VERSION } from "../shared/version.ts";
 import { GroupError } from "./agent/groups.ts";
 import type { App } from "./app.ts";
@@ -57,6 +61,7 @@ import {
 import {
   approvalDTO,
   botDTO,
+  botPreview,
   computerDTO,
   inboxDTO,
   memoryDTO,
@@ -423,6 +428,7 @@ const botFields = z.object({
     .max(500)
     .refine((s) => !/[\n\r\0]/.test(s), "The working folder must be one line."),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+  shape: z.enum(BOT_SHAPES),
   permissions: z.object({ shell: permission, write: permission, browser: permission, desktop: permission }).partial(),
 });
 
@@ -439,13 +445,11 @@ function checkModel(app: App, model: string | undefined) {
   }
 }
 
-route("GET", "/api/bots", (ctx) =>
-  json(
-    ctx.app.store
-      .botsOf(ctx.user.id)
-      .map((b) => botDTO(b, ctx.app.runner.state(b.id), ctx.app.runner.activeThread(b.id), ctx.app.store.siteGrants(b.id))),
-  ),
-);
+/** A bot with its run state, site grants and the last message of its chat. */
+const fullBot = (app: App, b: BotRow) =>
+  botDTO(b, app.runner.state(b.id), app.runner.activeThread(b.id), app.store.siteGrants(b.id), botPreview(app.store.lastSaid(b.id)));
+
+route("GET", "/api/bots", (ctx) => json(ctx.app.store.botsOf(ctx.user.id).map((b) => fullBot(ctx.app, b))));
 
 route("POST", "/api/bots", async (ctx) => {
   const input = await body(ctx.req, botFields.partial().extend({ templateId: z.string().optional(), shareToken: z.string().optional() }));
@@ -461,6 +465,7 @@ route("POST", "/api/bots", async (ctx) => {
     user_id: ctx.user.id,
     name: input.name,
     color: input.color ?? BOT_COLORS[count % BOT_COLORS.length],
+    shape: input.shape ?? "circle",
     instructions: input.instructions ?? "",
     model,
     effort: input.effort ?? "high",
@@ -506,6 +511,7 @@ function createFromTemplate(ctx: Ctx, t: TemplateRow, input: Partial<z.infer<typ
     user_id: ctx.user.id,
     name,
     color: input.color ?? content.color ?? BOT_COLORS[count % BOT_COLORS.length],
+    shape: input.shape ?? "circle",
     instructions: input.instructions ?? content.instructions,
     model,
     effort: input.effort ?? content.effort,
@@ -532,8 +538,7 @@ function createFromTemplate(ctx: Ctx, t: TemplateRow, input: Partial<z.infer<typ
 }
 
 route("GET", "/api/bots/:id", (ctx) => {
-  const bot = ownBot(ctx);
-  return json(botDTO(bot, ctx.app.runner.state(bot.id), ctx.app.runner.activeThread(bot.id), ctx.app.store.siteGrants(bot.id)));
+  return json(fullBot(ctx.app, ownBot(ctx)));
 });
 
 route("PATCH", "/api/bots/:id", async (ctx) => {
@@ -553,6 +558,7 @@ route("PATCH", "/api/bots/:id", async (ctx) => {
     computer_id: input.computerId,
     workspace: input.workspace,
     color: input.color,
+    shape: input.shape,
     perm_shell: input.permissions?.shell,
     perm_write: input.permissions?.write,
     perm_browser: input.permissions?.browser,
@@ -560,8 +566,7 @@ route("PATCH", "/api/bots/:id", async (ctx) => {
   });
   ctx.app.events.toUser(ctx.user.id, { type: "bots.changed" });
   if (input.computerId !== undefined) ctx.app.events.toUser(ctx.user.id, { type: "computers.changed" });
-  const updated = ctx.app.store.bot(bot.id)!;
-  return json(botDTO(updated, ctx.app.runner.state(bot.id), ctx.app.runner.activeThread(bot.id), ctx.app.store.siteGrants(bot.id)));
+  return json(fullBot(ctx.app, ctx.app.store.bot(bot.id)!));
 });
 
 route("DELETE", "/api/bots/:id", async (ctx) => {
@@ -1246,6 +1251,15 @@ route(
 
 // ---------- group chats ----------
 
+/** A group chat's last message, with who wrote it. */
+function chatPreview(app: App, c: ChatRow): PreviewDTO | null {
+  const m = app.store.lastChatMessage(c.id);
+  if (!m || m.author_kind === "notice") return null;
+  const dto = app.groups.dto(m);
+  const text = previewText([{ type: "text", text: m.text }]);
+  return text ? { text, at: m.created_at, author: dto.author.name } : null;
+}
+
 function chatDTO(app: App, c: ChatRow, viewerId: string): ChatDTO {
   const view = app.groups.view(c);
   const members = new Map(app.store.chatMembers(c.id).map((m) => [m.bot_id, m]));
@@ -1268,6 +1282,7 @@ function chatDTO(app: App, c: ChatRow, viewerId: string): ChatDTO {
         id: b.key,
         name: b.name,
         color: b.color,
+        shape: b.bot && (BOT_SHAPES as readonly string[]).includes(b.bot.shape) ? (b.bot.shape as BotShape) : "circle",
         ownerId: b.ownerUserId ?? b.ownerName,
         ownerName: b.ownerName,
         mine: b.ownerUserId === viewerId,
@@ -1296,6 +1311,7 @@ function chatDTO(app: App, c: ChatRow, viewerId: string): ChatDTO {
             })),
           ]
         : [],
+    preview: chatPreview(app, c),
     createdAt: c.created_at,
     updatedAt: c.updated_at,
   };

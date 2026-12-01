@@ -70,6 +70,10 @@ something new. Newest first.
 
 ## Web UI
 
+- **Short class names collide across the stylesheet.** The sidebar's account row was `.me`,
+  and your chat bubbles are `.bubble.me`, so every bubble became a flex row (a "Request from"
+  label sat beside its text). Give layout classes specific names (`.me-row`), and when an
+  element looks wrong, read its computed style before hunting through the CSS.
 - **A delayed save can outlive the delete it races.** Signing out cleared the saved history, but
   emptying the lists in the same step scheduled one more debounced write of the bot-list
   snapshot, which landed after the clear and left the signed-out user's data behind. Empty the

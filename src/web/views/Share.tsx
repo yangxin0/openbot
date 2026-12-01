@@ -50,7 +50,7 @@ export function Share({ query }: { query: string }) {
             {bots.map((b) => (
               <label key={b.id} className={b.id === chosen ? "share-bot chosen" : "share-bot"}>
                 <input type="radio" name="bot" value={b.id} checked={b.id === chosen} onChange={() => setBotId(b.id)} />
-                <BotMark name={b.name} color={b.color} size={20} />
+                <BotMark name={b.name} color={b.color} shape={b.shape} size={20} />
                 {b.name}
               </label>
             ))}

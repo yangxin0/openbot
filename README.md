@@ -6,7 +6,7 @@ OpenBot is an alternative to xAI's Grok Bot with one difference: **a user can co
 computers, and each bot is bound to one of them.** Your writing bot can live on your Mac, your
 ops bot on a VPS, and your research bot on a cloud VM, all in one place.
 
-![A bot at work: the sidebar lists your bots, and each bot's chat says which computer it works on](docs/chat.png)
+![A bot at work: the sidebar lists your bots with their last messages; the chat shows yours in the bot's color](docs/chat.png)
 
 ## How it differs from Grok Bot
 
@@ -17,6 +17,15 @@ ops bot on a VPS, and your research bot on a cloud VM, all in one place.
 | Teamwork    | Group chats and bot calls, all on that computer  | Group chats and bot calls across computers: a bot on your Mac can have the bot on your VPS do work there |
 | Hosting     | xAI's cloud                                      | Your own server                                                    |
 | Models      | Grok                                             | Claude, OpenAI (Responses or Chat Completions), Grok, Ollama, ...  |
+
+## How it looks
+
+Like Grok Bot: the sidebar lists your bots and group chats, each with its picture and its last
+message (collapse it to a rail of pictures). A chat has the bot's name in a floating pill: click
+it for the bot's details (its routines, its computer, its other conversations and what it
+remembers); the gear there opens its settings. Your messages show in the bot's color. Settings
+(your account, theme, computers, notifications, devices and the vault) open as one dialog from
+your name at the bottom of the sidebar. Light and dark follow the system, or choose one.
 
 ## What a bot can do
 
@@ -87,7 +96,7 @@ the mouse and keyboard.
 - `openbot-computer doctor` shows what was found and which permissions are missing.
 
 **Watch it live.** "Watch" in a bot's chat shows its browser or its desktop as it works (only
-to the bot's owner). Press "Take over" to click and type yourself, for example for a login or
+to the bot's owner). Press "Take control" to click and type yourself, for example for a login or
 an MFA code; the bot's browser or desktop actions wait until you give it back. Frames travel
 over the computer's existing connection only while you watch, a few per second, and the server
 keeps none. Set `"view": false` in a computer's `computer.json` to turn this off.
@@ -212,7 +221,7 @@ A template is a bot blueprint: instructions, a suggested model and effort, a wor
 name, and the memories and routines you pick. It never contains the conversation, the computer
 binding, other memories, webhook URLs or approvals.
 
-- **Save** one from a bot's settings ("Save as template"), or write one on the Templates page.
+- **Save** one from a bot's settings (the gear in its details, "Save as template"), or write one on the Templates page.
 - **Share** it as a file (`openbot-template` JSON, works on any OpenBot server), as a link on
   this server (anyone with the link can read it; adding it needs an account; you can revoke
   it), or in this server's gallery for every account.
@@ -381,9 +390,10 @@ are logged out. Run the agent as a normal user, not root: bots act as that user.
 
 ### 3. Create a bot
 
-Click **New bot** and give it a name (a model and its role are optional). It works on the
-computer of the desktop app you use, or on one that is online; you can move it to another
-computer in its settings at any time. Then tell it what to do.
+Click **+** and **Create a bot**: give it a name and pick its picture, a shape and a color (a
+model and its role are under "More options"). It works on the computer of the desktop app you
+use, or on one that is online; click its name in the chat to see its details, where you can
+move it to another computer at any time. Then tell it what to do.
 
 ## Configuration
 

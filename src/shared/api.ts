@@ -29,10 +29,38 @@ export interface ComputerDTO {
   botIds: string[];
 }
 
+/** The shapes a bot's picture can take (with its color, chosen when it is made). */
+export const BOT_SHAPES = [
+  "circle",
+  "rounded",
+  "hexagon",
+  "diamond",
+  "flower",
+  "cloud",
+  "shield",
+  "capsule",
+  "burst",
+  "octagon",
+  "leaf",
+  "ticket",
+] as const;
+export type BotShape = (typeof BOT_SHAPES)[number];
+
+/** The last thing said in a conversation, for the sidebar. */
+export interface PreviewDTO {
+  text: string;
+  at: number;
+  /** For a bot: you wrote it. For a group chat: who wrote it. */
+  author: string | null;
+}
+
 export interface BotDTO {
   id: string;
   name: string;
   color: string;
+  shape: BotShape;
+  /** The last message in its chat with you, or null. */
+  preview: PreviewDTO | null;
   instructions: string;
   model: string;
   effort: Effort;
@@ -245,6 +273,8 @@ export interface ChatDTO {
   people: { userId: string; username: string; role: "owner" | "member"; server: string | null }[];
   /** Every bot in the chat, also other people's (whose details stay private). */
   bots: ChatBotDTO[];
+  /** The last message, or null. */
+  preview: PreviewDTO | null;
   /** Pending invitations; only the owner sees them. People on other servers are shown by address. */
   invitations: { id: string; userId: string; username: string; createdAt: number; server: string | null }[];
   createdAt: number;
@@ -256,6 +286,7 @@ export interface ChatBotDTO {
   id: string;
   name: string;
   color: string;
+  shape: BotShape;
   ownerId: string;
   ownerName: string;
   mine: boolean;

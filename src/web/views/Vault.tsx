@@ -110,7 +110,7 @@ function VaultRow({
             <span className="vault-bots">
               {allowed.map((b) => (
                 <span key={b.id} className="vault-bot">
-                  <BotMark name={b.name} color={b.color} size={16} /> {b.name}
+                  <BotMark name={b.name} color={b.color} shape={b.shape} size={16} /> {b.name}
                 </span>
               ))}
             </span>

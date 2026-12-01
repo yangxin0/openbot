@@ -21,6 +21,7 @@ import type {
   UserDTO,
   VaultRequestDTO,
 } from "../shared/api.ts";
+import { previewText } from "../shared/preview.ts";
 import { api } from "./api.ts";
 import { cancelSaves, history, type SavedList, savedList, saveSoon } from "./history.ts";
 
@@ -543,6 +544,12 @@ function apply(e: ServerEvent) {
         };
       });
       if (state.messages[k]) saveThread(e.botId, e.message.threadId);
+      // The sidebar shows the last words of each bot's chat with you.
+      if (e.message.threadId === MAIN && e.message.role !== "notice") {
+        const text = previewText(e.message.content);
+        const preview = { text, at: e.message.createdAt, author: e.message.role === "user" ? "you" : null };
+        if (text) setState((s) => ({ bots: s.bots.map((b) => (b.id === e.botId ? { ...b, preview } : b)) }));
+      }
       return;
     }
     case "messages.cleared": {
@@ -580,6 +587,11 @@ function apply(e: ServerEvent) {
         return { chatMessages: { ...s.chatMessages, [e.chatId]: [...list, e.message] } };
       });
       if (state.chatMessages[e.chatId]) saveChat(e.chatId);
+      if (e.message.author.kind !== "notice") {
+        const text = previewText([{ type: "text", text: e.message.text }]);
+        const preview = { text, at: e.message.createdAt, author: e.message.author.name };
+        if (text) setState((s) => ({ chats: s.chats.map((c) => (c.id === e.chatId ? { ...c, preview } : c)) }));
+      }
       return;
     case "approval":
       setState((s) => ({ approvals: [...s.approvals.filter((a) => a.id !== e.approval.id), e.approval] }));

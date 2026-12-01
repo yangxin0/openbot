@@ -116,7 +116,7 @@ describe.skipIf(!chrome)("in a browser", () => {
       });
       let page = await ctx.newPage();
       await page.goto(`${app.url}/#/bots/${bot.id}`);
-      await page.getByText("Echo: three").waitFor();
+      await page.locator(".transcript").getByText("Echo: three").waitFor();
       await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
       await page.waitForTimeout(800); // the copy is written a moment after the messages arrive
       expect(asked).toEqual([`/api/bots/${bot.id}/messages?limit=150`]);
@@ -127,7 +127,7 @@ describe.skipIf(!chrome)("in a browser", () => {
       asked.length = 0;
       page = await ctx.newPage();
       await page.goto(`${app.url}/#/bots/${bot.id}`);
-      await page.getByText("Echo: four").waitFor();
+      await page.locator(".transcript").getByText("Echo: four").waitFor();
       expect(asked.length).toBe(1);
       expect(asked[0]).toMatch(new RegExp(`^/api/bots/${bot.id}/messages\\?after=\\d+&limit=500$`));
       await page.waitForTimeout(800);
@@ -135,14 +135,16 @@ describe.skipIf(!chrome)("in a browser", () => {
       // Offline: the saved bots and messages still show.
       await ctx.setOffline(true);
       await page.reload();
-      await page.getByText("Echo: four").waitFor({ timeout: 10_000 });
+      await page.locator(".transcript").getByText("Echo: four").waitFor({ timeout: 10_000 });
       await page.getByText("You're offline. Showing saved messages.").waitFor();
-      expect(await page.locator(".sidebar").getByText("Diary").count()).toBe(1);
+      expect(await page.locator(".sidebar .nav-name").getByText("Diary").count()).toBe(1);
+      // The sidebar shows each bot's last message.
+      expect(await page.locator(".sidebar .nav-preview").first().textContent()).toBe("Echo: four");
 
       // Signing out deletes the copy.
       await ctx.setOffline(false);
       await page.goto(`${app.url}/#/settings`);
-      await page.locator(".page-head").getByRole("button", { name: "Sign out" }).click();
+      await page.locator(".account-card").getByRole("button", { name: "Sign out" }).click();
       await page.getByLabel("Username").waitFor();
       await page.waitForTimeout(600);
       const left = await page.evaluate(

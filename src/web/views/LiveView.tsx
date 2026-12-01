@@ -1,6 +1,6 @@
 import { type KeyboardEvent, type MouseEvent, useEffect, useRef, useState, type WheelEvent } from "react";
 import type { BotDTO, ComputerDTO } from "../../shared/api.ts";
-import { Modal } from "../ui.tsx";
+import { Icon } from "../icons.tsx";
 
 type Source = "browser" | "desktop";
 
@@ -46,6 +46,11 @@ export function LiveView({ bot, sources, onClose }: { bot: BotDTO; sources: Sour
   const [control, setControl] = useState<{ you: boolean; held: boolean }>({ you: false, held: false });
   const ws = useRef<WebSocket | null>(null);
   const area = useRef<HTMLDivElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const d = dialog.current;
+    if (d && !d.open) d.showModal();
+  }, []);
 
   useEffect(() => {
     setFrame(null);
@@ -103,61 +108,60 @@ export function LiveView({ bot, sources, onClose }: { bot: BotDTO; sources: Sour
   };
 
   return (
-    <Modal title={`Watch ${bot.name}`} onClose={onClose} wide>
-      <div className="live-view">
-        <div className="live-bar">
-          {sources.length > 1 ? (
-            <fieldset className="segmented" aria-label="What to watch">
-              {sources.map((s) => (
-                <button
-                  key={s}
-                  type="button"
-                  className={s === source ? "small pressed" : "small"}
-                  aria-pressed={s === source}
-                  onClick={() => setSource(s)}
-                >
-                  {s === "browser" ? "Browser" : "Desktop"}
-                </button>
-              ))}
-            </fieldset>
-          ) : null}
-          <span className={status === "Live" ? "live-status on" : "live-status"}>{status}</span>
-          {control.you ? (
-            <button type="button" className="primary small" onClick={() => send({ type: "control", take: false })}>
-              Give back to {bot.name}
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="small"
-              disabled={!frame || control.held}
-              onClick={() => send({ type: "control", take: true })}
-              title="Use the mouse and keyboard yourself; the bot waits"
-            >
-              {control.held ? "Someone else is in control" : "Take over"}
-            </button>
-          )}
-        </div>
-        {control.you ? (
-          <p className="note small-text">You are in control. Click and type on the picture; {bot.name} waits until you give it back.</p>
-        ) : null}
-        {/* biome-ignore lint/a11y/noStaticElementInteractions: the picture takes keys while you control it */}
-        <div ref={area} className={control.you ? "live-screen controlling" : "live-screen"} tabIndex={control.you ? 0 : -1} onKeyDown={key}>
-          {frame ? (
-            // biome-ignore lint/a11y/useKeyWithClickEvents: keys go to the surrounding area
-            <img
-              src={frame.src}
-              alt={`${bot.name}'s ${source}`}
-              draggable={false}
-              onClick={(e) => click(e, "left")}
-              onContextMenu={(e) => click(e, "right")}
-              onWheel={wheel}
-            />
-          ) : (
-            <div className="live-empty">{status}</div>
-          )}
-        </div>
+    <dialog ref={dialog} className="live-dialog" aria-label={`Watch ${bot.name}`} onClose={onClose}>
+      <div className="live-top">
+        {sources.length > 1 ? (
+          <fieldset className="live-switch" aria-label="What to watch">
+            {sources.map((s) => (
+              <button key={s} type="button" aria-pressed={s === source} onClick={() => setSource(s)}>
+                {s === "browser" ? "Browser" : "Desktop"}
+              </button>
+            ))}
+          </fieldset>
+        ) : (
+          <span />
+        )}
+        <span className={status === "Live" ? "live-status on" : "live-status"}>
+          {status === "Live" ? `${bot.name}'s ${source}` : status}
+        </span>
+        <button type="button" className="round-icon dark" aria-label="Close" title="Close" onClick={onClose}>
+          <Icon name="minimize" />
+        </button>
       </div>
-    </Modal>
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: the picture takes keys while you control it */}
+      <div ref={area} className={control.you ? "live-screen controlling" : "live-screen"} tabIndex={control.you ? 0 : -1} onKeyDown={key}>
+        {frame ? (
+          // biome-ignore lint/a11y/useKeyWithClickEvents: keys go to the surrounding area
+          <img
+            src={frame.src}
+            alt={`${bot.name}'s ${source}`}
+            draggable={false}
+            onClick={(e) => click(e, "left")}
+            onContextMenu={(e) => click(e, "right")}
+            onWheel={wheel}
+          />
+        ) : (
+          <div className="live-empty">{status}</div>
+        )}
+      </div>
+      <div className="live-bottom">
+        <fieldset className="live-control" aria-label="Control">
+          <button type="button" aria-pressed={!control.you} onClick={() => control.you && send({ type: "control", take: false })}>
+            <Icon name="eye" size={18} /> {control.you ? `Give back to ${bot.name}` : "Watching"}
+          </button>
+          <button
+            type="button"
+            aria-pressed={control.you}
+            disabled={!frame || (control.held && !control.you)}
+            onClick={() => !control.you && send({ type: "control", take: true })}
+            title="Use the mouse and keyboard yourself; the bot waits"
+          >
+            <Icon name="pointer" size={18} />{" "}
+            {control.held && !control.you ? "Someone else is in control" : control.you ? "In control" : "Take control"}
+          </button>
+        </fieldset>
+        {control.you ? <p className="live-hint">Click and type on the picture; {bot.name} waits until you give it back.</p> : null}
+      </div>
+    </dialog>
   );
 }

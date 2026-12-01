@@ -1,13 +1,15 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { errorText } from "./api.ts";
+import { Icon } from "./icons.tsx";
 import { loadSession, toast, useStore } from "./store.ts";
+import { BotPage } from "./views/BotSettings.tsx";
 import { Chat } from "./views/Chat.tsx";
 import { GroupChat, NewGroup } from "./views/GroupChat.tsx";
 import { JoinChat } from "./views/JoinChat.tsx";
 import { Login } from "./views/Login.tsx";
 import { NewBot } from "./views/NewBot.tsx";
-import { Settings } from "./views/Settings.tsx";
+import { applyTheme, Settings } from "./views/Settings.tsx";
 import { Share } from "./views/Share.tsx";
 import { Sidebar } from "./views/Sidebar.tsx";
 import { SharedTemplate, Templates } from "./views/Templates.tsx";
@@ -36,8 +38,12 @@ function installable() {
   }
 }
 installable();
+applyTheme();
 
-/** Hash routes: #/bots/<id>, #/chats/<id>, #/settings (#/computers opens its computers panel). */
+/**
+ * Hash routes: #/bots/<id>, #/bots/<id>/settings, #/chats/<id>, #/templates,
+ * #/vault; #/settings[/<section>] (and #/computers) open Settings over the page.
+ */
 function useRoute(): string {
   const read = readRoute;
   const [route, setRoute] = useState(read);
@@ -56,6 +62,12 @@ function App() {
   const route = useRoute();
   const [newBot, setNewBot] = useState(false);
   const [newGroup, setNewGroup] = useState(false);
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem("openbot.sidebar") === "rail");
+  // Settings opens over the page you were on, which stays behind it.
+  const behind = useRef("");
+  const inSettings = route === "settings" || route.startsWith("settings/") || route === "computers";
+  if (!inSettings) behind.current = route;
+  const page = inSettings ? behind.current : route;
   // On phones the sidebar is a drawer; it closes when you go somewhere.
   const [drawer, setDrawer] = useState(false);
   // biome-ignore lint/correctness/useExhaustiveDependencies: close on every route change
@@ -76,31 +88,35 @@ function App() {
   if (user === null) return sharedMatch ? <SharedTemplate token={sharedMatch[1]} /> : <Login />;
 
   let main: React.ReactNode;
-  const botMatch = /^bots\/([\w-]+)(?:\/threads\/([^/]+))?$/.exec(route);
-  const chatMatch = /^chats\/([\w-]+)$/.exec(route);
-  if (botMatch) {
+  const botMatch = /^bots\/([\w-]+)(?:\/threads\/([^/]+))?$/.exec(page);
+  const botSettings = /^bots\/([\w-]+)\/settings$/.exec(page);
+  const chatMatch = /^chats\/([\w-]+)$/.exec(page);
+  if (botSettings) main = <BotPage key={botSettings[1]} botId={botSettings[1]} />;
+  else if (botMatch) {
     const threadId = botMatch[2] ? decodeURIComponent(botMatch[2]) : "main";
     main = <Chat key={`${botMatch[1]}|${threadId}`} botId={botMatch[1]} threadId={threadId} />;
   } else if (chatMatch) main = <GroupChat key={chatMatch[1]} chatId={chatMatch[1]} />;
-  else if (route.startsWith("join?")) main = <JoinChat key={route} link={route} />;
-  else if (route === "share" || route.startsWith("share?")) main = <Share key={route} query={route.slice(6)} />;
+  else if (page.startsWith("join?")) main = <JoinChat key={page} link={page} />;
+  else if (page === "share" || page.startsWith("share?")) main = <Share key={page} query={page.slice(6)} />;
   else if (sharedMatch) main = <SharedTemplate key={sharedMatch[1]} token={sharedMatch[1]} />;
-  else if (route === "templates") main = <Templates />;
-  else if (route === "vault") main = <VaultPage />;
-  else if (route === "computers") main = <Settings key="computers" focus="computers" />;
-  else if (route === "settings") main = <Settings key="settings" />;
+  else if (page === "templates") main = <Templates />;
+  else if (page === "vault") main = <VaultPage />;
   else main = <Welcome onNewBot={() => setNewBot(true)} />;
 
   return (
-    <div className={drawer ? "app drawer-open" : "app"}>
-      <header className="phone-bar">
-        <button type="button" className="ghost" aria-label="Open the menu" aria-expanded={drawer} onClick={() => setDrawer(true)}>
-          ☰
+    <div className={["app", drawer ? "drawer-open" : "", collapsed ? "collapsed" : ""].filter(Boolean).join(" ")}>
+      <div className="phone-bar">
+        <button type="button" className="round-icon" aria-label="Open the menu" aria-expanded={drawer} onClick={() => setDrawer(true)}>
+          <Icon name="menu" />
         </button>
-        <span className="wordmark">OpenBot</span>
-      </header>
+      </div>
       <Sidebar
         route={route}
+        collapsed={collapsed}
+        onToggle={() => {
+          localStorage.setItem("openbot.sidebar", collapsed ? "full" : "rail");
+          setCollapsed(!collapsed);
+        }}
         onNewBot={() => {
           setDrawer(false);
           setNewBot(true);
@@ -114,6 +130,14 @@ function App() {
       <main className="main">{main}</main>
       {newBot ? <NewBot onClose={() => setNewBot(false)} /> : null}
       {newGroup ? <NewGroup onClose={() => setNewGroup(false)} /> : null}
+      {inSettings ? (
+        <Settings
+          section={route === "computers" ? "computers" : route.split("/")[1]}
+          onClose={() => {
+            location.hash = behind.current ? `#/${behind.current}` : "#/";
+          }}
+        />
+      ) : null}
       {notice ? (
         <div className={`toast ${notice.kind}`} role="status">
           {notice.text}

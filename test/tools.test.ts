@@ -7,6 +7,7 @@ const bot = (perm: Partial<Pick<BotRow, "perm_shell" | "perm_write" | "perm_brow
   user_id: "usr_x",
   name: "Test",
   color: "#000",
+  shape: "circle",
   instructions: "",
   model: "mock/scripted",
   effort: "high",

@@ -1,21 +1,93 @@
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import type { FederatedServerDTO, PushDeviceDTO, ServersDTO, SessionDTO } from "../../shared/api.ts";
 import { api, errorText } from "../api.ts";
+import { Icon } from "../icons.tsx";
 import { disconnectLive, forgetDevice, setState, toast, useStore } from "../store.ts";
-import { Field, timeAgo } from "../ui.tsx";
+import { Field, timeAgo, UserMark } from "../ui.tsx";
 import { ComputersPanel } from "./Computers.tsx";
+import { VaultPage } from "./Vault.tsx";
 
-/** Settings; `focus` scrolls to one panel (#/computers opens the computers). */
-export function Settings({ focus }: { focus?: string }) {
+const SECTIONS = [
+  { id: "general", label: "General", icon: "gear" },
+  { id: "computers", label: "Computers", icon: "monitor" },
+  { id: "notifications", label: "Notifications", icon: "bell" },
+  { id: "devices", label: "Devices", icon: "devices" },
+  { id: "vault", label: "Vault", icon: "vault" },
+  { id: "servers", label: "Other servers", icon: "globe", admin: true },
+  { id: "server", label: "This server", icon: "server" },
+] as const;
+
+/** Light, dark or the system's choice; kept on this device. */
+export function applyTheme(theme = localStorage.getItem("openbot.theme") ?? "system") {
+  if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
+  else delete document.documentElement.dataset.theme;
+}
+
+/**
+ * Settings, like Grok Bot's: a large dialog over the app with sections on the
+ * left and each section's settings in cards. `section` comes from the route
+ * (#/settings/computers; #/computers opens the computers).
+ */
+export function Settings({ section = "general", onClose }: { section?: string; onClose: () => void }) {
   const user = useStore((s) => s.user);
-  const config = useStore((s) => s.config);
+  const ref = useRef<HTMLDialogElement>(null);
+  const shown = SECTIONS.filter((s) => !("admin" in s) || user?.isAdmin);
+  const current = shown.find((s) => s.id === section) ?? shown[0];
+  useEffect(() => {
+    const d = ref.current;
+    if (d && !d.open) d.showModal();
+  }, []);
+
+  return (
+    // biome-ignore lint/a11y/useKeyWithClickEvents: Escape closes the dialog natively
+    <dialog
+      ref={ref}
+      className="settings-dialog"
+      aria-label="Settings"
+      onClose={onClose}
+      onClick={(e) => {
+        if (e.target === ref.current) onClose();
+      }}
+    >
+      <nav className="settings-nav" aria-label="Settings sections">
+        <h1>Settings</h1>
+        {shown.map((s) => (
+          <a
+            key={s.id}
+            href={`#/settings/${s.id}`}
+            className={s.id === current.id ? "active" : undefined}
+            aria-current={s.id === current.id ? "page" : undefined}
+          >
+            <Icon name={s.icon} size={20} /> {s.label}
+          </a>
+        ))}
+      </nav>
+      {/* Opening the dialog focuses its content, not the first section link. */}
+      {/* biome-ignore lint/a11y/noAutofocus: the dialog needs a starting point for keyboard users */}
+      <div className="settings-content" tabIndex={-1} autoFocus>
+        <button type="button" className="round-icon plain dialog-close" aria-label="Close settings" title="Close" onClick={onClose}>
+          <Icon name="close" />
+        </button>
+        <h2 className="settings-title">{current.label}</h2>
+        {current.id === "general" ? <General /> : null}
+        {current.id === "computers" ? <ComputersPanel /> : null}
+        {current.id === "notifications" ? <Notifications /> : null}
+        {current.id === "devices" ? <Devices /> : null}
+        {current.id === "vault" ? <VaultPage /> : null}
+        {current.id === "servers" ? <OtherServers /> : null}
+        {current.id === "server" ? <ThisServer /> : null}
+      </div>
+    </dialog>
+  );
+}
+
+function General() {
+  const user = useStore((s) => s.user);
+  const [theme, setTheme] = useState(() => localStorage.getItem("openbot.theme") ?? "system");
   const [currentPassword, setCurrent] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
-
-  useEffect(() => {
-    if (focus) document.getElementById(focus)?.scrollIntoView({ block: "start" });
-  }, [focus]);
+  const [changing, setChanging] = useState(false);
 
   const change = async (e: FormEvent) => {
     e.preventDefault();
@@ -24,6 +96,7 @@ export function Settings({ focus }: { focus?: string }) {
       await api.patch("/api/users/me", { currentPassword, password });
       setCurrent("");
       setPassword("");
+      setChanging(false);
       toast("Password changed.", "info");
     } catch (err) {
       setError(errorText(err));
@@ -40,74 +113,98 @@ export function Settings({ focus }: { focus?: string }) {
   };
 
   return (
-    <div className="page narrow">
-      <header className="page-head">
-        <div>
-          <h1>Settings</h1>
-          <p className="muted">
-            Signed in as <strong>{user?.username}</strong>
-            {user?.isAdmin ? " (admin)" : ""}.
-          </p>
+    <>
+      <h3 className="card-head">Account</h3>
+      <div className="card account-card">
+        <div className="card-row">
+          <UserMark name={user?.username ?? ""} size={48} />
+          <span className="row-text">
+            <strong>{user?.username}</strong>
+            <span className="row-hint">{user?.isAdmin ? "Admin of this server" : "Member of this server"}</span>
+          </span>
+          <button type="button" onClick={() => setChanging(!changing)}>
+            Change password
+          </button>
+          <button type="button" onClick={signOut}>
+            Sign out
+          </button>
         </div>
-        <button type="button" onClick={signOut}>
-          Sign out
-        </button>
-      </header>
+        {changing ? (
+          <form className="card-row stack" onSubmit={change}>
+            <Field label="Current password">
+              <input
+                type="password"
+                autoComplete="current-password"
+                value={currentPassword}
+                onChange={(e) => setCurrent(e.target.value)}
+                required
+              />
+            </Field>
+            <Field label="New password" hint="At least 8 characters.">
+              <input
+                type="password"
+                autoComplete="new-password"
+                minLength={8}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                required
+              />
+            </Field>
+            {error ? <p className="error-text">{error}</p> : null}
+            <div className="row-buttons end">
+              <button type="submit" className="primary">
+                Change password
+              </button>
+            </div>
+          </form>
+        ) : null}
+      </div>
 
-      <ComputersPanel />
+      <h3 className="card-head">Appearance</h3>
+      <div className="card">
+        <label className="card-row">
+          <span className="row-text">Theme</span>
+          <select
+            value={theme}
+            onChange={(e) => {
+              setTheme(e.target.value);
+              localStorage.setItem("openbot.theme", e.target.value);
+              applyTheme(e.target.value);
+            }}
+          >
+            <option value="system">Follow system</option>
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
+          </select>
+        </label>
+      </div>
 
-      <section className="panel">
-        <h2>Change password</h2>
-        <form className="stack" onSubmit={change}>
-          <Field label="Current password">
-            <input
-              type="password"
-              autoComplete="current-password"
-              value={currentPassword}
-              onChange={(e) => setCurrent(e.target.value)}
-              required
-            />
-          </Field>
-          <Field label="New password" hint="At least 8 characters.">
-            <input
-              type="password"
-              autoComplete="new-password"
-              minLength={8}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-            />
-          </Field>
-          {error ? <p className="error-text">{error}</p> : null}
-          <div className="row-buttons">
-            <button type="submit" className="primary">
-              Change password
-            </button>
-          </div>
-        </form>
-      </section>
-
-      <Devices />
-      <Notifications />
       <InstallApp />
       <PhoneApp />
-      {user?.isAdmin ? <OtherServers /> : null}
+    </>
+  );
+}
 
-      <section className="panel">
-        <h2>This server</h2>
-        <dl className="facts">
-          <dt>Version</dt>
-          <dd>{config?.version}</dd>
-          <dt>Address</dt>
-          <dd>
-            <code>{config?.publicUrl}</code>
-          </dd>
-          <dt>Model providers</dt>
-          <dd>{config?.providers.join(", ")}</dd>
-        </dl>
-        <p className="field-hint">The server admin sets API keys and providers with environment variables (see the README).</p>
-      </section>
-    </div>
+function ThisServer() {
+  const config = useStore((s) => s.config);
+  return (
+    <>
+      <div className="card">
+        <div className="card-row">
+          <span className="row-text">Version</span>
+          <span>{config?.version}</span>
+        </div>
+        <div className="card-row">
+          <span className="row-text">Address</span>
+          <code>{config?.publicUrl}</code>
+        </div>
+        <div className="card-row">
+          <span className="row-text">Model providers</span>
+          <span>{config?.providers.join(", ")}</span>
+        </div>
+      </div>
+      <p className="card-note">The server admin sets API keys and providers with environment variables (see the README).</p>
+    </>
   );
 }
 

@@ -1,9 +1,12 @@
 import { type FormEvent, useEffect, useState } from "react";
-import type { BotDTO, TemplateContent, TemplateDTO } from "../../shared/api.ts";
+import { BOT_SHAPES, type BotDTO, type BotShape, type TemplateContent, type TemplateDTO } from "../../shared/api.ts";
 import { api, errorText } from "../api.ts";
 import { refreshBots, refreshTemplates, useStore } from "../store.ts";
-import { Field, Modal } from "../ui.tsx";
+import { BotMark, Field, Modal, PICTURE_COLORS } from "../ui.tsx";
+import { PicturePicker } from "./BotSettings.tsx";
 import { useThisComputer } from "./Computers.tsx";
+
+const pick = <T,>(list: readonly T[]): T => list[Math.floor(Math.random() * list.length)];
 
 /** What a bot made from a template starts with; shown wherever a template can be used. */
 export const FROM_TEMPLATE_NOTE =
@@ -36,6 +39,9 @@ export function NewBot({
     null;
   const [templateId, setTemplateId] = useState(given?.id ?? "");
   const [name, setName] = useState("");
+  // Like Grok Bot: a picture is a shape and a color; a new bot starts with a random one.
+  const [shape, setShape] = useState<BotShape>(() => pick(BOT_SHAPES));
+  const [color, setColor] = useState(() => pick(PICTURE_COLORS.slice(1, -1)));
   const [model, setModel] = useState("");
   const [instructions, setInstructions] = useState("");
   const [error, setError] = useState("");
@@ -51,7 +57,7 @@ export function NewBot({
     e.preventDefault();
     setBusy(true);
     try {
-      const common = { computerId: computer?.id ?? null, ...(name.trim() ? { name } : {}), ...(model ? { model } : {}) };
+      const common = { computerId: computer?.id ?? null, shape, color, ...(name.trim() ? { name } : {}), ...(model ? { model } : {}) };
       const bot = await api.post<BotDTO>(
         "/api/bots",
         shared
@@ -72,66 +78,81 @@ export function NewBot({
   const models = config?.models ?? [];
   const suggested = chosen?.model ? (models.find((m) => m.id === chosen.model)?.label ?? null) : null;
   return (
-    <Modal title={chosen ? `New bot from ${chosen.name}` : "New bot"} onClose={onClose}>
-      <form className="stack" onSubmit={submit}>
-        {!given && !shared && templates.length ? (
-          <Field label="Start from">
-            <select value={templateId} onChange={(e) => setTemplateId(e.target.value)}>
-              <option value="">A blank bot</option>
-              {templates.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                  {t.mine ? "" : ` (gallery, by ${t.author})`}
-                </option>
-              ))}
-            </select>
-          </Field>
-        ) : null}
+    <Modal title={chosen ? `New bot from ${chosen.name}` : "Create a new bot"} onClose={onClose}>
+      <form className="new-bot" onSubmit={submit}>
+        <div className="new-bot-preview">
+          <BotMark name={name || "New bot"} color={color} shape={shape} size={112} />
+        </div>
+        <input
+          className="name-input"
+          aria-label="Name"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder={chosen?.name ?? "Name your bot"}
+          required={!chosen}
+          maxLength={64}
+          // biome-ignore lint/a11y/noAutofocus: the dialog opens to name the bot
+          autoFocus
+        />
+        <PicturePicker
+          shape={shape}
+          color={color}
+          onChange={(p) => {
+            if (p.shape) setShape(p.shape);
+            if (p.color) setColor(p.color);
+          }}
+        />
         {chosen ? (
           <p className="note">
             {chosen.description ? `${chosen.description} ` : ""}
             {FROM_TEMPLATE_NOTE}
           </p>
         ) : null}
-        <Field label="Name">
-          <input
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder={chosen?.name ?? "Researcher"}
-            required={!chosen}
-            maxLength={64}
-          />
-        </Field>
-        <Field label="Model">
-          <select value={model} onChange={(e) => setModel(e.target.value)}>
-            <option value="">
-              {suggested
-                ? `The template's choice (${suggested})`
-                : chosen?.model
-                  ? "The server's default (the template's model is not available here)"
-                  : "The server's default"}
-            </option>
-            {models.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.label}
-              </option>
-            ))}
-          </select>
-        </Field>
-        {chosen ? null : (
-          <Field
-            label="Role and instructions (optional)"
-            hint="For example: “You maintain my blog in ~/blog. Publish only after I approve.”"
-          >
-            <textarea rows={4} value={instructions} onChange={(e) => setInstructions(e.target.value)} />
-          </Field>
-        )}
+        <details className="more-options" open={!!given || !!shared}>
+          <summary>More options</summary>
+          <div className="stack">
+            {!given && !shared && templates.length ? (
+              <Field label="Start from">
+                <select value={templateId} onChange={(e) => setTemplateId(e.target.value)}>
+                  <option value="">A blank bot</option>
+                  {templates.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                      {t.mine ? "" : ` (gallery, by ${t.author})`}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            ) : null}
+            <Field label="Model">
+              <select value={model} onChange={(e) => setModel(e.target.value)}>
+                <option value="">
+                  {suggested
+                    ? `The template's choice (${suggested})`
+                    : chosen?.model
+                      ? "The server's default (the template's model is not available here)"
+                      : "The server's default"}
+                </option>
+                {models.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            {chosen ? null : (
+              <Field label="Role and instructions" hint="You can also give it its job in your first message.">
+                <textarea rows={3} value={instructions} onChange={(e) => setInstructions(e.target.value)} />
+              </Field>
+            )}
+          </div>
+        </details>
         {computers.length > 1 && computer ? (
-          <p className="field-hint">
-            It works on <strong>{computer.name}</strong>; you can move it to another computer in its settings.
+          <p className="field-hint center">
+            It works on <strong>{computer.name}</strong>; you can move it to another computer in its details.
           </p>
         ) : computers.length === 0 ? (
-          <p className="field-hint">
+          <p className="field-hint center">
             Until you add a computer (in Settings, or with the OpenBot desktop app), it can chat but not run commands.
           </p>
         ) : null}
@@ -141,7 +162,7 @@ export function NewBot({
             Cancel
           </button>
           <button type="submit" className="primary" disabled={busy || (!chosen && !name.trim())}>
-            Create bot
+            Create
           </button>
         </div>
       </form>

@@ -1,16 +1,20 @@
-import type {
-  ApprovalDTO,
-  BotDTO,
-  ComputerDTO,
-  InboxDTO,
-  MemoryDTO,
-  MessageDTO,
-  RunState,
-  TemplateContent,
-  TemplateDTO,
-  UserDTO,
-  VaultRequestDTO,
+import {
+  type ApprovalDTO,
+  BOT_SHAPES,
+  type BotDTO,
+  type BotShape,
+  type ComputerDTO,
+  type InboxDTO,
+  type MemoryDTO,
+  type MessageDTO,
+  type PreviewDTO,
+  type RunState,
+  type TemplateContent,
+  type TemplateDTO,
+  type UserDTO,
+  type VaultRequestDTO,
 } from "../shared/api.ts";
+import { previewText } from "../shared/preview.ts";
 import { BASIC_CAPABILITIES } from "../shared/protocol.ts";
 import type { ApprovalRow, BotRow, ComputerRow, InboxRow, MemoryRow, MessageRow, TemplateRow, UserRow, VaultRequestRow } from "./db.ts";
 
@@ -18,10 +22,27 @@ const parse = (json: string | null) => (json ? JSON.parse(json) : null);
 
 export const userDTO = (u: UserRow): UserDTO => ({ id: u.id, username: u.username, isAdmin: u.is_admin === 1 });
 
-export const botDTO = (b: BotRow, state: RunState, activeThread: string | null = null, allowedSites: string[] = []): BotDTO => ({
+/** The newest message with words in it (rows newest first). */
+export function botPreview(rows: MessageRow[]): PreviewDTO | null {
+  for (const r of rows) {
+    const text = previewText(parse(r.content_json));
+    if (text) return { text, at: r.created_at, author: r.role === "user" ? "you" : null };
+  }
+  return null;
+}
+
+export const botDTO = (
+  b: BotRow,
+  state: RunState,
+  activeThread: string | null = null,
+  allowedSites: string[] = [],
+  preview: PreviewDTO | null = null,
+): BotDTO => ({
   id: b.id,
   name: b.name,
   color: b.color,
+  shape: (BOT_SHAPES as readonly string[]).includes(b.shape) ? (b.shape as BotShape) : "circle",
+  preview,
   instructions: b.instructions,
   model: b.model,
   effort: b.effort,

@@ -38,6 +38,8 @@ export interface BotRow {
   user_id: string;
   name: string;
   color: string;
+  /** The picture's shape (BOT_SHAPES). */
+  shape: string;
   instructions: string;
   model: string;
   effort: Effort;
@@ -682,6 +684,10 @@ export const MIGRATIONS: { version: number; sql: string }[] = [
       );
     `,
   },
+  {
+    version: 17,
+    sql: `ALTER TABLE bots ADD COLUMN shape TEXT NOT NULL DEFAULT 'circle';`,
+  },
 ];
 
 export interface BotCallRow {
@@ -1015,10 +1021,11 @@ export class Store {
   // ---------- bots ----------
 
   createBot(
-    fields: Omit<BotRow, "id" | "created_at" | "updated_at" | "perm_browser" | "perm_desktop" | "template_id" | "template_name"> &
-      Partial<Pick<BotRow, "perm_browser" | "perm_desktop" | "template_id" | "template_name">>,
+    fields: Omit<BotRow, "id" | "created_at" | "updated_at" | "perm_browser" | "perm_desktop" | "template_id" | "template_name" | "shape"> &
+      Partial<Pick<BotRow, "perm_browser" | "perm_desktop" | "template_id" | "template_name" | "shape">>,
   ): BotRow {
     const row: BotRow = {
+      shape: "circle",
       perm_browser: "ask",
       perm_desktop: "ask",
       template_id: null,
@@ -1030,9 +1037,9 @@ export class Store {
     };
     this.db
       .query(
-        `INSERT INTO bots (id, user_id, name, color, instructions, model, effort, computer_id, workspace, perm_shell, perm_write,
+        `INSERT INTO bots (id, user_id, name, color, shape, instructions, model, effort, computer_id, workspace, perm_shell, perm_write,
            perm_browser, perm_desktop, template_id, template_name, created_at, updated_at)
-         VALUES ($id, $user_id, $name, $color, $instructions, $model, $effort, $computer_id, $workspace, $perm_shell, $perm_write,
+         VALUES ($id, $user_id, $name, $color, $shape, $instructions, $model, $effort, $computer_id, $workspace, $perm_shell, $perm_write,
            $perm_browser, $perm_desktop, $template_id, $template_name, $created_at, $updated_at)`,
       )
       .run({ ...row });
@@ -1519,6 +1526,24 @@ export class Store {
       .query("SELECT * FROM messages WHERE bot_id = ? AND thread_id = ? AND id < ? ORDER BY id DESC LIMIT ?")
       .all(botId, threadId, beforeId, limit) as MessageRow[];
     return rows.reverse();
+  }
+
+  /**
+   * The newest messages of a thread that people and the bot wrote (for the
+   * sidebar's preview). Large rows (screenshots in tool results) are skipped:
+   * they carry no words worth showing, and parsing them would be slow.
+   */
+  lastSaid(botId: string, threadId: string = MAIN_THREAD): MessageRow[] {
+    return this.db
+      .query(
+        `SELECT * FROM messages WHERE bot_id = ? AND thread_id = ? AND role IN ('user', 'assistant') AND length(content_json) < 65536
+         ORDER BY id DESC LIMIT 20`,
+      )
+      .all(botId, threadId) as MessageRow[];
+  }
+
+  lastChatMessage(chatId: string): ChatMessageRow | null {
+    return this.db.query("SELECT * FROM chat_messages WHERE chat_id = ? ORDER BY id DESC LIMIT 1").get(chatId) as ChatMessageRow | null;
   }
 
   /** Messages newer than `afterId`, oldest first: what a device that keeps the history is missing. */

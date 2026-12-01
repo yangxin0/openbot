@@ -5,25 +5,28 @@
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self'" />
     <title>OpenBot</title>
     <style>
+      /* The same look as the web app (Grok Bot's design): soft grey, a rounded card, pill buttons. */
       :root {
         color-scheme: light dark;
-        --bg: #f6f7f9;
+        --bg: #f5f5f7;
         --panel: #fff;
-        --ink: #1b1f24;
-        --ink-2: #5b6470;
-        --line: #d8dde3;
-        --cobalt: #2f45d6;
-        --red: #c2362f;
+        --ink: #1d1d1f;
+        --ink-2: #6e6e73;
+        --line: #e4e4e8;
+        --line-strong: #d2d2d7;
+        --focus: #1f6feb;
+        --red: #d93036;
       }
       @media (prefers-color-scheme: dark) {
         :root {
-          --bg: #15181c;
-          --panel: #1d2126;
-          --ink: #e8eaed;
-          --ink-2: #9aa3ad;
-          --line: #353b43;
-          --cobalt: #8b9cff;
-          --red: #ff8a80;
+          --bg: #19191c;
+          --panel: #1f1f23;
+          --ink: #f2f2f4;
+          --ink-2: #a3a3aa;
+          --line: #313136;
+          --line-strong: #44444b;
+          --focus: #5ea2ff;
+          --red: #ff6b6b;
         }
       }
       body {
@@ -33,64 +36,77 @@
         place-items: center;
         background: var(--bg);
         color: var(--ink);
-        font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Ubuntu, sans-serif;
+        font: 15px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "PingFang SC", Ubuntu, sans-serif;
+        -webkit-font-smoothing: antialiased;
       }
       main {
         width: min(420px, calc(100vw - 48px));
         background: var(--panel);
         border: 1px solid var(--line);
-        border-radius: 10px;
-        padding: 28px;
+        border-radius: 26px;
+        padding: 34px 30px 30px;
+        box-shadow: 0 1px 2px rgb(0 0 0 / 0.05), 0 4px 16px rgb(0 0 0 / 0.06);
+      }
+      .mark {
+        display: block;
+        margin: 0 auto 14px;
       }
       h1 {
-        margin: 0 0 4px;
-        font-size: 20px;
+        margin: 0 0 6px;
+        font-size: 21px;
+        font-weight: 600;
+        text-align: center;
       }
       p {
-        margin: 0 0 18px;
+        margin: 0 0 22px;
         color: var(--ink-2);
-        font-size: 13.5px;
+        font-size: 14px;
+        text-align: center;
       }
       label {
         display: block;
         font-size: 13px;
-        font-weight: 600;
+        font-weight: 500;
+        color: var(--ink-2);
         margin-bottom: 6px;
       }
       input {
         width: 100%;
         box-sizing: border-box;
         font: inherit;
-        padding: 8px 10px;
-        border: 1px solid var(--line);
-        border-radius: 6px;
-        background: var(--bg);
+        height: 46px;
+        padding: 0 14px;
+        border: 1px solid var(--line-strong);
+        border-radius: 12px;
+        background: var(--panel);
         color: var(--ink);
       }
       input:focus {
-        outline: 2px solid var(--cobalt);
-        outline-offset: -1px;
+        outline: none;
+        border-color: var(--focus);
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 22%, transparent);
       }
       button {
         margin-top: 14px;
         width: 100%;
+        height: 46px;
         font: inherit;
         font-weight: 600;
-        padding: 9px;
         border: 0;
-        border-radius: 6px;
-        background: var(--cobalt);
-        color: #fff;
+        border-radius: 999px;
+        background: var(--ink);
+        color: var(--panel);
         cursor: pointer;
       }
       button:disabled {
-        opacity: 0.6;
+        opacity: 0.5;
       }
       .error {
         color: var(--red);
-        font-size: 13px;
-        margin: 10px 0 0;
+        font-size: 13.5px;
+        margin: 12px 0 0;
         min-height: 1em;
+        text-align: left;
       }
       ul {
         list-style: none;
@@ -99,16 +115,23 @@
         border-top: 1px solid var(--line);
       }
       li button {
+        height: auto;
         background: none;
-        color: var(--cobalt);
+        color: var(--focus);
         text-align: left;
-        padding: 8px 0 0;
+        padding: 10px 0 0;
         font-weight: 500;
+        border-radius: 0;
       }
     </style>
   </head>
   <body>
     <main>
+      <svg class="mark" width="64" height="64" viewBox="0 0 100 100" aria-hidden="true">
+        <rect x="6" y="6" width="88" height="88" rx="28" fill="#1e7cf2" />
+        <circle cx="38" cy="50" r="7.5" fill="#fff" />
+        <circle cx="62" cy="50" r="7.5" fill="#fff" />
+      </svg>
       <h1>Connect to your OpenBot server</h1>
       <p>OpenBot runs on a server you or your team host. Enter its address; you sign in on the next screen.</p>
       <form id="form">

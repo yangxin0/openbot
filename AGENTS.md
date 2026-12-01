@@ -152,10 +152,14 @@ Use the Bun version in `.bun-version`.
   `openbot-computer` program, bundled from `scripts/build-computer.ts`, one settings folder per
   server, stopped before the app quits. Being a computer is the default; the tray and
   Settings → Computers only turn it off. Machines without a desktop use `openbot-computer` itself.
-- The web UI is bots first, like Grok Bot: the sidebar lists bots and group chats only. A
-  computer appears behind the bot that works on it (the chat header, the bot's settings, where
-  "Add a computer…" also moves the bot) and in Settings → Computers, which lists, renames,
-  removes and adds them. "New bot" asks nothing about computers; it picks one.
+- The web UI follows Grok Bot's design. The sidebar lists bots and group chats only, each with
+  its picture and last message (`preview` on BotDTO and ChatDTO); it collapses to a rail. A
+  chat has the bot's name in a floating pill that opens its details panel (`BotPanel.tsx`:
+  routines, computer, conversations, memory); the gear there opens the bot's settings page
+  (`#/bots/<id>/settings`). Settings is one dialog over the page (`#/settings/<section>`;
+  `#/computers` opens Computers). A bot's picture is a shape (`BOT_SHAPES`) and a color; your
+  messages use the bot's color (`accentStyle`). A computer appears only behind the bot that
+  works on it and in Settings → Computers; "Create a bot" asks nothing about computers.
 - Chat history is kept on the device (`src/web/history.ts`, IndexedDB, keys start with the user
   id): a chat shows the saved copy, then asks only for messages after its last one
   (`?after=<id>`, oldest first) and drops saved messages older than the page's `oldestId` (a

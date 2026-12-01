@@ -1,10 +1,12 @@
 import { type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { BotDTO, ChatBotDTO, ChatDTO, ChatMessageDTO, ComputerDTO, InvitationDTO, RemoteInvitationDTO } from "../../shared/api.ts";
 import { api, errorText } from "../api.ts";
+import { Icon } from "../icons.tsx";
 import { Markdown } from "../markdown.tsx";
 import { loadChatMessages, loadOlderChat, refreshChats, tkey, toast, useStore } from "../store.ts";
 import { BotMark, Field, Led, Modal } from "../ui.tsx";
-import { ApprovalBar, OfflineNote, threadHref, toolTitle } from "./Chat.tsx";
+import { ApprovalBar, OfflineNote, threadHref, timeLabel, toolTitle } from "./Chat.tsx";
+import { GroupMark } from "./Sidebar.tsx";
 
 const MAX_BOTS = 8;
 
@@ -41,87 +43,87 @@ export function GroupChat({ chatId }: { chatId: string }) {
   const canStop = working.some((m) => m.mine) || (chat.myRole === "owner" && working.length > 0);
 
   return (
-    <div className={showSettings ? "chat with-settings" : "chat"}>
+    <div className={showSettings ? "chat with-panel" : "chat"}>
       <section className="chat-main" aria-label={`Group chat ${chat.title}`}>
-        <header className="chat-head">
-          <div className="chat-title">
-            <h1>
-              {chat.title}
-              {chat.home ? (
-                <span className="server-tag" title={`This chat lives on ${chat.home}; this server keeps a copy`}>
-                  on {chat.home}
-                </span>
-              ) : null}
-            </h1>
-            <ul className="member-chips" aria-label="Members">
-              {members.map((m) => {
-                const c = computerOf(m);
-                const inner = (
-                  <>
-                    <BotMark name={m.name} color={m.color} size={16} />
-                    {m.name}
-                    {m.id === chat.leadBotId ? <span className="lead-tag">lead</span> : null}
-                    <span className="chip-computer">
-                      {m.mine ? (
-                        <>
-                          {c ? <Led on={c.online} /> : <span className="led none" aria-hidden="true" />}
-                          {c ? c.name : "no computer"}
-                        </>
-                      ) : (
-                        `${m.ownerName}'s`
-                      )}
-                    </span>
-                  </>
-                );
-                return (
-                  <li key={m.id}>
-                    {m.mine ? (
-                      <a
-                        href={`#/bots/${m.id}`}
-                        className="member-chip"
-                        title={c ? `${m.name} works on ${c.name}` : `${m.name} has no computer`}
-                      >
-                        {inner}
-                      </a>
-                    ) : (
-                      <span className="member-chip" title={`${m.name} belongs to ${m.ownerName} and works on their computer`}>
-                        {inner}
-                      </span>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-            {shared ? (
-              <p className="chat-people muted small-text">
-                With{" "}
-                {chat.people
-                  .filter((p) => p.userId !== me.id)
-                  .map((p) => p.username)
-                  .join(", ")}
-              </p>
+        <h1 className="sr-only">{chat.title}</h1>
+        <header className="chat-top">
+          <button
+            type="button"
+            className="name-pill"
+            aria-expanded={showSettings}
+            title={showSettings ? "Hide details" : "Show details"}
+            onClick={() => setShowSettings(!showSettings)}
+          >
+            <GroupMark chat={chat} size={26} />
+            <span>{chat.title}</span>
+            {chat.home ? (
+              <span className="server-tag" title={`This chat lives on ${chat.home}; this server keeps a copy`}>
+                on {chat.home}
+              </span>
             ) : null}
-          </div>
-          <div className="chat-actions">
+          </button>
+          <div className="top-right">
             {canStop ? (
               <button
                 type="button"
-                className="danger-outline"
+                className="pill danger"
                 onClick={() => api.del(`/api/chats/${chat.id}/run`).catch((err) => toast(errorText(err)))}
               >
-                Stop
+                <Icon name="stop" size={16} /> Stop
               </button>
             ) : null}
-            <button
-              type="button"
-              className={showSettings ? "ghost pressed" : "ghost"}
-              aria-pressed={showSettings}
-              onClick={() => setShowSettings(!showSettings)}
-            >
-              Settings
-            </button>
           </div>
         </header>
+        <div className="member-strip">
+          <ul className="member-chips" aria-label="Members">
+            {members.map((m) => {
+              const c = computerOf(m);
+              const inner = (
+                <>
+                  <BotMark name={m.name} color={m.color} shape={m.shape} size={18} />
+                  {m.name}
+                  {m.id === chat.leadBotId ? <span className="lead-tag">lead</span> : null}
+                  <span className="chip-computer">
+                    {m.mine ? (
+                      <>
+                        {c ? <Led on={c.online} /> : <span className="led none" aria-hidden="true" />}
+                        {c ? c.name : "no computer"}
+                      </>
+                    ) : (
+                      `${m.ownerName}'s`
+                    )}
+                  </span>
+                </>
+              );
+              return (
+                <li key={m.id}>
+                  {m.mine ? (
+                    <a
+                      href={`#/bots/${m.id}`}
+                      className="member-chip"
+                      title={c ? `${m.name} works on ${c.name}` : `${m.name} has no computer`}
+                    >
+                      {inner}
+                    </a>
+                  ) : (
+                    <span className="member-chip" title={`${m.name} belongs to ${m.ownerName} and works on their computer`}>
+                      {inner}
+                    </span>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+          {shared ? (
+            <p className="chat-people">
+              With{" "}
+              {chat.people
+                .filter((p) => p.userId !== me.id)
+                .map((p) => p.username)
+                .join(", ")}
+            </p>
+          ) : null}
+        </div>
 
         <GroupTranscript
           chat={chat}
@@ -140,7 +142,7 @@ export function GroupChat({ chatId }: { chatId: string }) {
               return (
                 <div key={a.id} className="tool approval">
                   <div className="group-approval-head">
-                    {bot ? <BotMark name={bot.name} color={bot.color} size={16} /> : null}
+                    {bot ? <BotMark name={bot.name} color={bot.color} shape={bot.shape} size={18} /> : null}
                     <strong>{bot?.name ?? "A bot"}</strong> {a.group === "others" ? null : "wants to run"}
                     <span className={a.tool === "shell" && a.group !== "others" ? "tool-title mono" : "tool-title"}>
                       {a.title ?? toolTitle(a.tool, a.input)}
@@ -195,97 +197,111 @@ function GroupTranscript(props: {
         pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
       }}
     >
-      {props.hasMore ? (
-        <button type="button" className="link older" onClick={() => loadOlderChat(chat.id).catch((err) => toast(errorText(err)))}>
-          Show earlier messages
-        </button>
-      ) : null}
-      {messages.length === 0 ? (
-        <div className="transcript-empty">
-          <p>
-            Write to the group. Messages go to the bots you mention with @Name, or to the lead (
-            {members.find((b) => b.id === chat.leadBotId)?.name ?? "the first bot"}).
-          </p>
-          <p className="muted">Bots hand work to each other by mentioning one another. Each works on its owner's computer.</p>
-        </div>
-      ) : null}
+      <div className="transcript-inner">
+        {props.hasMore ? (
+          <button type="button" className="link older" onClick={() => loadOlderChat(chat.id).catch((err) => toast(errorText(err)))}>
+            Show earlier messages
+          </button>
+        ) : null}
+        {messages.length === 0 ? (
+          <div className="transcript-empty">
+            <GroupMark chat={chat} size={72} />
+            <p className="empty-title">Write to the group</p>
+            <p className="muted">
+              Messages go to the bots you mention with @Name, or to the lead (
+              {members.find((b) => b.id === chat.leadBotId)?.name ?? "the first bot"}
+              ). Bots hand work to each other by mentioning one another; each works on its owner's computer.
+            </p>
+          </div>
+        ) : null}
 
-      {messages.map((m) => {
-        if (m.author.kind === "notice") {
+        {messages.map((m, i) => {
+          const time =
+            i === 0 || m.createdAt - messages[i - 1].createdAt > 30 * 60_000 ? <p className="time-sep">{timeLabel(m.createdAt)}</p> : null;
+          if (m.author.kind === "notice") {
+            return (
+              <div key={m.id} className="message-group">
+                {time}
+                <div className="notice">{m.text}</div>
+              </div>
+            );
+          }
+          if (m.author.kind === "user") {
+            const mine = m.author.userId === meId;
+            return (
+              <div key={m.id} className="message-group">
+                {time}
+                <div className={mine ? "turn user" : "turn user other"}>
+                  {mine ? null : <span className="person-name">{m.author.name}</span>}
+                  <div className={mine ? "bubble me" : "bubble other"}>
+                    <p className="plain">
+                      <Mentions text={m.text} names={names} />
+                    </p>
+                  </div>
+                </div>
+              </div>
+            );
+          }
+          const bot = members.find((b) => b.id === m.author.botId);
+          const c = bot ? computerOf(bot) : null;
           return (
-            <div key={m.id} className="notice">
-              {m.text}
-            </div>
-          );
-        }
-        if (m.author.kind === "user") {
-          const mine = m.author.userId === meId;
-          return (
-            <div key={m.id} className={mine ? "turn user" : "turn user other"}>
-              {mine ? null : <span className="person-name">{m.author.name}</span>}
-              <div className="bubble">
-                <p className="plain">
-                  <Mentions text={m.text} names={names} />
-                </p>
+            <div key={m.id} className="message-group">
+              {time}
+              <div className="turn assistant group-reply">
+                <div className="reply-head">
+                  {bot ? <BotMark name={bot.name} color={bot.color} shape={bot.shape} size={22} /> : null}
+                  <strong>{m.author.name}</strong>
+                  {c ? (
+                    <span className="muted">on {c.name}</span>
+                  ) : bot && !bot.mine ? (
+                    <span className="muted">{bot.ownerName}'s bot</span>
+                  ) : null}
+                  {bot?.mine ? (
+                    <a className="show-work" href={threadHref(bot.id, threadId)}>
+                      Show work
+                    </a>
+                  ) : null}
+                </div>
+                <div className="bubble bot">
+                  <Markdown text={m.text} />
+                </div>
               </div>
             </div>
           );
-        }
-        const bot = members.find((b) => b.id === m.author.botId);
-        const c = bot ? computerOf(bot) : null;
-        return (
-          <div key={m.id} className="turn assistant group-reply">
-            <div className="reply-head">
-              {bot ? <BotMark name={bot.name} color={bot.color} size={20} /> : null}
-              <strong>{m.author.name}</strong>
-              {c ? (
-                <span className="muted small-text">on {c.name}</span>
-              ) : bot && !bot.mine ? (
-                <span className="muted small-text">{bot.ownerName}'s bot</span>
-              ) : null}
-              {bot?.mine ? (
-                <a className="small-text show-work" href={threadHref(bot.id, threadId)}>
-                  Show work
-                </a>
-              ) : null}
-            </div>
-            <Markdown text={m.text} />
-          </div>
-        );
-      })}
+        })}
 
-      {working.map((b) => {
-        const live = b.mine ? streaming[tkey(b.id, threadId)] : undefined;
-        const c = computerOf(b);
-        const state = b.own?.state ?? b.state;
-        const status =
-          state === "waiting_approval"
-            ? b.mine
-              ? "is waiting for your approval"
-              : `is waiting for ${b.waitingFor ?? b.ownerName}'s approval`
-            : `is working${c ? ` on ${c.name}` : ""}`;
-        return (
-          <div key={b.id} className="turn assistant group-reply live">
-            <div className="reply-head">
-              <BotMark name={b.name} color={b.color} size={20} />
-              <strong>{b.name}</strong>
-              <span className="muted small-text">{status}</span>
-              {b.mine ? (
-                <a className="small-text show-work" href={threadHref(b.id, threadId)}>
-                  Show work
-                </a>
+        {working.map((b) => {
+          const live = b.mine ? streaming[tkey(b.id, threadId)] : undefined;
+          const c = computerOf(b);
+          const state = b.own?.state ?? b.state;
+          const status =
+            state === "waiting_approval"
+              ? b.mine
+                ? "is waiting for your approval"
+                : `is waiting for ${b.waitingFor ?? b.ownerName}'s approval`
+              : `is working${c ? ` on ${c.name}` : ""}`;
+          return (
+            <div key={b.id} className="turn assistant group-reply live">
+              {live?.text ? (
+                <div className="bubble bot">
+                  <Markdown text={live.text} />
+                </div>
               ) : null}
-            </div>
-            {live?.text ? <Markdown text={live.text} /> : null}
-            {state === "waiting_approval" ? null : (
               <p className="status-line">
-                <span className="working" aria-hidden="true" />
-                Working
+                <BotMark name={b.name} color={b.color} shape={b.shape} size={24} />
+                <span className={state === "waiting_approval" ? "status-text" : "status-text shimmer"}>
+                  {b.name} {status}
+                </span>
+                {b.mine ? (
+                  <a className="show-work" href={threadHref(b.id, threadId)}>
+                    Show work
+                  </a>
+                ) : null}
               </p>
-            )}
-          </div>
-        );
-      })}
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }
@@ -314,6 +330,7 @@ interface Suggestion {
   key: string;
   name: string;
   color: string | null;
+  shape?: string;
 }
 
 function GroupComposer({ chat, members, meId }: { chat: ChatDTO; members: Member[]; meId: string }) {
@@ -331,8 +348,8 @@ function GroupComposer({ chat, members, meId }: { chat: ChatDTO; members: Member
   // "@fr" just before the caret: offer bots and people whose names start with "fr".
   const fragment = /(^|\s)@([^\s@]*)$/.exec(text.slice(0, caret))?.[2];
   const everyone: Suggestion[] = [
-    ...members.map((b) => ({ key: b.id, name: b.name, color: b.color })),
-    ...chat.people.filter((p) => p.userId !== meId).map((p) => ({ key: p.userId, name: p.username, color: null })),
+    ...members.map((b) => ({ key: b.id, name: b.name, color: b.color, shape: b.shape })),
+    ...chat.people.filter((p) => p.userId !== meId).map((p) => ({ key: p.userId, name: p.username, color: null, shape: undefined })),
   ];
   const suggestions =
     fragment === undefined ? [] : everyone.filter((s) => s.name.toLowerCase().startsWith(fragment.toLowerCase())).slice(0, 6);
@@ -408,29 +425,32 @@ function GroupComposer({ chat, members, meId }: { chat: ChatDTO; members: Member
                   complete(s);
                 }}
               >
-                {s.color ? <BotMark name={s.name} color={s.color} size={16} /> : <span className="person-mark">@</span>} {s.name}
+                {s.color ? <BotMark name={s.name} color={s.color} shape={s.shape} size={18} /> : <span className="person-mark">@</span>}{" "}
+                {s.name}
               </button>
             </li>
           ))}
         </ul>
       ) : null}
-      <textarea
-        ref={area}
-        value={text}
-        onChange={(e) => {
-          setText(e.target.value);
-          setCaret(e.target.selectionStart);
-          setPick(0);
-        }}
-        onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
-        onKeyDown={onKey}
-        rows={Math.min(8, Math.max(1, text.split("\n").length))}
-        placeholder="Message the group. Type @ to address a bot."
-        aria-label={`Message ${chat.title}`}
-      />
-      <button type="submit" className="primary" disabled={!text.trim() || sending}>
-        Send
-      </button>
+      <div className="composer-box">
+        <textarea
+          ref={area}
+          value={text}
+          onChange={(e) => {
+            setText(e.target.value);
+            setCaret(e.target.selectionStart);
+            setPick(0);
+          }}
+          onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
+          onKeyDown={onKey}
+          rows={Math.min(8, Math.max(1, text.split("\n").length))}
+          placeholder="Message the group. Type @ to address a bot."
+          aria-label={`Message ${chat.title}`}
+        />
+        <button type="submit" className="send" aria-label="Send" title="Send" disabled={!text.trim() || sending}>
+          <Icon name="send" size={20} />
+        </button>
+      </div>
     </form>
   );
 }
@@ -596,7 +616,7 @@ function GroupSettings({ chat, members, meId, onClose }: { chat: ChatDTO; member
           {members.map((b) => (
             <li key={b.id} className="chat-bot-row">
               <span className="member-row">
-                <BotMark name={b.name} color={b.color} size={16} /> {b.name}
+                <BotMark name={b.name} color={b.color} shape={b.shape} size={18} /> {b.name}
                 {b.mine ? null : <span className="muted small-text"> {b.ownerName}'s</span>}
               </span>
               {b.mine && shared ? (
@@ -704,7 +724,7 @@ export function NewGroup({ onClose }: { onClose: () => void }) {
             return (
               <label key={b.id} className={chosen.includes(b.id) ? "pick on" : "pick"}>
                 <input type="checkbox" checked={chosen.includes(b.id)} onChange={() => toggle(b.id)} />
-                <BotMark name={b.name} color={b.color} size={18} />
+                <BotMark name={b.name} color={b.color} shape={b.shape} size={20} />
                 <span className="pick-name">{b.name}</span>
                 <span className="muted small-text">{c ? `on ${c.name}` : "no computer"}</span>
               </label>
