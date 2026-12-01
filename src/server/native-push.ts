@@ -17,7 +17,9 @@ const b64url = (b: Buffer | string) => Buffer.from(b).toString("base64url");
 // ---------- APNs ----------
 
 export interface ApnsSettings {
+  /** The .p8 key's file, or its text in `key` (a key saved in the server console). */
   keyFile: string;
+  key?: string;
   keyId: string;
   teamId: string;
   /** The app's bundle id. */
@@ -32,7 +34,7 @@ export class Apns {
   private session: http2.ClientHttp2Session | null = null;
 
   constructor(private s: ApnsSettings) {
-    this.key = createPrivateKey(readFileSync(s.keyFile));
+    this.key = createPrivateKey(s.key ?? readFileSync(s.keyFile));
   }
 
   /** The provider token: an ES256 JWT, reused for 50 minutes (Apple refuses refreshing more than every 20). */
@@ -134,12 +136,13 @@ export class Fcm {
   private account: ServiceAccount;
   private access: { token: string; until: number } | null = null;
 
-  /** `api` is https://fcm.googleapis.com, or a test server. */
+  /** `api` is https://fcm.googleapis.com, or a test server. The account is a file, or its JSON text. */
   constructor(
-    serviceAccountFile: string,
+    serviceAccount: string,
     private api: string,
   ) {
-    const sa = JSON.parse(readFileSync(serviceAccountFile, "utf8")) as Partial<ServiceAccount>;
+    const text = serviceAccount.trimStart().startsWith("{") ? serviceAccount : readFileSync(serviceAccount, "utf8");
+    const sa = JSON.parse(text) as Partial<ServiceAccount>;
     if (!sa.project_id || !sa.client_email || !sa.private_key) throw new Error("The FCM service account file is missing fields.");
     this.account = { token_uri: "https://oauth2.googleapis.com/token", ...sa } as ServiceAccount;
   }

@@ -532,7 +532,7 @@ their own; steps fold, details open on demand; soft and round, no shadows on fla
 64. [x] Server console, part 1: the page, overview, people (invites, accounts made in the app,
     password resets, roles, disabling, sign-up policy), settings stored in the database with
     environment variables winning; tests.
-65. [ ] Server console, part 2: computers, models (providers and sealed keys, testing, enabled
+65. [x] Server console, part 2: computers, models (providers and sealed keys, testing, enabled
     models, default), token usage per person and model, push credentials, other servers,
     security and data (vault key rotation, backup, signing everyone out, recent problems);
     tests.

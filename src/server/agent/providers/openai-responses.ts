@@ -100,7 +100,8 @@ export function fromResponsesOutput(response: any, providerId: string): TurnResu
       : response.status === "incomplete" && reason === "max_output_tokens"
         ? "max_tokens"
         : "end_turn";
-  return { content, stopReason };
+  const usage = response.usage ? { input: response.usage.input_tokens ?? 0, output: response.usage.output_tokens ?? 0 } : undefined;
+  return { content, stopReason, usage };
 }
 
 export function toResponsesInput(messages: ConversationMessage[], providerId: string, opts: { images?: boolean } = {}): any[] {

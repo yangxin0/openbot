@@ -65,7 +65,8 @@ export class MockProvider implements ModelProvider {
       req.onText(piece);
       await tick(req);
     }
-    return { content: [{ type: "text", text }], stopReason: "end_turn" };
+    // A rough count, so usage shows up in tests.
+    return { content: [{ type: "text", text }], stopReason: "end_turn", usage: { input: 100, output: Math.ceil(text.length / 4) } };
   }
 }
 

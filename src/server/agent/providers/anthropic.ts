@@ -151,7 +151,14 @@ export class AnthropicProvider implements ModelProvider {
         req.onReset();
         continue;
       }
-      return { content: message.content, stopReason: mapStop(message.stop_reason), note: refusalNote(message) };
+      const u = message.usage;
+      const usage = u
+        ? {
+            input: (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0),
+            output: u.output_tokens ?? 0,
+          }
+        : undefined;
+      return { content: message.content, stopReason: mapStop(message.stop_reason), note: refusalNote(message), usage };
     }
   }
 }

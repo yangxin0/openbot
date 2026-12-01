@@ -79,6 +79,20 @@ export function loadVaultKeys(
 export class Vault {
   constructor(private keys: VaultKeys) {}
 
+  /** After a key rotation in the running server: seal with the new key from now on. */
+  reload(keys: VaultKeys) {
+    this.keys = keys;
+  }
+
+  get keySource(): VaultKeys["source"] {
+    return this.keys.source;
+  }
+
+  /** The keys, for a rotation. */
+  get currentKeys(): VaultKeys {
+    return this.keys;
+  }
+
   get keyId(): string {
     return this.keys.current.id;
   }
@@ -110,6 +124,9 @@ export class Vault {
     }
   }
 }
+
+/** Settings the server console keeps sealed with the vault key. */
+export const SEALED_SETTINGS = ["push.apns", "push.fcm"];
 
 /**
  * Re-encrypts every item under a new key. With the key file, the new key is
@@ -147,6 +164,30 @@ export function rotateKey(
     for (const ch of channels) {
       if (ch.key_id === next.id) continue;
       store.resealChannel(ch.id, vault.seal(ch.id, vault.open(ch), next));
+    }
+    // Keys of providers added in the server console, and its sealed settings.
+    for (const p of store.storedProviders()) {
+      if (!p.ciphertext || !p.nonce || !p.key_id || p.key_id === next.id) continue;
+      const id = `provider:${p.id}`;
+      const sealed = vault.seal(id, vault.open({ id, ciphertext: p.ciphertext, nonce: p.nonce, key_id: p.key_id }), next);
+      store.resealProvider(p.id, sealed as { ciphertext: Uint8Array; nonce: Uint8Array; key_id: string });
+    }
+    for (const key of SEALED_SETTINGS) {
+      const raw = store.setting(key);
+      if (!raw) continue;
+      const s = JSON.parse(raw) as { c: string; n: string; k: string };
+      if (s.k === next.id) continue;
+      const id = `setting:${key}`;
+      const secret = vault.open({ id, ciphertext: Buffer.from(s.c, "base64"), nonce: Buffer.from(s.n, "base64"), key_id: s.k });
+      const sealed = vault.seal(id, secret, next);
+      store.setSetting(
+        key,
+        JSON.stringify({
+          c: Buffer.from(sealed.ciphertext).toString("base64"),
+          n: Buffer.from(sealed.nonce).toString("base64"),
+          k: sealed.key_id,
+        }),
+      );
     }
   })();
   if (keys.source === "file" && keys.file) {

@@ -4,10 +4,16 @@
 // or 202 when the work happens later), PATCH updates, DELETE removes (204).
 // Errors are { "error": "<message>" } with a matching status code.
 
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
 import type {
+  AdminComputerDTO,
+  AdminDataDTO,
+  AdminModelsDTO,
+  AdminProviderDTO,
+  AdminPushDTO,
   AdminUserDTO,
   ChannelDTO,
   ChatDTO,
@@ -50,6 +56,7 @@ import {
   validateCredentials,
 } from "./auth.ts";
 import { ChannelError } from "./channels/manager.ts";
+import { addStoredProvider, applyPush, defaultModel, hiddenModels, sealSetting } from "./console.ts";
 import {
   type BotRow,
   type ChannelRow,
@@ -62,6 +69,7 @@ import {
   newId,
   newSecret,
   type Permission,
+  type ProviderRow,
   type PushSubscriptionRow,
   sha256,
   type TemplateRow,
@@ -99,7 +107,7 @@ import {
   type templateContent,
   toFile,
 } from "./templates.ts";
-import { VaultError } from "./vault.ts";
+import { loadVaultKeys, rotateKey, VaultError } from "./vault.ts";
 
 const PAIRING_TTL_MS = 15 * 60 * 1000;
 /** A new bot's colour: the next one of the picker's twelve. */
@@ -376,8 +384,8 @@ route("PATCH", "/api/users/me", async (ctx) => {
 
 route("GET", "/api/config", (ctx) => {
   const cfg: ConfigDTO = {
-    models: ctx.app.models.list(),
-    defaultModel: ctx.app.config.defaultModel,
+    models: ctx.app.models.list().filter((m) => !hiddenModels(ctx.app.store).has(m.id)),
+    defaultModel: defaultModel(ctx.app),
     providers: ctx.app.models.providerIds,
     publicUrl: baseUrl(ctx),
     version: VERSION,
@@ -530,7 +538,7 @@ route("POST", "/api/bots", async (ctx) => {
   if (!input.name) throw new HttpError(400, "The bot needs a name.");
   checkPicture(input.pictureStyle, input.shape);
   checkBinding(ctx, input.computerId);
-  const model = input.model ?? ctx.app.config.defaultModel;
+  const model = input.model ?? defaultModel(ctx.app);
   checkModel(ctx.app, model);
   const count = ctx.app.store.botsOf(ctx.user.id).length;
   if (count >= 50) throw new HttpError(400, "You can have at most 50 bots.");
@@ -568,7 +576,7 @@ function createFromTemplate(ctx: Ctx, t: TemplateRow, input: Partial<z.infer<typ
   checkBinding(ctx, input.computerId);
   let model = input.model;
   if (model === undefined) {
-    model = ctx.app.config.defaultModel;
+    model = defaultModel(ctx.app);
     try {
       if (content.model) {
         ctx.app.models.resolve(content.model);
@@ -1770,7 +1778,7 @@ const STARTED_AT = Date.now();
 const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** An account for the console: its bots (names, pictures, states) and counts, never its chats. */
-function adminUserDTO(app: App, u: UserRow, lastActive = app.store.lastActiveTimes()): AdminUserDTO {
+function adminUserDTO(app: App, u: UserRow, lastActive = app.store.lastActiveTimes(), usage = usageByPerson(app)): AdminUserDTO {
   const bots = app.store.botsOf(u.id);
   const times = app.store.botPictureTimes(bots.map((b) => b.id));
   return {
@@ -1788,7 +1796,7 @@ function adminUserDTO(app: App, u: UserRow, lastActive = app.store.lastActiveTim
       state: app.runner.state(b.id),
     })),
     computers: app.store.computersOf(u.id).length,
-    tokensThisMonth: 0,
+    tokensThisMonth: usage.get(u.id) ?? 0,
   };
 }
 
@@ -1954,17 +1962,396 @@ route("GET", "/api/server", (ctx) => {
       return { id: p.id, label: p.label, status: h ? (h.ok ? "ok" : "error") : "unknown", error: h?.error ?? null, at: h?.at ?? null };
     }),
     attention: attentionOf(app),
-    settings: { signup: { value: signupPolicy(app), env: app.config.signupFromEnv ? "OPENBOT_SIGNUP" : null } },
+    settings: {
+      signup: { value: signupPolicy(app), env: app.config.signupFromEnv ? "OPENBOT_SIGNUP" : null },
+      federation: { value: app.peers.mode, env: app.config.federationFromEnv ? "OPENBOT_FEDERATION" : null },
+    },
+    usage: [...usageByModel(app)].map(([model, tokens]) => ({ model, tokens })).sort((a, b) => b.tokens - a.tokens),
   };
   return json(overview);
 });
 
+/** The first day of this month ("2026-12-01"), for usage totals. */
+const monthStart = () => `${new Date().toISOString().slice(0, 7)}-01`;
+
+function usageByModel(app: App): Map<string, number> {
+  const m = new Map<string, number>();
+  for (const u of app.store.usageSince(monthStart())) m.set(u.model, (m.get(u.model) ?? 0) + u.tokens);
+  return m;
+}
+
+function usageByPerson(app: App): Map<string, number> {
+  const m = new Map<string, number>();
+  for (const u of app.store.usageSince(monthStart())) m.set(u.user_id, (m.get(u.user_id) ?? 0) + u.tokens);
+  return m;
+}
+
+/** A bot's picture and state for the console's lists. */
+function consoleBots(app: App, bots: BotRow[]): AdminUserDTO["bots"] {
+  const times = app.store.botPictureTimes(bots.map((b) => b.id));
+  return bots.map((b) => ({
+    id: b.id,
+    name: b.name,
+    color: b.color,
+    ...pictureOf(b, times.get(b.id) ?? null),
+    state: app.runner.state(b.id),
+  }));
+}
+
+route("GET", "/api/server/computers", (ctx) => {
+  admin(ctx);
+  const app = ctx.app;
+  const bots = app.store.allBots();
+  const out: AdminComputerDTO[] = app.store.allComputers().map((c) => ({
+    id: c.id,
+    name: c.name,
+    owner: app.store.userById(c.user_id)?.username ?? "",
+    platform: c.platform,
+    release: c.release,
+    online: app.hub.isOnline(c.id),
+    lastSeen: app.hub.lastSeen(c.id),
+    agentVersion: c.agent_version,
+    old: !!c.agent_version && c.agent_version !== "test" && olderVersion(c.agent_version, VERSION),
+    bots: consoleBots(
+      app,
+      bots.filter((b) => b.computer_id === c.id),
+    ),
+  }));
+  return json(out);
+});
+
+// Disconnect a computer: its owner can pair it again.
+route("DELETE", "/api/server/computers/:id/connection", (ctx) => {
+  admin(ctx);
+  const c = ctx.app.store.computer(ctx.params.id);
+  if (!c) throw new HttpError(404, "No such computer.");
+  if (!ctx.app.hub.isOnline(c.id)) throw new HttpError(409, "That computer is not connected.");
+  ctx.app.hub.kick(c.id, "disconnected by the server's admin");
+  return noContent();
+});
+
+/** Which environment variable configures a provider from the environment. */
+function providerEnv(id: string): string {
+  return id === "anthropic" ? "ANTHROPIC_API_KEY" : id === "openai" ? "OPENAI_API_KEY" : id === "xai" ? "XAI_API_KEY" : "OPENBOT_PROVIDERS";
+}
+
+function modelsDTO(app: App): AdminModelsDTO {
+  const stored = new Map(app.store.storedProviders().map((p) => [p.id, p]));
+  const hidden = hiddenModels(app.store);
+  const all = app.models.list();
+  const providers: AdminProviderDTO[] = app.models.providerList
+    .filter((p) => p.id !== "mock" || app.config.mockModel)
+    .map((p) => {
+      const row = stored.get(p.id);
+      const env = app.config.providers.find((c) => c.id === p.id);
+      const h = app.models.health.get(p.id);
+      return {
+        id: p.id,
+        label: p.label,
+        type: (row?.type ?? env?.type ?? "anthropic") as AdminProviderDTO["type"],
+        baseUrl: row?.base_url ?? env?.baseUrl ?? null,
+        source: row ? "console" : "env",
+        env: row ? null : providerEnv(p.id),
+        hasKey: row ? !!row.ciphertext : !!env?.apiKey,
+        status: h ? (h.ok ? "ok" : "error") : "unknown",
+        error: h?.error ?? null,
+        models: all.filter((m) => m.id.startsWith(`${p.id}/`)).map((m) => m.id),
+      };
+    });
+  return {
+    providers,
+    models: all.map((m) => ({ ...m, hidden: hidden.has(m.id) })),
+    defaultModel: { value: defaultModel(app), env: app.config.defaultModelFromEnv ? "OPENBOT_DEFAULT_MODEL" : null },
+  };
+}
+
+route("GET", "/api/server/models", (ctx) => {
+  admin(ctx);
+  return json(modelsDTO(ctx.app));
+});
+
+route("PATCH", "/api/server/models", async (ctx) => {
+  admin(ctx);
+  const input = await body(
+    ctx.req,
+    z.object({ defaultModel: z.string().min(1).max(200).optional(), hidden: z.array(z.string().max(200)).max(500).optional() }),
+  );
+  if (input.defaultModel !== undefined) {
+    if (ctx.app.config.defaultModelFromEnv) throw new HttpError(409, "OPENBOT_DEFAULT_MODEL sets this on the server; change it there.");
+    checkModel(ctx.app, input.defaultModel);
+    ctx.app.store.setSetting("models.default", input.defaultModel);
+  }
+  if (input.hidden !== undefined) ctx.app.store.setSetting("models.hidden", JSON.stringify([...new Set(input.hidden)]));
+  return json(modelsDTO(ctx.app));
+});
+
+const providerFields = z.object({
+  id: z
+    .string()
+    .regex(/^[a-z0-9][a-z0-9_-]{0,30}$/, "The id is lowercase letters, digits, - and _.")
+    .optional(),
+  label: z.string().trim().min(1).max(64),
+  type: z.enum(["anthropic", "openai-responses", "openai-chat"]),
+  baseUrl: z.string().url().max(500).nullable().optional(),
+  apiKey: z.string().max(2000).optional(),
+  models: z.array(z.string().max(200)).max(200).optional(),
+  images: z.boolean().optional(),
+});
+
+/** Stores a provider (its key sealed) and puts it into the running server. */
+async function saveProvider(app: App, id: string, input: Partial<z.infer<typeof providerFields>>, old: ProviderRow | null) {
+  const type = input.type ?? old?.type ?? "openai-chat";
+  const baseUrl = input.baseUrl !== undefined ? input.baseUrl : (old?.base_url ?? null);
+  if (type !== "anthropic" && !baseUrl) throw new HttpError(400, "An OpenAI-compatible provider needs its address.");
+  const sealed = input.apiKey ? app.vault.seal(`provider:${id}`, { key: input.apiKey }) : null;
+  const row: Omit<ProviderRow, "created_at"> = {
+    id,
+    type,
+    label: input.label ?? old?.label ?? id,
+    base_url: baseUrl,
+    models_json: input.models ? JSON.stringify(input.models) : (old?.models_json ?? null),
+    images: input.images === undefined ? (old?.images ?? 1) : input.images ? 1 : 0,
+    ciphertext: sealed ? (sealed.ciphertext as Uint8Array) : (old?.ciphertext ?? null),
+    nonce: sealed ? (sealed.nonce as Uint8Array) : (old?.nonce ?? null),
+    key_id: sealed ? sealed.key_id : (old?.key_id ?? null),
+  };
+  app.store.saveProvider(row);
+  addStoredProvider(app, { ...row, created_at: Date.now() });
+  await app.models.refresh();
+}
+
+route("POST", "/api/server/providers", async (ctx) => {
+  admin(ctx);
+  const input = await body(ctx.req, providerFields);
+  const id =
+    input.id ??
+    slug(input.label)
+      .replace(/[^a-z0-9_-]/g, "")
+      .slice(0, 30);
+  if (!id) throw new HttpError(400, "Give the provider an id.");
+  if (ctx.app.models.get(id)) throw new HttpError(409, "A provider with that id exists.");
+  await saveProvider(ctx.app, id, input, null);
+  return created(
+    modelsDTO(ctx.app).providers.find((p) => p.id === id),
+    `/api/server/providers/${id}`,
+  );
+});
+
+route("PATCH", "/api/server/providers/:id", async (ctx) => {
+  admin(ctx);
+  const old = ctx.app.store.storedProvider(ctx.params.id);
+  if (!old) {
+    if (ctx.app.models.get(ctx.params.id)) throw new HttpError(409, "This provider comes from the server's environment; change it there.");
+    throw new HttpError(404, "No such provider.");
+  }
+  await saveProvider(ctx.app, old.id, await body(ctx.req, providerFields.partial()), old);
+  return json(modelsDTO(ctx.app).providers.find((p) => p.id === old.id));
+});
+
+route("DELETE", "/api/server/providers/:id", async (ctx) => {
+  admin(ctx);
+  if (!ctx.app.store.deleteProvider(ctx.params.id)) throw new HttpError(404, "No such provider.");
+  ctx.app.models.remove(ctx.params.id);
+  await ctx.app.models.refresh();
+  return noContent();
+});
+
+// Try a provider's key: ask it for its models.
+route("POST", "/api/server/providers/:id/tests", async (ctx) => {
+  admin(ctx);
+  const provider = ctx.app.models.get(ctx.params.id);
+  if (!provider) throw new HttpError(404, "No such provider.");
+  try {
+    const models = await provider.listModels();
+    // Providers answer an unusable key or address with no models.
+    if (models.length === 0) throw new Error("It answered with no models: check its address and key.");
+    ctx.app.models.note(provider.id, null);
+    return created({ ok: true, models: models.length, error: null }, `/api/server/providers/${provider.id}`);
+  } catch (err) {
+    const error = err instanceof Error ? err.message : String(err);
+    ctx.app.models.note(provider.id, error);
+    return created({ ok: false, models: 0, error }, `/api/server/providers/${provider.id}`);
+  }
+});
+
+route("GET", "/api/server/push", (ctx) => {
+  admin(ctx);
+  const app = ctx.app;
+  const out: AdminPushDTO = {
+    webDevices: app.store.countPushSubscriptions(),
+    ios: { ready: !!app.push.native.apns, env: app.config.apns ? "OPENBOT_APNS_KEY_FILE" : null },
+    android: { ready: !!app.push.native.fcm, env: app.config.fcm ? "OPENBOT_FCM_SERVICE_ACCOUNT" : null },
+  };
+  return json(out);
+});
+
+route("PUT", "/api/server/push/ios", async (ctx) => {
+  admin(ctx);
+  if (ctx.app.config.apns) throw new HttpError(409, "OPENBOT_APNS_KEY_FILE sets this on the server; change it there.");
+  const input = await body(
+    ctx.req,
+    z.object({
+      key: z.string().min(1).max(10_000),
+      keyId: z.string().min(1).max(64),
+      teamId: z.string().min(1).max(64),
+      topic: z.string().min(1).max(200),
+      sandbox: z.boolean().optional(),
+    }),
+  );
+  sealSetting(ctx.app, "push.apns", {
+    key: input.key,
+    keyId: input.keyId,
+    teamId: input.teamId,
+    topic: input.topic,
+    sandbox: input.sandbox ? "1" : "0",
+  });
+  try {
+    applyPush(ctx.app);
+  } catch (err) {
+    sealSetting(ctx.app, "push.apns", null);
+    throw new HttpError(400, `That key cannot be used: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  return noContent();
+});
+
+route("DELETE", "/api/server/push/ios", (ctx) => {
+  admin(ctx);
+  if (ctx.app.config.apns) throw new HttpError(409, "OPENBOT_APNS_KEY_FILE sets this on the server; change it there.");
+  sealSetting(ctx.app, "push.apns", null);
+  applyPush(ctx.app);
+  return noContent();
+});
+
+route("PUT", "/api/server/push/android", async (ctx) => {
+  admin(ctx);
+  if (ctx.app.config.fcm) throw new HttpError(409, "OPENBOT_FCM_SERVICE_ACCOUNT sets this on the server; change it there.");
+  const { serviceAccount } = await body(ctx.req, z.object({ serviceAccount: z.string().min(2).max(20_000) }));
+  sealSetting(ctx.app, "push.fcm", { serviceAccount });
+  try {
+    applyPush(ctx.app);
+  } catch (err) {
+    sealSetting(ctx.app, "push.fcm", null);
+    throw new HttpError(400, `That service account cannot be used: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  return noContent();
+});
+
+route("DELETE", "/api/server/push/android", (ctx) => {
+  admin(ctx);
+  if (ctx.app.config.fcm) throw new HttpError(409, "OPENBOT_FCM_SERVICE_ACCOUNT sets this on the server; change it there.");
+  sealSetting(ctx.app, "push.fcm", null);
+  applyPush(ctx.app);
+  return noContent();
+});
+
+route("GET", "/api/server/data", (ctx) => {
+  admin(ctx);
+  const app = ctx.app;
+  let databaseBytes = 0;
+  try {
+    databaseBytes = app.config.dbPath === ":memory:" ? 0 : statSync(app.config.dbPath).size;
+  } catch {
+    // Not there yet.
+  }
+  const out: AdminDataDTO = {
+    folder: app.config.dataDir,
+    databaseBytes,
+    vaultKey: app.vault.keySource,
+    sessions: app.store.countSessions(),
+    problems: app.store.problems(),
+  };
+  return json(out);
+});
+
+// Re-encrypt the vault, channel credentials and the console's keys under a new key.
+route("POST", "/api/server/vault-key-rotations", (ctx) => {
+  admin(ctx);
+  const app = ctx.app;
+  if (app.vault.keySource !== "file") throw new HttpError(409, "OPENBOT_VAULT_KEY sets the vault key on the server; rotate it there.");
+  const { count } = rotateKey(app.store, app.vault.currentKeys, {});
+  app.vault.reload(loadVaultKeys(app.config, {}));
+  return created({ count }, "/api/server/data");
+});
+
+// The database and the vault key in one tar file. Anyone with it can read the vault.
+route("GET", "/api/server/backup", (ctx) => {
+  admin(ctx);
+  const app = ctx.app;
+  const tmp = join(tmpdir(), `openbot-backup-${crypto.randomUUID()}.db`);
+  try {
+    app.store.db.query("VACUUM INTO ?").run(tmp);
+    const files: { name: string; data: Uint8Array }[] = [{ name: "openbot.db", data: new Uint8Array(readFileSync(tmp)) }];
+    const keyFile = join(app.config.dataDir, "vault.key");
+    if (app.vault.keySource === "file" && existsSync(keyFile))
+      files.push({ name: "vault.key", data: new Uint8Array(readFileSync(keyFile)) });
+    const day = new Date().toISOString().slice(0, 10);
+    return new Response(tar(files), {
+      headers: {
+        "content-type": "application/x-tar",
+        "content-disposition": `attachment; filename="openbot-backup-${day}.tar"`,
+        "cache-control": "no-store",
+      },
+    });
+  } finally {
+    rmSync(tmp, { force: true });
+  }
+});
+
+/** A plain tar archive (ustar) of a few files. */
+function tar(files: { name: string; data: Uint8Array }[]): Uint8Array<ArrayBuffer> {
+  const blocks: Uint8Array[] = [];
+  const enc = new TextEncoder();
+  for (const f of files) {
+    const head = new Uint8Array(512);
+    const put = (text: string, at: number, len: number) => head.set(enc.encode(text).subarray(0, len), at);
+    const octal = (n: number, len: number) => `${n.toString(8).padStart(len - 1, "0")}\0`;
+    put(f.name, 0, 100);
+    put(octal(0o600, 8), 100, 8);
+    put(octal(0, 8), 108, 8);
+    put(octal(0, 8), 116, 8);
+    put(octal(f.data.length, 12), 124, 12);
+    put(octal(Math.floor(Date.now() / 1000), 12), 136, 12);
+    put("        ", 148, 8);
+    put("0", 156, 1);
+    put("ustar\0", 257, 6);
+    put("00", 263, 2);
+    let sum = 0;
+    for (const b of head) sum += b;
+    put(`${sum.toString(8).padStart(6, "0")}\0 `, 148, 8);
+    blocks.push(head, f.data, new Uint8Array((512 - (f.data.length % 512)) % 512));
+  }
+  blocks.push(new Uint8Array(1024));
+  const out = new Uint8Array(new ArrayBuffer(blocks.reduce((n, b) => n + b.length, 0)));
+  let at = 0;
+  for (const b of blocks) {
+    out.set(b, at);
+    at += b.length;
+  }
+  return out;
+}
+
+// Sign everyone out on this server, the admin too.
+route("DELETE", "/api/server/sessions", (ctx) => {
+  admin(ctx);
+  ctx.app.store.deleteAllSessions();
+  return noContent({ "set-cookie": `${SESSION_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax` });
+});
+
 route("PATCH", "/api/server", async (ctx) => {
   admin(ctx);
-  const input = await body(ctx.req, z.object({ signup: z.enum(["invite", "open"]).optional() }));
+  const input = await body(
+    ctx.req,
+    z.object({ signup: z.enum(["invite", "open"]).optional(), federation: z.enum(["off", "allowlist", "open"]).optional() }),
+  );
   if (input.signup !== undefined) {
     if (ctx.app.config.signupFromEnv) throw new HttpError(409, "OPENBOT_SIGNUP sets this on the server; change it there.");
     ctx.app.store.setSetting("signup", input.signup);
+  }
+  if (input.federation !== undefined) {
+    if (ctx.app.config.federationFromEnv) throw new HttpError(409, "OPENBOT_FEDERATION sets this on the server; change it there.");
+    if (input.federation !== "off" && !ctx.app.config.publicUrl) throw new HttpError(409, "Chats across servers need OPENBOT_PUBLIC_URL.");
+    ctx.app.store.setSetting("federation", input.federation);
+    ctx.app.peers.setMode(input.federation);
   }
   return noContent();
 });

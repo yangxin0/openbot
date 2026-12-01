@@ -286,6 +286,9 @@ export class Channels implements ThreadHandler {
     if (!ch) return;
     this.store.updateChannel(channelId, { status, status_detail: detail ?? null });
     const bot = this.store.bot(ch.bot_id);
+    // A channel that breaks shows in the server console's recent problems.
+    if (status === "error" && ch.status !== "error")
+      this.store.addProblem(bot ? `${bot.name}'s ${ch.kind} channel` : `A ${ch.kind} channel`, detail ?? "failed");
     if (bot) this.changed(bot);
   }
 

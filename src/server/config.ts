@@ -37,6 +37,8 @@ export interface Config {
   tlsCert: string | null;
   tlsKey: string | null;
   defaultModel: string;
+  /** OPENBOT_DEFAULT_MODEL is set: the console cannot change the default. */
+  defaultModelFromEnv: boolean;
   providers: ProviderConfig[];
   extraModels: string[];
   mockModel: boolean;
@@ -56,6 +58,8 @@ export interface Config {
   fcm: { serviceAccountFile: string; api: string } | null;
   /** Chats across OpenBot servers: "off", "allowlist" (the admin allows each server) or "open". */
   federation: "off" | "allowlist" | "open";
+  /** OPENBOT_FEDERATION is set: the console cannot change who may connect. */
+  federationFromEnv: boolean;
   /** Allow other servers on plain HTTP (tests only). */
   federationInsecure: boolean;
   /** This server's name for other servers. */
@@ -77,6 +81,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     tlsCert: env.OPENBOT_TLS_CERT ?? null,
     tlsKey: env.OPENBOT_TLS_KEY ?? null,
     defaultModel: env.OPENBOT_DEFAULT_MODEL ?? "anthropic/claude-opus-5-5",
+    defaultModelFromEnv: !!env.OPENBOT_DEFAULT_MODEL,
     providers: loadProviders(env),
     extraModels: (env.OPENBOT_MODELS ?? "")
       .split(",")
@@ -105,6 +110,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       ? { serviceAccountFile: env.OPENBOT_FCM_SERVICE_ACCOUNT, api: env.OPENBOT_FCM_API ?? "https://fcm.googleapis.com" }
       : null,
     federation: env.OPENBOT_FEDERATION === "open" ? "open" : env.OPENBOT_FEDERATION === "allowlist" ? "allowlist" : "off",
+    federationFromEnv: !!env.OPENBOT_FEDERATION,
     federationInsecure: env.OPENBOT_FEDERATION_INSECURE === "1",
     serverName: env.OPENBOT_SERVER_NAME ?? "",
   };

@@ -12,6 +12,7 @@ import { type AdapterFactory, Channels } from "./channels/manager.ts";
 import { slackFactory } from "./channels/slack.ts";
 import { telegramFactory } from "./channels/telegram.ts";
 import type { Config } from "./config.ts";
+import { applyStoredSettings } from "./console.ts";
 import { Store } from "./db.ts";
 import { type BrowserSocketData, Events, topicFor } from "./events.ts";
 import { FederatedChats } from "./federation/chats.ts";
@@ -119,6 +120,7 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
     insecure: config.federationInsecure,
   });
   const notifier = new Notifier(store, events, push, { holdMs: opts.notifyHoldMs });
+  await applyStoredSettings({ store, vault, models, push, peers, config });
 
   const app = {
     config,

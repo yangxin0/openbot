@@ -38,6 +38,8 @@ export interface TurnResult {
   stopReason: StopReason;
   /** Human-readable note for a refusal or other unusual stop. */
   note?: string;
+  /** Tokens the turn used, when the provider says (input includes cached input). */
+  usage?: { input: number; output: number };
 }
 
 export interface ModelProvider {

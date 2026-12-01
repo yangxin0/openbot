@@ -1,5 +1,14 @@
 import { type ReactNode, useCallback, useEffect, useState } from "react";
-import type { AdminUserDTO, InviteDTO, ServerOverviewDTO } from "../../shared/api.ts";
+import type {
+  AdminComputerDTO,
+  AdminDataDTO,
+  AdminModelsDTO,
+  AdminProviderDTO,
+  AdminPushDTO,
+  AdminUserDTO,
+  InviteDTO,
+  ServerOverviewDTO,
+} from "../../shared/api.ts";
 import { api, errorText } from "../api.ts";
 import { Icon } from "../icons.tsx";
 import { toast, useStore } from "../store.ts";
@@ -10,11 +19,12 @@ import { OtherServers } from "./Settings.tsx";
 export const CONSOLE_SECTIONS: { id: string; label: string; icon: string }[] = [
   { id: "overview", label: "Overview", icon: "gauge" },
   { id: "people", label: "People", icon: "user" },
+  { id: "computers", label: "Computers", icon: "monitor" },
+  { id: "models", label: "Models", icon: "sparkles" },
+  { id: "push", label: "Push notifications", icon: "bell" },
   { id: "servers", label: "Other servers", icon: "globe" },
+  { id: "security", label: "Security and data", icon: "shield" },
 ];
-
-/** Extra sections, added by later parts of the console. */
-export const MORE_SECTIONS: Record<string, () => ReactNode> = {};
 
 /**
  * The server console: its own page for admins, with the server's sections on
@@ -75,13 +85,17 @@ export function ServerConsole({ section }: { section: string }) {
         <div className="console-body">
           {current.id === "overview" ? <Overview overview={overview} /> : null}
           {current.id === "people" ? <People overview={overview} onChange={reload} /> : null}
+          {current.id === "computers" ? <Computers /> : null}
+          {current.id === "models" ? <Models onChange={reload} /> : null}
+          {current.id === "push" ? <PushSection onChange={reload} /> : null}
           {current.id === "servers" ? (
             <>
               <Head title="Other servers" sub="Group chats with people and bots on other OpenBot servers." />
+              {overview ? <FederationMode setting={overview.settings.federation} onChange={reload} /> : null}
               <OtherServers />
             </>
           ) : null}
-          {MORE_SECTIONS[current.id]?.()}
+          {current.id === "security" ? <Security /> : null}
         </div>
       </main>
     </div>
@@ -192,20 +206,43 @@ function Overview({ overview: o }: { overview: ServerOverviewDTO | null }) {
           </a>
         ) : null}
       </section>
-      <section className="card padded" aria-label="Model providers">
-        <h2 className="card-title">Model providers</h2>
-        {o.providers.map((p) => (
-          <div key={p.id} className="line-row">
-            <span className={p.status === "ok" ? "led on" : p.status === "error" ? "led error" : "led"} aria-hidden="true" />
-            <span className="row-text">{p.label}</span>
-            <span className={p.status === "error" ? "error-text" : "muted"}>
-              {p.status === "ok" ? "Working" : p.status === "error" ? (p.error ?? "Failing") : "Not used yet"}
-            </span>
-          </div>
-        ))}
-      </section>
+      <div className="two-cards">
+        <section className="card padded" aria-label="Model providers">
+          <h2 className="card-title">Model providers</h2>
+          {o.providers.map((p) => (
+            <div key={p.id} className="line-row">
+              <span className={p.status === "ok" ? "led on" : p.status === "error" ? "led error" : "led"} aria-hidden="true" />
+              <span className="row-text">{p.label}</span>
+              <span className={p.status === "error" ? "error-text" : "muted"}>
+                {p.status === "ok" ? "Working" : p.status === "error" ? (p.error ?? "Failing") : "Not used yet"}
+              </span>
+            </div>
+          ))}
+        </section>
+        <section className="card padded" aria-label="Tokens this month">
+          <h2 className="card-title">Tokens this month</h2>
+          {o.usage.length ? (
+            o.usage.slice(0, 6).map((u) => (
+              <div key={u.model} className="usage-row">
+                <span className="usage-model">{u.model.split("/").pop()}</span>
+                <span className="usage-bar">
+                  <span style={{ width: `${Math.max(2, Math.round((u.tokens / o.usage[0].tokens) * 100))}%` }} />
+                </span>
+                <span className="muted">{tokens(u.tokens)}</span>
+              </div>
+            ))
+          ) : (
+            <p className="muted">No model calls this month yet.</p>
+          )}
+        </section>
+      </div>
     </>
   );
+}
+
+/** 8.4M, 120K, 950. */
+export function tokens(n: number): string {
+  return n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}K` : String(n);
 }
 
 function Fact({ label, value, note }: { label: string; value: number; note: string }) {
@@ -328,6 +365,7 @@ function People({ overview, onChange }: { overview: ServerOverviewDTO | null; on
           <span>Role</span>
           <span>Bots</span>
           <span>Last active</span>
+          <span>This month</span>
           <span />
         </div>
         {(users ?? []).map((u) => (
@@ -425,6 +463,7 @@ function PersonRow({
         <span className="muted">{u.bots.length === 1 ? "1 bot" : `${u.bots.length} bots`}</span>
       </span>
       <span className="muted">{u.lastActiveAt ? timeAgo(u.lastActiveAt) : "Never"}</span>
+      <span className="muted">{tokens(u.tokensThisMonth)}</span>
       <span className="menu-anchor">
         <button
           type="button"
@@ -509,5 +548,640 @@ function CreateAccount({ onClose, onCreated }: { onClose: () => void; onCreated:
         </div>
       </form>
     </Modal>
+  );
+}
+
+// ---------- computers ----------
+
+const osName = (p: string | null) => (p === "darwin" ? "macOS" : p === "win32" ? "Windows" : p === "linux" ? "Linux" : (p ?? "Unknown"));
+
+function Computers() {
+  const [list, setList] = useState<AdminComputerDTO[] | null>(null);
+  const load = useCallback(() => {
+    api
+      .get<AdminComputerDTO[]>("/api/server/computers")
+      .then(setList)
+      .catch((err) => toast(errorText(err)));
+  }, []);
+  useEffect(load, [load]);
+  return (
+    <>
+      <Head
+        title="Computers"
+        sub="Every computer connected to this server, whose it is and which bots work on it. You never see their screens or files."
+      />
+      <section className="card computers-table" aria-label="Computers">
+        <div className="computer-row head">
+          <span>Computer</span>
+          <span>Status</span>
+          <span>Agent</span>
+          <span>Bots on it</span>
+          <span />
+        </div>
+        {(list ?? []).map((c) => (
+          <div key={c.id} className="computer-row">
+            <span className="person">
+              <span className="row-icon">
+                <Icon name={c.platform === "linux" && !c.release?.includes("desktop") ? "server" : "monitor"} size={18} />
+              </span>
+              <span>
+                <strong>{c.name}</strong>
+                <span className="muted">
+                  {c.owner}, {osName(c.platform)}
+                </span>
+              </span>
+            </span>
+            <span className="status-cell">
+              <span className={c.online ? "led on" : "led"} aria-hidden="true" />
+              <span className="muted">{c.online ? "Online" : c.lastSeen ? `Offline since ${timeAgo(c.lastSeen)}` : "Never connected"}</span>
+            </span>
+            <span className="status-cell">
+              <span className="muted">{c.agentVersion ?? "Unknown"}</span>
+              {c.old ? <span className="wait-chip">Old agent</span> : null}
+            </span>
+            <span className="bot-stack">
+              {c.bots.map((b) => (
+                <BotMark key={b.id} bot={b} size={26} state={b.state} mood={c.online ? undefined : "offline"} decorative />
+              ))}
+              {c.bots.length ? null : <span className="muted">None</span>}
+            </span>
+            <span>
+              {c.online ? (
+                <button
+                  type="button"
+                  className="small ghost"
+                  onClick={() =>
+                    confirm(`Disconnect ${c.name}? Its owner can pair it again.`) &&
+                    api
+                      .del(`/api/server/computers/${c.id}/connection`)
+                      .then(load)
+                      .catch((err) => toast(errorText(err)))
+                  }
+                >
+                  Disconnect
+                </button>
+              ) : null}
+            </span>
+          </div>
+        ))}
+        {list && list.length === 0 ? <p className="card-empty">No computers yet.</p> : null}
+      </section>
+      <p className="muted small-text">
+        Desktop apps update their agent by themselves; a machine without a desktop keeps its agent until its owner installs the new one.
+      </p>
+    </>
+  );
+}
+
+// ---------- models ----------
+
+function Models({ onChange }: { onChange: () => void }) {
+  const [data, setData] = useState<AdminModelsDTO | null>(null);
+  const [adding, setAdding] = useState(false);
+  const load = useCallback(() => {
+    api
+      .get<AdminModelsDTO>("/api/server/models")
+      .then(setData)
+      .catch((err) => toast(errorText(err)));
+  }, []);
+  useEffect(load, [load]);
+  const patch = (body: Record<string, unknown>) =>
+    api
+      .patch<AdminModelsDTO>("/api/server/models", body)
+      .then(setData)
+      .catch((err) => toast(errorText(err)));
+  if (!data) return <Head title="Models" />;
+  const hidden = data.models.filter((m) => m.hidden).map((m) => m.id);
+  return (
+    <>
+      <Head title="Models" sub="Where bots get their models. People pick a model per bot from the ones you turn on." />
+      <section className="card padded setting-card" aria-label="Default for new bots">
+        <span className="row-text">
+          <strong>Default for new bots</strong>
+          <span className="row-hint">People can change it per bot.</span>
+        </span>
+        {data.defaultModel.env ? (
+          <EnvChip name={data.defaultModel.env} />
+        ) : (
+          <select
+            aria-label="Default for new bots"
+            value={data.defaultModel.value}
+            onChange={(e) => patch({ defaultModel: e.target.value })}
+          >
+            {data.models.some((m) => m.id === data.defaultModel.value) ? null : (
+              <option value={data.defaultModel.value}>{data.defaultModel.value}</option>
+            )}
+            {data.models.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.label}
+              </option>
+            ))}
+          </select>
+        )}
+      </section>
+      {data.providers.map((p) => (
+        <ProviderCard
+          key={p.id}
+          provider={p}
+          onChange={() => {
+            load();
+            onChange();
+          }}
+        />
+      ))}
+      {adding ? (
+        <AddProvider
+          onDone={() => {
+            setAdding(false);
+            load();
+            onChange();
+          }}
+          onCancel={() => setAdding(false)}
+        />
+      ) : (
+        <button type="button" className="add-tile" onClick={() => setAdding(true)}>
+          <Icon name="plus" size={18} /> Add a provider: any OpenAI-compatible service
+        </button>
+      )}
+      <section className="card padded" aria-label="Models people can pick">
+        <h2 className="card-title">Models people can pick</h2>
+        {data.models.map((m) => (
+          <div key={m.id} className="line-row">
+            <span className="row-text">
+              {m.label}
+              <span className="row-hint">{m.id}</span>
+            </span>
+            <button
+              type="button"
+              className="switch"
+              role="switch"
+              aria-checked={!m.hidden}
+              aria-label={`Offer ${m.label}`}
+              onClick={() => patch({ hidden: m.hidden ? hidden.filter((h) => h !== m.id) : [...hidden, m.id] })}
+            />
+          </div>
+        ))}
+      </section>
+    </>
+  );
+}
+
+function ProviderCard({ provider: p, onChange }: { provider: AdminProviderDTO; onChange: () => void }) {
+  const [key, setKey] = useState("");
+  const [baseUrl, setBaseUrl] = useState(p.baseUrl ?? "");
+  const [result, setResult] = useState<string | null>(null);
+  const test = () =>
+    api
+      .post<{ ok: boolean; models: number; error: string | null }>(`/api/server/providers/${p.id}/tests`)
+      .then((r) => {
+        setResult(r.ok ? `Working: ${r.models} models.` : (r.error ?? "It failed."));
+        onChange();
+      })
+      .catch((err) => setResult(errorText(err)));
+  const save = () =>
+    api
+      .patch(`/api/server/providers/${p.id}`, { ...(key ? { apiKey: key } : {}), ...(baseUrl !== (p.baseUrl ?? "") ? { baseUrl } : {}) })
+      .then(() => {
+        setKey("");
+        return test();
+      })
+      .catch((err) => toast(errorText(err)));
+  return (
+    <section className={p.status === "error" ? "card padded provider-card failing" : "card padded provider-card"} aria-label={p.label}>
+      <div className="provider-head">
+        <span className={p.status === "ok" ? "led on" : p.status === "error" ? "led error" : "led"} aria-hidden="true" />
+        <h2 className="card-title">{p.label}</h2>
+        {p.type !== "anthropic" ? <span className="chip">OpenAI-compatible</span> : null}
+        <span className="head-spacer" />
+        {p.env ? <EnvChip name={p.env} /> : null}
+        {p.status === "error" ? <span className="error-text">{p.error}</span> : null}
+      </div>
+      <p className="muted">
+        {p.models.length ? `${p.models.map((m) => m.split("/").pop()).join(", ")}.` : "No models listed."}
+        {p.env ? " Its key comes from the server's environment, so it is changed there." : ""}
+      </p>
+      {p.source === "console" ? (
+        <div className="provider-fields">
+          {p.type !== "anthropic" ? (
+            <label className="field">
+              <span className="field-label">Address</span>
+              <input value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} spellCheck={false} />
+            </label>
+          ) : null}
+          <label className="field">
+            <span className="field-label">Key</span>
+            <input
+              type="password"
+              value={key}
+              onChange={(e) => setKey(e.target.value)}
+              placeholder={p.hasKey ? "Kept; type to replace" : "Paste a key"}
+            />
+          </label>
+          <span className="row-buttons">
+            <button
+              type="button"
+              className={key || baseUrl !== (p.baseUrl ?? "") ? "primary" : ""}
+              onClick={key || baseUrl !== (p.baseUrl ?? "") ? save : test}
+            >
+              {key || baseUrl !== (p.baseUrl ?? "") ? "Save and test" : "Test"}
+            </button>
+            <button
+              type="button"
+              className="ghost"
+              onClick={() =>
+                confirm(`Remove ${p.label}? Bots on its models stop working until moved to another model.`) &&
+                api
+                  .del(`/api/server/providers/${p.id}`)
+                  .then(onChange)
+                  .catch((err) => toast(errorText(err)))
+              }
+            >
+              Remove
+            </button>
+          </span>
+        </div>
+      ) : (
+        <div className="row-buttons">
+          <button type="button" onClick={test}>
+            Test
+          </button>
+        </div>
+      )}
+      {result ? <p className="muted small-text">{result}</p> : null}
+    </section>
+  );
+}
+
+function AddProvider({ onDone, onCancel }: { onDone: () => void; onCancel: () => void }) {
+  const [label, setLabel] = useState("");
+  const [baseUrl, setBaseUrl] = useState("");
+  const [apiKey, setKey] = useState("");
+  const [api2, setApi] = useState<"openai-chat" | "openai-responses">("openai-chat");
+  const [error, setError] = useState("");
+  return (
+    <form
+      className="card padded stack"
+      aria-label="Add a provider"
+      onSubmit={(e) => {
+        e.preventDefault();
+        api
+          .post("/api/server/providers", { label: label.trim(), type: api2, baseUrl: baseUrl.trim(), apiKey: apiKey || undefined })
+          .then(onDone)
+          .catch((err) => setError(errorText(err)));
+      }}
+    >
+      <h2 className="card-title">Add a provider</h2>
+      <div className="two">
+        <label className="field">
+          <span className="field-label">Name</span>
+          <input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="DeepSeek" required />
+        </label>
+        <label className="field">
+          <span className="field-label">Address</span>
+          <input
+            value={baseUrl}
+            onChange={(e) => setBaseUrl(e.target.value)}
+            placeholder="https://api.deepseek.com/v1"
+            required
+            spellCheck={false}
+          />
+        </label>
+      </div>
+      <label className="field">
+        <span className="field-label">Key</span>
+        <input type="password" value={apiKey} onChange={(e) => setKey(e.target.value)} placeholder="Paste a key" />
+        <span className="field-hint">Sealed with the vault key. You can replace it later, never read it back.</span>
+      </label>
+      <fieldset className="segmented">
+        <legend className="sr-only">API</legend>
+        <button type="button" aria-pressed={api2 === "openai-chat"} onClick={() => setApi("openai-chat")}>
+          Chat Completions
+        </button>
+        <button type="button" aria-pressed={api2 === "openai-responses"} onClick={() => setApi("openai-responses")}>
+          Responses
+        </button>
+      </fieldset>
+      {error ? <p className="error-text">{error}</p> : null}
+      <div className="row-buttons end">
+        <button type="button" onClick={onCancel}>
+          Cancel
+        </button>
+        <button type="submit" className="primary" disabled={!label.trim() || !baseUrl.trim()}>
+          Add
+        </button>
+      </div>
+    </form>
+  );
+}
+
+// ---------- push ----------
+
+function PushSection({ onChange }: { onChange: () => void }) {
+  const [data, setData] = useState<AdminPushDTO | null>(null);
+  const load = useCallback(() => {
+    api
+      .get<AdminPushDTO>("/api/server/push")
+      .then(setData)
+      .catch((err) => toast(errorText(err)));
+  }, []);
+  useEffect(load, [load]);
+  const done = () => {
+    load();
+    onChange();
+  };
+  if (!data) return <Head title="Push notifications" />;
+  return (
+    <>
+      <Head title="Push notifications" sub="So approvals and replies reach people when the app is closed." />
+      <section className="card padded" aria-label="Browsers and the web app">
+        <div className="provider-head">
+          <span className="led on" aria-hidden="true" />
+          <h2 className="card-title">Browsers and the web app</h2>
+          <span className="head-spacer" />
+          <span className="muted">Ready</span>
+        </div>
+        <p className="muted">
+          Web Push works on its own; this server made its keys. {data.webDevices} {data.webDevices === 1 ? "device is" : "devices are"}{" "}
+          subscribed.
+        </p>
+      </section>
+      <ApnsCard state={data.ios} onDone={done} />
+      <FcmCard state={data.android} onDone={done} />
+    </>
+  );
+}
+
+function ApnsCard({ state, onDone }: { state: AdminPushDTO["ios"]; onDone: () => void }) {
+  const [keyId, setKeyId] = useState("");
+  const [teamId, setTeamId] = useState("");
+  const [topic, setTopic] = useState("");
+  const [key, setKey] = useState("");
+  const [error, setError] = useState("");
+  return (
+    <section className={state.ready ? "card padded" : "card padded attention-card"} aria-label="iPhone app">
+      <div className="provider-head">
+        <span className={state.ready ? "led on" : "led attention"} aria-hidden="true" />
+        <h2 className="card-title">iPhone app</h2>
+        <span className="head-spacer" />
+        {state.env ? <EnvChip name={state.env} /> : <span className="muted">{state.ready ? "Ready" : "Not set up"}</span>}
+      </div>
+      {state.env ? null : state.ready ? (
+        <div className="row-buttons">
+          <button
+            type="button"
+            className="ghost"
+            onClick={() =>
+              api
+                .del("/api/server/push/ios")
+                .then(onDone)
+                .catch((err) => toast(errorText(err)))
+            }
+          >
+            Remove
+          </button>
+        </div>
+      ) : (
+        <form
+          className="stack"
+          onSubmit={(e) => {
+            e.preventDefault();
+            api
+              .put("/api/server/push/ios", { key, keyId, teamId, topic })
+              .then(onDone)
+              .catch((err) => setError(errorText(err)));
+          }}
+        >
+          <p className="muted">
+            Without Apple's push key the iPhone app is notified only while it is open. Make an APNs key in your Apple developer account.
+          </p>
+          <div className="two">
+            <label className="field">
+              <span className="field-label">Key ID</span>
+              <input value={keyId} onChange={(e) => setKeyId(e.target.value)} placeholder="ABC123DEFG" required />
+            </label>
+            <label className="field">
+              <span className="field-label">Team ID</span>
+              <input value={teamId} onChange={(e) => setTeamId(e.target.value)} placeholder="TEAM123456" required />
+            </label>
+          </div>
+          <label className="field">
+            <span className="field-label">App's bundle id</span>
+            <input value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="com.example.openbot" required />
+          </label>
+          <label className="field">
+            <span className="field-label">Key (.p8)</span>
+            <textarea
+              rows={4}
+              value={key}
+              onChange={(e) => setKey(e.target.value)}
+              placeholder="-----BEGIN PRIVATE KEY-----"
+              spellCheck={false}
+              required
+            />
+            <span className="field-hint">Sealed with the vault key.</span>
+          </label>
+          {error ? <p className="error-text">{error}</p> : null}
+          <div className="row-buttons end">
+            <button type="submit" className="primary">
+              Save
+            </button>
+          </div>
+        </form>
+      )}
+    </section>
+  );
+}
+
+function FcmCard({ state, onDone }: { state: AdminPushDTO["android"]; onDone: () => void }) {
+  const [account, setAccount] = useState("");
+  const [error, setError] = useState("");
+  return (
+    <section className={state.ready ? "card padded" : "card padded attention-card"} aria-label="Android app">
+      <div className="provider-head">
+        <span className={state.ready ? "led on" : "led attention"} aria-hidden="true" />
+        <h2 className="card-title">Android app</h2>
+        <span className="head-spacer" />
+        {state.env ? <EnvChip name={state.env} /> : <span className="muted">{state.ready ? "Ready" : "Not set up"}</span>}
+      </div>
+      {state.env ? null : state.ready ? (
+        <div className="row-buttons">
+          <button
+            type="button"
+            className="ghost"
+            onClick={() =>
+              api
+                .del("/api/server/push/android")
+                .then(onDone)
+                .catch((err) => toast(errorText(err)))
+            }
+          >
+            Remove
+          </button>
+        </div>
+      ) : (
+        <form
+          className="stack"
+          onSubmit={(e) => {
+            e.preventDefault();
+            api
+              .put("/api/server/push/android", { serviceAccount: account })
+              .then(onDone)
+              .catch((err) => setError(errorText(err)));
+          }}
+        >
+          <p className="muted">Add a Firebase service account so Android phones wake for approvals and replies.</p>
+          <label className="field">
+            <span className="field-label">Service account (JSON)</span>
+            <textarea
+              rows={4}
+              value={account}
+              onChange={(e) => setAccount(e.target.value)}
+              placeholder='{"type": "service_account", ...}'
+              spellCheck={false}
+              required
+            />
+            <span className="field-hint">Sealed with the vault key.</span>
+          </label>
+          {error ? <p className="error-text">{error}</p> : null}
+          <div className="row-buttons end">
+            <button type="submit" className="primary">
+              Save
+            </button>
+          </div>
+        </form>
+      )}
+    </section>
+  );
+}
+
+// ---------- other servers ----------
+
+function FederationMode({ setting, onChange }: { setting: ServerOverviewDTO["settings"]["federation"]; onChange: () => void }) {
+  const set = (federation: string) =>
+    api
+      .patch("/api/server", { federation })
+      .then(onChange)
+      .catch((err) => toast(errorText(err)));
+  return (
+    <section className="card padded setting-card" aria-label="Who may connect">
+      <span className="row-text">
+        <strong>Who may connect</strong>
+        <span className="row-hint">Servers that ask wait for you until you allow them. Needs a public address.</span>
+      </span>
+      {setting.env ? (
+        <EnvChip name={setting.env} />
+      ) : (
+        <fieldset className="segmented">
+          <legend className="sr-only">Who may connect</legend>
+          <button type="button" aria-pressed={setting.value === "off"} onClick={() => set("off")}>
+            Nobody
+          </button>
+          <button type="button" aria-pressed={setting.value === "allowlist"} onClick={() => set("allowlist")}>
+            Servers I allow
+          </button>
+          <button type="button" aria-pressed={setting.value === "open"} onClick={() => set("open")}>
+            Any server
+          </button>
+        </fieldset>
+      )}
+    </section>
+  );
+}
+
+// ---------- security and data ----------
+
+function Security() {
+  const [data, setData] = useState<AdminDataDTO | null>(null);
+  const load = useCallback(() => {
+    api
+      .get<AdminDataDTO>("/api/server/data")
+      .then(setData)
+      .catch((err) => toast(errorText(err)));
+  }, []);
+  useEffect(load, [load]);
+  if (!data) return <Head title="Security and data" />;
+  const mb = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.round(n / 1e3)} KB`);
+  return (
+    <>
+      <Head title="Security and data" sub="The vault key, backups and sign-ins, and what went wrong lately." />
+      <section className="card padded setting-card" aria-label="Vault key">
+        <span className="row-text">
+          <strong>Vault key</strong>
+          <span className="row-hint">Rotating re-encrypts every vault item, channel credential and key kept here.</span>
+        </span>
+        {data.vaultKey === "env" ? (
+          <EnvChip name="OPENBOT_VAULT_KEY" />
+        ) : (
+          <button
+            type="button"
+            disabled={data.vaultKey !== "file"}
+            onClick={() =>
+              confirm("Rotate the vault key? Keep a new backup afterwards: older backups need the old key.") &&
+              api
+                .post<{ count: number }>("/api/server/vault-key-rotations")
+                .then((r) => {
+                  toast(`Rotated: ${r.count} vault items re-encrypted.`, "info");
+                  load();
+                })
+                .catch((err) => toast(errorText(err)))
+            }
+          >
+            Rotate key
+          </button>
+        )}
+      </section>
+      <section className="card padded setting-card" aria-label="Backup">
+        <span className="row-text">
+          <strong>Backup</strong>
+          <span className="row-hint">The database and the vault key in one file. Anyone with it can read the vault; keep it safe.</span>
+        </span>
+        <a className="button" href="/api/server/backup" download>
+          Download backup
+        </a>
+      </section>
+      <section className="card padded" aria-label="Data">
+        <h2 className="card-title">Data</h2>
+        <div className="line-row">
+          <span className="row-text">Folder</span>
+          <code>{data.folder}</code>
+        </div>
+        <div className="line-row">
+          <span className="row-text">Database</span>
+          <span>{mb(data.databaseBytes)}</span>
+        </div>
+        <div className="line-row">
+          <span className="row-text">Sign-ins</span>
+          <span className="muted">{data.sessions === 1 ? "1 session" : `${data.sessions} sessions`}</span>
+          <button
+            type="button"
+            className="danger-outline small"
+            onClick={() =>
+              confirm("Sign everyone out, you too? Every device has to sign in again.") &&
+              api
+                .del("/api/server/sessions")
+                .then(() => location.reload())
+                .catch((err) => toast(errorText(err)))
+            }
+          >
+            Sign everyone out
+          </button>
+        </div>
+      </section>
+      <section className="card padded" aria-label="Recent problems">
+        <h2 className="card-title">Recent problems</h2>
+        {data.problems.length ? (
+          data.problems.slice(0, 20).map((p) => (
+            <div key={p.id} className="line-row problem-row">
+              <span className="muted problem-time">{timeAgo(p.at)}</span>
+              <span className="row-text">
+                <strong>{p.source}</strong> {p.text}
+              </span>
+            </div>
+          ))
+        ) : (
+          <p className="muted">Nothing went wrong lately.</p>
+        )}
+      </section>
+    </>
   );
 }

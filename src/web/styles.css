@@ -4764,7 +4764,7 @@ h1 .server-tag {
 
 .people-row {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) 100px minmax(0, 1.6fr) 120px 40px;
+  grid-template-columns: minmax(0, 2fr) 90px minmax(0, 1.5fr) 110px 90px 40px;
   align-items: center;
   column-gap: 14px;
   min-height: 62px;
@@ -4818,6 +4818,125 @@ h1 .server-tag {
   white-space: nowrap;
 }
 
+.two-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.usage-row {
+  display: grid;
+  grid-template-columns: 130px minmax(0, 1fr) 52px;
+  align-items: center;
+  gap: 10px;
+  min-height: 30px;
+  font-size: 13px;
+}
+
+.usage-model {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.usage-row > .muted {
+  text-align: right;
+}
+
+.usage-bar {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--sunk);
+  overflow: hidden;
+}
+
+.usage-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: #8b5cf6;
+}
+
+.computers-table {
+  padding: 4px 18px;
+}
+
+.computer-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1.1fr) minmax(0, 1.1fr) minmax(0, 1fr) 110px;
+  align-items: center;
+  column-gap: 14px;
+  min-height: 62px;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+}
+
+.computer-row.head {
+  min-height: 36px;
+  border-top: 0;
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+
+.status-cell {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.provider-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.provider-card.failing {
+  border-color: var(--red);
+}
+
+.provider-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.provider-head .card-title {
+  margin: 0;
+}
+
+.provider-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.provider-fields .field {
+  flex: 1 1 220px;
+}
+
+.add-tile {
+  min-height: 52px;
+  border-radius: 16px;
+  border: 1.5px dashed var(--line-strong);
+  background: transparent;
+  font-weight: 500;
+  color: var(--ink-2);
+}
+
+.led.attention {
+  background: var(--amber-led);
+}
+
+.problem-time {
+  flex: none;
+  width: 90px;
+  font-size: 13px;
+}
+
 .secret-box {
   display: block;
   padding: 12px 14px;
@@ -4847,7 +4966,18 @@ h1 .server-tag {
   }
 
   .people-row > :nth-child(3),
-  .people-row > :nth-child(4) {
+  .people-row > :nth-child(4),
+  .people-row > :nth-child(5),
+  .computer-row > :nth-child(3),
+  .computer-row > :nth-child(4) {
     display: none;
+  }
+
+  .two-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .computer-row {
+    grid-template-columns: minmax(0, 1fr) 110px 90px;
   }
 }

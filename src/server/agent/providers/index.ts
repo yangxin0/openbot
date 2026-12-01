@@ -45,6 +45,16 @@ export class Models {
     this.providers.set(provider.id, provider);
   }
 
+  /** Removes a provider added in the server console. */
+  remove(id: string) {
+    this.providers.delete(id);
+    this.health.delete(id);
+  }
+
+  get(id: string): ModelProvider | undefined {
+    return this.providers.get(id);
+  }
+
   get providerIds(): string[] {
     return [...this.providers.keys()];
   }

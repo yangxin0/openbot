@@ -738,7 +738,54 @@ export const MIGRATIONS: { version: number; sql: string }[] = [
       );
     `,
   },
+  {
+    // The server console, part 2: tokens used per person, model and day; model
+    // providers added in the app (their keys sealed with the vault key); recent problems.
+    version: 20,
+    sql: `
+      CREATE TABLE usage (
+        day TEXT NOT NULL,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        model TEXT NOT NULL,
+        input_tokens INTEGER NOT NULL DEFAULT 0,
+        output_tokens INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (day, user_id, model)
+      );
+      CREATE TABLE providers (
+        id TEXT PRIMARY KEY,
+        type TEXT NOT NULL,
+        label TEXT NOT NULL,
+        base_url TEXT,
+        models_json TEXT,
+        images INTEGER NOT NULL DEFAULT 1,
+        ciphertext BLOB,
+        nonce BLOB,
+        key_id TEXT,
+        created_at INTEGER NOT NULL
+      );
+      CREATE TABLE problems (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        at INTEGER NOT NULL,
+        source TEXT NOT NULL,
+        text TEXT NOT NULL
+      );
+    `,
+  },
 ];
+
+export interface ProviderRow {
+  id: string;
+  type: "anthropic" | "openai-responses" | "openai-chat";
+  label: string;
+  base_url: string | null;
+  models_json: string | null;
+  images: number;
+  /** The API key, sealed with the vault key (null: none). */
+  ciphertext: Uint8Array | null;
+  nonce: Uint8Array | null;
+  key_id: string | null;
+  created_at: number;
+}
 
 export interface BotCallRow {
   id: string;
@@ -1718,6 +1765,90 @@ export class Store {
    * sidebar's preview). Large rows (screenshots in tool results) are skipped:
    * they carry no words worth showing, and parsing them would be slow.
    */
+  // ---------- usage, providers and problems (the server console) ----------
+
+  /** Adds a turn's tokens to today's total for a person and a model. */
+  addUsage(userId: string, model: string, input: number, output: number) {
+    const day = new Date().toISOString().slice(0, 10);
+    this.db
+      .query(
+        `INSERT INTO usage (day, user_id, model, input_tokens, output_tokens) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(day, user_id, model) DO UPDATE SET input_tokens = input_tokens + excluded.input_tokens,
+           output_tokens = output_tokens + excluded.output_tokens`,
+      )
+      .run(day, userId, model, input, output);
+  }
+
+  /** Tokens since a day ("2026-12-01"), per person and model. */
+  usageSince(day: string): { user_id: string; model: string; tokens: number }[] {
+    return this.db
+      .query(
+        "SELECT user_id, model, SUM(input_tokens + output_tokens) AS tokens FROM usage WHERE day >= ? GROUP BY user_id, model ORDER BY tokens DESC",
+      )
+      .all(day) as { user_id: string; model: string; tokens: number }[];
+  }
+
+  storedProviders(): ProviderRow[] {
+    return this.db.query("SELECT * FROM providers ORDER BY created_at").all() as ProviderRow[];
+  }
+
+  storedProvider(id: string): ProviderRow | null {
+    return this.db.query("SELECT * FROM providers WHERE id = ?").get(id) as ProviderRow | null;
+  }
+
+  saveProvider(row: Omit<ProviderRow, "created_at">) {
+    this.db
+      .query(
+        `INSERT INTO providers (id, type, label, base_url, models_json, images, ciphertext, nonce, key_id, created_at)
+         VALUES ($id, $type, $label, $base_url, $models_json, $images, $ciphertext, $nonce, $key_id, $created_at)
+         ON CONFLICT(id) DO UPDATE SET type = excluded.type, label = excluded.label, base_url = excluded.base_url,
+           models_json = excluded.models_json, images = excluded.images, ciphertext = excluded.ciphertext,
+           nonce = excluded.nonce, key_id = excluded.key_id`,
+      )
+      .run({ ...row, created_at: now() });
+  }
+
+  resealProvider(id: string, sealed: { ciphertext: Uint8Array; nonce: Uint8Array; key_id: string }) {
+    this.db
+      .query("UPDATE providers SET ciphertext = ?, nonce = ?, key_id = ? WHERE id = ?")
+      .run(sealed.ciphertext, sealed.nonce, sealed.key_id, id);
+  }
+
+  deleteProvider(id: string): boolean {
+    return this.db.query("DELETE FROM providers WHERE id = ?").run(id).changes > 0;
+  }
+
+  /** Records something that went wrong, for the console; keeps the last 200. */
+  addProblem(source: string, text: string) {
+    this.db.query("INSERT INTO problems (at, source, text) VALUES (?, ?, ?)").run(now(), source, text.slice(0, 500));
+    this.db.query("DELETE FROM problems WHERE id <= (SELECT MAX(id) - 200 FROM problems)").run();
+  }
+
+  problems(limit = 50): { id: number; at: number; source: string; text: string }[] {
+    return this.db.query("SELECT * FROM problems ORDER BY id DESC LIMIT ?").all(limit) as {
+      id: number;
+      at: number;
+      source: string;
+      text: string;
+    }[];
+  }
+
+  countSessions(): number {
+    return (this.db.query("SELECT COUNT(*) AS n FROM sessions WHERE expires_at > ?").get(now()) as { n: number }).n;
+  }
+
+  countPushSubscriptions(): number {
+    return (
+      this.db
+        .query("SELECT COUNT(*) AS n FROM push_subscriptions WHERE endpoint NOT LIKE 'apns:%' AND endpoint NOT LIKE 'fcm:%'")
+        .get() as { n: number }
+    ).n;
+  }
+
+  deleteAllSessions(): number {
+    return this.db.query("DELETE FROM sessions").run().changes;
+  }
+
   /** Messages of every bot since a time (the console's "messages today"). */
   countMessagesSince(at: number): number {
     return (

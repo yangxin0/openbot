@@ -35,6 +35,17 @@ the colour and the motion.
 - Settings open as one dialog from your name. Light and dark follow the system, or choose one.
   The type is Inter.
 
+## Running the server
+
+Admins have a server console (from the sidebar's menu, or Settings, This server): an overview
+of what needs them, people (invitation links, accounts with a password shown once, roles,
+turning accounts off), every computer with its agent version, model providers and their keys
+(added in the app, sealed with the vault key), which models people can pick and the default,
+token usage per person and model, push credentials for the phone apps, other servers, and
+security and data (vault key rotation, a backup file, signing everyone out, recent problems).
+Admins see accounts, computers, bots' names and states and usage, never anyone's chats. A
+setting given as an environment variable wins and shows as set on the server.
+
 ## What a bot can do
 
 - **Work on its computer**: run shell commands, read, write and edit files, list folders and

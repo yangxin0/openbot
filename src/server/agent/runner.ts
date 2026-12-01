@@ -307,8 +307,12 @@ export class Runner {
             onReset: () => this.events.toUser(bot.user_id, { type: "delta.reset", botId, threadId }),
           });
           this.models.note(provider.id, null);
+          if (result.usage) this.store.addUsage(bot.user_id, bot.model, result.usage.input, result.usage.output);
         } catch (err) {
-          if (!run.abort.signal.aborted) this.models.note(provider.id, describeError(err));
+          if (!run.abort.signal.aborted) {
+            this.models.note(provider.id, describeError(err));
+            this.store.addProblem(provider.label, describeError(err));
+          }
           throw err;
         }
 

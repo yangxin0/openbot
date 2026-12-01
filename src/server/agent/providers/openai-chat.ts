@@ -42,6 +42,7 @@ export class OpenAIChatProvider extends OpenAIBase implements ModelProvider {
     const stream = await this.post("/chat/completions", body, req.signal);
     let text = "";
     let finish: string | null = null;
+    let usage: { input: number; output: number } | undefined;
     const calls: { id: string; name: string; args: string }[] = [];
 
     for await (const data of sseData(stream)) {
@@ -53,6 +54,8 @@ export class OpenAIChatProvider extends OpenAIBase implements ModelProvider {
         continue;
       }
       if (chunk.error) throw new ProviderError(`${this.label}: ${chunk.error.message ?? JSON.stringify(chunk.error)}`);
+      // Servers that report usage send it in a chunk of its own, often the last.
+      if (chunk.usage) usage = { input: chunk.usage.prompt_tokens ?? 0, output: chunk.usage.completion_tokens ?? 0 };
       const choice = chunk.choices?.[0];
       if (!choice) continue;
       const delta = choice.delta ?? {};
@@ -85,7 +88,7 @@ export class OpenAIChatProvider extends OpenAIBase implements ModelProvider {
     }
     const stopReason: StopReason =
       calls.length > 0 ? "tool_use" : finish === "length" ? "max_tokens" : finish === "content_filter" ? "refusal" : "end_turn";
-    return { content, stopReason };
+    return { content, stopReason, usage };
   }
 }
 

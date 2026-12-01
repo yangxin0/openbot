@@ -26,6 +26,11 @@ export class Peers {
     private settings: { mode: FederationMode; insecure: boolean; ownUrl: () => string; name: () => string },
   ) {}
 
+  /** The server console changes who may connect. */
+  setMode(mode: FederationMode) {
+    this.settings.mode = mode;
+  }
+
   get mode(): FederationMode {
     return this.settings.ownUrl() ? this.settings.mode : "off";
   }

@@ -355,7 +355,60 @@ export interface ServerOverviewDTO {
   providers: { id: string; label: string; status: "ok" | "error" | "unknown"; error: string | null; at: number | null }[];
   /** Things that need the admin, with the console section that fixes them. */
   attention: { kind: string; text: string; section: string }[];
-  settings: { signup: ServerSetting<"invite" | "open"> };
+  settings: { signup: ServerSetting<"invite" | "open">; federation: ServerSetting<"off" | "allowlist" | "open"> };
+  /** Tokens this month, all people, per model (the overview's chart). */
+  usage: { model: string; tokens: number }[];
+}
+
+/** A computer as the console shows it: whose, which system, its agent, the bots on it. */
+export interface AdminComputerDTO {
+  id: string;
+  name: string;
+  owner: string;
+  platform: string | null;
+  release: string | null;
+  online: boolean;
+  lastSeen: number | null;
+  agentVersion: string | null;
+  /** Its agent is older than this server. */
+  old: boolean;
+  bots: AdminUserDTO["bots"];
+}
+
+/** A model provider: from the server's environment, or added in the console (key sealed). */
+export interface AdminProviderDTO {
+  id: string;
+  label: string;
+  type: "anthropic" | "openai-responses" | "openai-chat";
+  baseUrl: string | null;
+  source: "env" | "console";
+  /** For providers from the environment: the variable that sets them. */
+  env: string | null;
+  hasKey: boolean;
+  status: "ok" | "error" | "unknown";
+  error: string | null;
+  models: string[];
+}
+
+export interface AdminModelsDTO {
+  providers: AdminProviderDTO[];
+  models: { id: string; label: string; hidden: boolean }[];
+  defaultModel: ServerSetting<string>;
+}
+
+export interface AdminPushDTO {
+  webDevices: number;
+  ios: { ready: boolean; env: string | null };
+  android: { ready: boolean; env: string | null };
+}
+
+export interface AdminDataDTO {
+  folder: string;
+  databaseBytes: number;
+  /** Where the vault key lives: the key file (rotatable here), an environment variable, or memory (tests). */
+  vaultKey: "file" | "env" | "memory";
+  sessions: number;
+  problems: { id: number; at: number; source: string; text: string }[];
 }
 
 /** Another OpenBot server, as the admin sees it. */
