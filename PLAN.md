@@ -615,7 +615,8 @@ What bots' browsers learn from OpenMausBot and OpenBot-NC, in this order:
     over in live view and gives it back (canvas first).
 91. [x] Dialogs are explicit state: an alert, confirm or prompt waits for the bot's answer
     instead of being dismissed.
-92. [ ] Uploads and downloads.
+92. [x] Uploads and downloads: a folder each per bot, size and count limits, uploads with the
+    browser permission and only from the uploads folder.
 93. [ ] Hang discipline: time budgets, only reads retried, a browser state that can be
     "uncertain", a `restart_browser` tool, results that say an action may have happened.
 94. [ ] Passkeys: a virtual authenticator, so a passkey prompt fails at once instead of

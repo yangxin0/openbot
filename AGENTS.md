@@ -145,6 +145,12 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   (state `dialog`). A dialog stops its page, and the click that opened it ends only when it is
   answered, so an action is raced against a dialog opening and the page is asked nothing
   meanwhile. Only the bot's own leaving answers "leave this page?".
+- Files (`browser-files.ts`): what sites send is saved in `downloads/` of the bot's working
+  folder (bounded size and count, safe names, never executable, its address reported without
+  the query) and reported once in `browser_state` (`download_started/completed/failed`, the
+  toolset's format; never with an error). What a bot gives a site (`file_upload`, the browser
+  permission) must really be, links followed, in `uploads/`, never in the downloads folder: a
+  page must not choose what leaves the computer.
 - A step only a person may do (a CAPTCHA, a sign-in, a payment) is handed over, never tried:
   `hand_over` opens a card (an approval of group `handoff`: nothing to allow, so no grant, no
   Allow/Deny in notifications, no channel buttons), the owner takes over the bot's screen from

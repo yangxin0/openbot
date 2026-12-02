@@ -7,6 +7,7 @@ import {
   type ComputerToServer,
   HEARTBEAT_INTERVAL_SECONDS,
   HEARTBEAT_TIMEOUT_SECONDS,
+  mapBrowserState,
   PROTOCOL_VERSION,
   parseJson,
   type ServerToComputer,
@@ -230,7 +231,13 @@ export function redactResult(redactor: Redactor, result: ToolOutcome): ToolOutco
   if (!redactor.active) return result;
   return {
     ...result,
-    content: result.content.map((c) => (c.type === "text" ? { ...c, text: redactor.text(c.text) } : c)),
+    content: result.content.map((c) =>
+      c.type === "text"
+        ? { ...c, text: redactor.text(c.text) }
+        : c.type === "browser_state"
+          ? mapBrowserState(c, (s) => redactor.text(s))
+          : c,
+    ),
     meta: result.meta
       ? {
           ...result.meta,

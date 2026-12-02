@@ -26,7 +26,11 @@ const TOOLSET_MODELS = {
   browser: /^claude-(fable-5(-[12])?|mythos-5(-[12])?|opus-(5-5|5|4-8)|sonnet-(5-5|5)|haiku-5-5)\b/,
   computer: /^claude-(fable-5-2|mythos-5-2|opus-5-5|sonnet-5-5|haiku-5-5)\b/,
 } as const;
-const TOOLSET_TYPES = { browser: "browser_toolset_20260801", computer: "computer_toolset_20260801" } as const;
+const TOOLSETS = {
+  // Uploads come only from the bot's uploads folder, and need the browser permission.
+  browser: { type: "browser_toolset_20260801", configs: { file_upload: { enabled: true } } },
+  computer: { type: "computer_toolset_20260801" },
+} as const;
 
 /** What a provider said when it refused: "Anthropic answered 403 (Request not allowed)". */
 function answerOf(label: string, err: unknown): string {
@@ -107,7 +111,7 @@ export class AnthropicProvider implements ModelProvider {
         ...req.tools.map(
           (t): Anthropic.Beta.BetaToolUnion =>
             t.toolset && usesToolset(model, t.toolset)
-              ? ({ type: TOOLSET_TYPES[t.toolset] } as Anthropic.Beta.BetaToolUnion)
+              ? (TOOLSETS[t.toolset] as unknown as Anthropic.Beta.BetaToolUnion)
               : {
                   name: t.name,
                   description: t.description,

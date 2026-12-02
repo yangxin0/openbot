@@ -87,11 +87,36 @@ export interface ToolCallContext {
   workspace: string;
 }
 
+/** What happened during a browser action (Anthropic's browser toolset format; each is reported once). */
+export type BrowserStateChange =
+  | { type: "tab_opened"; tab_id: string }
+  | { type: "download_started"; download_id: string; url: string }
+  | { type: "download_completed"; download_id: string; url: string; path?: string; size_bytes?: number }
+  | { type: "download_failed"; download_id: string; url: string; error?: string };
+
 /** The browser's tab inventory after a browser action (Anthropic's browser toolset format). */
 export interface BrowserStateBlock {
   type: "browser_state";
   tabs: { tab_id: string; title: string; url: string; active?: boolean }[];
-  state_changes?: { type: "tab_opened"; tab_id: string }[];
+  state_changes?: BrowserStateChange[];
+}
+
+/** A tab list with its texts changed (vault values hidden), in every place that holds any. */
+export function mapBrowserState(b: BrowserStateBlock, text: (s: string) => string): BrowserStateBlock {
+  return {
+    ...b,
+    tabs: b.tabs.map((t) => ({ ...t, title: text(t.title), url: text(t.url) })),
+    ...(b.state_changes
+      ? {
+          state_changes: b.state_changes.map((c) => {
+            if (c.type === "tab_opened") return c;
+            const url = text(c.url);
+            if (c.type === "download_completed") return { ...c, url, ...(c.path ? { path: text(c.path) } : {}) };
+            return c.type === "download_failed" && c.error ? { ...c, url, error: text(c.error) } : { ...c, url };
+          }),
+        }
+      : {}),
+  };
 }
 
 /** What a page asks with a dialog of its own; the page stands still until it is answered. */

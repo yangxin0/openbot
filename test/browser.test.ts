@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BrowserManager, checkUrl, playwrightKey, renderSnapshot } from "../src/computer/browser.ts";
+import { reportedUrl, safeName, uploadPaths } from "../src/computer/browser-files.ts";
 import { detectBrowser, realEnv } from "../src/computer/capabilities.ts";
 import { checkOf } from "../src/computer/human-check.ts";
 import type { BrowserStateBlock } from "../src/shared/protocol.ts";
@@ -351,6 +352,159 @@ test.skipIf(!cap)(
   },
   40_000,
 );
+
+describe("file names and places", () => {
+  test("a suggested name cannot leave the folder or hide what it is", () => {
+    expect(safeName("../../etc/passwd")).toBe("passwd");
+    expect(safeName("..\\\\x\\\\evil.exe")).toBe("evil.exe");
+    expect(safeName(" .bashrc")).toBe("bashrc");
+    expect(safeName("a\u0000b:c?.txt")).toBe("a_b_c_.txt");
+    expect(safeName("CON.txt")).toBe("_CON.txt");
+    expect(safeName("")).toBe("download");
+    const long = safeName(`${"é".repeat(300)}.pdf`);
+    expect(long.endsWith(".pdf")).toBe(true);
+    expect(Buffer.byteLength(long)).toBeLessThanOrEqual(204);
+    expect(reportedUrl("https://x.example/a/b.pdf?token=secret#y")).toBe("https://x.example/a/b.pdf");
+    expect(reportedUrl("blob:https://x.example/1")).toBe("blob:…");
+  });
+
+  test("only files really in the uploads folder may be uploaded", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "openbot-up-"));
+    try {
+      mkdirSync(join(dir, "uploads"));
+      mkdirSync(join(dir, "downloads"));
+      writeFileSync(join(dir, "uploads", "ok.txt"), "x");
+      writeFileSync(join(dir, "downloads", "from-site.txt"), "x");
+      writeFileSync(join(dir, "secret.txt"), "x");
+      symlinkSync(join(dir, "secret.txt"), join(dir, "uploads", "link.txt"));
+      expect((await uploadPaths(dir, ["uploads/ok.txt"])).map((p) => p.split("/").pop())).toEqual(["ok.txt"]);
+      expect(await uploadPaths(dir, [join(dir, "uploads", "ok.txt")])).toHaveLength(1);
+      for (const bad of [
+        "secret.txt",
+        "uploads/../secret.txt",
+        "uploads/link.txt",
+        "downloads/from-site.txt",
+        "/etc/hosts",
+        "uploads",
+        "nope",
+      ]) {
+        await expect(uploadPaths(dir, [bad])).rejects.toThrow("not a file in your uploads folder");
+      }
+      await expect(uploadPaths(dir, [])).rejects.toThrow("needs paths");
+      await expect(uploadPaths(dir, Array(11).fill("uploads/ok.txt"))).rejects.toThrow("At most 10");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe.skipIf(!cap)("files from and to sites", () => {
+  let home: string;
+  let work: string;
+  let site: ReturnType<typeof Bun.serve>;
+  let manager: BrowserManager;
+  let stopped = false;
+  beforeAll(() => {
+    home = mkdtempSync(join(tmpdir(), "openbot-files-"));
+    work = join(home, "work");
+    mkdirSync(join(work, "uploads"), { recursive: true });
+    writeFileSync(join(work, "uploads", "report.pdf"), "a report");
+    writeFileSync(join(work, "secret.txt"), "secret");
+    manager = new BrowserManager(cap, home, { maxDownloadBytes: 1_000_000 });
+    site = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      idleTimeout: 60,
+      fetch: (req) => {
+        const path = new URL(req.url).pathname;
+        const file = (body: BodyInit, name: string, more = {}) =>
+          new Response(body, { headers: { "content-disposition": `attachment; filename="${name}"`, ...more } });
+        if (path === "/file") return file("hello", "list.csv");
+        if (path === "/huge") {
+          const body = new ReadableStream({
+            async pull(c) {
+              if (stopped) return c.close();
+              c.enqueue(new Uint8Array(100_000));
+              await Bun.sleep(20);
+            },
+          });
+          return file(body, "huge.bin");
+        }
+        return new Response(
+          `<!doctype html><title>Files</title><a href="/file?token=s3cret">List</a> <a href="/huge">Huge</a>
+           <input type="file" id="i" aria-label="Attach"><input type="file" id="unseen" style="display:none"><button onclick="unseen.click()">Choose</button><p id="o">none</p>
+           <script>for (const x of [i, unseen]) x.onchange = () => { o.textContent = [...x.files].map((f) => f.name + ":" + f.size).join(",") }</script>`,
+          { headers: { "content-type": "text/html" } },
+        );
+      },
+    });
+  });
+  afterAll(async () => {
+    stopped = true;
+    await manager.closeAll();
+    site.stop(true);
+    rmSync(home, { recursive: true, force: true });
+  }, 15_000);
+  const url = (path = "/") => `http://127.0.0.1:${site.port}${path}`;
+  const run = (member: string, args: object = {}) => manager.exec("f", member, args, undefined, work);
+  const refOf = async (what: string) => new RegExp(`${what}[^\\n]*?\\[(ref_\\w+)\\]`).exec(text(await run("read_page")))![1];
+  const changes = (r: { content: any[] }) => (r.content.find((c) => c.type === "browser_state") as BrowserStateBlock)?.state_changes ?? [];
+
+  test("a download lands in the bot's downloads folder and is reported once, without its token", async () => {
+    await run("navigate", { url: url() });
+    const r = await run("left_click", { target: { type: "ref", ref: await refOf('link "List"') } });
+    expect(r.isError).toBe(false);
+    expect(changes(r)).toEqual([
+      { type: "download_completed", download_id: "dl-1", url: url("/file"), path: join(work, "downloads", "list.csv"), size_bytes: 5 },
+    ]);
+    expect(readFileSync(join(work, "downloads", "list.csv"), "utf8")).toBe("hello");
+    expect(statSync(join(work, "downloads", "list.csv")).mode & 0o777).toBe(0o600);
+    expect(changes(await run("read_page"))).toEqual([]);
+  }, 30_000);
+
+  test("going to a file's address downloads it; a second one gets another name", async () => {
+    const r = await run("navigate", { url: url("/file") });
+    expect(r.isError).toBe(false);
+    expect(text(r)).toContain("That address is a file");
+    expect(changes(r)).toMatchObject([{ type: "download_completed", path: join(work, "downloads", "list (2).csv") }]);
+  }, 30_000);
+
+  test("one that grows over the limit is ended, and nothing of it is kept", async () => {
+    await run("navigate", { url: url() });
+    const first = await run("left_click", { target: { type: "ref", ref: await refOf('link "Huge"') } });
+    let all = changes(first);
+    for (let i = 0; i < 20 && !all.some((c) => c.type === "download_failed"); i++) {
+      await Bun.sleep(200);
+      all = [...all, ...changes(await run("read_page"))];
+    }
+    expect(all.at(-1)).toEqual({ type: "download_failed", download_id: "dl-3", url: url("/huge"), error: "too large" });
+    expect(existsSync(join(work, "downloads", "huge.bin"))).toBe(false);
+  }, 30_000);
+
+  test("a file from the uploads folder goes to a file field, or to a button that asks for one", async () => {
+    await run("navigate", { url: url() });
+    const field = await run("file_upload", { target: { type: "ref", ref: await refOf('button "Attach"') }, paths: ["uploads/report.pdf"] });
+    expect(text(field)).toContain("report.pdf");
+    expect(text(await run("get_page_text"))).toContain("report.pdf:8");
+    await run("navigate", { url: url("/?2") });
+    const choose = await refOf('button "Choose"');
+    expect(text(await run("left_click", { target: { type: "ref", ref: choose } }))).toContain("The page asks for a file");
+    const r = await run("file_upload", { target: { type: "ref", ref: choose }, paths: ["uploads/report.pdf"] });
+    expect(r.isError).toBe(false);
+    expect(text(await run("get_page_text"))).toContain("report.pdf:8");
+  }, 30_000);
+
+  test("nothing outside the uploads folder leaves the computer", async () => {
+    await run("navigate", { url: url("/?3") });
+    const ref = await refOf('button "Attach"');
+    for (const path of ["secret.txt", "downloads/list.csv", "/etc/hosts"]) {
+      const r = await run("file_upload", { target: { type: "ref", ref }, paths: [path] });
+      expect(r.isError).toBe(true);
+      expect(text(r)).toContain("not a file in your uploads folder");
+    }
+    expect(text(await run("get_page_text"))).toContain("none");
+  }, 30_000);
+});
 
 // Playwright cancels dialogs nobody listens to: a page's confirm() said "no" and nobody knew
 // that it had asked. Now the bot (or its owner) is told and answers.

@@ -6,7 +6,7 @@
 
 import { z } from "zod";
 import type { ApprovalDTO, RunState } from "../../shared/api.ts";
-import type { ApprovalRequestMessage } from "../../shared/protocol.ts";
+import { type ApprovalRequestMessage, mapBrowserState } from "../../shared/protocol.ts";
 import { type Redaction, Redactor } from "../../shared/redact.ts";
 import { BROWSER_HALT_TEXT, COMPUTER_HALT_TEXT } from "../../shared/toolsets.ts";
 import { type BotRow, type InboxRow, MAIN_THREAD, type MessageRole, type Store, type VaultItemRow } from "../db.ts";
@@ -1105,11 +1105,7 @@ function redactResult(r: Redactor, result: ToolResult): ToolResult {
   return {
     ...result,
     content: result.content.map((c) =>
-      c.type === "text"
-        ? { ...c, text: r.text(c.text) }
-        : c.type === "browser_state"
-          ? { ...c, tabs: c.tabs.map((t) => ({ ...t, title: r.text(t.title), url: r.text(t.url) })) }
-          : c,
+      c.type === "text" ? { ...c, text: r.text(c.text) } : c.type === "browser_state" ? mapBrowserState(c, (s) => r.text(s)) : c,
     ),
     meta: result.meta && {
       ...result.meta,

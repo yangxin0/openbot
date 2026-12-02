@@ -615,7 +615,13 @@ function StepRow({ step, ctx }: { step: Step; ctx: StepContext }) {
         .join("\n")
     : (ctx.toolOutput[b.id] ?? "");
   const images = content.filter((c) => c.type === "image");
-  const icon = b.toolset_name === "browser" ? "globe" : b.toolset_name === "computer" ? "monitor" : (STEP_ICON[b.name] ?? "tool");
+  const icon = isUpload(b, b.input)
+    ? "upload"
+    : b.toolset_name === "browser"
+      ? "globe"
+      : b.toolset_name === "computer"
+        ? "monitor"
+        : (STEP_ICON[b.name] ?? "tool");
   const title = toolTitle(b.name, b.input, b.toolset_name);
   return (
     <li className={`step ${status}`}>
@@ -826,6 +832,10 @@ function ownColors(color: string): CSSProperties {
 // ---------- titles ----------
 
 function browserTitle(action: string, input: any): string {
+  if (action === "file_upload")
+    return `Uploaded ${uploadNames(input)
+      .map((p) => p.split("/").pop())
+      .join(", ")}`;
   const target = input?.target?.type === "ref" ? input.target.ref : input?.target ? `(${input.target.x}, ${input.target.y})` : "";
   const detail =
     input?.url ?? input?.text ?? input?.query ?? (input?.value !== undefined ? `${target} = ${JSON.stringify(input.value)}` : target) ?? "";
@@ -904,6 +914,10 @@ function PendingCard({ step, ctx }: { step: Step; ctx: StepContext }) {
   return null;
 }
 
+/** A browser call that gives a site files. */
+const isUpload = (block: any, input: any) => block?.name === "file_upload" || input?.action === "file_upload";
+const uploadNames = (input: any): string[] => (Array.isArray(input?.paths) ? input.paths.map(String) : []);
+
 /** What an approval asks, in words: a title, a line under it and the code it would run. */
 function approvalWords(a: ApprovalDTO, block: any, bot: BotDTO, computer: ComputerDTO | null) {
   const input = (block?.input ?? a.input) as Record<string, any>;
@@ -934,6 +948,15 @@ function approvalWords(a: ApprovalDTO, block: any, bot: BotDTO, computer: Comput
         where: on,
       };
     case "browser":
+      if (isUpload(block, input)) {
+        const files = uploadNames(input);
+        return {
+          title: `Upload ${files.length === 1 ? "a file" : "files"}${a.site ? ` to ${a.site}` : ""}`,
+          sub: "From the bot's uploads folder, the only place it may upload from",
+          code: files.join("\n"),
+          where: null,
+        };
+      }
       return {
         title: a.site ? `Use the browser on ${a.site}` : "Use the browser",
         sub: "Clicking or typing on a page",

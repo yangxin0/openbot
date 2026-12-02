@@ -304,6 +304,11 @@ developer saw it.
 
 ## Libraries
 
+- **Playwright drops a bot's downloads unless they are saved.** They sit in a temporary folder
+  that goes with the browser. Going to a file's address fails with "Download is starting",
+  possibly before the `download` event, so wait for that event before calling it an error. The
+  size so far comes from `Page.downloadProgress` (a page's DevTools session with `Page.enable`);
+  `totalBytes` is 0 for a chunked answer, so check what was received.
 - **Playwright answers dialogs by itself when nobody listens.** `confirm()` returned false in
   every bot's browser and nothing said that the page had asked. With a listener the dialog
   stays, and then (measured on Chrome 158) the click that opened it, screenshots, snapshots and

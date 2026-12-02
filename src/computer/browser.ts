@@ -13,9 +13,11 @@
 // element until the page navigates.
 
 import { readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { type BrowserContext, type CDPSession, chromium, type Dialog, type Frame, type Page } from "playwright-core";
-import type { BrowserCapability, BrowserStateBlock, PageDialog, ToolResultContent } from "../shared/protocol.ts";
+import { chmod, mkdir, stat } from "node:fs/promises";
+import { basename, join } from "node:path";
+import { type BrowserContext, type CDPSession, chromium, type Dialog, type Download, type Frame, type Page } from "playwright-core";
+import type { BrowserCapability, BrowserStateBlock, BrowserStateChange, PageDialog, ToolResultContent } from "../shared/protocol.ts";
+import { freePath, MAX_DOWNLOAD_BYTES, MAX_DOWNLOADS, MAX_DOWNLOADS_AT_ONCE, reportedUrl, safeName, uploadPaths } from "./browser-files.ts";
 import { humanChecks } from "./human-check.ts";
 
 export const VIEWPORT = { width: 1280, height: 800 };
@@ -28,10 +30,12 @@ const DIALOG_GRACE_MS = 300;
 /** How long a page may take to say its title. */
 const TITLE_MS = 1000;
 const MAX_DIALOG_TEXT = 2000;
+/** A download that ends this soon after the action that began it is reported with it. */
+const DOWNLOAD_GRACE_MS = 1500;
 // Chrome refuses to start sandboxed only as root.
 const SANDBOX = process.getuid?.() !== 0;
 
-const DISABLED_MEMBERS = new Set(["javascript_exec", "file_upload", "read_console", "read_network"]);
+const DISABLED_MEMBERS = new Set(["javascript_exec", "read_console", "read_network"]);
 
 /** What works while a dialog stops the page: everything else asks the page, which does not answer. */
 const DESPITE_DIALOG = new Set(["navigate", "new_tab", "list_tabs", "switch_tab", "close_tab", "wait", "dialog"]);
@@ -84,6 +88,13 @@ interface Session {
   /** What the bot hears with its next result. */
   notes: string[];
   titles: WeakMap<Page, string>;
+  /** The bot's working folder: downloads/ and uploads/ are in it. */
+  workspace: string;
+  downloads: { active: Map<Download, { page: Page; done: Promise<void>; tooLarge?: boolean }>; count: number };
+  /** Downloads to report (started, completed, failed), each once. */
+  changes: Exclude<BrowserStateChange, { type: "tab_opened" }>[];
+  /** The bot is giving a page files right now: its file dialog is not news. */
+  uploading: boolean;
   lastUsed: number;
 }
 
@@ -145,13 +156,19 @@ export class BrowserManager {
   constructor(
     private cap: BrowserCapability | null,
     private home: string,
-    private opts: { headless?: boolean; answerMs?: number } = {},
+    private opts: { headless?: boolean; answerMs?: number; maxDownloadBytes?: number } = {},
   ) {
     this.sweeper = setInterval(() => this.closeIdle(), 60_000);
     this.sweeper.unref?.();
   }
 
-  async exec(botId: string, member: string, args: Record<string, any>, signal?: AbortSignal): Promise<BrowserOutcome> {
+  async exec(
+    botId: string,
+    member: string,
+    args: Record<string, any>,
+    signal?: AbortSignal,
+    workspace = join(this.home, "files", botId.replace(/[^\w-]/g, "_")),
+  ): Promise<BrowserOutcome> {
     if (!this.cap) return fail("This computer has no browser. Install Google Chrome, Microsoft Edge or Chromium.");
     if (DISABLED_MEMBERS.has(member)) return fail(`${member} is turned off on this computer.`);
     if (signal?.aborted) return fail("Cancelled.");
@@ -170,6 +187,7 @@ export class BrowserManager {
       return fail(`Could not start the browser: ${err instanceof Error ? err.message : String(err)}`);
     }
     s.lastUsed = Date.now();
+    s.workspace = workspace;
     return this.attempt(s, member, args);
   }
 
@@ -184,6 +202,7 @@ export class BrowserManager {
       waiting.told = true;
       return fail(`Not done: ${dialogText(waiting.info)} The page waits for it. Answer it first with browser_dialog.`);
     }
+    const fetched = s.downloads.count;
     let heard = () => {};
     const opened = new Promise<"dialog">((resolve) => {
       heard = () => resolve("dialog");
@@ -197,6 +216,11 @@ export class BrowserManager {
       if (piece === "dialog") piece = await Promise.race([work, Bun.sleep(DIALOG_GRACE_MS).then(() => "dialog" as const)]);
       // The action did what it could; the rest of it waits behind the dialog.
       if (piece === "dialog") piece = { text: `${member} made the page ask something.` };
+      // A small file is there at once: told with the action that fetched it.
+      if (s.downloads.count > fetched && s.downloads.active.size > 0) {
+        const all = Promise.all([...s.downloads.active.values()].map((d) => d.done));
+        await Promise.race([all, Bun.sleep(DOWNLOAD_GRACE_MS)]);
+      }
       return await this.finish(s, piece);
     } finally {
       s.onDialog.delete(heard);
@@ -208,7 +232,7 @@ export class BrowserManager {
     if (piece.tabs === "only") {
       const block = await this.state(s);
       if (piece.opened) {
-        block.state_changes = (block.state_changes ?? []).filter((c) => c.tab_id !== piece.opened);
+        block.state_changes = (block.state_changes ?? []).filter((c) => c.type !== "tab_opened" || c.tab_id !== piece.opened);
         block.state_changes.push({ type: "tab_opened", tab_id: piece.opened });
       }
       return { isError: false, content: [block], meta: this.meta(s) };
@@ -378,6 +402,10 @@ export class BrowserManager {
         leaving: new Set(),
         notes: [],
         titles: new WeakMap(),
+        workspace: "",
+        downloads: { active: new Map(), count: 0 },
+        changes: [],
+        uploading: false,
         lastUsed: Date.now(),
       };
       // Without this, Playwright cancels every dialog at once: a page's confirm() said "no"
@@ -545,12 +573,69 @@ export class BrowserManager {
       });
     });
     page.on("crash", () => s.dialogs.delete(page));
+    page.on("download", (download) => void this.downloaded(s, page, download));
+    void this.watchSizes(s, page).catch(() => {});
+    page.on("filechooser", (chooser) => {
+      if (s.uploading) return;
+      s.notes.push(`The page asks for ${chooser.isMultiple() ? "files" : "a file"}. Give it with file_upload on the element you used.`);
+    });
     page.on("close", () => {
       s.dialogs.delete(page);
       s.tabs.delete(id);
       s.ids.delete(page);
       if (s.active === id) s.active = [...s.tabs.keys()].at(-1) ?? null;
     });
+  }
+
+  /** A site sends a file: it is saved in the bot's downloads folder, within limits, and reported. */
+  private async downloaded(s: Session, page: Page, download: Download) {
+    const id = `dl-${++s.downloads.count}`;
+    const url = clean(reportedUrl(download.url()));
+    const failed = (error: string) => void s.changes.push({ type: "download_failed", download_id: id, url, error });
+    if (s.downloads.active.size >= MAX_DOWNLOADS_AT_ONCE || s.downloads.count > MAX_DOWNLOADS) {
+      await download.cancel().catch(() => {});
+      return failed("too many downloads");
+    }
+    s.changes.push({ type: "download_started", download_id: id, url });
+    const entry: { page: Page; done: Promise<void>; tooLarge?: boolean } = { page, done: Promise.resolve() };
+    entry.done = (async () => {
+      try {
+        const size = (await stat(await download.path())).size;
+        if (entry.tooLarge || size > this.maxDownload) return failed("too large");
+        const folder = join(s.workspace, "downloads");
+        await mkdir(folder, { recursive: true, mode: 0o700 });
+        const path = freePath(folder, safeName(download.suggestedFilename()));
+        await download.saveAs(path);
+        await chmod(path, 0o600).catch(() => {}); // never ready to run
+        s.changes.push({ type: "download_completed", download_id: id, url, path: clean(path), size_bytes: size });
+      } catch {
+        failed(entry.tooLarge ? "too large" : "interrupted or canceled");
+      } finally {
+        s.downloads.active.delete(download);
+        void download.delete().catch(() => {});
+      }
+    })();
+    s.downloads.active.set(download, entry);
+  }
+
+  private get maxDownload() {
+    return this.opts.maxDownloadBytes ?? MAX_DOWNLOAD_BYTES;
+  }
+
+  /** Ends a download that grows (or says it will grow) over the limit. */
+  private async watchSizes(s: Session, page: Page) {
+    const cdp = await s.context.newCDPSession(page);
+    const urls = new Map<string, string>();
+    cdp.on("Page.downloadWillBegin", (e) => urls.set(e.guid, e.url));
+    cdp.on("Page.downloadProgress", (e) => {
+      if (e.receivedBytes <= this.maxDownload && e.totalBytes <= this.maxDownload) return;
+      for (const [download, d] of s.downloads.active) {
+        if (d.page !== page || download.url() !== urls.get(e.guid) || d.tooLarge) continue;
+        d.tooLarge = true;
+        void download.cancel().catch(() => {});
+      }
+    });
+    await cdp.send("Page.enable");
   }
 
   private page(s: Session, tabId?: string): Page {
@@ -571,7 +656,11 @@ export class BrowserManager {
     );
     const block: BrowserStateBlock = { type: "browser_state", tabs };
     const opened = withOpened ? s.opened.splice(0).filter((id) => s.tabs.has(id)) : [];
-    if (opened.length) block.state_changes = opened.map((tab_id) => ({ type: "tab_opened", tab_id }));
+    // A download that began and ended since the last result is only reported as ended.
+    const changes = s.changes.splice(0);
+    const files = changes.filter((c, i) => !changes.slice(i + 1).some((later) => later.download_id === c.download_id));
+    const all: BrowserStateChange[] = [...opened.map((tab_id) => ({ type: "tab_opened" as const, tab_id })), ...files];
+    if (all.length) block.state_changes = all;
     return block;
   }
 
@@ -607,11 +696,19 @@ export class BrowserManager {
         const url = String(a.url ?? "").trim();
         const target = ["back", "forward", "reload"].includes(url) ? null : checkUrl(url);
         s.leaving.add(page);
+        const before = s.downloads.count;
         try {
           if (url === "back") await page.goBack({ timeout: 30_000 });
           else if (url === "forward") await page.goForward({ timeout: 30_000 });
           else if (url === "reload") await page.reload({ timeout: 30_000 });
           else if (target) await page.goto(target, { waitUntil: "domcontentloaded", timeout: 30_000 });
+        } catch (err) {
+          // Not a page but a file: nothing to show, and no failure either.
+          if (/Download is starting|ERR_ABORTED/.test(String(err))) {
+            for (let i = 0; i < 20 && s.downloads.count === before; i++) await Bun.sleep(50);
+          }
+          if (s.downloads.count === before) throw err;
+          return { text: "That address is a file: it is being downloaded, and the page did not change." };
         } finally {
           s.leaving.delete(page);
         }
@@ -798,6 +895,29 @@ export class BrowserManager {
           await el.setChecked(value === true || value === "true", { timeout: 10_000 });
         } else await el.fill(String(value ?? ""), { timeout: 10_000 });
         return { text: `Set ${a.target?.ref} to ${JSON.stringify(value)}.` };
+      }
+      case "file_upload": {
+        const page = this.page(s, a.tab_id);
+        if (a.document_ids?.length) return { isError: true, text: "document_ids are not used here; give paths in your uploads folder." };
+        const files = await uploadPaths(s.workspace, (Array.isArray(a.paths) ? a.paths : []).map(String));
+        const el = this.locate(page, a.target?.ref);
+        const field = await el.evaluate((n: Element) => {
+          const input = n instanceof HTMLLabelElement ? n.control : n;
+          return input instanceof HTMLInputElement && input.type === "file";
+        });
+        s.uploading = true;
+        try {
+          if (field) await el.setInputFiles(files, { timeout: 10_000 });
+          else {
+            // A button that asks for a file: what it opens takes the files instead.
+            const [chooser] = await Promise.all([page.waitForEvent("filechooser", { timeout: 8000 }), el.click({ timeout: 8000 })]);
+            await chooser.setFiles(files, { timeout: 10_000 });
+          }
+        } finally {
+          s.uploading = false;
+        }
+        await settle(page);
+        return { text: `Gave ${a.target?.ref} ${files.map((f) => basename(f)).join(", ")}.` };
       }
       case "new_tab": {
         const page = await s.context.newPage();

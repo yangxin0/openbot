@@ -1,6 +1,6 @@
 // Members of Anthropic's client toolsets, shared by the server and the computer agent.
 
-/** browser_toolset_20260801: 27 default members plus 4 optional ones (which stay off). */
+/** browser_toolset_20260801: 27 default members and file_upload; the other optional ones stay off. */
 export const BROWSER_MEMBERS = [
   "navigate",
   "screenshot",
@@ -25,6 +25,7 @@ export const BROWSER_MEMBERS = [
   "find",
   "get_page_text",
   "form_input",
+  "file_upload",
   "new_tab",
   "list_tabs",
   "switch_tab",

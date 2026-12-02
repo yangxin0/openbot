@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { AnthropicProvider, replayable } from "../src/server/agent/providers/anthropic.ts";
 import { createProvider, Models } from "../src/server/agent/providers/index.ts";
 import { OpenAIChatProvider, toChatMessages } from "../src/server/agent/providers/openai-chat.ts";
+import { browserStateText } from "../src/server/agent/providers/openai-common.ts";
 import { OpenAIResponsesProvider, toResponsesInput } from "../src/server/agent/providers/openai-responses.ts";
 import type { ConversationMessage, TurnRequest } from "../src/server/agent/providers/types.ts";
 import { loadConfig, loadProviders } from "../src/server/config.ts";
@@ -347,6 +348,35 @@ describe("Anthropic toolsets", () => {
     expect(types).toContain("browser_toolset_20260801");
     expect(types).not.toContain("browser");
     expect(types).toContain("shell");
+  });
+
+  test("uploads are turned on; nothing else optional is", () => {
+    const params = new AnthropicProvider({ apiKey: "k" }).buildRequest({
+      model: "claude-opus-5-5",
+      system: "s",
+      messages: [{ role: "user", content: [{ type: "text", text: "hi" }] }],
+      tools,
+      effort: "high",
+    } as any);
+    expect(params.tools!.find((t: any) => t.type === "browser_toolset_20260801")).toEqual({
+      type: "browser_toolset_20260801",
+      configs: { file_upload: { enabled: true } },
+    } as any);
+  });
+
+  test("the other providers get the tabs and downloads in words", () => {
+    expect(
+      browserStateText({
+        type: "browser_state",
+        tabs: [{ tab_id: "tab-1", title: "T", url: "https://x.example/", active: true }],
+        state_changes: [
+          { type: "download_completed", download_id: "dl-1", url: "https://x.example/a.csv", path: "/w/downloads/a.csv", size_bytes: 5 },
+          { type: "download_failed", download_id: "dl-2", url: "", error: "too large" },
+        ],
+      }),
+    ).toBe(
+      'Tabs:\n  - tab-1: "T" (https://x.example/) (current)\nDownload dl-1 from https://x.example/a.csv completed, saved to /w/downloads/a.csv (5 bytes).\nDownload dl-2 failed: too large.',
+    );
   });
 
   test("the computer toolset only goes to the models that take it", () => {
