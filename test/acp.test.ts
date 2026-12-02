@@ -114,42 +114,6 @@ describe("ACP client", () => {
     expect((await manager.check("nope", join(dir, "check"))).ok).toBe(false);
   });
 
-  test("a start that fails with EBADF is tried once more", async () => {
-    const log: string[] = [];
-    let failures = 1;
-    class Flaky extends AcpManager {
-      protected override async start(key: string, agentId: string, workspace: string) {
-        if (failures-- > 0) throw new Error(`Could not start the ${agentId} coding agent: EBADF: bad file descriptor, write`);
-        return super.start(key, agentId, workspace);
-      }
-    }
-    const flaky = new Flaky(fake, (line) => log.push(line));
-    try {
-      const r = await flaky.prompt({
-        botId: "b9",
-        agentId: "fake",
-        workspace: join(dir, "bot9"),
-        prompt: "escape",
-        hooks: hooks({ allow: true }).h,
-      });
-      expect(r.text).toContain("Refused outside the folder.");
-      expect(log.some((l) => l.includes("trying again"))).toBe(true);
-      // Other errors are not retried.
-      let starts = 0;
-      const other = new (class extends AcpManager {
-        protected override async start(): Promise<never> {
-          starts++;
-          throw new Error("no such agent binary");
-        }
-      })(fake);
-      expect(await other.check("fake", join(dir, "bot10"))).toEqual({ ok: false, text: "no such agent binary" });
-      expect(starts).toBe(1);
-      other.closeAll();
-    } finally {
-      flaky.closeAll();
-    }
-  });
-
   test("an unknown agent is refused", async () => {
     const r = await manager.prompt({
       botId: "b6",

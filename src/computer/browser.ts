@@ -4,12 +4,9 @@
 // The browser runs headless (a window would take focus from what you are doing);
 // you watch it and take over in live view.
 //
-// One browser process per bot, and never a second one "just to ask something": Bun 1.3.11
-// closes a finished subprocess's pipes a second time when it collects its handle, and by
-// then those numbers can belong to the next browser's control pipe, which then quits
-// (LESSONS.md, Bun). So nothing here starts a browser to close it again, a closed browser
-// is collected before the next one starts, and a browser that stopped answering is
-// noticed before a call, not after it timed out.
+// One browser process per bot: what the agent needs to know about the browser it asks
+// that browser. A browser that stopped answering (it quit, or was killed) is noticed
+// before a call, not after the call timed out.
 //
 // Element references: read_page and find return tags such as [ref_5]; they map
 // to Playwright's AI snapshot refs (aria-ref=e5), which stay stable for an
@@ -89,8 +86,6 @@ export class BrowserManager {
   private sessions = new Map<string, Session>();
   private starting = new Map<string, Promise<Session>>();
   private sweeper: ReturnType<typeof setInterval>;
-  /** A browser of ours closed and its handle was not collected yet. */
-  private closed = false;
 
   /** headless: false opens a visible window for each bot (computer config `browser.headless`). */
   constructor(
@@ -142,7 +137,6 @@ export class BrowserManager {
     clearInterval(this.sweeper);
     const all = [...this.sessions.values()];
     this.sessions.clear();
-    if (all.length) this.closed = true;
     await Promise.all(all.map((s) => Promise.race([s.context.close().catch(() => {}), Bun.sleep(3000)])));
   }
 
@@ -178,7 +172,6 @@ export class BrowserManager {
    */
   private drop(botId: string, s: Session, unanswering = false) {
     if (this.sessions.get(botId) === s) this.sessions.delete(botId);
-    this.closed = true;
     if (unanswering && s.pid !== null && holderOf(s.profile) === s.pid) {
       try {
         process.kill(s.pid, "SIGKILL");
@@ -189,24 +182,12 @@ export class BrowserManager {
     void s.context.close().catch(() => {});
   }
 
-  /**
-   * Collects the handles of browsers that closed, now: Bun closes their pipes again when it
-   * collects them, and that must happen before a new browser's pipes can get those numbers.
-   */
-  private async collectClosed() {
-    if (!this.closed) return;
-    this.closed = false;
-    await Bun.sleep(150); // let the closed browser's process end first
-    Bun.gc(true);
-  }
-
   private session(botId: string): Promise<Session> {
     const existing = this.sessions.get(botId);
     if (existing) return Promise.resolve(existing);
     const pending = this.starting.get(botId);
     if (pending) return pending;
     const p = (async () => {
-      await this.collectClosed();
       const headless = this.opts.headless ?? true;
       const profile = join(this.home, "browser", botId.replace(/[^\w-]/g, "_"));
       const context = await chromium.launchPersistentContext(profile, {
@@ -234,10 +215,6 @@ export class BrowserManager {
       context.on("page", (page) => this.register(s, page, true));
       context.on("close", () => {
         if (this.sessions.get(botId) === s) this.sessions.delete(botId);
-        this.closed = true;
-        // Soon, not only before the next browser: until then the numbers could go to
-        // anything the agent opens (a socket, a command's pipes).
-        setTimeout(() => void this.collectClosed(), 500).unref?.();
       });
       if (s.tabs.size === 0) this.register(s, await context.newPage(), false);
       if (headless) {

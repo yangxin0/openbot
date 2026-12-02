@@ -167,9 +167,10 @@ async function collect(times: number) {
   }
 }
 
-// Bun 1.3.11 closes a finished subprocess's pipes again when it collects its handle. A
-// browser started after another one had closed could lose its control pipe that way and
-// quit: bots' browsers "froze" seconds after opening a page. These would have failed then.
+// Bun 1.3.11 closed a finished subprocess's pipes again when it collected its handle
+// (fixed in Bun 1.4). A browser started after another one had closed could lose its
+// control pipe that way and quit: bots' browsers "froze" seconds after opening a page.
+// These failed then.
 describe.skipIf(!cap)("a bot's browser stays alive", () => {
   let home: string;
   let manager: BrowserManager;

@@ -601,6 +601,27 @@ their own; steps fold, details open on demand; soft and round, no shadows on fla
 87. [x] In control, the picture is a screen you use: the pointer, every press and release
     (drags, double clicks, keys held with a click), faster pictures while you act, your own
     pointer over it; dropdown lists are drawn inside the page so they can be seen and used.
+88. [x] Bun 1.4.5: it no longer closes a finished subprocess's pipes twice (the bug that
+    killed bots' browsers and failed the browser tests now and then), `server.stop` no
+    longer hangs and the web bundle's URLs no longer depend on the working folder, so the
+    workarounds for them are gone.
+
+What bots' browsers learn from OpenMausBot and OpenBot-NC, in this order:
+
+89. [ ] A complete, honest identity: Chrome's user agent and client hints without
+    "Headless", everywhere a page can ask (pages, frames, workers, service workers); no
+    `navigator.webdriver`; a test on a local site, a script for public ones.
+90. [ ] Hand a human check (a CAPTCHA, a puzzle) to the owner: the bot asks, the owner takes
+    over in live view and gives it back (canvas first).
+91. [ ] Dialogs are explicit state: an alert, confirm or prompt waits for the bot's answer
+    instead of being dismissed.
+92. [ ] Uploads and downloads.
+93. [ ] Hang discipline: time budgets, only reads retried, a browser state that can be
+    "uncertain", a `restart_browser` tool, results that say an action may have happened.
+94. [ ] Passkeys: a virtual authenticator, so a passkey prompt fails at once instead of
+    waiting.
+95. [ ] Take-over details: held keys let go on leaving, control given back after 5 minutes
+    without input, a masked password field, copied text comes back.
 
 ## Not planned yet
 

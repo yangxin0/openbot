@@ -279,10 +279,10 @@ developer saw it.
 - **Do not reuse a state class as a component class.** The tool card's state class `approval`
   also styled the approval button bar, so the whole card turned into a bar. State classes on
   `.tool` (`running`, `failed`, `approval`) must not match any standalone component class.
-- **Bun's HTML bundle URLs depend on the working folder (Bun 1.3.11).** Started from some
-  other folder, the server served `/../../<that folder>/chunk-….js`, which 404s and leaves a
-  blank page. `serve` resolves its settings, then `chdir`s to the project folder before Bun
-  bundles. Scripts that import `src/server/web.ts` must run from the project folder.
+- **Bun's HTML bundle URLs depended on the working folder (Bun 1.3.11; fixed by 1.4.5).**
+  Started from some other folder, the server served `/../../<that folder>/chunk-….js`, which
+  404s and leaves a blank page. `serve` changed to the project folder before Bun bundled;
+  under 1.4.5 the URLs are `/chunk-….js` from any folder, and it no longer does.
 - **The server bundles the UI once at startup** (`development: false`). Restart it after
   changing files in `src/web/`, or run `bun run dev`.
 - **Dark mode needs separate accent tokens for fills and for text.** A cobalt light enough
@@ -316,8 +316,15 @@ developer saw it.
 
 ## Bun
 
-- **A finished subprocess's pipes are closed twice (Bun 1.3.11); never start a browser to
-  close it again.** To learn Chrome's user agent, the agent started a first headless Chrome,
+- **Before working around a runtime bug, look for its fix in newer releases.** The pipe bug
+  below was fixed in Bun 1.4.0 (oven-sh/bun#33828, "don't double-close extra stdio fds",
+  July 2026), months before it broke browser use here, because the repository still pinned
+  1.3.11. I built collections and liveness checks around it first, and the browser tests
+  still failed two runs in six. A search of Bun's commits for "double close" found the fix in
+  a minute; on 1.4.5 the reproduction and eight runs of the tests passed. When a bug is in
+  the runtime, compare the pinned version with the latest release before anything else.
+- **A finished subprocess's pipes were closed twice (Bun 1.3.11; fixed in 1.4); never start
+  a browser to close it again.** To learn Chrome's user agent, the agent started a first headless Chrome,
   closed it, then started the bot's. When Bun collected the first one's handle it closed its
   pipes again, and those numbers by then belonged to the bot's Chrome, which lost its control
   pipe and quit: cleanly, without a crash report, seconds or minutes after opening a page.
@@ -325,10 +332,11 @@ developer saw it.
   was broken for hours and I blamed a site's slider puzzle, then the network. It never showed
   in tests (short runs, no collection in between) or from a shell (the agent has to be busy).
   What found it: the bot's Chrome was simply not running any more, and the system log
-  (`/usr/bin/log show`; `log` alone is a zsh builtin) showed it exit by itself. Rules now:
-  one browser process per bot, ask it what you need to know; collect a closed browser's
-  handles (`Bun.gc(true)`) before another starts; check that a browser still answers before
-  using it. `test/browser.test.ts` forces collections after starting a browser.
+  (`/usr/bin/log show`; `log` alone is a zsh builtin) showed it exit by itself. Playwright
+  talks to Chrome over extra stdio pipes (fd 3 and 4), exactly what Bun 1.4 stopped closing
+  twice. Still the rules: one browser process per bot, ask it what you need to know; check
+  that a browser still answers before using it. `test/browser.test.ts` forces collections
+  after starting a browser.
 - **When a child process "hangs", look whether it still exists.** Three failures in a row
   were read as a frozen page. `ps` would have shown at once that there was no browser.
 
@@ -337,13 +345,13 @@ developer saw it.
   timed out. Read the whole body, then check its size (the server's own limit still caps it).
 - **EBADF when writing to a new subprocess's stdin (Bun 1.3.11, Linux).** Once in CI, the
   fake ACP agent could not start: the first write to its stdin pipe failed with "EBADF: bad
-  file descriptor", right after the browser tests. Most likely an earlier subprocess's file
-  descriptor was closed twice and the new pipe had reused its number. It did not reproduce on
-  macOS. `AcpManager` retries a start that fails with EBADF once.
-- **`server.stop(true)` hangs after a server-side WebSocket close (Bun 1.3.11).** Once the
-  server has called `ws.close()` (kicking a removed computer, a heartbeat timeout), the promise
-  from `server.stop(true)` never resolves. `app.stop()` races it with a 1 s timer. Reproduce:
-  start the app, connect a computer socket, `hub.kick()` it, then `server.stop(true)`.
+  file descriptor", right after the browser tests: the browser's pipes closed twice (above),
+  and the new pipe had reused a number. `AcpManager` retried such a start once; with Bun 1.4
+  it no longer does.
+- **`server.stop(true)` hung after a server-side WebSocket close (Bun 1.3.11; fixed by
+  1.4.5).** Once the server had called `ws.close()` (kicking a removed computer, a heartbeat
+  timeout), the promise from `server.stop(true)` never resolved, and `app.stop()` raced it
+  with a 1 s timer. Under 1.4.5 it resolves at once, and `app.stop()` waits for it.
 - **Handle SIGTERM yourself.** A compiled Bun 1.3.x program with an open WebSocket can stay
   alive after SIGTERM until systemd kills it. Both the server and the computer agent close
   their sockets and call `process.exit` on SIGTERM and SIGINT.

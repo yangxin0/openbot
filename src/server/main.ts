@@ -1,7 +1,6 @@
 #!/usr/bin/env bun
 // OpenBot server command line.
 
-import { fileURLToPath } from "node:url";
 import { startApp } from "./app.ts";
 import { hashPassword, validateCredentials } from "./auth.ts";
 import { loadConfig, VERSION } from "./config.ts";
@@ -32,12 +31,8 @@ async function main(argv: string[]) {
 }
 
 async function serve() {
-  // Relative paths in the settings are read against the caller's folder first...
+  // Relative paths in the settings are read against the caller's folder.
   const config = loadConfig();
-  // ...then the server moves to the project folder: Bun computes the web
-  // bundle's asset URLs from the working folder, and from some other folders
-  // they 404 (see LESSONS.md).
-  process.chdir(fileURLToPath(new URL("../..", import.meta.url)));
   const { webRoutes } = await import("./web.ts");
   const app = await startApp(config, { routes: await webRoutes(), development: process.env.NODE_ENV === "development" });
   console.log(`OpenBot ${VERSION} listening on ${app.url}`);
