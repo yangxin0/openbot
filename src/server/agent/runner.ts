@@ -37,7 +37,7 @@ const MAX_STEPS = 200;
 const APPROVAL_TTL_CHAT_MS = 12 * 3600 * 1000;
 const APPROVAL_TTL_AUTOMATED_MS = 30 * 60 * 1000;
 /** Tools that work on the bot's browser: they wait while its owner has it. */
-const BROWSER_TOOLS: ReadonlySet<string> = new Set(["browser", "browser_dialog"]);
+const BROWSER_TOOLS: ReadonlySet<string> = new Set(["browser", "browser_dialog", "restart_browser"]);
 
 export type InputSource = "chat" | "routine" | "webhook" | "call" | "channel";
 

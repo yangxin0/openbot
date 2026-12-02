@@ -37,8 +37,30 @@ const SANDBOX = process.getuid?.() !== 0;
 
 const DISABLED_MEMBERS = new Set(["javascript_exec", "read_console", "read_network"]);
 
-/** What works while a dialog stops the page: everything else asks the page, which does not answer. */
-const DESPITE_DIALOG = new Set(["navigate", "new_tab", "list_tabs", "switch_tab", "close_tab", "wait", "dialog"]);
+/** What works while a page stands still or is stuck: everything else asks the page. */
+const DESPITE_DIALOG = new Set(["navigate", "new_tab", "list_tabs", "switch_tab", "close_tab", "wait", "dialog", "restart"]);
+
+/** Looks: they change nothing, so one that got no answer is tried once more. */
+const READS = new Set(["screenshot", "zoom", "read_page", "find", "get_page_text", "list_tabs"]);
+
+/** How long an action may take before the bot is told, in milliseconds. */
+function budget(member: string, a: Record<string, any>): number {
+  switch (member) {
+    case "screenshot": // the first picture of a headless Chrome can take 10 to 20 seconds on macOS
+    case "zoom":
+      return 30_000;
+    case "navigate":
+    case "file_upload":
+      return 45_000;
+    case "wait":
+    case "hold_key":
+      return 10_000 + Math.max(0, Math.min(30, Number(a.duration ?? 1))) * 1000;
+    case "type":
+      return 20_000 + Math.min(40_000, String(a.text ?? "").length * 5);
+    default:
+      return 20_000;
+  }
+}
 
 const INTERACTIVE_ROLES = new Set([
   "button",
@@ -85,6 +107,8 @@ interface Session {
   onDialog: Set<() => void>;
   /** Pages the bot is leaving itself: their "leave this page?" is answered by that. */
   leaving: Set<Page>;
+  /** Pages where an action was given up: whether it happened is not known. */
+  uncertain: Map<Page, { member: string; acted: boolean }>;
   /** What the bot hears with its next result. */
   notes: string[];
   titles: WeakMap<Page, string>;
@@ -150,13 +174,15 @@ function holderOf(profile: string): number | null {
 export class BrowserManager {
   private sessions = new Map<string, Session>();
   private starting = new Map<string, Promise<Session>>();
+  /** The calls of each bot, one after another. */
+  private turns = new Map<string, Promise<void>>();
   private sweeper: ReturnType<typeof setInterval>;
 
   /** headless: false opens a visible window for each bot (computer config `browser.headless`). */
   constructor(
     private cap: BrowserCapability | null,
     private home: string,
-    private opts: { headless?: boolean; answerMs?: number; maxDownloadBytes?: number } = {},
+    private opts: { headless?: boolean; answerMs?: number; maxDownloadBytes?: number; budgetMs?: number } = {},
   ) {
     this.sweeper = setInterval(() => this.closeIdle(), 60_000);
     this.sweeper.unref?.();
@@ -171,9 +197,40 @@ export class BrowserManager {
   ): Promise<BrowserOutcome> {
     if (!this.cap) return fail("This computer has no browser. Install Google Chrome, Microsoft Edge or Chromium.");
     if (DISABLED_MEMBERS.has(member)) return fail(`${member} is turned off on this computer.`);
-    if (signal?.aborted) return fail("Cancelled.");
+    // One call at a time: two at once on one page would each act on what the other changed.
+    const before = this.turns.get(botId) ?? Promise.resolve();
+    let done = () => {};
+    const mine = new Promise<void>((resolve) => {
+      done = resolve;
+    });
+    this.turns.set(
+      botId,
+      before.then(() => mine),
+    );
+    const stopped = aborted(signal);
+    try {
+      if ((await Promise.race([before, stopped.happened])) === "stopped" || signal?.aborted) {
+        // Its turn never came; whoever waits after it still waits for the one before.
+        void before.then(done);
+        return fail("Cancelled before it began.");
+      }
+      return await this.turn(botId, member, args, workspace, stopped.happened);
+    } finally {
+      stopped.forget();
+      void before.then(done);
+    }
+  }
+
+  private async turn(
+    botId: string,
+    member: string,
+    args: Record<string, any>,
+    workspace: string,
+    stopped: Promise<"stopped">,
+  ): Promise<BrowserOutcome> {
     let s: Session;
     try {
+      if (member === "restart") await this.end(botId);
       // A browser that is gone (it crashed, or lost its pipe) must not make this call wait
       // for a timeout: it is replaced, and the bot is told its pages are gone.
       const old = this.sessions.get(botId);
@@ -188,34 +245,91 @@ export class BrowserManager {
     }
     s.lastUsed = Date.now();
     s.workspace = workspace;
-    return this.attempt(s, member, args);
+    return this.attempt(botId, s, member, args, stopped);
   }
 
   /**
    * Runs one action, but never waits for a page that cannot go on: a dialog (alert, confirm,
-   * prompt) stops its page, and whatever opened it only ends once the dialog is answered.
+   * prompt) stops its page, and whatever opened it only ends once the dialog is answered; and
+   * each kind of action has its time. One that ran over may still have happened, so the bot is
+   * told so and has to look before it acts on that page again. Only reads are tried twice.
    */
-  private async attempt(s: Session, member: string, args: Record<string, any>): Promise<BrowserOutcome> {
+  private async attempt(
+    botId: string,
+    s: Session,
+    member: string,
+    args: Record<string, any>,
+    stopped: Promise<"stopped">,
+  ): Promise<BrowserOutcome> {
     const on = typeof args.tab_id === "string" ? s.tabs.get(args.tab_id) : s.active ? s.tabs.get(s.active) : undefined;
     const waiting = on && s.dialogs.get(on);
     if (waiting && !DESPITE_DIALOG.has(member)) {
       waiting.told = true;
       return fail(`Not done: ${dialogText(waiting.info)} The page waits for it. Answer it first with browser_dialog.`);
     }
+    const doubt = on && s.uncertain.get(on);
+    if (doubt && !DESPITE_DIALOG.has(member)) {
+      if (!(await this.pageAnswers(on))) {
+        return fail(
+          `Not done: the page has not answered since ${doubt.member}. Navigate elsewhere, close the tab, or call restart_browser if nothing else helps.`,
+        );
+      }
+      if (doubt.acted && !READS.has(member)) {
+        return fail(
+          `Not done: ${doubt.member} ran out of time before and may have happened. Look at the page first (read_page or screenshot).`,
+        );
+      }
+    }
+
     const fetched = s.downloads.count;
     let heard = () => {};
     const opened = new Promise<"dialog">((resolve) => {
       heard = () => resolve("dialog");
       s.onDialog.add(heard);
     });
-    const work = this.run(s, member, args).catch(
-      (err): Piece => ({ isError: true, text: `Error: ${err instanceof Error ? err.message.split("\n")[0] : String(err)}` }),
-    );
+    const ms = this.opts.budgetMs ?? budget(member, args);
+    /** One try: what it came to, or why it was not waited for any longer. */
+    const attempt = async (): Promise<Piece | "dialog" | "late" | "stopped"> => {
+      const work = this.run(s, member, args).catch(
+        (err): Piece => ({ isError: true, text: `Error: ${err instanceof Error ? err.message.split("\n")[0] : String(err)}` }),
+      );
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const late = new Promise<"late">((resolve) => {
+        timer = setTimeout(() => resolve("late"), ms);
+      });
+      try {
+        const first = await Promise.race([work, opened, late, stopped]);
+        if (first !== "dialog") return first;
+        return await Promise.race([work, stopped, Bun.sleep(DIALOG_GRACE_MS).then(() => "dialog" as const)]);
+      } finally {
+        clearTimeout(timer);
+      }
+    };
     try {
-      let piece = await Promise.race([work, opened]);
-      if (piece === "dialog") piece = await Promise.race([work, Bun.sleep(DIALOG_GRACE_MS).then(() => "dialog" as const)]);
+      let piece = await attempt();
+      if (piece === "late" && READS.has(member)) {
+        // A look changes nothing, so it may be tried again; not in a browser that is gone.
+        if (!(await this.answers(s))) {
+          this.drop(botId, s, true);
+          return fail("The browser stopped answering and was ended; the pages it had open are gone. Navigate again.");
+        }
+        piece = await attempt();
+      }
       // The action did what it could; the rest of it waits behind the dialog.
       if (piece === "dialog") piece = { text: `${member} made the page ask something.` };
+      if (piece === "late" || piece === "stopped") {
+        const acted = !READS.has(member) && member !== "wait";
+        if (on && !on.isClosed()) s.uncertain.set(on, { member, acted });
+        const why =
+          piece === "stopped" ? "was cancelled" : `did not finish within ${Math.round(ms / 100) / 10} seconds${acted ? "" : ", twice"}`;
+        return fail(
+          acted
+            ? `${member} ${why}. It may have happened: look at the page before you do anything else.`
+            : `${member} ${why}. The page may be stuck: navigate elsewhere, close the tab, or call restart_browser if nothing else helps.`,
+        );
+      }
+      // A look that worked settles what may have happened; so does leaving the page.
+      if (on && !piece.isError && (READS.has(member) || member === "navigate") && member !== "list_tabs") s.uncertain.delete(on);
       // A small file is there at once: told with the action that fetched it.
       if (s.downloads.count > fetched && s.downloads.active.size > 0) {
         const all = Promise.all([...s.downloads.active.values()].map((d) => d.done));
@@ -225,6 +339,25 @@ export class BrowserManager {
     } finally {
       s.onDialog.delete(heard);
     }
+  }
+
+  /** Whether a page still runs its scripts. */
+  private pageAnswers(page: Page): Promise<boolean> {
+    const late = Bun.sleep(this.opts.answerMs ?? ANSWER_MS).then(() => false);
+    return Promise.race([page.evaluate(() => true).catch(() => false), late]);
+  }
+
+  /** Ends a bot's browser, properly if it still can, so that its sign-ins are kept. */
+  private async end(botId: string) {
+    const s = this.sessions.get(botId);
+    if (!s) return;
+    this.sessions.delete(botId);
+    const closed = s.context.close().then(
+      () => true,
+      () => false,
+    );
+    if (await Promise.race([closed, Bun.sleep(3000).then(() => false)])) return;
+    this.drop(botId, s, true);
   }
 
   /** What an action came to, with what else the bot should know and the tabs. */
@@ -400,6 +533,7 @@ export class BrowserManager {
         dialogs: new Map(),
         onDialog: new Set(),
         leaving: new Set(),
+        uncertain: new Map(),
         notes: [],
         titles: new WeakMap(),
         workspace: "",
@@ -581,6 +715,7 @@ export class BrowserManager {
     });
     page.on("close", () => {
       s.dialogs.delete(page);
+      s.uncertain.delete(page);
       s.tabs.delete(id);
       s.ids.delete(page);
       if (s.active === id) s.active = [...s.tabs.keys()].at(-1) ?? null;
@@ -951,6 +1086,8 @@ export class BrowserManager {
         await settle(page);
         return { text: `Answered ${accept ? "OK" : "Cancel"} to: ${dialogText(open.info)}` };
       }
+      case "restart":
+        return { text: "The browser was started again. Its tabs are gone, its sign-ins are kept. Navigate again." };
       default:
         return { isError: true, text: `Unknown browser action "${member}".` };
     }
@@ -964,6 +1101,17 @@ export class BrowserManager {
     const aria = /^\d+$/.test(m[1]) ? `e${m[1]}` : m[1];
     return page.locator(`aria-ref=${aria}`).describe(String(ref));
   }
+}
+
+/** When a call is cancelled, for a race; `forget` when it is over. */
+function aborted(signal?: AbortSignal): { happened: Promise<"stopped">; forget: () => void } {
+  let stop = () => {};
+  const happened = new Promise<"stopped">((resolve) => {
+    stop = () => resolve("stopped");
+  });
+  if (signal?.aborted) stop();
+  signal?.addEventListener("abort", stop, { once: true });
+  return { happened, forget: () => signal?.removeEventListener("abort", stop) };
 }
 
 /** What a page asks, in words: A confirm dialog is open: "Delete it?" */

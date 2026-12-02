@@ -24,6 +24,7 @@ export type ComputerToolName =
   | "code_agent"
   | "browser"
   | "browser_dialog"
+  | "restart_browser"
   | "computer";
 
 export interface ComputerInfo {

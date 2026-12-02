@@ -181,6 +181,17 @@ export const TOOLS: ToolDef[] = [
   },
   {
     where: "computer",
+    name: "restart_browser",
+    permission: null, // its own browser; nothing on a site changes
+    requires: (caps) => caps.browser !== null,
+    description:
+      "End your browser and start it again, when pages do not answer and neither navigating elsewhere nor closing the tab helps. " +
+      "Open tabs and what was typed into them are lost; sign-ins stay. What an action did before may have happened: check before you do it again.",
+    schema: z.object({}),
+    timeoutSeconds: () => 60,
+  },
+  {
+    where: "computer",
     name: "computer",
     toolset: "computer",
     // Screenshots show the user's screen, so everything but waiting needs the desktop permission.

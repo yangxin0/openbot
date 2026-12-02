@@ -145,6 +145,12 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   (state `dialog`). A dialog stops its page, and the click that opened it ends only when it is
   answered, so an action is raced against a dialog opening and the page is asked nothing
   meanwhile. Only the bot's own leaving answers "leave this page?".
+- A bot never hangs with its browser. Calls of one bot take turns; each kind of action has its
+  time (`budget`); only looks (`READS`) are tried twice, never anything that acts. An action
+  that ran over or was cancelled may have happened: its page is `uncertain`, the bot is told,
+  and nothing acts there again until a look worked; a page that does not answer is said to at
+  once. `restart_browser` ends the browser properly (sign-ins stay). A lost connection or a
+  timeout of any tool says that what it was doing may have happened.
 - Files (`browser-files.ts`): what sites send is saved in `downloads/` of the bot's working
   folder (bounded size and count, safe names, never executable, its address reported without
   the query) and reported once in `browser_state` (`download_started/completed/failed`, the

@@ -506,6 +506,101 @@ describe.skipIf(!cap)("files from and to sites", () => {
   }, 30_000);
 });
 
+describe.skipIf(!cap)("a page that hangs does not hang the bot", () => {
+  let home: string;
+  let site: ReturnType<typeof Bun.serve>;
+  let manager: BrowserManager;
+  const BUDGET = 1200;
+  beforeAll(() => {
+    home = mkdtempSync(join(tmpdir(), "openbot-hang-"));
+    manager = new BrowserManager(cap, home, { budgetMs: BUDGET, answerMs: 500 });
+    site = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: () =>
+        new Response(
+          `<!doctype html><title>Pay</title><body style="margin:0"><button style="width:200px;height:60px" onclick="paid.textContent = +paid.textContent + 1; spin(4000)">Pay</button><p>paid <b id="paid">0</b></p>
+           <script>function spin(ms) { const end = Date.now() + ms; while (Date.now() < end); }</script>`,
+          { headers: { "content-type": "text/html", "set-cookie": "signed=in; Max-Age=1000" } },
+        ),
+    });
+  });
+  afterAll(async () => {
+    await manager.closeAll();
+    site.stop(true);
+    rmSync(home, { recursive: true, force: true });
+  }, 15_000);
+  const url = () => `http://127.0.0.1:${site.port}/`;
+  const run = (member: string, args: object = {}, signal?: AbortSignal) => manager.exec("h", member, args, signal);
+  const pay = () => run("left_click", { target: { type: "coordinate", x: 50, y: 30 } });
+  const spin = (ms: number) => void manager.activePage("h")!.evaluate((n) => setTimeout(() => (window as any).spin(n), 0), ms);
+
+  test("an action that ran over may have happened: the bot has to look before it acts again", async () => {
+    await run("navigate", { url: url() });
+    const started = Date.now();
+    const first = await pay();
+    expect(first.isError).toBe(true);
+    expect(text(first)).toContain("left_click did not finish within 1.2 seconds. It may have happened");
+    expect(Date.now() - started).toBeLessThan(4000);
+    // The page is still busy with it: said at once, nothing is tried.
+    expect(text(await pay())).toContain("has not answered since left_click");
+    expect((await run("list_tabs")).isError).toBe(false);
+    await Bun.sleep(4000);
+    // It answers again, but paying twice is not for a guess.
+    expect(text(await pay())).toContain("Look at the page first");
+    expect(text(await run("get_page_text"))).toContain("paid 1");
+    expect(text(await pay())).toContain("may have happened"); // looked, so it was done again
+    await Bun.sleep(4000);
+    expect(text(await run("get_page_text"))).toContain("paid 2");
+  }, 40_000);
+
+  test("a look is tried once more; one that fails twice says what helps", async () => {
+    await run("navigate", { url: url() });
+    spin(1800);
+    await Bun.sleep(100);
+    const r = await run("get_page_text");
+    expect(r.isError).toBe(false);
+    expect(text(r)).toContain("paid 0");
+    spin(6000);
+    await Bun.sleep(100);
+    const stuck = await run("get_page_text");
+    expect(stuck.isError).toBe(true);
+    expect(text(stuck)).toContain("restart_browser");
+  }, 30_000);
+
+  test("restart_browser ends it and keeps the sign-ins", async () => {
+    const r = await run("restart");
+    expect(r.isError).toBe(false);
+    expect(text(r)).toContain("started again");
+    expect((r.content.at(-1) as BrowserStateBlock).tabs).toHaveLength(1);
+    await run("navigate", { url: url() });
+    expect(text(await run("get_page_text"))).toContain("paid 0");
+    expect(await manager.activePage("h")!.evaluate(() => document.cookie)).toBe("signed=in");
+  }, 30_000);
+
+  test("calls take turns; a cancelled one ends at once and never begins late", async () => {
+    await run("navigate", { url: url() });
+    const order: string[] = [];
+    const slow = run("wait", { duration: 0.5 }).then(() => order.push("wait"));
+    const next = run("get_page_text").then(() => order.push("text"));
+    const stop = new AbortController();
+    const never = run("navigate", { url: `${url()}?never` }, stop.signal);
+    stop.abort();
+    expect(text(await never)).toBe("Cancelled before it began.");
+    await Promise.all([slow, next]);
+    expect(order).toEqual(["wait", "text"]);
+    expect(manager.activePage("h")!.url()).toBe(url());
+
+    const during = new AbortController();
+    const started = Date.now();
+    const typing = run("hold_key", { text: "a", duration: 1 }, during.signal);
+    await Bun.sleep(200);
+    during.abort();
+    expect(text(await typing)).toContain("hold_key was cancelled. It may have happened");
+    expect(Date.now() - started).toBeLessThan(900);
+  }, 30_000);
+});
+
 // Playwright cancels dialogs nobody listens to: a page's confirm() said "no" and nobody knew
 // that it had asked. Now the bot (or its owner) is told and answers.
 describe.skipIf(!cap)("what a page asks waits for an answer", () => {

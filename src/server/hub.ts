@@ -171,7 +171,12 @@ export class Hub {
     this.store.touchComputer(computerId, conn.lastHeard);
     for (const [id, p] of this.pending) {
       if (p.computerId === computerId) {
-        this.finish(id, errorResult("The computer disconnected before the tool finished. It may have restarted or lost its network."));
+        this.finish(
+          id,
+          errorResult(
+            "The computer disconnected before the tool finished (it may have restarted or lost its network). What the tool was doing may have happened: check before you do it again.",
+          ),
+        );
       }
     }
     this.views?.computerGone(computerId);
@@ -223,7 +228,12 @@ export class Hub {
       const timer = setTimeout(
         () => {
           this.send(conn.ws, { t: "tool.cancel", id });
-          this.finish(id, errorResult(`The tool did not finish within ${opts.timeoutSeconds} seconds.`));
+          this.finish(
+            id,
+            errorResult(
+              `The tool did not finish within ${opts.timeoutSeconds} seconds. What it was doing may have happened: check before you do it again.`,
+            ),
+          );
         },
         (opts.timeoutSeconds + 15) * 1000,
       );
