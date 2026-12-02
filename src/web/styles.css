@@ -126,6 +126,35 @@ body,
   margin: 0;
 }
 
+/* Panes scroll without a scrollbar, whatever the system setting (the design shows none); they
+   still scroll by wheel, trackpad, touch and keys. Content inside a message that overflows its
+   box (output, tables, code) keeps its scrollbar. */
+html,
+.main,
+.nav-lists,
+.rail-list,
+.transcript,
+.side-panel,
+.settings,
+.bot-page,
+.settings-nav,
+.settings-content {
+  scrollbar-width: none;
+}
+
+html::-webkit-scrollbar,
+.main::-webkit-scrollbar,
+.nav-lists::-webkit-scrollbar,
+.rail-list::-webkit-scrollbar,
+.transcript::-webkit-scrollbar,
+.side-panel::-webkit-scrollbar,
+.settings::-webkit-scrollbar,
+.bot-page::-webkit-scrollbar,
+.settings-nav::-webkit-scrollbar,
+.settings-content::-webkit-scrollbar {
+  display: none;
+}
+
 body {
   font: 14px / 1.45 var(--font);
   letter-spacing: -0.15px;

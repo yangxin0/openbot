@@ -572,6 +572,8 @@ their own; steps fold, details open on demand; soft and round, no shadows on fla
     buttons work (a fallback for the missing clipboard API); a test keeps such APIs out.
 78. [x] The desktop window opens at 1040 × 760, Grok Bot's comfortable size (designed on the
     canvas first: the "first window" board).
+79. [x] Panes scroll without a scrollbar whatever the system setting (the rule is on the
+    canvas's Foundations); content inside a message keeps its own.
 
 ## Not planned yet
 

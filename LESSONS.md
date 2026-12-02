@@ -5,6 +5,10 @@ something new. Newest first.
 
 ## Design
 
+- **Screenshots never show the scrollbars people see.** Headless Chrome on macOS draws overlay
+  scrollbars, so every comparison with the boards looked right, while the developer's Mac
+  ("Show scroll bars: Always", or a mouse) drew a grey track beside the chat. Panes hide theirs
+  with `scrollbar-width: none`; check such rules with computed styles, not screenshots.
 - **"Design first, then implement" is a principle, not a phase.** After the hover faces, a quick
   fix for the Mac window's buttons went straight into the stylesheet again; the developer
   restated it as a principle. It now opens AGENTS.md. A fix that changes what people see is a
