@@ -160,6 +160,11 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   queue (`wait` holds no turn); a desktop that takes no input can be watched, not taken.
 - A view ends with what it depends on: the viewer's session (signing a device out), the bot
   (moved or deleted) and the computer (removed).
+- In control, the keyboard is a hidden text field in the dialog (`live-keys.ts`): keys that
+  are not characters and shortcuts go as keys (with Shift), everything that makes a
+  character (any layout, Option or AltGr, an input method, a paste) arrives as text. Escape
+  is then a key for the other screen. Wheel steps go out added up. In the Mac app the dialog
+  covers the window, so its top row leaves room for the traffic lights and drags the window.
 - The desktop app shows only the chosen server's web app (other links open in the browser; only
   that server may ask for permissions). The page gets nothing of Node or Electron except the
   small bridge in `preload.ts`; check every bridge message in the main process. Each server

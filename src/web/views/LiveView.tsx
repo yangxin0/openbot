@@ -1,7 +1,8 @@
-import { type KeyboardEvent, type MouseEvent, useEffect, useRef, useState, type WheelEvent } from "react";
+import { type FormEvent, type KeyboardEvent, type MouseEvent, useEffect, useRef, useState, type WheelEvent } from "react";
 import type { BotDTO, ComputerDTO } from "../../shared/api.ts";
 import type { ViewState } from "../../shared/protocol.ts";
 import { Icon } from "../icons.tsx";
+import { sentKey } from "../live-keys.ts";
 
 type Source = "browser" | "desktop";
 /** connecting: the first try; lost: the view ended or broke and is tried again; ended: for good. */
@@ -13,22 +14,14 @@ interface Frame {
   height: number;
 }
 
-/** Keys sent as keys (the rest of what you type goes as text). */
-const SPECIAL = new Set([
-  "Enter",
-  "Backspace",
-  "Tab",
-  "Escape",
-  "Delete",
-  "ArrowUp",
-  "ArrowDown",
-  "ArrowLeft",
-  "ArrowRight",
-  "Home",
-  "End",
-  "PageUp",
-  "PageDown",
-]);
+/** One wheel message at most this often, and no more scrolling in one than the server takes. */
+const WHEEL_MS = 60;
+const MAX_WHEEL = 5000;
+/** The server takes this much text at a time; a paste longer than a few of these is cut. */
+const TEXT_CHUNK = 2000;
+const MAX_PASTE = 20_000;
+
+const NO_INPUT = "This computer does not let OpenBot use its mouse and keyboard.";
 
 /** What a computer can show: its browser, its desktop, or neither. */
 export function viewSources(computer: ComputerDTO | null): Source[] {
@@ -47,7 +40,18 @@ export function viewSources(computer: ComputerDTO | null): Source[] {
  * dimmed, under the reason, and the view comes back by itself after a lost
  * connection, a restarted browser or a computer that reconnects.
  */
-export function LiveView({ bot, sources, onClose }: { bot: BotDTO; sources: Source[]; onClose: () => void }) {
+export function LiveView({
+  bot,
+  sources,
+  watchOnly,
+  onClose,
+}: {
+  bot: BotDTO;
+  sources: Source[];
+  /** A desktop that takes no input from OpenBot: it can be watched, not controlled. */
+  watchOnly: boolean;
+  onClose: () => void;
+}) {
   const [source, setSource] = useState<Source>(sources[0]);
   const [frame, setFrame] = useState<Frame | null>(null);
   /** A picture arrived since this connection started (an older one is not live). */
@@ -57,8 +61,22 @@ export function LiveView({ bot, sources, onClose }: { bot: BotDTO; sources: Sour
   const [reason, setReason] = useState("");
   const [control, setControl] = useState<{ you: boolean; held: boolean }>({ you: false, held: false });
   const ws = useRef<WebSocket | null>(null);
-  const area = useRef<HTMLDivElement>(null);
+  /** The hidden field that takes your keys while you are in control. */
+  const keys = useRef<HTMLTextAreaElement>(null);
+  /** Wheel movement not sent yet. */
+  const scroll = useRef<{ x: number; y: number; dx: number; dy: number } | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
+  // What can be watched stays offered while the computer reconnects (it offers nothing then),
+  // and a bot that moved to a computer without this source shows what the new one has.
+  const [known, setKnown] = useState(sources);
+  const offered = sources.join();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `offered` is `sources` by value
+  useEffect(() => {
+    if (sources.length) setKnown(sources);
+  }, [offered]);
+  useEffect(() => {
+    if (known.length && !known.includes(source)) setSource(known[0]);
+  }, [known, source]);
   useEffect(() => {
     const d = dialog.current;
     if (d && !d.open) d.showModal();
@@ -123,6 +141,8 @@ export function LiveView({ bot, sources, onClose }: { bot: BotDTO; sources: Sour
   }, [bot.id, source]);
 
   const live = phase === "open" && state === "live" && fresh;
+  /** Nothing to take control of: this computer's desktop takes no input. */
+  const fixed = source === "desktop" && watchOnly;
   /** Why there is no live picture ("" while there is one). */
   const note =
     phase === "ended"
@@ -139,46 +159,86 @@ export function LiveView({ bot, sources, onClose }: { bot: BotDTO; sources: Sour
                 ? ""
                 : "Waiting for the first picture…";
 
+  // In control, what you type goes to the screen at once, without a click on the picture
+  // first. (On a phone the keyboard would cover the picture.)
+  useEffect(() => {
+    if (control.you && window.matchMedia("(pointer: fine)").matches) keys.current?.focus();
+  }, [control.you]);
+
   const send = (msg: unknown) => ws.current?.readyState === WebSocket.OPEN && ws.current.send(JSON.stringify(msg));
-  /** A point on the picture in the page's or screen's own coordinates. */
+  /** A point on the picture in the page's or screen's own coordinates, never outside it. */
   const at = (e: { clientX: number; clientY: number; currentTarget: Element }) => {
     const r = e.currentTarget.getBoundingClientRect();
+    const within = (v: number, max: number) => Math.min(max, Math.max(0, Math.round(v)));
     return {
-      x: Math.round(((e.clientX - r.left) / r.width) * (frame?.width ?? 0)),
-      y: Math.round(((e.clientY - r.top) / r.height) * (frame?.height ?? 0)),
+      x: within(((e.clientX - r.left) / r.width) * (frame?.width ?? 0), frame?.width ?? 0),
+      y: within(((e.clientY - r.top) / r.height) * (frame?.height ?? 0), frame?.height ?? 0),
     };
   };
   const click = (e: MouseEvent<HTMLImageElement>, button: "left" | "right") => {
     if (!control.you || !live || !frame) return;
     e.preventDefault();
-    area.current?.focus();
+    if (window.matchMedia("(pointer: fine)").matches) keys.current?.focus();
     send({ type: "input", input: { kind: "click", ...at(e), button } });
   };
+  /** A trackpad sends a hundred small steps a second: they go out added up, a few times a second. */
   const wheel = (e: WheelEvent<HTMLImageElement>) => {
     if (!control.you || !live || !frame) return;
-    send({ type: "input", input: { kind: "scroll", ...at(e), dx: Math.round(e.deltaX), dy: Math.round(e.deltaY) } });
-  };
-  const key = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (!control.you || !live) return;
-    const combo = (e.ctrlKey || e.metaKey) && e.key.length === 1;
-    if (SPECIAL.has(e.key) || combo) {
-      e.preventDefault();
-      const mods = [e.ctrlKey ? "Control" : "", e.metaKey ? "Meta" : "", e.altKey ? "Alt" : "", e.shiftKey && combo ? "Shift" : ""].filter(
-        Boolean,
-      );
-      send({ type: "input", input: { kind: "key", key: [...mods, e.key].join("+") } });
-    } else if (e.key.length === 1 && !e.altKey) {
-      e.preventDefault();
-      send({ type: "input", input: { kind: "type", text: e.key } });
+    const lines = e.deltaMode === 1 ? 40 : 1; // some browsers count lines, not pixels
+    const p = at(e);
+    if (scroll.current) {
+      scroll.current = { ...p, dx: scroll.current.dx + e.deltaX * lines, dy: scroll.current.dy + e.deltaY * lines };
+      return;
     }
+    scroll.current = { ...p, dx: e.deltaX * lines, dy: e.deltaY * lines };
+    setTimeout(() => {
+      const s = scroll.current;
+      scroll.current = null;
+      if (!s) return;
+      const whole = (v: number) => Math.max(-MAX_WHEEL, Math.min(MAX_WHEEL, Math.round(v)));
+      if (whole(s.dx) || whole(s.dy)) send({ type: "input", input: { kind: "scroll", x: s.x, y: s.y, dx: whole(s.dx), dy: whole(s.dy) } });
+    }, WHEEL_MS);
+  };
+  /** Keys that are not characters, and shortcuts, go as keys; characters arrive as text (`typed`). */
+  const key = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (!control.you || !live || e.nativeEvent.isComposing) return;
+    const sent = sentKey({
+      key: e.key,
+      ctrlKey: e.ctrlKey,
+      metaKey: e.metaKey,
+      altKey: e.altKey,
+      shiftKey: e.shiftKey,
+      altGraph: e.getModifierState("AltGraph"),
+    });
+    if (sent === null) return;
+    e.preventDefault();
+    send({ type: "input", input: { kind: "key", key: sent } });
+  };
+  /** What was typed, composed or pasted into the field since last time goes as text. */
+  const typed = (e: FormEvent<HTMLTextAreaElement>) => {
+    // While an input method composes, wait for what it settles on.
+    if (e.type === "input" && (e.nativeEvent as InputEvent).isComposing) return;
+    const field = e.currentTarget;
+    const written = field.value.slice(0, MAX_PASTE);
+    field.value = "";
+    if (!control.you || !live) return;
+    for (let i = 0; i < written.length; i += TEXT_CHUNK)
+      send({ type: "input", input: { kind: "type", text: written.slice(i, i + TEXT_CHUNK) } });
   };
 
   return (
-    <dialog ref={dialog} className="live-dialog" aria-label={`Watch ${bot.name}`} onClose={onClose}>
+    <dialog
+      ref={dialog}
+      className="live-dialog"
+      aria-label={`Watch ${bot.name}`}
+      onClose={onClose}
+      // In control, Escape is a key for the other screen, not the way out of this view.
+      onCancel={(e) => control.you && e.preventDefault()}
+    >
       <div className="live-top">
-        {sources.length > 1 ? (
+        {known.length > 1 ? (
           <fieldset className="live-switch" aria-label="What to watch">
-            {sources.map((s) => (
+            {known.map((s) => (
               <button key={s} type="button" aria-pressed={s === source} onClick={() => setSource(s)}>
                 {s === "browser" ? "Browser" : "Desktop"}
               </button>
@@ -195,8 +255,20 @@ export function LiveView({ bot, sources, onClose }: { bot: BotDTO; sources: Sour
           <Icon name="minimize" />
         </button>
       </div>
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: the picture takes keys while you control it */}
-      <div ref={area} className={control.you ? "live-screen controlling" : "live-screen"} tabIndex={control.you ? 0 : -1} onKeyDown={key}>
+      <div className={control.you ? "live-screen controlling" : "live-screen"}>
+        <textarea
+          ref={keys}
+          className="live-keys"
+          aria-label={`Keyboard for ${bot.name}'s ${source}`}
+          tabIndex={control.you ? 0 : -1}
+          autoCapitalize="off"
+          autoCorrect="off"
+          autoComplete="off"
+          spellCheck={false}
+          onKeyDown={key}
+          onInput={typed}
+          onCompositionEnd={typed}
+        />
         {frame ? (
           // biome-ignore lint/a11y/useKeyWithClickEvents: keys go to the surrounding area
           <img
@@ -223,15 +295,19 @@ export function LiveView({ bot, sources, onClose }: { bot: BotDTO; sources: Sour
           <button
             type="button"
             aria-pressed={control.you}
-            disabled={!live || (control.held && !control.you)}
+            disabled={!live || fixed || (control.held && !control.you)}
             onClick={() => !control.you && send({ type: "control", take: true })}
-            title="Use the mouse and keyboard yourself; the bot waits"
+            title={fixed ? NO_INPUT : "Use the mouse and keyboard yourself; the bot waits"}
           >
             <Icon name="pointer" size={18} />{" "}
             {control.held && !control.you ? "Someone else is in control" : control.you ? "In control" : "Take control"}
           </button>
         </fieldset>
-        {control.you ? <p className="live-hint">Click and type on the picture; {bot.name} waits until you give it back.</p> : null}
+        {control.you ? (
+          <p className="live-hint">Click and type on the picture; {bot.name} waits until you give it back.</p>
+        ) : fixed ? (
+          <p className="live-hint">{NO_INPUT}</p>
+        ) : null}
       </div>
     </dialog>
   );

@@ -586,6 +586,10 @@ their own; steps fold, details open on demand; soft and round, no shadows on fla
     are decided after a take-over, on the site the browser is on then; one desktop per
     computer means one stream and one control for all its bots; the owner's desktop input
     takes its turn with bots' actions; views end with their session, bot and computer.
+84. [x] The keyboard and wheel in a view you control (the board gained "In the Mac app" and
+    "Watching only" first): characters from any layout, input methods and paste arrive as
+    text, keys keep Shift, Escape stays a key, scrolling is added up; the Mac window's buttons
+    get room; a desktop that takes no input shows why it cannot be taken.
 
 ## Not planned yet
 

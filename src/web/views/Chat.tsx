@@ -109,7 +109,14 @@ export function Chat({ botId, threadId = MAIN }: { botId: string; threadId?: str
           </button>
         </header>
 
-        {watching ? <LiveView bot={bot} sources={sources} onClose={() => setWatching(false)} /> : null}
+        {watching ? (
+          <LiveView
+            bot={bot}
+            sources={sources}
+            watchOnly={computer?.capabilities?.desktop?.input === false}
+            onClose={() => setWatching(false)}
+          />
+        ) : null}
         {threads && threads.length > 1 ? <ThreadTabs bot={bot} threads={threads} current={threadId} /> : null}
         <Transcript
           bot={bot}

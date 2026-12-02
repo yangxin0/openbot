@@ -110,6 +110,10 @@ developer saw it.
   acknowledgement stopped the view for good. Whatever forwards changes must also: send the
   current state to whoever joins, tell "still" from "stuck" by asking, and treat every wait as
   something that ends in a picture or a reason.
+- **A rule for `:hover` can outrank the rule for "chosen".** `button:hover:not(:disabled)`
+  beat `button[aria-pressed="true"]`, so the chosen half of "Browser | Desktop" lost its light
+  pill while the pointer was still on it, right after choosing it. Exclude the chosen state
+  from the hover rule; a screenshot taken after a click shows it, one taken at rest does not.
 - **`max-height: 100%` needs a parent with a definite height.** The view's picture sat in a
   grid with an automatic row, so in a wide window it filled the width and lost its bottom; no
   test noticed. Drawing the dialog on the canvas and putting the app beside it did.

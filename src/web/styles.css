@@ -4257,8 +4257,9 @@ button.computer-chip {
   font-size: 14px;
 }
 
-.live-switch button:hover:not(:disabled),
-.live-control button:hover:not(:disabled) {
+/* Pointing at a choice lights its words; the chosen one keeps its light pill. */
+.live-switch button:hover:not(:disabled, [aria-pressed="true"]),
+.live-control button:hover:not(:disabled, [aria-pressed="true"]) {
   background: transparent;
   color: #e2e7ef;
 }
@@ -4300,6 +4301,20 @@ button.computer-chip {
   overflow: hidden;
   outline: none;
   background: #161b22;
+}
+
+/* Takes the keyboard while you are in control (characters, input methods, paste); never seen. */
+.live-keys {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  resize: none;
+  pointer-events: none;
 }
 
 .live-screen.controlling {
@@ -4954,6 +4969,21 @@ button.computer-chip {
   :is(.sidebar-top, .chat-head, .page-head, .console-nav, .sidebar.rail, .console-head)
   :is(button, a, input, select, textarea, label, .menu, .chip, .menu-anchor) {
   -webkit-app-region: no-drag;
+}
+
+/* The live view covers the window: its top row leaves room for the traffic lights (they
+   sit where "Browser | Desktop" would start) and moves the window like the others. */
+.titlebar-hidden .live-top {
+  -webkit-app-region: drag;
+  user-select: none;
+}
+
+.titlebar-hidden .live-top :is(button, fieldset) {
+  -webkit-app-region: no-drag;
+}
+
+.titlebar-hidden .live-switch {
+  margin-left: 72px;
 }
 
 .titlebar-hidden body::before {
