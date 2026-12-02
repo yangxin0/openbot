@@ -175,6 +175,12 @@ developer saw it.
 
 ## Web UI
 
+- **Tests on localhost miss what breaks on plain HTTP.** Browsers count localhost as a secure
+  context, so every test passed while adding a file on the developer's server
+  (`http://<its private IP>:8080`) failed with "crypto.randomUUID is not a function", and copy
+  buttons silently did nothing (no `navigator.clipboard`). To try a page as people get it,
+  serve it on the Mac's own Tailscale address, not 127.0.0.1. The copy fallback's hidden field
+  must sit inside an open modal `<dialog>`: everything outside it is inert and cannot take focus.
 - **Read state on the device came back on every reload.** Read marks lived in each browser's
   localStorage, stamped with that device's clock: reading a bot in the Mac app did not clear it
   in Chrome, and a clock behind the server's kept replies "newer" than the mark. The developer

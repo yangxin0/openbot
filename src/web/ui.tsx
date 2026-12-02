@@ -158,8 +158,38 @@ export function Menu({ onClose, align = "left", children }: { onClose: () => voi
   );
 }
 
+// The app also runs on plain HTTP (a server on a private network), where browsers leave out
+// crypto.randomUUID and navigator.clipboard. test/plain-http.test.ts keeps it that way.
+
+/** Copies text; on plain HTTP, where navigator.clipboard is missing, with the older copy command. */
 export function copy(text: string) {
-  void navigator.clipboard?.writeText(text);
+  if (navigator.clipboard) {
+    void navigator.clipboard.writeText(text).catch(() => copyByCommand(text));
+    return;
+  }
+  copyByCommand(text);
+}
+
+function copyByCommand(text: string) {
+  const before = document.activeElement as HTMLElement | null;
+  const field = document.createElement("textarea");
+  field.value = text;
+  field.setAttribute("readonly", "");
+  field.style.position = "fixed";
+  field.style.opacity = "0";
+  // Inside an open modal dialog: everything outside it is inert and cannot take focus.
+  (before?.closest("dialog") ?? document.body).append(field);
+  // The copy command copies the focused selection.
+  field.focus();
+  field.select();
+  document.execCommand("copy");
+  field.remove();
+  before?.focus();
+}
+
+/** An id for something that lives only in this page (works on plain HTTP, unlike crypto.randomUUID). */
+export function localId(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 /** OpenBot's app icon (src/shared/brand.ts): three bots on a light tile; at 32 px and below, one with bigger eyes. */

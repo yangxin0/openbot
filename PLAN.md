@@ -568,6 +568,8 @@ their own; steps fold, details open on demand; soft and round, no shadows on fla
     other devices no longer bring unread counts back; marks use server times only.
 76. [x] Drop pictures and text files anywhere over the chat, or paste them, to add them to a
     message (designed on the canvas first: the composer's drop state and what was added).
+77. [x] The web app on plain HTTP: adding a file no longer fails (no crypto.randomUUID) and copy
+    buttons work (a fallback for the missing clipboard API); a test keeps such APIs out.
 
 ## Not planned yet
 

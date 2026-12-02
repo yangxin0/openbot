@@ -6,7 +6,7 @@ import { Markdown } from "../markdown.tsx";
 import type { Mood } from "../pictures.tsx";
 import { loadOlder, loadThread, loadThreads, MAIN, markRead, type Streaming, tkey, toast, useMood, useStore } from "../store.ts";
 import { bubbleColors, type Item, itemsOf, type Step, shows } from "../transcript.ts";
-import { accentStyle, BotMark, Field, Menu, Working } from "../ui.tsx";
+import { accentStyle, BotMark, Field, localId, Menu, Working } from "../ui.tsx";
 import { BotPanel } from "./BotPanel.tsx";
 import { describeCron, patchBot } from "./BotSettings.tsx";
 import { LiveView, viewSources } from "./LiveView.tsx";
@@ -1135,7 +1135,7 @@ const TEXT_FILE =
   /\.(txt|md|csv|tsv|json|jsonl|log|ya?ml|toml|xml|html?|css|js|mjs|ts|tsx|jsx|py|rb|go|rs|java|kt|swift|c|h|cpp|sh|sql|ini|env\.example)$/i;
 
 async function attachmentOf(file: File): Promise<Attachment> {
-  const id = crypto.randomUUID();
+  const id = localId();
   if (file.type.startsWith("image/")) {
     const bitmap = await createImageBitmap(file);
     const scale = Math.min(1, MAX_IMAGE_SIDE / Math.max(bitmap.width, bitmap.height));
