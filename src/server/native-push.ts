@@ -78,7 +78,7 @@ export class Apns {
           authorization: `bearer ${this.bearer()}`,
           "apns-topic": this.s.topic,
           "apns-push-type": "alert",
-          "apns-priority": msg.approvalId ? "10" : "5",
+          "apns-priority": msg.approvalId || msg.urgent ? "10" : "5",
           "apns-collapse-id": msg.tag.slice(0, 64),
           "content-type": "application/json",
         });
@@ -186,7 +186,7 @@ export class Fcm {
             token: deviceToken,
             notification: { title: msg.title, body: msg.body },
             data: { url: msg.url, tag: msg.tag, ...(msg.approvalId ? { approvalId: msg.approvalId } : {}) },
-            android: { priority: msg.approvalId ? "HIGH" : "NORMAL", notification: { tag: msg.tag } },
+            android: { priority: msg.approvalId || msg.urgent ? "HIGH" : "NORMAL", notification: { tag: msg.tag } },
           },
         }),
         signal: AbortSignal.timeout(15_000),

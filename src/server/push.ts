@@ -115,6 +115,8 @@ export interface PushMessage {
   tag: string;
   /** For approvals: answer from the notification. */
   approvalId?: string;
+  /** Someone waits for you, though there is nothing to allow from the notification. */
+  urgent?: boolean;
 }
 
 /** Native app devices are kept as push subscriptions whose endpoint is "apns:<token>" or "fcm:<token>". */
@@ -155,7 +157,7 @@ export class Push {
           "content-encoding": "aes128gcm",
           "content-type": "application/octet-stream",
           ttl: "86400",
-          urgency: msg.approvalId ? "high" : "normal",
+          urgency: msg.approvalId || msg.urgent ? "high" : "normal",
         },
         body: encryptPush(payload, fromB64url(sub.p256dh), fromB64url(sub.auth)),
         signal: AbortSignal.timeout(15_000),

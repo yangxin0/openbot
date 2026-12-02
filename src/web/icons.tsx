@@ -107,6 +107,9 @@ const PATHS: Record<string, ReactNode> = {
   ),
   pointer: <path d="m5 4 5.5 15 2.2-6.3L19 10.5 5 4Z" />,
   send: <path d="M12 19V5M6 11l6-6 6 6" />,
+  upload: <path d="M12 16V4M7 9l5-5 5 5M5 20h14" />,
+  message: <path d="M4 5h16v11H9l-5 4z" />,
+  refresh: <path d="M20 12a8 8 0 1 1-2.5-5.8M20 4v4h-4" />,
   stop: <rect x="5" y="5" width="14" height="14" rx="3" fill="currentColor" stroke="none" />,
   clock: (
     <>

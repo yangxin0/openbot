@@ -1426,6 +1426,9 @@ route("PATCH", "/api/approvals/:approvalId", async (ctx) => {
   if (group === "vault" && (decision === "always" || decision === "site")) {
     throw new HttpError(400, "Vault use can be allowed once or for this task.");
   }
+  if (group === "handoff" && decision !== "allow" && decision !== "deny") {
+    throw new HttpError(400, "A step handed to you is either done (allow) or not (deny).");
+  }
   if (group === "others" && decision === "site") throw new HttpError(400, "That decision does not apply here.");
   if (!ctx.app.runner.resolveApproval(ctx.user.id, ctx.params.approvalId, decision)) {
     throw new HttpError(409, "This approval is no longer waiting.");

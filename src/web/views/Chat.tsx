@@ -26,7 +26,8 @@ export function Chat({ botId, threadId = MAIN }: { botId: string; threadId?: str
   const streaming = useStore((s) => s.streaming[k]);
   const allApprovals = useStore((s) => s.approvals);
   const threads = useStore((s) => s.threads[botId]);
-  const [watching, setWatching] = useState(false);
+  /** The live view is open; `take`: opened from a hand-over, with the mouse and keyboard yours. */
+  const [watching, setWatching] = useState<{ take?: ApprovalDTO } | null>(null);
   // Like Grok Bot, the bot's details open from its name; wide windows remember the choice.
   const [panel, setPanel] = useState(
     () => window.matchMedia("(min-width: 1100px)").matches && localStorage.getItem("openbot.panel") === "open",
@@ -93,7 +94,7 @@ export function Chat({ botId, threadId = MAIN }: { botId: string; threadId?: str
           <span className="head-spacer" />
           <ModelPill bot={bot} />
           {sources.length && (bot.state === "running" || watching) ? (
-            <button type="button" className="pill" onClick={() => setWatching(true)} title={`See ${bot.name}'s browser or desktop live`}>
+            <button type="button" className="pill" onClick={() => setWatching({})} title={`See ${bot.name}'s browser or desktop live`}>
               <Icon name="eye" size={15} /> Watch
             </button>
           ) : null}
@@ -114,7 +115,8 @@ export function Chat({ botId, threadId = MAIN }: { botId: string; threadId?: str
             bot={bot}
             sources={sources}
             watchOnly={computer?.capabilities?.desktop?.input === false}
-            onClose={() => setWatching(false)}
+            take={watching.take}
+            onClose={() => setWatching(null)}
           />
         ) : null}
         {threads && threads.length > 1 ? <ThreadTabs bot={bot} threads={threads} current={threadId} /> : null}
@@ -128,13 +130,12 @@ export function Chat({ botId, threadId = MAIN }: { botId: string; threadId?: str
           approvals={approvals}
           computer={computer}
           onChooseComputer={() => showPanel(true)}
+          onTakeOver={sources.length ? (take) => setWatching({ take }) : undefined}
         />
         <OfflineNote />
         {threadId === MAIN ? <Composer bot={bot} inbox={inbox} /> : <ThreadNote title={thread?.title} />}
       </section>
-      {panel ? (
-        <BotPanel bot={bot} onClose={() => showPanel(false)} onWatch={sources.length ? () => setWatching(true) : undefined} />
-      ) : null}
+      {panel ? <BotPanel bot={bot} onClose={() => showPanel(false)} onWatch={sources.length ? () => setWatching({}) : undefined} /> : null}
     </div>
   );
 }
@@ -325,6 +326,8 @@ function Transcript(props: {
   approvals: ApprovalDTO[];
   computer: ComputerDTO | null;
   onChooseComputer: () => void;
+  /** Opens the bot's screen in your control (undefined: it cannot be seen now). */
+  onTakeOver?: (approval: ApprovalDTO) => void;
 }) {
   const { bot, messages, streaming, approvals } = props;
   const toolOutput = useStore((s) => s.toolOutput);
@@ -365,7 +368,7 @@ function Transcript(props: {
     [...messages].reverse().find((m) => m.role === "user" && shows(m))?.createdAt ?? messages.at(-1)?.createdAt ?? Date.now();
   const empty = messages.length === 0 && !running;
   const pending = (s: Step) => approvalFor.get(s.block.id) ?? vaultRequests.find((r) => r.toolUseId === s.block.id);
-  const ctx = { bot, results, toolOutput, approvalFor, vaultRequests, computer: props.computer };
+  const ctx = { bot, results, toolOutput, approvalFor, vaultRequests, computer: props.computer, takeOver: props.onTakeOver };
 
   return (
     <div
@@ -508,6 +511,7 @@ interface StepContext {
   approvalFor: Map<string, ApprovalDTO>;
   vaultRequests: VaultRequestDTO[];
   computer: ComputerDTO | null;
+  takeOver?: (approval: ApprovalDTO) => void;
 }
 
 /** Finished steps fold into one line: "4 steps in 26s". */
@@ -557,6 +561,7 @@ const STEP_ICON: Record<string, string> = {
   computer: "monitor",
   vault_list: "vault",
   vault_request: "vault",
+  hand_over: "pointer",
 };
 
 /** One step: its icon, what it did, and its output on a click. */
@@ -877,6 +882,8 @@ export function toolTitle(name: string, input: any, toolset?: string): string {
       return "Listed vault items";
     case "vault_request":
       return `Asked for “${input?.name ?? ""}”`;
+    case "hand_over":
+      return `Handed over: ${input?.what ?? ""}`;
     default:
       return name;
   }
@@ -889,6 +896,7 @@ function PendingCard({ step, ctx }: { step: Step; ctx: StepContext }) {
   const approval = ctx.approvalFor.get(step.block.id);
   const request = ctx.vaultRequests.find((r) => r.toolUseId === step.block.id);
   if (request) return <VaultRequestCard request={request} />;
+  if (approval?.group === "handoff") return <HandoverCard approval={approval} bot={ctx.bot} onTakeOver={ctx.takeOver} />;
   if (approval) return <ApprovalCard approval={approval} block={step.block} computer={ctx.computer} bot={ctx.bot} />;
   return null;
 }
@@ -989,6 +997,49 @@ export function ApprovalCard({
   );
 }
 
+/** A step only a person may do (a CAPTCHA, a sign-in): you do it on the bot's own screen. */
+function HandoverCard({ approval, bot, onTakeOver }: { approval: ApprovalDTO; bot: BotDTO; onTakeOver?: (approval: ApprovalDTO) => void }) {
+  const [busy, setBusy] = useState(false);
+  const screen =
+    approval.input.screen === "desktop" ? "on its computer's desktop" : `in its browser${approval.site ? ` on ${approval.site}` : ""}`;
+  const cannot = async () => {
+    setBusy(true);
+    try {
+      await api.patch(`/api/approvals/${approval.id}`, { decision: "deny" });
+    } catch (err) {
+      toast(errorText(err));
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="card-in-chat approval-card" aria-label={`${bot.name} hands over to you`}>
+      <div className="approval-top">
+        <span className="card-text">
+          <strong>{approval.title}</strong>
+          <span className="muted">
+            {bot.name} needs a person for this, {screen}
+          </span>
+        </span>
+        <span className="wait-chip">Your turn</span>
+      </div>
+      <div className="approval-bar">
+        <button type="button" disabled={busy} onClick={cannot}>
+          Can't do it
+        </button>
+        <button
+          type="button"
+          className="primary"
+          disabled={busy || !onTakeOver}
+          title={onTakeOver ? undefined : "Its computer is offline or its screen cannot be seen now"}
+          onClick={() => onTakeOver?.(approval)}
+        >
+          <Icon name="pointer" size={18} /> Take over
+        </button>
+      </div>
+    </section>
+  );
+}
+
 /** A bot asks for a missing secret: typed here, saved straight to the vault, never shown in the chat. */
 export function VaultRequestCard({ request: r }: { request: VaultRequestDTO }) {
   const bot = useStore((s) => s.bots.find((b) => b.id === r.botId));
@@ -1060,6 +1111,7 @@ const GROUP_LABEL: Record<ApprovalDTO["group"], string> = {
   desktop: "desktop control",
   vault: "vault use",
   others: "directions from others in this chat",
+  handoff: "steps handed to you",
 };
 
 /** Deny, Always allow, and Allow (with a menu: for this task, or always on this site). */

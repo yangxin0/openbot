@@ -16,6 +16,7 @@ import { readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type BrowserContext, type CDPSession, chromium, type Frame, type Page } from "playwright-core";
 import type { BrowserCapability, BrowserStateBlock, ToolResultContent } from "../shared/protocol.ts";
+import { humanChecks } from "./human-check.ts";
 
 export const VIEWPORT = { width: 1280, height: 800 };
 const MAX_TEXT = 50_000;
@@ -64,6 +65,8 @@ interface Session {
   nextTab: number;
   /** Tabs opened since the last result (reported as tab_opened). */
   opened: string[];
+  /** The checks that a person is there the bot was told about, by tab, page and kind. */
+  toldChecks: Set<string>;
   lastUsed: number;
 }
 
@@ -235,6 +238,7 @@ export class BrowserManager {
         active: null,
         nextTab: 1,
         opened: [],
+        toldChecks: new Set(),
         lastUsed: Date.now(),
       };
       for (const page of context.pages()) this.register(s, page, false);
@@ -423,7 +427,19 @@ export class BrowserManager {
 
   /** A text acknowledgment plus the tab state. */
   private async done(s: Session, text: string): Promise<BrowserOutcome> {
-    return { isError: false, content: [{ type: "text", text }, await this.state(s)], meta: this.meta(s) };
+    const said = text + (await this.checkNote(s));
+    return { isError: false, content: [{ type: "text", text: said }, await this.state(s)], meta: this.meta(s) };
+  }
+
+  /** Says, once for each page, that it shows a check that a person is there. */
+  private async checkNote(s: Session): Promise<string> {
+    const page = s.active ? s.tabs.get(s.active) : undefined;
+    if (!page) return "";
+    const where = page.url().split("#")[0];
+    const fresh = (await humanChecks(page)).filter((kind) => !s.toldChecks.has(`${s.active} ${where} ${kind}`));
+    for (const kind of fresh) s.toldChecks.add(`${s.active} ${where} ${kind}`);
+    if (fresh.length === 0) return "";
+    return `\n[This page shows a check that a person is there (${fresh.join(", ")}). Do not try to solve it: hand it to your user with hand_over.]`;
   }
 
   private async run(s: Session, member: string, a: Record<string, any>): Promise<BrowserOutcome> {

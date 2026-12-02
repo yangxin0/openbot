@@ -1,8 +1,10 @@
 import { type FormEvent, type KeyboardEvent, type MouseEvent, useEffect, useRef, useState, type WheelEvent } from "react";
-import type { BotDTO, ComputerDTO } from "../../shared/api.ts";
+import type { ApprovalDTO, BotDTO, ComputerDTO } from "../../shared/api.ts";
 import type { ViewState } from "../../shared/protocol.ts";
+import { api, errorText } from "../api.ts";
 import { Icon } from "../icons.tsx";
 import { sentKey } from "../live-keys.ts";
+import { useStore } from "../store.ts";
 
 type Source = "browser" | "desktop";
 /** connecting: the first try; lost: the view ended or broke and is tried again; ended: for good. */
@@ -46,15 +48,28 @@ export function LiveView({
   bot,
   sources,
   watchOnly,
+  take,
   onClose,
 }: {
   bot: BotDTO;
   sources: Source[];
   /** A desktop that takes no input from OpenBot: it can be watched, not controlled. */
   watchOnly: boolean;
+  /** Opened from a step the bot handed over: its screen is yours at once. */
+  take?: ApprovalDTO;
   onClose: () => void;
 }) {
-  const [source, setSource] = useState<Source>(sources[0]);
+  const asked: Source = take?.input.screen === "desktop" ? "desktop" : "browser";
+  const [source, setSource] = useState<Source>(take && sources.includes(asked) ? asked : sources[0]);
+  /** The step this bot handed over on this screen, while it waits (also when you came through Watch). */
+  const handoff = useStore((s) =>
+    s.approvals.find(
+      (a) => a.group === "handoff" && a.botId === bot.id && (a.input.screen === "desktop" ? "desktop" : "browser") === source,
+    ),
+  );
+  /** Control is taken once by itself, for a hand-over. */
+  const takeAtOnce = useRef(!!take);
+  const [problem, setProblem] = useState("");
   const [frame, setFrame] = useState<Frame | null>(null);
   /** A picture arrived since this connection started (an older one is not live). */
   const [fresh, setFresh] = useState(false);
@@ -115,6 +130,8 @@ export function LiveView({
           setState("live");
           setFresh(false);
           setReason("");
+          if (takeAtOnce.current) socket.send(JSON.stringify({ type: "control", take: true }));
+          takeAtOnce.current = false;
         } else if (m.type === "frame") {
           setFrame({ src: `data:${m.mime};base64,${m.data}`, width: m.width, height: m.height });
           setFresh(true);
@@ -276,6 +293,18 @@ export function LiveView({
       send({ type: "input", input: { kind: "type", text: written.slice(i, i + TEXT_CHUNK) } });
   };
 
+  /** Giving the screen back; a step the bot handed over is then done. */
+  const giveBack = async () => {
+    send({ type: "control", take: false });
+    if (!handoff) return;
+    try {
+      setProblem("");
+      await api.patch(`/api/approvals/${handoff.id}`, { decision: "allow" });
+    } catch (err) {
+      setProblem(errorText(err));
+    }
+  };
+
   return (
     <dialog
       ref={dialog}
@@ -341,8 +370,9 @@ export function LiveView({
       </div>
       <div className="live-bottom">
         <fieldset className="live-control" aria-label="Control">
-          <button type="button" aria-pressed={!control.you} onClick={() => control.you && send({ type: "control", take: false })}>
-            <Icon name="eye" size={18} /> {control.you ? `Give back to ${bot.name}` : "Watching"}
+          <button type="button" aria-pressed={!control.you} onClick={() => control.you && void giveBack()}>
+            <Icon name="eye" size={18} />{" "}
+            {control.you ? (handoff ? `Done, give back to ${bot.name}` : `Give back to ${bot.name}`) : "Watching"}
           </button>
           <button
             type="button"
@@ -355,7 +385,16 @@ export function LiveView({
             {control.held && !control.you ? "Someone else is in control" : control.you ? "In control" : "Take control"}
           </button>
         </fieldset>
-        {control.you ? (
+        {problem ? (
+          <p className="live-hint" role="alert">
+            {problem}
+          </p>
+        ) : control.you && handoff ? (
+          <p className="live-hint">
+            <b>{bot.name} asks: </b>
+            {handoff.title}
+          </p>
+        ) : control.you ? (
           <p className="live-hint">Click and type on the picture; {bot.name} waits until you give it back.</p>
         ) : fixed ? (
           <p className="live-hint">{NO_INPUT}</p>

@@ -237,8 +237,12 @@ export interface InboxDTO {
   createdAt: number;
 }
 
-/** "others": someone other than the bot's owner asked it to act (a channel sender). */
-export type PermissionGroup = "shell" | "write" | "browser" | "desktop" | "vault" | "others";
+/**
+ * "others": someone other than the bot's owner asked it to act (a channel sender).
+ * "handoff": nothing to allow; the bot hands a step only a person may do to its owner, who
+ * answers with "allow" (done) or "deny" (cannot do it).
+ */
+export type PermissionGroup = "shell" | "write" | "browser" | "desktop" | "vault" | "others" | "handoff";
 export type Decision = "allow" | "run" | "site" | "always" | "deny";
 
 export interface ApprovalDTO {

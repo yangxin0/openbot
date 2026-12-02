@@ -207,6 +207,20 @@ export const TOOLS: ToolDef[] = [
   },
   {
     where: "server",
+    name: "hand_over",
+    requires: (caps) => Boolean(caps.view && (caps.browser || (caps.desktop?.screen && caps.desktop.input))),
+    description:
+      'Hand a step that only a person may do to your user: a check that you are human (a CAPTCHA, a puzzle, "verify you are human"), ' +
+      "a sign-in you have no vault login for, a code sent to them, a payment. Never try to solve or get around such a check yourself. " +
+      "Open the page first and leave it ready: your user takes over the mouse and keyboard of your screen, does it, and gives it back. " +
+      "This waits for them; then read the page again before you go on.",
+    schema: z.object({
+      what: z.string().min(1).max(160).describe('What they should do, short, as an instruction: "Solve the slider puzzle to sign in".'),
+      screen: z.enum(["browser", "desktop"]).optional().describe("Which of your screens it is on. Default: browser."),
+    }),
+  },
+  {
+    where: "server",
     name: "vault_list",
     description:
       "List the vault items you may use: names, kinds, website and username of logins, and their placeholders. " +
@@ -303,8 +317,8 @@ export const TOOL_BY_NAME = new Map(TOOLS.map((t) => [t.name, t]));
  */
 export function toolsFor(caps: ComputerCapabilities | null): ToolDef[] {
   return TOOLS.filter((t) => {
-    if (t.where === "server") return true;
     if (t.requires) return caps ? t.requires(caps) : false;
+    if (t.where === "server") return true;
     return caps ? caps.tools.includes(t.name) : true;
   });
 }
@@ -325,8 +339,8 @@ export function permissionFor(tool: ToolDef, input: unknown): PermissionGroup | 
 }
 
 export function permissionOf(bot: BotRow, group: PermissionGroup): "ask" | "allow" {
-  // Vault use is decided per item (its policy), never by a bot permission.
-  if (group === "vault" || group === "others") return "ask";
+  // Vault use is decided per item (its policy), never by a bot permission; a hand-over is not one.
+  if (group === "vault" || group === "others" || group === "handoff") return "ask";
   return { shell: bot.perm_shell, write: bot.perm_write, browser: bot.perm_browser, desktop: bot.perm_desktop }[group];
 }
 

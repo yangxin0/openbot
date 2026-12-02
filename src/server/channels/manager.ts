@@ -190,7 +190,7 @@ export class Channels implements ThreadHandler {
     const approval = this.store.approval(approvalId);
     if (!ch || !bot || approval?.bot_id !== bot.id) return false;
     if (this.store.channelSender(ch.id, who.externalId)?.is_owner !== 1) return false;
-    if (decision === "site") return false;
+    if (decision === "site" || approval.perm_group === "handoff") return false;
     return this.runner.resolveApproval(bot.user_id, approvalId, decision);
   }
 
@@ -238,6 +238,11 @@ export class Channels implements ThreadHandler {
     if (!found || !adapter) return;
     const title = approval.title ?? `${approval.tool}`;
     const ref = this.ref(found.conversation);
+    if (approval.group === "handoff") {
+      // Done on the bot's screen, which only OpenBot itself shows: no buttons here.
+      const where = this.appUrl() ? `: ${this.appUrl()}` : ".";
+      return void adapter.send(ref, `Waiting for its owner: ${title}. Take over in OpenBot${where}`).catch(() => {});
+    }
     const decisions: Decision[] = approval.group === "vault" ? ["allow", "run", "deny"] : ["allow", "run", "always", "deny"];
     const send = adapter.sendApproval
       ? adapter.sendApproval(ref, { id: approval.id, title, decisions })

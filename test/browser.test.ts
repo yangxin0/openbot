@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BrowserManager, checkUrl, playwrightKey, renderSnapshot } from "../src/computer/browser.ts";
 import { detectBrowser, realEnv } from "../src/computer/capabilities.ts";
+import { checkOf } from "../src/computer/human-check.ts";
 import type { BrowserStateBlock } from "../src/shared/protocol.ts";
 
 const cap = detectBrowser(null, realEnv());
@@ -319,6 +320,54 @@ describe.skipIf(!cap)("a bot's browser stays alive", () => {
       }
     }
   }, 40_000);
+});
+
+describe("checks that a person is there", () => {
+  test("known by the address of their frame; badges and unseen ones are none", () => {
+    expect(checkOf("https://challenges.cloudflare.com/cdn-cgi/challenge-platform/x")).toBe("Cloudflare check");
+    expect(checkOf("https://newassets.hcaptcha.com/captcha/v1/x/hcaptcha.html")).toBe("hCaptcha");
+    expect(checkOf("https://www.google.com/recaptcha/api2/anchor?ar=1&size=normal")).toBe("reCAPTCHA");
+    expect(checkOf("https://www.google.com/recaptcha/enterprise/bframe?k=x")).toBe("reCAPTCHA");
+    expect(checkOf("https://www.google.com/recaptcha/api2/anchor?ar=1&size=invisible")).toBeNull();
+    expect(checkOf("https://www.google.com/maps")).toBeNull();
+    expect(checkOf("https://nothcaptcha.com/")).toBeNull();
+    expect(checkOf("about:blank")).toBeNull();
+  });
+
+  test.skipIf(!cap)(
+    "a bot is told once for each page, only of a check it can see, and told to hand it over",
+    async () => {
+      const home = mkdtempSync(join(tmpdir(), "openbot-check-"));
+      const manager = new BrowserManager(cap, home);
+      try {
+        await manager.exec("c", "navigate", { url: `${base}/docs` });
+        const page = manager.activePage("c")!;
+        // Never the real service: its frame is answered here.
+        await page.route("https://www.google.com/**", (r) => r.fulfill({ contentType: "text/html", body: "<p>I am not a robot</p>" }));
+        const frame = (size: string, w: number, h: number) =>
+          page.evaluate(
+            ([s, width, height]) => {
+              document.body.innerHTML = `<iframe width="${width}" height="${height}" src="https://www.google.com/recaptcha/api2/anchor?size=${s}"></iframe>`;
+              return new Promise((r) => document.querySelector("iframe")!.addEventListener("load", r, { once: true }));
+            },
+            [size, w, h] as const,
+          );
+        await frame("invisible", 256, 60);
+        expect(text(await manager.exec("c", "read_page", {}))).not.toContain("person is there");
+        await frame("normal", 10, 10);
+        expect(text(await manager.exec("c", "read_page", {}))).not.toContain("person is there");
+        await frame("normal", 304, 78);
+        const told = text(await manager.exec("c", "read_page", {}));
+        expect(told).toContain("a person is there (reCAPTCHA)");
+        expect(told).toContain("hand_over");
+        expect(text(await manager.exec("c", "read_page", {}))).not.toContain("person is there");
+      } finally {
+        await manager.closeAll();
+        rmSync(home, { recursive: true, force: true });
+      }
+    },
+    40_000,
+  );
 });
 
 describe("browser helpers", () => {

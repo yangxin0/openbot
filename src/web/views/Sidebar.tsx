@@ -31,6 +31,12 @@ export function wantText(a: ApprovalDTO | undefined, r: VaultRequestDTO | undefi
   return "Needs you";
 }
 
+/** The chip beside a bot that needs you: what there is for you to do. */
+function chipText(a: ApprovalDTO | undefined, r: VaultRequestDTO | undefined): string {
+  if (r) return "Answer";
+  return a?.group === "handoff" ? "Your turn" : "Approve";
+}
+
 /**
  * Your bots, like Grok Bot's sidebar: each with its picture
  * and its last message. No computers here: a bot's computer sits behind it.
@@ -184,6 +190,10 @@ export function Sidebar({
                     approvals.find((a) => a.botId === b.id),
                     vaultRequests.find((r) => r.botId === b.id),
                   )}
+                  chip={chipText(
+                    approvals.find((a) => a.botId === b.id),
+                    vaultRequests.find((r) => r.botId === b.id),
+                  )}
                 />
               ))}
             </ul>
@@ -227,12 +237,14 @@ function BotRow({
   unread,
   active,
   want,
+  chip,
 }: {
   bot: BotDTO;
   mood: Mood;
   unread: string | null;
   active: boolean;
   want?: string;
+  chip?: string;
 }) {
   return (
     <li>
@@ -241,7 +253,7 @@ function BotRow({
         <span className="nav-text">
           <span className="nav-line">
             <span className="nav-name">{b.name}</span>
-            <BotSide bot={b} mood={mood} unread={unread} want={want} />
+            <BotSide bot={b} mood={mood} unread={unread} chip={chip} />
           </span>
           {want ? (
             <span className="nav-preview">{want}</span>
@@ -258,12 +270,12 @@ function BotRow({
   );
 }
 
-/** Right of a bot's name: Approve or Answer, working dots, unread replies, or the time of its last message. */
-function BotSide({ bot: b, mood, unread, want }: { bot: BotDTO; mood: Mood; unread: string | null; want?: string }) {
+/** Right of a bot's name: what it needs from you, working dots, unread replies, or the time of its last message. */
+function BotSide({ bot: b, mood, unread, chip }: { bot: BotDTO; mood: Mood; unread: string | null; chip?: string }) {
   return (
     <span className="nav-side">
       {mood === "waiting" ? (
-        <span className="wait-chip">{want?.startsWith("Asks for") ? "Answer" : "Approve"}</span>
+        <span className="wait-chip">{chip ?? "Approve"}</span>
       ) : mood === "working" ? (
         <Working label="Working" />
       ) : unread ? (

@@ -4382,6 +4382,11 @@ button.computer-chip {
   color: #9aa4b4;
 }
 
+.live-hint b {
+  color: #e2e7ef;
+  font-weight: 600;
+}
+
 /* ---------- settings panels ---------- */
 
 .inline-form button {

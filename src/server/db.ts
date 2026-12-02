@@ -244,7 +244,7 @@ export interface RoutineRow {
 }
 
 /** What an approval is about: commands, file changes, browser actions, desktop control, vault use. */
-export type PermissionGroup = "shell" | "write" | "browser" | "desktop" | "vault" | "others";
+export type PermissionGroup = "shell" | "write" | "browser" | "desktop" | "vault" | "others" | "handoff";
 
 export interface ApprovalRow {
   id: string;

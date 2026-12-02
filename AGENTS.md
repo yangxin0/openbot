@@ -139,6 +139,11 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   hints) in each page and frame. Never imitate it with scripts in the page: sites check that
   the values are Chrome's own. `test/browser.test.ts` measures it on local pages;
   `scripts/check-browser-identity.ts` shows what public bot-detection pages say (manual).
+- A step only a person may do (a CAPTCHA, a sign-in, a payment) is handed over, never tried:
+  `hand_over` opens a card (an approval of group `handoff`: nothing to allow, so no grant, no
+  Allow/Deny in notifications, no channel buttons), the owner takes over the bot's screen from
+  it, and "Done, give back" answers it. Leaving the view only gives control back; the card
+  keeps waiting. Results say when a page shows a known check (`human-check.ts`).
 - Computers advertise capabilities (`hello`, then `capabilities` when they change); bots get
   only the tools their computer supports (`requires` on a tool). Re-check at call time.
 - Anthropic client toolsets: one tool definition (`toolset` on it) is sent as the toolset to

@@ -1,0 +1,149 @@
+// What you see when a bot needs your hands, in a real browser with the test playing the
+// computer: the card of a step it handed over, and its screen, yours at once.
+
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { type Browser, chromium, type Page } from "playwright-core";
+import { detectBrowser, realEnv } from "../src/computer/capabilities.ts";
+import { type App, startApp } from "../src/server/app.ts";
+import { loadConfig } from "../src/server/config.ts";
+import { webRoutes } from "../src/server/web.ts";
+import type { BotDTO, MessageDTO } from "../src/shared/api.ts";
+import { PROTOCOL_VERSION, type ServerToComputer } from "../src/shared/protocol.ts";
+
+const chrome = detectBrowser(null, realEnv());
+let app: App;
+let browser: Browser;
+let page: Page;
+let computer: WebSocket;
+let bot: BotDTO;
+let cookie = "";
+let picture = "";
+const toComputer: ServerToComputer[] = [];
+
+async function waitFor<T>(fn: () => Promise<T | undefined | null | false> | T | undefined | null | false, ms = 8000): Promise<T> {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    const v = await fn();
+    if (v) return v;
+    await Bun.sleep(20);
+  }
+  throw new Error("timed out");
+}
+
+async function api(method: string, path: string, body?: unknown) {
+  const res = await fetch(app.url + path, {
+    method,
+    headers: { "content-type": "application/json", cookie },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const sc = res.headers.get("set-cookie");
+  if (sc) cookie = sc.split(";")[0];
+  const text = await res.text();
+  return text ? JSON.parse(text) : null;
+}
+
+const starts = () => toComputer.filter((m) => m.t === "view.start") as Extract<ServerToComputer, { t: "view.start" }>[];
+const results = async () =>
+  ((await api("GET", `/api/bots/${bot.id}/messages`)).messages as MessageDTO[])
+    .flatMap((m) => m.content)
+    .filter((b: any) => b.type === "tool_result") as any[];
+/** The computer answers the newest view with one picture. */
+async function pictured(before: number) {
+  const start = await waitFor(() => starts()[before]);
+  computer.send(JSON.stringify({ t: "view.frame", id: start.id, seq: 1, mime: "image/jpeg", data: picture, width: 1280, height: 800 }));
+  await page.locator(".live-screen img:not(.stale)").waitFor();
+  return start;
+}
+
+beforeAll(async () => {
+  if (!chrome) return;
+  app = await startApp(
+    { ...loadConfig({}), port: 0, host: "127.0.0.1", dbPath: ":memory:", mockModel: true, defaultModel: "mock/scripted" },
+    { routes: await webRoutes() },
+  );
+  await api("POST", "/api/users", { username: "owner", password: "password123" });
+  const { code } = await api("POST", "/api/pairing-codes", {});
+  const enrolled = await api("POST", "/api/computers", { code });
+  computer = new WebSocket(`${app.url.replace("http", "ws")}/api/computer/ws`, {
+    headers: { authorization: `Bearer ${enrolled.token}` },
+  } as any);
+  computer.onmessage = (ev) => toComputer.push(JSON.parse(String(ev.data)));
+  await new Promise((r) => (computer.onopen = r));
+  computer.send(
+    JSON.stringify({
+      t: "hello",
+      protocol: PROTOCOL_VERSION,
+      info: {
+        hostname: "box",
+        platform: "darwin",
+        arch: "arm64",
+        release: "25",
+        username: "u",
+        homedir: "/Users/u",
+        shell: "/bin/zsh",
+        agentVersion: "t",
+      },
+      capabilities: { tools: ["shell"], acp: [], browser: { engine: "chrome", executable: "/x" }, desktop: null, view: true },
+    }),
+  );
+  await waitFor(() => toComputer.some((m) => m.t === "welcome"));
+  bot = await api("POST", "/api/bots", { name: "Pal", computerId: enrolled.computerId });
+  browser = await chromium.launch({ executablePath: chrome.executable, headless: true });
+  const blank = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  picture = (await blank.screenshot({ type: "jpeg", quality: 50 })).toString("base64");
+  await blank.close();
+  const ctx = await browser.newContext({ viewport: { width: 1240, height: 800 } });
+  await ctx.addCookies([{ name: cookie.split("=")[0], value: cookie.split("=")[1], url: app.url }]);
+  page = await ctx.newPage();
+  await page.goto(`${app.url}/#/bots/${bot.id}`);
+}, 60_000);
+
+afterAll(async () => {
+  if (!chrome) return;
+  await browser?.close();
+  computer?.close();
+  await app.stop();
+}, 15_000);
+
+describe.skipIf(!chrome)("a step handed over", () => {
+  const card = () => page.locator("section[aria-label='Pal hands over to you']");
+
+  test("the card opens the bot's screen in your control; Done gives it back and the bot goes on", async () => {
+    await api("POST", `/api/bots/${bot.id}/inbox`, { text: "/handover Solve the puzzle to sign in" });
+    await card().waitFor();
+    expect(await card().textContent()).toContain("Solve the puzzle to sign in");
+    // It waits for you in the sidebar, with no word of approving.
+    expect(await page.locator(".nav-row .wait-chip").first().textContent()).toBe("Your turn");
+    const before = starts().length;
+    await card().getByRole("button", { name: "Take over" }).click();
+    await page.locator(".live-screen.controlling").waitFor();
+    await pictured(before);
+    expect(app.views.controlled(bot.id, "browser")).toBe(true);
+    expect(await page.locator(".live-hint").textContent()).toBe("Pal asks: Solve the puzzle to sign in");
+
+    // Closing the view only gives control back: the step still waits.
+    await page.getByRole("button", { name: "Close" }).click();
+    await waitFor(() => !app.views.controlled(bot.id, "browser"));
+    expect(await card().count()).toBe(1);
+    expect(await results()).toEqual([]);
+
+    await card().getByRole("button", { name: "Take over" }).click();
+    await pictured(before + 1);
+    await page.getByRole("button", { name: "Done, give back to Pal" }).click();
+    const [r] = await waitFor(async () => ((await results()).length ? await results() : null));
+    expect(r.is_error).toBeUndefined();
+    expect(app.views.controlled(bot.id, "browser")).toBe(false);
+    // The view stays, watching: what the bot does next can be seen.
+    await page.getByRole("button", { name: "Watching" }).waitFor();
+    await page.getByRole("button", { name: "Close" }).click();
+    await card().waitFor({ state: "detached" });
+  }, 30_000);
+
+  test("Can't do it tells the bot", async () => {
+    await app.runner.idle(bot.id);
+    await api("POST", `/api/bots/${bot.id}/inbox`, { text: "/handover Pay the invoice" });
+    await card().getByRole("button", { name: "Can't do it" }).click();
+    await waitFor(async () => (await results()).length === 2);
+    expect((await results())[1].is_error).toBe(true);
+  }, 20_000);
+});

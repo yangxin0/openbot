@@ -11,6 +11,7 @@
 //   /browse <action> <json>  use the browser, e.g. /browse navigate {"url":"https://example.com"}
 //   /vault-list              list the vault items shared with the bot
 //   /vault-request <name> <kind> <reason>   ask the user for a secret
+//   /handover <what>         hand a step to the user on the bot's browser (hand_over)
 //   /desktop <action> <json> control the desktop, e.g. /desktop left_click {"coordinate":[10,20]}
 //   /bots                    list the other bots
 //   /say <text>              reply with exactly this text
@@ -90,6 +91,7 @@ const COMMANDS: Record<string, (arg: string) => { name: string; input: Record<st
     const json = space < 0 ? "{}" : arg.slice(space + 1);
     return { name: "browser", input: { action, ...JSON.parse(json) } };
   },
+  "/handover": (arg) => ({ name: "hand_over", input: { what: arg } }),
   "/desktop": (arg) => {
     const space = arg.indexOf(" ");
     const action = space < 0 ? arg : arg.slice(0, space);

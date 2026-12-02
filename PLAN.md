@@ -611,7 +611,7 @@ What bots' browsers learn from OpenMausBot and OpenBot-NC, in this order:
 89. [x] A complete, honest identity: Chrome's user agent and client hints without
     "Headless", everywhere a page can ask (pages, frames, workers, service workers); no
     `navigator.webdriver`; a test on a local site, a script for public ones.
-90. [ ] Hand a human check (a CAPTCHA, a puzzle) to the owner: the bot asks, the owner takes
+90. [x] Hand a human check (a CAPTCHA, a puzzle) to the owner: the bot asks, the owner takes
     over in live view and gives it back (canvas first).
 91. [ ] Dialogs are explicit state: an alert, confirm or prompt waits for the bot's answer
     instead of being dismissed.

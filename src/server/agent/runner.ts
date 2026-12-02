@@ -694,6 +694,35 @@ export class Runner {
     ].join("\n");
   }
 
+  /**
+   * Hands a step only a person may do (a CAPTCHA, a sign-in, a payment) to the owner: a card,
+   * from which they take over the bot's screen. The bot waits until they say it is done.
+   */
+  private async handOver(run: ActiveRun, bot: BotRow, toolUseId: string, input: Record<string, any>): Promise<ToolResult> {
+    const screen = input.screen === "desktop" ? "desktop" : "browser";
+    if (!bot.computer_id) return errorResult(NO_COMPUTER);
+    if (!this.hub.isOnline(bot.computer_id)) return errorResult("Your computer is offline, so your user cannot use its screen now.");
+    const caps = this.store.capabilitiesOf(bot.computer_id);
+    const can = caps.view && (screen === "browser" ? caps.browser !== null : caps.desktop?.screen && caps.desktop.input);
+    if (!can) return errorResult(`Your user cannot take over the ${screen} of this computer. Ask them in the chat what to do.`);
+    const site = screen === "browser" ? siteOf(this.browserUrls.get(bot.id)) : null;
+    const outcome = await this.askApproval(run, bot, toolUseId, "hand_over", { ...input, screen }, "handoff", {
+      title: String(input.what).trim(),
+      site,
+    });
+    if (outcome === "deny")
+      return errorResult("Your user cannot do this. Do not ask for the same thing again; go on without it or ask in the chat.");
+    if (outcome === "expired")
+      return errorResult("Your user did not get to it in time. Say so, and stop here if you cannot go on without it.");
+    if (outcome === "cancelled") return errorResult("Cancelled by the user.");
+    return {
+      isError: false,
+      content: [
+        { type: "text", text: `Your user did it and gave the ${screen} back. It may show something else now: look before you act.` },
+      ],
+    };
+  }
+
   /** Asks the user to type a missing secret into a masked card; it goes straight to the vault. */
   private vaultRequest(run: ActiveRun, bot: BotRow, toolUseId: string, input: Record<string, any>): Promise<ToolResult> {
     const name = String(input.name);
@@ -915,6 +944,7 @@ export class Runner {
   /** Remembers what the user allowed beyond this one action. */
   private applyGrant(run: ActiveRun, bot: BotRow, group: PermissionGroup, outcome: Outcome, site: string | null) {
     if (group === "vault") return; // vault grants are per item (fillVault)
+    if (group === "handoff") return; // nothing was allowed: the owner did something themselves
     if (group === "others") {
       if (outcome === "run") run.grants.add("others");
       return;
@@ -936,6 +966,8 @@ export class Runner {
         return ok(this.vaultList(bot));
       case "vault_request":
         return this.vaultRequest(run, bot, toolUseId, input);
+      case "hand_over":
+        return this.handOver(run, bot, toolUseId, input);
       case "list_bots":
         return this.calls ? ok(this.calls.listBots(bot)) : errorResult("Calls between bots are not available on this server.");
       case "ask_bot":

@@ -71,6 +71,19 @@ export class Notifier {
       case "approval": {
         const a = e.approval;
         const bot = this.store.bot(a.botId);
+        if (a.group === "handoff") {
+          // Nothing to allow: it is done on the bot's screen, so no Allow or Deny.
+          return {
+            kind: "approvals",
+            msg: {
+              title: `${bot?.name ?? "A bot"} needs you`,
+              body: short(a.title ?? "Open OpenBot to take over."),
+              url: threadUrl(a.botId, a.threadId),
+              tag: `approval-${a.id}`,
+              urgent: true,
+            },
+          };
+        }
         return {
           kind: "approvals",
           msg: {
