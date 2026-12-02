@@ -18,6 +18,14 @@ import type { Desktop } from "./desktop.ts";
 const MAX_IN_FLIGHT = 2;
 const MAX_FPS = 4;
 const MAX_DESKTOP_FPS = 2;
+/**
+ * While the owner uses the screen (input in the last few seconds) it has to feel like one:
+ * more pictures a second, and more of them on their way at once.
+ */
+const ACTING_MS = 4000;
+const ACTING_FPS = 12;
+const ACTING_IN_FLIGHT = 4;
+const ACTING_DESKTOP_MS = 160;
 /** Acknowledgements can get lost; frames older than this count as delivered. */
 const ACK_WAIT_MS = 5000;
 /** How often a browser view looks at the bot's browser. */
@@ -55,8 +63,14 @@ interface Stream {
   /** The owner's input, applied one after another. */
   inputs: Promise<void>;
   queued: number;
-  /** A scroll that waits for its turn; more scrolling is added to it instead of queued. */
-  scroll: Extract<ViewInput, { kind: "scroll" }> | null;
+  /**
+   * The newest input that still waits for its turn, when more of its kind can be folded
+   * into it: scrolling is added up, of pointer moves only the last place matters.
+   */
+  tail: Extract<ViewInput, { kind: "scroll" | "move" }> | null;
+  /** When the owner last did something, and the keys they hold with a press. */
+  actedAt: number;
+  mods: string[];
   stop(): void;
 }
 
@@ -99,7 +113,9 @@ export class ViewManager {
       state: null,
       inputs: Promise.resolve(),
       queued: 0,
-      scroll: null,
+      tail: null,
+      actedAt: 0,
+      mods: [],
       stop: () => {},
     };
     this.streams.set(msg.id, st);
@@ -140,27 +156,33 @@ export class ViewManager {
    * The owner took over: their input goes to the bot's tab or the desktop, one
    * after another (a click, then typing, must land in that order). Nothing is
    * sent to a page that is stuck, and input far ahead of a slow page is dropped.
-   * Scrolling that waits is added up: a trackpad sends dozens of small steps a second,
-   * which must not push clicks and keys out of the queue.
+   * Scrolling and pointer moves that wait are folded together (a trackpad or a drag sends
+   * dozens a second, which must not push clicks and keys out of the queue), but only while
+   * nothing else was queued after them: a move after a release is not a move before it.
    */
   input(id: string, input: ViewInput): Promise<void> {
     const st = this.streams.get(id);
     if (!st || (st.state !== null && st.state !== "live")) return Promise.resolve();
-    if (input.kind === "scroll" && st.scroll) {
-      st.scroll.dx += input.dx;
-      st.scroll.dy += input.dy;
-      st.scroll.x = input.x;
-      st.scroll.y = input.y;
+    st.actedAt = Date.now();
+    const tail = st.tail;
+    if (tail && tail.kind === input.kind) {
+      if (tail.kind === "scroll" && input.kind === "scroll") {
+        tail.dx += input.dx;
+        tail.dy += input.dy;
+      }
+      tail.x = input.x;
+      tail.y = input.y;
       return st.inputs;
     }
-    if (st.queued >= MAX_QUEUED_INPUTS) return Promise.resolve();
-    const next = input.kind === "scroll" ? { ...input } : input;
-    if (next.kind === "scroll") st.scroll = next;
+    // A release is never dropped: a button must not stay down.
+    if (st.queued >= MAX_QUEUED_INPUTS && input.kind !== "up") return Promise.resolve();
+    const next = input.kind === "scroll" || input.kind === "move" ? { ...input } : input;
+    st.tail = next.kind === "scroll" || next.kind === "move" ? next : null;
     st.queued++;
     st.inputs = st.inputs
       .then(() => {
-        // Its turn: scrolling from now on waits as a new one.
-        if (st.scroll === next) st.scroll = null;
+        // Its turn: what comes from now on waits as a new one.
+        if (st.tail === next) st.tail = null;
         return this.streams.has(id) ? within(this.apply(st, next), INPUT_MS) : undefined;
       })
       .catch((err) => this.log(`live view input: ${text(err)}`))
@@ -174,8 +196,20 @@ export class ViewManager {
     if (st.msg.source === "desktop") return void (await this.desktop()?.control(input));
     const page = this.browser()?.activePage(st.msg.botId);
     if (!page) return;
-    if (input.kind === "click") await page.mouse.click(input.x, input.y, { button: input.button ?? "left" });
-    else if (input.kind === "scroll") {
+    if (input.kind === "click") {
+      await page.mouse.click(input.x, input.y, { button: input.button ?? "left", clickCount: input.count ?? 1 });
+    } else if (input.kind === "move") await page.mouse.move(input.x, input.y);
+    else if (input.kind === "down") {
+      // A press where the pointer is, with the keys held (Shift to extend a selection, say).
+      await page.mouse.move(input.x, input.y);
+      for (const key of input.mods ?? []) await page.keyboard.down(key);
+      st.mods = [...(input.mods ?? [])];
+      await page.mouse.down({ button: input.button ?? "left", clickCount: input.count ?? 1 });
+    } else if (input.kind === "up") {
+      await page.mouse.move(input.x, input.y);
+      await page.mouse.up({ button: input.button ?? "left", clickCount: input.count ?? 1 });
+      for (const key of st.mods.splice(0)) await page.keyboard.up(key);
+    } else if (input.kind === "scroll") {
       await page.mouse.move(input.x, input.y);
       await page.mouse.wheel(input.dx, input.dy);
     } else if (input.kind === "type") await page.keyboard.type(input.text);
@@ -331,24 +365,28 @@ export class ViewManager {
   private desktopStream(st: Stream) {
     const d = this.desktop();
     if (!d?.canView) return this.end(st, "This computer does not let OpenBot see its screen.");
-    let busy = false;
     let failed = 0;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const every = 1000 / Math.min(MAX_DESKTOP_FPS, Math.max(0.2, st.msg.fps));
+    // One capture after another, sooner while the owner uses the screen.
     const tick = async () => {
-      if (busy || !this.streams.has(st.msg.id) || this.full(st)) return;
-      busy = true;
-      try {
-        this.offer(st, await d.frame(st.msg.maxWidth));
-        failed = 0;
-      } catch (err) {
-        // One failed capture (the screen was locking, say) is not the end.
-        if (++failed >= MAX_FAILED_CAPTURES) this.end(st, `Could not capture the screen: ${text(err)}`);
-      } finally {
-        busy = false;
+      timer = null;
+      if (!this.streams.has(st.msg.id)) return;
+      if (!this.full(st)) {
+        try {
+          this.offer(st, await d.frame(st.msg.maxWidth));
+          failed = 0;
+        } catch (err) {
+          // One failed capture (the screen was locking, say) is not the end.
+          if (++failed >= MAX_FAILED_CAPTURES) return this.end(st, `Could not capture the screen: ${text(err)}`);
+        }
       }
+      if (this.streams.has(st.msg.id)) timer = setTimeout(tick, this.acting(st) ? Math.min(every, ACTING_DESKTOP_MS) : every);
     };
-    const timer = setInterval(tick, 1000 / Math.min(MAX_DESKTOP_FPS, Math.max(0.2, st.msg.fps)));
     void tick();
-    st.stop = () => clearInterval(timer);
+    st.stop = () => {
+      if (timer) clearTimeout(timer);
+    };
   }
 
   // ---------- pacing ----------
@@ -360,9 +398,14 @@ export class ViewManager {
     this.flush(st);
   }
 
+  /** The owner is using the screen right now. */
+  private acting(st: Stream): boolean {
+    return Date.now() - st.actedAt < ACTING_MS;
+  }
+
   /** Whether as many frames as allowed still wait for their acknowledgement. */
   private full(st: Stream): boolean {
-    if (st.seq - st.acked < MAX_IN_FLIGHT) return false;
+    if (st.seq - st.acked < (this.acting(st) ? ACTING_IN_FLIGHT : MAX_IN_FLIGHT)) return false;
     if (Date.now() - st.lastSent < ACK_WAIT_MS) return true;
     // Acknowledgements that never come must not stop the view for good.
     st.acked = st.seq;
@@ -371,7 +414,7 @@ export class ViewManager {
 
   private flush(st: Stream) {
     if (!st.waiting || !this.streams.has(st.msg.id) || this.full(st)) return;
-    const gap = 1000 / Math.min(MAX_FPS, Math.max(0.2, st.msg.fps));
+    const gap = 1000 / (this.acting(st) ? ACTING_FPS : Math.min(MAX_FPS, Math.max(0.2, st.msg.fps)));
     const wait = st.lastSent + gap - Date.now();
     if (wait > 0) {
       st.timer ??= setTimeout(() => {

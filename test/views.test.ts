@@ -416,6 +416,22 @@ describe("taking over", () => {
     }
     for (const key of ["Control+", "Hyper+a", "Control+ab cd", ""]) expect(cleanInput({ kind: "key", key })).toBeNull();
     expect(cleanInput({ kind: "scroll", x: -3, y: 1, dx: 0, dy: 10 })).toBeNull();
+    // A drag is a press, the way and a release; a double click says so.
+    expect(cleanInput({ kind: "down", x: 3, y: 4 })).toEqual({ kind: "down", x: 3, y: 4, button: "left" });
+    expect(cleanInput({ kind: "down", x: 3, y: 4, count: 2, mods: ["Shift", "Hyper", "Meta"] })).toEqual({
+      kind: "down",
+      x: 3,
+      y: 4,
+      button: "left",
+      count: 2,
+      mods: ["Meta", "Shift"],
+    });
+    expect(cleanInput({ kind: "up", x: 3, y: 4, count: 2, mods: ["Shift"] })).toEqual({ kind: "up", x: 3, y: 4, button: "left", count: 2 });
+    expect(cleanInput({ kind: "up", x: 9, y: 4, button: "right" })).toEqual({ kind: "up", x: 9, y: 4, button: "right" });
+    expect(cleanInput({ kind: "move", x: 5, y: 6, button: "left" })).toEqual({ kind: "move", x: 5, y: 6 });
+    expect(cleanInput({ kind: "move", x: -1, y: 6 })).toBeNull();
+    expect(cleanInput({ kind: "click", x: 1, y: 2, count: 2 })).toEqual({ kind: "click", x: 1, y: 2, button: "left", count: 2 });
+    expect(cleanInput({ kind: "click", x: 1, y: 2, count: 99 })).toEqual({ kind: "click", x: 1, y: 2, button: "left" });
   });
 });
 
@@ -498,6 +514,33 @@ describe("the relay alone", () => {
     expect(r.sent.some((m) => m.t === "view.stop")).toBe(false);
     r.views.close(b as any);
     expect(r.sent.at(-1)).toEqual({ t: "view.stop", id: r.startId() });
+    r.store.close();
+  });
+
+  test("a button held when control ends is let go: nobody leaves a mouse pressed", () => {
+    const r = relay();
+    const v = r.socket();
+    r.views.open(v as any);
+    const id = r.startId();
+    const say = (m: unknown) => r.views.message(v as any, JSON.stringify(m));
+    const inputs = () => r.sent.flatMap((m) => (m.t === "view.input" ? [m.input] : []));
+    say({ type: "control", take: true });
+    say({ type: "input", input: { kind: "down", x: 10, y: 10 } });
+    say({ type: "input", input: { kind: "move", x: 40, y: 12 } });
+    // The owner gives the screen back in the middle of the drag (or their connection drops).
+    say({ type: "control", take: false });
+    expect(inputs()).toEqual([
+      { kind: "down", x: 10, y: 10, button: "left" },
+      { kind: "move", x: 40, y: 12 },
+      { kind: "up", x: 40, y: 12, button: "left" },
+    ]);
+    // A drag that ended by itself needs nothing more.
+    say({ type: "control", take: true });
+    say({ type: "input", input: { kind: "down", x: 1, y: 1 } });
+    say({ type: "input", input: { kind: "up", x: 2, y: 2 } });
+    r.views.close(v as any);
+    expect(inputs()).toHaveLength(5);
+    expect(r.sent.at(-1)).toEqual({ t: "view.stop", id });
     r.store.close();
   });
 

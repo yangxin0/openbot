@@ -262,12 +262,21 @@ export interface ViewRefreshMessage {
   id: string;
 }
 
-/** The owner's mouse or keyboard in the view (take over). */
+/**
+ * The owner's mouse or keyboard in the view (take over), sent as it happens so the other
+ * screen can be used like one's own: where the pointer is (`move`), each press (`down`) and
+ * release (`up`) of a button, with `count` 2 for the second press of a double click and
+ * `mods` for Shift, Control, Alt or Meta held with it. `click` is a whole press and release
+ * in one (a tap).
+ */
 export interface ViewInputMessage {
   t: "view.input";
   id: string;
   input:
-    | { kind: "click"; x: number; y: number; button?: "left" | "right" }
+    | { kind: "click"; x: number; y: number; button?: "left" | "right"; count?: number }
+    | { kind: "down"; x: number; y: number; button?: "left" | "right"; count?: number; mods?: string[] }
+    | { kind: "up"; x: number; y: number; button?: "left" | "right"; count?: number }
+    | { kind: "move"; x: number; y: number }
     | { kind: "scroll"; x: number; y: number; dx: number; dy: number }
     | { kind: "type"; text: string }
     | { kind: "key"; key: string };

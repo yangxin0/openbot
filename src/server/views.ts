@@ -56,6 +56,8 @@ interface Stream {
   viewers: Set<ServerWebSocket<ViewerSocketData>>;
   /** The viewer who took over the mouse and keyboard; the bot waits meanwhile. */
   controller: ServerWebSocket<ViewerSocketData> | null;
+  /** A mouse button the controller holds down (a drag), and where: let go when control ends. */
+  held: { x: number; y: number; button: "left" | "right" } | null;
   /** What the computer last said about the picture; told to viewers who join. */
   state: ViewState;
   /** Viewers that missed the newest frame; it is asked for again once they keep up. */
@@ -116,6 +118,7 @@ export class Views {
       source,
       viewers: new Set([ws]),
       controller: null,
+      held: null,
       state: "live",
       behind: new Set(),
       catchUp: null,
@@ -258,7 +261,11 @@ export class Views {
     }
     if (msg.type !== "input" || s.controller !== ws) return;
     const input = cleanInput(msg.input);
-    if (input) this.hub.sendTo(s.computerId, { t: "view.input", id: s.id, input });
+    if (!input) return;
+    if (input.kind === "down") s.held = { x: input.x, y: input.y, button: input.button ?? "left" };
+    else if (input.kind === "up") s.held = null;
+    else if (input.kind === "move" && s.held) s.held = { ...s.held, x: input.x, y: input.y };
+    this.hub.sendTo(s.computerId, { t: "view.input", id: s.id, input });
   }
 
   /**
@@ -275,6 +282,10 @@ export class Views {
   }
 
   private setController(s: Stream, ws: ServerWebSocket<ViewerSocketData> | null) {
+    // Whoever had control may have left in the middle of a drag: the button is let go, or
+    // the bot would go on with a mouse that is still pressed.
+    if (s.held) this.hub.sendTo(s.computerId, { t: "view.input", id: s.id, input: { kind: "up", ...s.held } });
+    s.held = null;
     s.controller = ws;
     for (const v of s.viewers) v.send(JSON.stringify({ type: "control", you: v === ws, held: ws !== null }));
     if (ws) this.taken?.(s.botId, s.source);
@@ -333,6 +344,7 @@ export class Views {
 }
 
 type ViewInput = import("../shared/protocol.ts").ViewInputMessage["input"];
+const MODS = ["Control", "Meta", "Alt", "Shift"];
 const KEY = /^(?:(?:Control|Meta|Alt|Shift)\+){0,4}(?:[A-Za-z][A-Za-z0-9]{1,20}|[\x21-\x7e])$/;
 
 /** Checks a viewer's input before it reaches the computer. */
@@ -340,11 +352,20 @@ export function cleanInput(raw: any): ViewInput | null {
   const n = (v: unknown, max = 20_000) => (typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= max ? v : null);
   if (!raw || typeof raw !== "object") return null;
   switch (raw.kind) {
-    case "click": {
+    case "click":
+    case "down":
+    case "up":
+    case "move": {
       const x = n(raw.x);
       const y = n(raw.y);
       if (x === null || y === null || x < 0 || y < 0) return null;
-      return { kind: "click", x, y, button: raw.button === "right" ? "right" : "left" };
+      if (raw.kind === "move") return { kind: "move", x, y };
+      const button = raw.button === "right" ? "right" : "left";
+      // The second press of a double click (or the third of a triple) says so.
+      const count = raw.count === 2 || raw.count === 3 ? { count: raw.count as number } : {};
+      if (raw.kind !== "down") return { kind: raw.kind, x, y, button, ...count };
+      const mods = Array.isArray(raw.mods) ? MODS.filter((m) => raw.mods.includes(m)) : [];
+      return { kind: "down", x, y, button, ...count, ...(mods.length ? { mods } : {}) };
     }
     case "scroll": {
       const [x, y, dx, dy] = [n(raw.x), n(raw.y), n(raw.dx, 5000), n(raw.dy, 5000)];

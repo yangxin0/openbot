@@ -598,6 +598,9 @@ their own; steps fold, details open on demand; soft and round, no shadows on fla
     (Bun closed its pipes twice and the bot's Chrome quit, breaking browser use); closed
     browsers are collected before the next starts, and one that is gone is replaced before
     a call instead of timing out.
+87. [x] In control, the picture is a screen you use: the pointer, every press and release
+    (drags, double clicks, keys held with a click), faster pictures while you act, your own
+    pointer over it; dropdown lists are drawn inside the page so they can be seen and used.
 
 ## Not planned yet
 

@@ -14,6 +14,8 @@ interface Frame {
   height: number;
 }
 
+/** Where the pointer is goes out at most this often. */
+const MOVE_MS = 40;
 /** One wheel message at most this often, and no more scrolling in one than the server takes. */
 const WHEEL_MS = 60;
 const MAX_WHEEL = 5000;
@@ -65,6 +67,12 @@ export function LiveView({
   const keys = useRef<HTMLTextAreaElement>(null);
   /** Wheel movement not sent yet. */
   const scroll = useRef<{ x: number; y: number; dx: number; dy: number } | null>(null);
+  /** The picture, and where the pointer went on it since the last move was sent. */
+  const picture = useRef<HTMLImageElement>(null);
+  const moved = useRef<{ x: number; y: number } | null>(null);
+  /** Ends a drag that is still going when the view closes. */
+  const letGo = useRef<(() => void) | null>(null);
+  useEffect(() => () => letGo.current?.(), []);
   const dialog = useRef<HTMLDialogElement>(null);
   // What can be watched stays offered while the computer reconnects (it offers nothing then),
   // and a bot that moved to a computer without this source shows what the new one has.
@@ -167,23 +175,65 @@ export function LiveView({
 
   const send = (msg: unknown) => ws.current?.readyState === WebSocket.OPEN && ws.current.send(JSON.stringify(msg));
   /** A point on the picture in the page's or screen's own coordinates, never outside it. */
-  const at = (e: { clientX: number; clientY: number; currentTarget: Element }) => {
-    const r = e.currentTarget.getBoundingClientRect();
+  const at = (e: { clientX: number; clientY: number }) => {
+    const r = picture.current?.getBoundingClientRect();
     const within = (v: number, max: number) => Math.min(max, Math.max(0, Math.round(v)));
+    if (!r || !frame) return { x: 0, y: 0 };
     return {
-      x: within(((e.clientX - r.left) / r.width) * (frame?.width ?? 0), frame?.width ?? 0),
-      y: within(((e.clientY - r.top) / r.height) * (frame?.height ?? 0), frame?.height ?? 0),
+      x: within(((e.clientX - r.left) / r.width) * frame.width, frame.width),
+      y: within(((e.clientY - r.top) / r.height) * frame.height, frame.height),
     };
   };
-  const click = (e: MouseEvent<HTMLImageElement>, button: "left" | "right") => {
-    if (!control.you || !live || !frame) return;
+  /** Where the pointer is: sent at most every MOVE_MS, and before anything that depends on it. */
+  const sendMove = () => {
+    const p = moved.current;
+    moved.current = null;
+    if (p) send({ type: "input", input: { kind: "move", ...p } });
+  };
+  const move = (p: { x: number; y: number }) => {
+    const waiting = moved.current !== null;
+    moved.current = p;
+    if (!waiting) setTimeout(sendMove, MOVE_MS);
+  };
+  /**
+   * A press on the picture goes to the other screen as it happens, and so do the way the
+   * pointer takes and the release (also outside the picture): a click, a double click, a
+   * press that is held and a drag are then whatever they would be on one's own screen.
+   */
+  const press = (e: MouseEvent<HTMLImageElement>) => {
+    if (!control.you || !live || !frame || (e.button !== 0 && e.button !== 2)) return;
     e.preventDefault();
     if (window.matchMedia("(pointer: fine)").matches) keys.current?.focus();
-    send({ type: "input", input: { kind: "click", ...at(e), button } });
+    const button = e.button === 2 ? "right" : "left";
+    // The second press of a double click says so (the browser counts them).
+    const count = e.detail === 2 || e.detail === 3 ? { count: e.detail } : {};
+    const mods = [e.ctrlKey ? "Control" : "", e.metaKey ? "Meta" : "", e.altKey ? "Alt" : "", e.shiftKey ? "Shift" : ""].filter(Boolean);
+    let last = at(e);
+    sendMove();
+    send({ type: "input", input: { kind: "down", ...last, button, ...count, ...(mods.length ? { mods } : {}) } });
+    const onMove = (ev: globalThis.MouseEvent) => {
+      last = at(ev);
+      move(last);
+    };
+    const end = (ev?: globalThis.MouseEvent) => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", end);
+      letGo.current = null;
+      sendMove();
+      send({ type: "input", input: { kind: "up", ...(ev ? at(ev) : last), button, ...count } });
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", end);
+    letGo.current = () => end();
+  };
+  /** The pointer passing over the picture (menus that open when pointed at). */
+  const hover = (e: MouseEvent<HTMLImageElement>) => {
+    if (control.you && live && frame && !letGo.current) move(at(e));
   };
   /** A trackpad sends a hundred small steps a second: they go out added up, a few times a second. */
   const wheel = (e: WheelEvent<HTMLImageElement>) => {
     if (!control.you || !live || !frame) return;
+    sendMove();
     const lines = e.deltaMode === 1 ? 40 : 1; // some browsers count lines, not pixels
     const p = at(e);
     if (scroll.current) {
@@ -270,14 +320,16 @@ export function LiveView({
           onCompositionEnd={typed}
         />
         {frame ? (
-          // biome-ignore lint/a11y/useKeyWithClickEvents: keys go to the surrounding area
           <img
+            ref={picture}
             className={live ? undefined : "stale"}
             src={frame.src}
             alt={`${bot.name}'s ${source}`}
             draggable={false}
-            onClick={(e) => click(e, "left")}
-            onContextMenu={(e) => click(e, "right")}
+            onMouseDown={press}
+            onMouseMove={hover}
+            // The right button goes to the other screen; this one's menu stays away.
+            onContextMenu={(e) => control.you && e.preventDefault()}
             onWheel={wheel}
           />
         ) : null}

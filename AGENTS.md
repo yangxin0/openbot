@@ -173,6 +173,14 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   queue (`wait` holds no turn); a desktop that takes no input can be watched, not taken.
 - A view ends with what it depends on: the viewer's session (signing a device out), the bot
   (moved or deleted) and the computer (removed).
+- In control the picture is a screen you use like your own. The mouse goes to it as it
+  happens: where the pointer is (`move`), every press and release (`down`, `up`, with the
+  click count and the keys held), so a drag, a double click and a press that is held are
+  what they would be anywhere; never a "click" made up afterwards. Moves that wait are
+  folded together, a release is never dropped, and a button held when control ends is let
+  go. Pictures come faster while the owner acts. Dropdown lists are drawn inside the page
+  (a headless browser draws no windows), so they show in the picture and in bots'
+  screenshots.
 - In control, the keyboard is a hidden text field in the dialog (`live-keys.ts`): keys that
   are not characters and shortcuts go as keys (with Shift), everything that makes a
   character (any layout, Option or AltGr, an input method, a paste) arrives as text. Escape

@@ -76,6 +76,9 @@ export class Desktop {
   private queue: Promise<unknown> = Promise.resolve();
   /** Wheel movement from the live view not yet turned into whole lines. */
   private wheel = { x: 0, y: 0 };
+  /** Keys the owner holds with a press in the live view; a release that a double click already made. */
+  private heldKeys: string[] = [];
+  private released = false;
 
   constructor(
     private cap: DesktopCapability | null,
@@ -126,8 +129,25 @@ export class Desktop {
   private async applyControl(input: ViewInput) {
     if (!this.cap?.input || !this.driver) return;
     const d = this.driver;
-    if (input.kind === "click") await d.click({ x: input.x, y: input.y }, input.button ?? "left", 1, []);
-    else if (input.kind === "scroll") {
+    if (input.kind === "click") await d.click({ x: input.x, y: input.y }, input.button ?? "left", input.count ?? 1, []);
+    else if (input.kind === "move") await d.move({ x: input.x, y: input.y });
+    else if (input.kind === "down") {
+      const keys = parseChord((input.mods ?? []).join("+"));
+      if ((input.count ?? 1) > 1) {
+        // The system counts clicks by itself only from whole clicks: the second press of a
+        // double click is sent as one, and its release is already in it.
+        await d.click({ x: input.x, y: input.y }, input.button ?? "left", input.count ?? 2, keys);
+        this.released = true;
+      } else {
+        if (keys.length) await d.key(keys, true);
+        this.heldKeys = keys;
+        await d.button({ x: input.x, y: input.y }, input.button ?? "left", true);
+      }
+    } else if (input.kind === "up") {
+      if (this.released) this.released = false;
+      else await d.button({ x: input.x, y: input.y }, input.button ?? "left", false);
+      if (this.heldKeys.length) await d.key(this.heldKeys.splice(0), false);
+    } else if (input.kind === "scroll") {
       // Browser wheel deltas are pixels; the drivers scroll in lines (100 pixels each).
       // What is left over is kept: a trackpad sends a few pixels at a time, and counting
       // each as a line would scroll dozens of times too far.

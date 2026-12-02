@@ -86,6 +86,13 @@ developer saw it.
 
 ## Live view
 
+- **"Take control" has to mean a screen you can use, not a list of supported gestures.** It
+  sent a click when you clicked and nothing else of the mouse, so the first thing the
+  developer needed it for, a puzzle whose pieces are dragged, could not be done ("in-control
+  does not work!"). Forward what the hand does (pointer, press, release) and let the other
+  side make clicks and drags of it. And use it for a real task before calling it done: a
+  dropdown list was not even drawn, because a headless browser has no windows for it.
+
 - **An approval is about the page when the action runs, not when it was asked.** A click was
   approved by the site of the bot's last result, and only then waited for the owner to give
   the browser back: the owner could have gone to a bank meanwhile, and the click ran there

@@ -15,10 +15,13 @@ import type { ComputerToServer } from "../src/shared/protocol.ts";
 
 const chrome = detectBrowser(null, realEnv());
 
-async function waitFor<T>(fn: () => T | undefined | null | false, ms = 8000): Promise<T> {
+type Maybe<T> = T | undefined | null | false;
+
+/** Waits until `fn` gives something (it may ask the page, and so be asynchronous). */
+async function waitFor<T>(fn: () => Maybe<T> | Promise<Maybe<T>>, ms = 8000): Promise<T> {
   const end = Date.now() + ms;
   while (Date.now() < end) {
-    const v = fn();
+    const v = await fn();
     if (v) return v;
     await Bun.sleep(20);
   }
@@ -34,7 +37,13 @@ describe.skipIf(!chrome)("browser view", () => {
       new Response(
         new URL(req.url).pathname === "/other"
           ? "<!doctype html><title>Other</title><h1 style='color:red'>Other tab</h1>"
-          : `<!doctype html><title>Counter</title><p id="n">0</p><button onclick="n.textContent=+n.textContent+1">Add</button>`,
+          : new URL(req.url).pathname === "/pick"
+            ? `<!doctype html><title>Pick</title><body style="margin:40px;font:20px sans-serif"><select id="s" style="font:20px sans-serif"><option>Apple</option><option>Banana</option><option>Cherry</option></select><p id="v">Apple</p><script>s.onchange=()=>{v.textContent=s.value}</script>`
+            : new URL(req.url).pathname === "/drag"
+              ? // A box that follows the pointer while it is pressed, as a slider or a puzzle piece does.
+                `<!doctype html><title>Drag</title><body style="margin:0"><div id="box" style="position:absolute;left:20px;top:20px;width:60px;height:60px;background:#c00"></div><p id="where" style="margin-top:120px">not moved</p>
+               <script>let held=false;box.ondblclick=()=>{where.textContent="double click"};box.onmousedown=()=>{held=true};document.onmousemove=(e)=>{if(held)box.style.left=(e.clientX-30)+"px"};document.onmouseup=(e)=>{if(held){held=false;where.textContent="dropped at "+e.clientX}}</script>`
+              : `<!doctype html><title>Counter</title><p id="n">0</p><button onclick="n.textContent=+n.textContent+1">Add</button>`,
         { headers: { "content-type": "text/html" } },
       ),
   });
@@ -87,6 +96,69 @@ describe.skipIf(!chrome)("browser view", () => {
     views.refresh("s1");
     await waitFor(() => frames().length > before);
     expect(frames().at(-1)!.data).toBe(frames()[before - 1].data);
+    views.stopAll();
+  }, 30_000);
+
+  test("the owner drags something on the page: press, move, release", async () => {
+    await bm.exec("drag", "navigate", { url: `http://127.0.0.1:${site.port}/drag` });
+    const page = bm.activePage("drag")!;
+    const views = new ViewManager(
+      () => {},
+      () => bm,
+      () => undefined,
+    );
+    views.start({ t: "view.start", id: "g0", botId: "drag", source: "browser", maxWidth: 800, fps: 2 });
+    await views.input("g0", { kind: "move", x: 50, y: 50 });
+    await views.input("g0", { kind: "down", x: 50, y: 50 });
+    await views.input("g0", { kind: "move", x: 200, y: 55 });
+    expect(await page.locator("#where").textContent()).toBe("not moved"); // still held
+    await views.input("g0", { kind: "up", x: 300, y: 50 });
+    expect(await page.locator("#where").textContent()).toBe("dropped at 300");
+    expect(await page.locator("#box").evaluate((el) => (el as HTMLElement).style.left)).toBe("270px");
+
+    // Two presses in one place, the second counted, are a double click to the page.
+    for (const count of [undefined, 2]) {
+      await views.input("g0", { kind: "down", x: 300, y: 50, ...(count ? { count } : {}) });
+      await views.input("g0", { kind: "up", x: 300, y: 50, ...(count ? { count } : {}) });
+    }
+    expect(await page.locator("#where").textContent()).toBe("double click");
+    views.stopAll();
+  }, 30_000);
+
+  test("a dropdown list is drawn in the page: it shows in the picture and can be picked from", async () => {
+    await bm.exec("pick", "navigate", { url: `http://127.0.0.1:${site.port}/pick` });
+    const page = bm.activePage("pick")!;
+    const sent: ComputerToServer[] = [];
+    const views = new ViewManager(
+      (m) => {
+        sent.push(m);
+        if (m.t === "view.frame") views.ack(m.id, m.seq);
+      },
+      () => bm,
+      () => undefined,
+    );
+    views.start({ t: "view.start", id: "p1", botId: "pick", source: "browser", maxWidth: 800, fps: 4 });
+    await waitFor(() => sent.find((m) => m.t === "view.frame"));
+    const frames = () => sent.filter((m) => m.t === "view.frame").length;
+    const list = (await page.locator("#s").boundingBox())!;
+    const press = async (x: number, y: number) => {
+      await views.input("p1", { kind: "down", x, y });
+      await views.input("p1", { kind: "up", x, y });
+    };
+    // Opening the list changes the picture (a list in a window of its own would not).
+    const before = frames();
+    await press(list.x + 20, list.y + list.height / 2);
+    await waitFor(() => frames() > before);
+    // Its entries are where the page says they are, and one can be picked with the mouse.
+    const third = (await page.locator("#s option").nth(2).boundingBox())!;
+    expect(third.y).toBeGreaterThan(list.y + list.height - 1);
+    await press(third.x + 10, third.y + third.height / 2);
+    await waitFor(async () => (await page.locator("#v").textContent()) === "Cherry" || null);
+    // And with the keyboard.
+    await press(list.x + 20, list.y + list.height / 2);
+    await views.input("p1", { kind: "key", key: "ArrowUp" });
+    await views.input("p1", { kind: "key", key: "Enter" });
+    await waitFor(async () => (await page.locator("#v").textContent()) === "Banana" || null);
     views.stopAll();
   }, 30_000);
 
@@ -177,6 +249,8 @@ describe("browser view, with a fake tab", () => {
   function fakeTab(answer: (method: string) => unknown) {
     const calls: string[] = [];
     const typed: string[] = [];
+    /** Where the pointer was last moved to. */
+    let at = "";
     const session = {
       on() {},
       async send(method: string) {
@@ -194,7 +268,15 @@ describe("browser view, with a fake tab", () => {
           await Bun.sleep(80);
           typed.push(`click ${x},${y}`);
         },
-        move: async () => {},
+        move: async (x: number, y: number) => {
+          at = `${x},${y}`;
+        },
+        down: async (o?: { clickCount?: number }) => {
+          typed.push(`down ${at}${(o?.clickCount ?? 1) > 1 ? ` x${o?.clickCount}` : ""}`);
+        },
+        up: async () => {
+          typed.push(`up ${at}`);
+        },
         wheel: async (dx: number, dy: number) => {
           typed.push(`wheel ${dx},${dy}`);
         },
@@ -205,6 +287,12 @@ describe("browser view, with a fake tab", () => {
         },
         press: async (k: string) => {
           typed.push(`key ${k}`);
+        },
+        down: async (k: string) => {
+          typed.push(`hold ${k}`);
+        },
+        up: async (k: string) => {
+          typed.push(`free ${k}`);
         },
       },
     };
@@ -254,6 +342,35 @@ describe("browser view, with a fake tab", () => {
     views.refresh("t1"); // someone joins now
     await Bun.sleep(400);
     expect(sent.filter((m) => m.t === "view.frame").length).toBe(before);
+    views.stopAll();
+  });
+
+  test("a drag is a press, the way and a release; moves that wait keep only where they end", async () => {
+    const tab = fakeTab(() => ({}));
+    const views = new ViewManager(
+      () => {},
+      () => tab.bm,
+      () => undefined,
+    );
+    views.start({ t: "view.start", id: "g1", botId: "b", source: "browser", maxWidth: 1280, fps: 2 });
+    void views.input("g1", { kind: "click", x: 1, y: 1 }); // still on its way while the drag arrives
+    void views.input("g1", { kind: "down", x: 10, y: 10 });
+    for (let x = 11; x <= 60; x++) void views.input("g1", { kind: "move", x, y: 10 });
+    void views.input("g1", { kind: "up", x: 60, y: 12 });
+    // The pointer goes on after the release: that is another move, not part of the drag.
+    await views.input("g1", { kind: "move", x: 90, y: 90 });
+    expect(tab.typed).toEqual(["click 1,1", "down 10,10", "up 60,12"]);
+
+    // A double click is two presses, the second one counted; Shift held with a press is
+    // held on the other screen until the release.
+    tab.typed.length = 0;
+    void views.input("g1", { kind: "down", x: 5, y: 5 });
+    void views.input("g1", { kind: "up", x: 5, y: 5 });
+    void views.input("g1", { kind: "down", x: 5, y: 5, count: 2 });
+    void views.input("g1", { kind: "up", x: 5, y: 5, count: 2 });
+    void views.input("g1", { kind: "down", x: 8, y: 8, mods: ["Shift"] });
+    await views.input("g1", { kind: "up", x: 8, y: 8 });
+    expect(tab.typed).toEqual(["down 5,5", "up 5,5", "down 5,5 x2", "up 5,5", "hold Shift", "down 8,8", "up 8,8", "free Shift"]);
     views.stopAll();
   });
 
@@ -324,9 +441,9 @@ describe("desktop view", () => {
     async position(): Promise<Point> {
       return { x: 0, y: 0 };
     }
-    async move() {}
-    async click(_p: Point, _b: Button) {}
-    async button() {}
+    async move(_p: Point) {}
+    async click(_p: Point, _b: Button, _count?: number) {}
+    async button(_p: Point, _b: Button, _down: boolean) {}
     async drag() {}
     async scroll(_p: Point, _dx: number, _dy: number, _m: string[]) {}
     async type(_t: string) {}
@@ -450,12 +567,66 @@ describe("desktop view", () => {
     await waiting;
   });
 
+  test("the desktop takes a drag and a double click from the view", async () => {
+    const log: string[] = [];
+    const driver = new Driver();
+    driver.click = async (p: Point, b: Button, count?: number) => {
+      log.push(`click ${b} x${count} ${p.x},${p.y}`);
+    };
+    driver.button = async (p: Point, b: Button, down: boolean) => {
+      log.push(`${down ? "down" : "up"} ${b} ${p.x},${p.y}`);
+    };
+    driver.move = async (p: Point) => {
+      log.push(`move ${p.x},${p.y}`);
+    };
+    driver.key = async (keys: string[], down: boolean | "press") => {
+      log.push(`${down ? "hold" : "free"} ${keys.join("+")}`);
+    };
+    const desktop = new Desktop({ driver: "macos", width: 1512, height: 982, scale: 2, screen: true, input: true }, driver);
+    // A drag.
+    await desktop.control({ kind: "down", x: 10, y: 10 });
+    await desktop.control({ kind: "move", x: 30, y: 12 });
+    await desktop.control({ kind: "up", x: 30, y: 12 });
+    expect(log).toEqual(["down left 10,10", "move 30,12", "up left 30,12"]);
+    // A double click: the system counts whole clicks, so its second press is sent as one.
+    log.length = 0;
+    await desktop.control({ kind: "down", x: 5, y: 5 });
+    await desktop.control({ kind: "up", x: 5, y: 5 });
+    await desktop.control({ kind: "down", x: 5, y: 5, count: 2 });
+    await desktop.control({ kind: "up", x: 5, y: 5, count: 2 });
+    expect(log).toEqual(["down left 5,5", "up left 5,5", "click left x2 5,5"]);
+    // Shift held with a press.
+    log.length = 0;
+    await desktop.control({ kind: "down", x: 7, y: 7, mods: ["Shift"] });
+    await desktop.control({ kind: "up", x: 9, y: 7 });
+    expect(log).toEqual(["hold shift", "down left 7,7", "up left 9,7", "free shift"]);
+  });
+
   test("keys from the view: modifiers, then one key", () => {
     expect(parseCombo("Shift+Tab")).toEqual(["shift", "tab"]);
     expect(parseCombo("Control+a")).toEqual(["ctrl", "a"]);
     expect(parseCombo("Control++")).toEqual(["ctrl", "+"]);
     expect(parseCombo("Meta+Shift+ArrowLeft")).toEqual(["super", "shift", "left"]);
     expect(parseCombo("Enter")).toEqual(["return"]);
+  });
+
+  test("while the owner uses the screen, more pictures are on their way at once", async () => {
+    const desktop = new Desktop({ driver: "macos", width: 1512, height: 982, scale: 2, screen: true, input: true }, new Driver());
+    const sent: ComputerToServer[] = [];
+    const views = new ViewManager(
+      (m) => sent.push(m),
+      () => undefined,
+      () => desktop,
+    );
+    views.start({ t: "view.start", id: "d7", botId: "b", source: "desktop", maxWidth: 756, fps: 2 });
+    await waitFor(() => sent.length === 2);
+    await Bun.sleep(700);
+    expect(sent).toHaveLength(2); // watching: two unacknowledged, then it waits
+    await views.input("d7", { kind: "move", x: 5, y: 5 });
+    await waitFor(() => sent.length === 4); // acting: four, and sooner
+    await Bun.sleep(500);
+    expect(sent).toHaveLength(4);
+    views.stopAll();
   });
 
   test("acknowledgements that never come do not stop the view for good", async () => {

@@ -137,13 +137,63 @@ describe.skipIf(!chrome)("the Watch dialog", () => {
     expect(inputs().flatMap((i) => (i.kind === "key" ? [i.key] : []))).toEqual(["Shift+Tab", "Enter", "Escape"]);
     expect(await page.locator("dialog.live-dialog[open]").count()).toBe(1);
 
-    // A click lands where the picture was clicked, in the page's own coordinates.
+    // The mouse goes to the other screen as it happens. A click is a press and a release
+    // where the picture was clicked, in the page's own coordinates.
     const box = (await page.locator(".live-screen img").boundingBox())!;
-    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 4);
-    const click = await waitFor(() => inputs().find((i) => i.kind === "click"));
-    expect(click).toMatchObject({ kind: "click", button: "left" });
-    expect(Math.abs((click as { x: number }).x - 640)).toBeLessThanOrEqual(2);
-    expect(Math.abs((click as { y: number }).y - 200)).toBeLessThanOrEqual(2);
+    const on = (fx: number, fy: number) => [box.x + box.width * fx, box.y + box.height * fy] as const;
+    const mouse = (from: number) =>
+      inputs()
+        .slice(from)
+        .flatMap((i) => (i.kind === "down" || i.kind === "up" ? [i] : []));
+    const near = (got: number, want: number) => expect(Math.abs(got - want)).toBeLessThanOrEqual(2);
+    let from = inputs().length;
+    await page.mouse.click(...on(0.5, 0.25));
+    await waitFor(() => mouse(from).length === 2);
+    expect(mouse(from).map((i) => `${i.kind} ${i.button}`)).toEqual(["down left", "up left"]);
+    near(mouse(from)[0].x, 640);
+    near(mouse(from)[0].y, 200);
+
+    // Twice quickly: the second press is counted. The right button is the other screen's.
+    from = inputs().length;
+    await page.mouse.dblclick(...on(0.5, 0.25));
+    await page.mouse.click(...on(0.5, 0.25), { button: "right" });
+    await waitFor(() => mouse(from).length === 6);
+    expect(mouse(from).map((i) => `${i.kind} ${i.button}${i.count ? ` x${i.count}` : ""}`)).toEqual([
+      "down left",
+      "up left",
+      "down left x2",
+      "up left x2",
+      "down right",
+      "up right",
+    ]);
+
+    // Shift held with a click goes along (to extend a selection, say).
+    from = inputs().length;
+    await page.keyboard.down("Shift");
+    await page.mouse.click(...on(0.5, 0.25));
+    await page.keyboard.up("Shift");
+    await waitFor(() => mouse(from).length === 2);
+    expect(mouse(from)[0]).toMatchObject({ kind: "down", mods: ["Shift"] });
+
+    // A drag (a slider, a puzzle piece): the press where it started, the way the pointer
+    // took, the release where it ended, also when it is let go outside the picture.
+    from = inputs().length;
+    await page.mouse.move(...on(0.25, 0.5));
+    await page.mouse.down();
+    await page.mouse.move(...on(0.5, 0.5), { steps: 8 });
+    await page.mouse.move(box.x + box.width + 40, box.y + box.height / 2, { steps: 4 });
+    await page.mouse.up();
+    await waitFor(() => mouse(from).length === 2);
+    const drag = inputs().slice(from);
+    const kinds = drag.map((i) => i.kind);
+    expect(kinds.filter((k) => k !== "move")).toEqual(["down", "up"]);
+    expect(kinds.slice(kinds.indexOf("down") + 1, -1).every((k) => k === "move")).toBe(true);
+    expect(kinds.slice(kinds.indexOf("down") + 1, -1).length).toBeGreaterThan(0);
+    const [pressed, released] = mouse(from);
+    near(pressed.x, 320);
+    near(pressed.y, 400);
+    expect(released.x).toBe(1280); // let go right of the picture: it ends at its edge
+    near(released.y, 400);
 
     // A trackpad gesture is a burst of small steps: they go out added up, not one message each.
     await page.locator(".live-screen img").evaluate((img) => {

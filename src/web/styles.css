@@ -4317,10 +4317,11 @@ button.computer-chip {
   pointer-events: none;
 }
 
+/* In control the picture is a screen you use: your own pointer, as on any screen. */
 .live-screen.controlling {
   border-color: #6d80f0;
   box-shadow: 0 0 0 2px rgb(109 128 240 / 0.35);
-  cursor: crosshair;
+  cursor: default;
 }
 
 /* The picture and the reason there is no live one share the middle. */

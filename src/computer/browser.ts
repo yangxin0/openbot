@@ -240,7 +240,10 @@ export class BrowserManager {
         setTimeout(() => void this.collectClosed(), 500).unref?.();
       });
       if (s.tabs.size === 0) this.register(s, await context.newPage(), false);
-      if (headless) await this.sayChrome(context, [...s.tabs.values()][0]);
+      if (headless) {
+        await this.sayChrome(context, [...s.tabs.values()][0]);
+        await this.listsInPage(context);
+      }
       this.sessions.set(botId, s);
       return s;
     })().finally(() => this.starting.delete(botId));
@@ -266,6 +269,24 @@ export class BrowserManager {
       say("userAgent", value);
       say("appVersion", value.replace(/^Mozilla\//, ""));
     }, userAgent);
+  }
+
+  /**
+   * A dropdown list (`<select>`) normally opens as a window of its own, which a browser
+   * without windows never draws: neither the bot's screenshots nor the live view showed it,
+   * and it could not be used there. Every page is told to draw its lists inside the page.
+   * (A style sheet made by script, so a page's own rules about inline styles do not stop it.)
+   */
+  private async listsInPage(context: BrowserContext) {
+    await context.addInitScript(() => {
+      try {
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync("select, ::picker(select) { appearance: base-select !important; }");
+        document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+      } catch {
+        // An older browser: its lists stay as they are.
+      }
+    });
   }
 
   private register(s: Session, page: Page, opened: boolean) {
