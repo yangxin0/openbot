@@ -147,6 +147,75 @@ describe.skipIf(!chrome)("what the page asks", () => {
   }, 30_000);
 });
 
+describe.skipIf(!chrome)("in control of a page", () => {
+  const say = (msg: object) => computer.send(JSON.stringify({ ...msg, id: starts().at(-1)!.id }));
+  const hint = () => page.locator(".live-hint").textContent();
+
+  test("a password field puts the keyboard in password mode; copied text arrives here", async () => {
+    const before = starts().length;
+    await page.locator(".side-panel button", { hasText: "Watch" }).click();
+    await pictured(before);
+    await page.getByRole("button", { name: "Take control" }).click();
+    await page.locator("textarea.live-keys:focus").waitFor({ state: "attached" });
+    say({ t: "view.focus", field: "password" });
+    await page.locator("input.live-keys[type=password]:focus").waitFor({ state: "attached" });
+    expect(await hint()).toBe("You are in a password field. What you type goes to the page only.");
+    const from = toComputer.length;
+    await page.keyboard.type("hunter2");
+    const typed = () =>
+      toComputer
+        .slice(from)
+        .map((m) => (m.t === "view.input" && m.input.kind === "type" ? m.input.text : ""))
+        .join("");
+    await waitFor(() => typed() === "hunter2");
+    // Nothing of it stays here.
+    expect(await page.locator(".live-keys").inputValue()).toBe("");
+    say({ t: "view.focus", field: "text" });
+    await page.locator("textarea.live-keys:focus").waitFor({ state: "attached" });
+
+    // (The test's own clipboard: this computer's is left alone.)
+    await page.evaluate(() => {
+      const writeText = async (t: string) => {
+        (window as any).__copied = t;
+      };
+      Object.defineProperty(navigator, "clipboard", { value: { writeText } });
+    });
+    say({ t: "view.copied", text: "IBAN 123" });
+    await waitFor(async () => (await hint()) === "Copied to this device.");
+    expect(await page.evaluate(() => (window as any).__copied)).toBe("IBAN 123");
+    await waitFor(async () => (await hint())!.startsWith("Click and type"), 5000);
+    await page.locator(".live-top button[title=Close]").click();
+  }, 30_000);
+
+  test("on a touch screen there is a field to type in, masked for a password", async () => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true });
+    await ctx.addCookies([{ name: cookie.split("=")[0], value: cookie.split("=")[1], url: app.url }]);
+    const phone = await ctx.newPage();
+    await phone.goto(`${app.url}/#/bots/${bot.id}`);
+    await phone.locator(".nameplate").click();
+    const before = starts().length;
+    await phone.locator(".side-panel button", { hasText: "Watch" }).click();
+    const start = await waitFor(() => starts()[before]);
+    computer.send(JSON.stringify({ t: "view.frame", id: start.id, seq: 1, mime: "image/jpeg", data: picture, width: 1280, height: 800 }));
+    await phone.getByRole("button", { name: "Take control" }).click();
+    const typeHere = phone.getByLabel("Type here");
+    await typeHere.tap();
+    const from = toComputer.length;
+    await phone.keyboard.type("hi");
+    await phone.keyboard.press("Enter");
+    const got = () => toComputer.slice(from).flatMap((m) => (m.t === "view.input" ? [m.input] : []));
+    await waitFor(() => got().length === 3);
+    expect(got()).toEqual([
+      { kind: "type", text: "h" },
+      { kind: "type", text: "i" },
+      { kind: "key", key: "Enter" },
+    ]);
+    say({ t: "view.focus", field: "password" });
+    await waitFor(async () => (await typeHere.getAttribute("type")) === "password");
+    await ctx.close();
+  }, 30_000);
+});
+
 describe.skipIf(!chrome)("a step handed over", () => {
   const card = () => page.locator("section[aria-label='Pal hands over to you']");
 

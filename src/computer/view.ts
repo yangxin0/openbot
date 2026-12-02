@@ -11,9 +11,10 @@
 // every two seconds to tell a page that is stuck from one that is still.
 
 import type { CDPSession, Page } from "playwright-core";
-import type { ComputerToServer, PageDialog, ViewInputMessage, ViewStartMessage, ViewState } from "../shared/protocol.ts";
+import type { ComputerToServer, FocusField, PageDialog, ViewInputMessage, ViewStartMessage, ViewState } from "../shared/protocol.ts";
 import { type BrowserManager, VIEWPORT } from "./browser.ts";
 import type { Desktop } from "./desktop.ts";
+import { focusedField, selectedText } from "./focus.ts";
 
 const MAX_IN_FLIGHT = 2;
 const MAX_FPS = 4;
@@ -72,6 +73,12 @@ interface Stream {
   /** When the owner last did something, and the keys they hold with a press. */
   actedAt: number;
   mods: string[];
+  /** The button they hold down, and where: let go when the view ends. */
+  down: { x: number; y: number; button: "left" | "right" } | null;
+  /** What their typing goes into, as last told. */
+  field: FocusField;
+  /** Look at it once, though nobody acts (someone just took control). */
+  look: boolean;
   stop(): void;
 }
 
@@ -118,6 +125,9 @@ export class ViewManager {
       tail: null,
       actedAt: 0,
       mods: [],
+      down: null,
+      field: "none",
+      look: false,
       stop: () => {},
     };
     this.streams.set(msg.id, st);
@@ -135,6 +145,10 @@ export class ViewManager {
     this.streams.delete(id);
     if (st.timer) clearTimeout(st.timer);
     st.stop();
+    // Whoever left may have had a button or keys down; the bot must not go on with them held.
+    void st.inputs.then(() => {
+      if (st.down) return within(this.apply(st, { kind: "up", ...st.down }), INPUT_MS).catch(() => {});
+    });
   }
 
   ack(id: string, seq: number) {
@@ -147,6 +161,7 @@ export class ViewManager {
   /** A viewer joined or missed the newest picture: send it again. */
   refresh(id: string) {
     const st = this.streams.get(id);
+    if (st) st.look = true;
     if (st?.last) this.offer(st, st.last);
   }
 
@@ -202,6 +217,9 @@ export class ViewManager {
   }
 
   private async apply(st: Stream, input: ViewInput) {
+    if (input.kind === "down") st.down = { x: input.x, y: input.y, button: input.button ?? "left" };
+    else if (input.kind === "up") st.down = null;
+    else if (input.kind === "move" && st.down) st.down = { ...st.down, x: input.x, y: input.y };
     if (st.msg.source === "desktop") return void (await this.desktop()?.control(input));
     const page = this.browser()?.activePage(st.msg.botId);
     if (!page) return;
@@ -222,7 +240,14 @@ export class ViewManager {
       await page.mouse.move(input.x, input.y);
       await page.mouse.wheel(input.dx, input.dy);
     } else if (input.kind === "type") await page.keyboard.type(input.text);
-    else if (input.kind === "key") await page.keyboard.press(input.key);
+    else if (input.kind === "key") {
+      // What they copy (or cut) belongs on their own device, as it would on their own screen.
+      if (/^(Control|Meta)\+[cCxX]$/.test(input.key)) {
+        const copied = await selectedText(page).catch(() => "");
+        if (copied) this.send({ t: "view.copied", id: st.msg.id, text: copied });
+      }
+      await page.keyboard.press(input.key);
+    }
   }
 
   // ---------- sources ----------
@@ -354,6 +379,14 @@ export class ViewManager {
         // A page that was stuck is live again only once it has answered.
         if (st.state === "not-responding" && open) return;
         this.say(st, "live");
+        if (this.acting(st) || st.look) {
+          st.look = false;
+          const field = await within(focusedField(now), ANSWER_MS).catch(() => st.field);
+          if (field !== st.field && this.streams.has(st.msg.id)) {
+            st.field = field;
+            this.send({ t: "view.focus", id: st.msg.id, field });
+          }
+        }
         if (frames === 0 && Date.now() - attachedAt > FIRST_FRAME_MS) {
           attachedAt = Date.now(); // if this fails too, try again after the same wait
           await snapshot(session, now);

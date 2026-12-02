@@ -1,10 +1,11 @@
 import { type FormEvent, type KeyboardEvent, type MouseEvent, useEffect, useRef, useState, type WheelEvent } from "react";
 import type { ApprovalDTO, BotDTO, ComputerDTO } from "../../shared/api.ts";
-import type { PageDialog, ViewState } from "../../shared/protocol.ts";
+import type { FocusField, PageDialog, ViewState } from "../../shared/protocol.ts";
 import { api, errorText } from "../api.ts";
 import { Icon } from "../icons.tsx";
 import { sentKey } from "../live-keys.ts";
 import { useStore } from "../store.ts";
+import { copy } from "../ui.tsx";
 
 type Source = "browser" | "desktop";
 /** connecting: the first try; lost: the view ended or broke and is tried again; ended: for good. */
@@ -70,6 +71,10 @@ export function LiveView({
   /** Control is taken once by itself, for a hand-over. */
   const takeAtOnce = useRef(!!take);
   const [problem, setProblem] = useState("");
+  /** A word about what just happened: copied, or control given back by itself. */
+  const [word, setWord] = useState("");
+  /** What your typing goes into on the page. */
+  const [field, setField] = useState<FocusField>("none");
   const [frame, setFrame] = useState<Frame | null>(null);
   /** A picture arrived since this connection started (an older one is not live). */
   const [fresh, setFresh] = useState(false);
@@ -81,7 +86,7 @@ export function LiveView({
   const [control, setControl] = useState<{ you: boolean; held: boolean }>({ you: false, held: false });
   const ws = useRef<WebSocket | null>(null);
   /** The hidden field that takes your keys while you are in control. */
-  const keys = useRef<HTMLTextAreaElement>(null);
+  const keys = useRef<HTMLTextAreaElement & HTMLInputElement>(null);
   /** Wheel movement not sent yet. */
   const scroll = useRef<{ x: number; y: number; dx: number; dy: number } | null>(null);
   /** The picture, and where the pointer went on it since the last move was sent. */
@@ -147,8 +152,15 @@ export function LiveView({
             setFrame(null);
             setFresh(false);
           }
-        } else if (m.type === "control") setControl({ you: m.you, held: m.held });
-        else if (m.type === "end") {
+        } else if (m.type === "control") {
+          setControl({ you: m.you, held: m.held });
+          if (m.you) setWord("");
+        } else if (m.type === "idle") setWord("idle");
+        else if (m.type === "focus") setField(m.field);
+        else if (m.type === "copied") {
+          copy(String(m.text));
+          setWord("copied");
+        } else if (m.type === "end") {
           final = !m.again;
           setReason(String(m.reason));
         }
@@ -195,10 +207,20 @@ export function LiveView({
 
   // In control, what you type goes to the screen at once, without a click on the picture
   // first. (On a phone the keyboard would cover the picture.)
+  // "Copied" is a word for a moment.
+  useEffect(() => {
+    if (word !== "copied") return;
+    const t = setTimeout(() => setWord(""), 2500);
+    return () => clearTimeout(t);
+  }, [word]);
+  /** A keyboard has to be asked for: what you type goes into a field you can tap. */
+  const touch = !window.matchMedia("(pointer: fine)").matches;
+  const secret = control.you && field === "password";
   const answering = asks !== null;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a password field is another element, focused again
   useEffect(() => {
     if (control.you && !answering && window.matchMedia("(pointer: fine)").matches) keys.current?.focus();
-  }, [control.you, answering]);
+  }, [control.you, answering, secret]);
 
   const send = (msg: unknown) => ws.current?.readyState === WebSocket.OPEN && ws.current.send(JSON.stringify(msg));
   /** A point on the picture in the page's or screen's own coordinates, never outside it. */
@@ -277,7 +299,7 @@ export function LiveView({
     }, WHEEL_MS);
   };
   /** Keys that are not characters, and shortcuts, go as keys; characters arrive as text (`typed`). */
-  const key = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+  const key = (e: KeyboardEvent<HTMLTextAreaElement | HTMLInputElement>) => {
     if (!control.you || !live || e.nativeEvent.isComposing) return;
     const sent = sentKey({
       key: e.key,
@@ -292,7 +314,7 @@ export function LiveView({
     send({ type: "input", input: { kind: "key", key: sent } });
   };
   /** What was typed, composed or pasted into the field since last time goes as text. */
-  const typed = (e: FormEvent<HTMLTextAreaElement>) => {
+  const typed = (e: FormEvent<HTMLTextAreaElement | HTMLInputElement>) => {
     // While an input method composes, wait for what it settles on.
     if (e.type === "input" && (e.nativeEvent as InputEvent).isComposing) return;
     const field = e.currentTarget;
@@ -303,6 +325,17 @@ export function LiveView({
       send({ type: "input", input: { kind: "type", text: written.slice(i, i + TEXT_CHUNK) } });
   };
 
+  /** The field your keys go through: hidden, or on a touch screen the one you tap. */
+  const keyboard = {
+    "aria-label": `Keyboard for ${bot.name}'s ${source}`,
+    autoCapitalize: "off",
+    autoCorrect: "off",
+    autoComplete: "off",
+    spellCheck: false,
+    onKeyDown: key,
+    onInput: typed,
+    onCompositionEnd: typed,
+  };
   /** Giving the screen back; a step the bot handed over is then done. */
   const giveBack = async () => {
     send({ type: "control", take: false });
@@ -345,19 +378,11 @@ export function LiveView({
         </button>
       </div>
       <div className={control.you ? "live-screen controlling" : "live-screen"}>
-        <textarea
-          ref={keys}
-          className="live-keys"
-          aria-label={`Keyboard for ${bot.name}'s ${source}`}
-          tabIndex={control.you ? 0 : -1}
-          autoCapitalize="off"
-          autoCorrect="off"
-          autoComplete="off"
-          spellCheck={false}
-          onKeyDown={key}
-          onInput={typed}
-          onCompositionEnd={typed}
-        />
+        {secret ? (
+          <input {...keyboard} ref={keys} className="live-keys" type="password" tabIndex={0} />
+        ) : (
+          <textarea {...keyboard} ref={keys} className="live-keys" tabIndex={control.you ? 0 : -1} />
+        )}
         {frame ? (
           <img
             ref={picture}
@@ -404,10 +429,31 @@ export function LiveView({
             {control.held && !control.you ? "Someone else is in control" : control.you ? "In control" : "Take control"}
           </button>
         </fieldset>
+        {touch && control.you && live ? (
+          <input
+            {...keyboard}
+            className="live-type"
+            aria-label="Type here"
+            placeholder="Type here"
+            type={secret ? "password" : "text"}
+            // The key next to the space bar sends Enter to the page, whatever it says.
+            enterKeyHint="enter"
+          />
+        ) : null}
         {problem ? (
           <p className="live-hint" role="alert">
             {problem}
           </p>
+        ) : word === "copied" && control.you ? (
+          <p className="live-hint" role="status">
+            Copied to this device.
+          </p>
+        ) : word === "idle" && !control.you ? (
+          <p className="live-hint" role="status">
+            Control went back to {bot.name} after 5 minutes without input.
+          </p>
+        ) : secret ? (
+          <p className="live-hint">You are in a password field. What you type goes to the page only.</p>
         ) : control.you && handoff ? (
           <p className="live-hint">
             <b>{bot.name} asks: </b>

@@ -145,6 +145,12 @@ export class Hub {
       case "view.state":
         this.views?.state(ws.data.computerId, msg);
         return;
+      case "view.focus":
+        this.views?.focus(ws.data.computerId, msg);
+        return;
+      case "view.copied":
+        this.views?.copied(ws.data.computerId, msg);
+        return;
       case "approval.request": {
         const p = this.pending.get(msg.callId);
         const answer = (allow: boolean, scope: ApprovalResponseMessage["scope"] = "once") =>

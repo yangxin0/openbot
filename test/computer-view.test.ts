@@ -43,9 +43,13 @@ describe.skipIf(!chrome)("browser view", () => {
               ? // A box that follows the pointer while it is pressed, as a slider or a puzzle piece does.
                 `<!doctype html><title>Drag</title><body style="margin:0"><div id="box" style="position:absolute;left:20px;top:20px;width:60px;height:60px;background:#c00"></div><p id="where" style="margin-top:120px">not moved</p>
                <script>let held=false;box.ondblclick=()=>{where.textContent="double click"};box.onmousedown=()=>{held=true};document.onmousemove=(e)=>{if(held)box.style.left=(e.clientX-30)+"px"};document.onmouseup=(e)=>{if(held){held=false;where.textContent="dropped at "+e.clientX}}</script>`
-              : new URL(req.url).pathname === "/ask"
-                ? `<!doctype html><title>Ask</title><body style="margin:0"><button style="width:200px;height:60px" onclick="v.textContent = 'said ' + confirm('Delete it?')">Delete</button><p id="v">nothing</p>`
-                : `<!doctype html><title>Counter</title><p id="n">0</p><button onclick="n.textContent=+n.textContent+1">Add</button>`,
+              : new URL(req.url).pathname === "/sign-in"
+                ? `<!doctype html><title>Sign in</title><body style="margin:0"><input id="u" value="me@example" style="position:absolute;left:0;top:0;width:200px;height:40px"><iframe src="/inner" style="position:absolute;left:0;top:60px;width:300px;height:120px;border:0"></iframe><p id="t" style="position:absolute;top:200px">Copy this line</p>`
+                : new URL(req.url).pathname === "/inner"
+                  ? `<!doctype html><body style="margin:0"><input id="p" type="password" style="position:absolute;left:0;top:0;width:200px;height:40px">`
+                  : new URL(req.url).pathname === "/ask"
+                    ? `<!doctype html><title>Ask</title><body style="margin:0"><button style="width:200px;height:60px" onclick="v.textContent = 'said ' + confirm('Delete it?')">Delete</button><p id="v">nothing</p>`
+                    : `<!doctype html><title>Counter</title><p id="n">0</p><button onclick="n.textContent=+n.textContent+1">Add</button>`,
         { headers: { "content-type": "text/html" } },
       ),
   });
@@ -125,6 +129,69 @@ describe.skipIf(!chrome)("browser view", () => {
     }
     expect(await page.locator("#where").textContent()).toBe("double click");
     views.stopAll();
+  }, 30_000);
+
+  test("a password field is known, also in a frame; copied text comes back, a password never", async () => {
+    await bm.exec("sign", "navigate", { url: `http://127.0.0.1:${site.port}/sign-in` });
+    const page = bm.activePage("sign")!;
+    const sent: ComputerToServer[] = [];
+    const views = new ViewManager(
+      (m) => {
+        sent.push(m);
+        if (m.t === "view.frame") views.ack(m.id, m.seq);
+      },
+      () => bm,
+      () => undefined,
+    );
+    views.start({ t: "view.start", id: "p0", botId: "sign", source: "browser", maxWidth: 800, fps: 4 });
+    const fields = () => sent.flatMap((m) => (m.t === "view.focus" ? [m.field] : []));
+    const copied = () => sent.flatMap((m) => (m.t === "view.copied" ? [m.text] : []));
+    await waitFor(() => sent.find((m) => m.t === "view.frame"));
+    const click = async (x: number, y: number) => {
+      await views.input("p0", { kind: "down", x, y });
+      await views.input("p0", { kind: "up", x, y });
+    };
+    await click(50, 20);
+    await waitFor(() => fields().at(-1) === "text");
+    await click(50, 80); // inside the frame
+    await waitFor(() => fields().at(-1) === "password");
+    await views.input("p0", { kind: "type", text: "hunter2" });
+    await page.frames()[1].evaluate(() => (document.querySelector("#p") as HTMLInputElement).select());
+    await views.input("p0", { kind: "key", key: "Control+c" });
+    expect(copied()).toEqual([]);
+
+    await page.evaluate(() => {
+      const u = document.querySelector("#u") as HTMLInputElement;
+      u.focus();
+      u.setSelectionRange(0, 2);
+    });
+    await views.input("p0", { kind: "key", key: "Control+c" });
+    await page.evaluate(() => {
+      (document.activeElement as HTMLElement).blur();
+      getSelection()!.selectAllChildren(document.querySelector("#t")!);
+    });
+    await views.input("p0", { kind: "key", key: "Meta+c" });
+    expect(copied()).toEqual(["me", "Copy this line"]);
+    views.stopAll();
+  }, 30_000);
+
+  test("what is held down when the view ends is let go", async () => {
+    await bm.exec("drag2", "navigate", { url: `http://127.0.0.1:${site.port}/drag` });
+    const page = bm.activePage("drag2")!;
+    const views = new ViewManager(
+      () => {},
+      () => bm,
+      () => undefined,
+    );
+    views.start({ t: "view.start", id: "h0", botId: "drag2", source: "browser", maxWidth: 800, fps: 2 });
+    await views.input("h0", { kind: "down", x: 50, y: 50, mods: ["Shift"] });
+    await views.input("h0", { kind: "move", x: 120, y: 50 });
+    views.stop("h0");
+    expect(await waitFor(async () => (await page.locator("#where").textContent()) === "dropped at 120")).toBe(true);
+    // Shift is up too: a letter typed next is a small one.
+    await page.evaluate(() => document.addEventListener("keydown", (e) => (document.title = `${e.key} ${e.shiftKey}`)));
+    await page.keyboard.press("a");
+    expect(await page.title()).toBe("a false");
   }, 30_000);
 
   test("what the page asks is said, not called stuck; the owner's answer reaches it", async () => {

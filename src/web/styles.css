@@ -4450,6 +4450,19 @@ button.computer-chip {
   color: #9aa4b4;
 }
 
+/* On a touch screen: what you type goes to the other screen from here. */
+.live-bottom .live-type {
+  width: min(100%, 420px);
+  height: 42px;
+  min-height: 0;
+  padding: 0 14px;
+  border: 1px solid #2a313b;
+  border-radius: 10px;
+  background: #161b22;
+  color: #e2e7ef;
+  font-size: 16px;
+}
+
 .live-hint b {
   color: #e2e7ef;
   font-weight: 600;

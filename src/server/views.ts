@@ -13,7 +13,16 @@
 // trying again can help (`again`), which the page then does by itself.
 
 import type { ServerWebSocket } from "bun";
-import type { PageDialog, ViewEndMessage, ViewFrameMessage, ViewState, ViewStateMessage } from "../shared/protocol.ts";
+import type {
+  FocusField,
+  PageDialog,
+  ViewCopiedMessage,
+  ViewEndMessage,
+  ViewFocusMessage,
+  ViewFrameMessage,
+  ViewState,
+  ViewStateMessage,
+} from "../shared/protocol.ts";
 import { newId, type Store } from "./db.ts";
 import type { Hub } from "./hub.ts";
 
@@ -35,10 +44,14 @@ const MAX_FRAME_CHARS = 3_000_000;
 const SILENCE_MS = 10_000;
 /** How often viewers that missed a frame are looked at again. */
 const CATCH_UP_MS = 1000;
+/** Control without a key or a move goes back to the bot after this long. */
+const CONTROL_IDLE_MS = 5 * 60_000;
+const MAX_COPY = 100_000;
 
 export interface ViewTimes {
   silenceMs: number;
   catchUpMs: number;
+  controlIdleMs?: number;
 }
 const STATES: ViewState[] = ["live", "no-browser", "not-responding", "dialog"];
 const DIALOGS: PageDialog["type"][] = ["alert", "confirm", "prompt", "beforeunload"];
@@ -59,6 +72,10 @@ interface Stream {
   controller: ServerWebSocket<ViewerSocketData> | null;
   /** A mouse button the controller holds down (a drag), and where: let go when control ends. */
   held: { x: number; y: number; button: "left" | "right" } | null;
+  /** Runs out when the controller does nothing. */
+  idle: ReturnType<typeof setTimeout> | null;
+  /** What the controller's typing goes into. */
+  field: FocusField;
   /** What the computer last said about the picture; told to viewers who join. */
   state: ViewState;
   /** With the state "dialog": what the page asks. */
@@ -122,6 +139,8 @@ export class Views {
       viewers: new Set([ws]),
       controller: null,
       held: null,
+      idle: null,
+      field: "none",
       state: "live",
       dialog: null,
       behind: new Set(),
@@ -267,6 +286,7 @@ export class Views {
     if (msg.type !== "input" || s.controller !== ws) return;
     const input = cleanInput(msg.input);
     if (!input) return;
+    this.used(s);
     if (input.kind === "down") s.held = { x: input.x, y: input.y, button: input.button ?? "left" };
     else if (input.kind === "up") s.held = null;
     else if (input.kind === "move" && s.held) s.held = { ...s.held, x: input.x, y: input.y };
@@ -286,12 +306,44 @@ export class Views {
     return held.some((s) => s.computerId === computerId);
   }
 
+  /** What the controller's typing goes into now (theirs alone to know). */
+  focus(computerId: string, msg: ViewFocusMessage) {
+    const s = this.streams.get(String(msg.id));
+    if (!s || s.computerId !== computerId) return;
+    s.field = msg.field === "password" || msg.field === "text" ? msg.field : "none";
+    s.controller?.send(JSON.stringify({ type: "focus", field: s.field }));
+  }
+
+  /** The text the controller copied goes back to them, and to nobody else. */
+  copied(computerId: string, msg: ViewCopiedMessage) {
+    const s = this.streams.get(String(msg.id));
+    if (!s || s.computerId !== computerId || typeof msg.text !== "string") return;
+    s.controller?.send(JSON.stringify({ type: "copied", text: msg.text.slice(0, MAX_COPY) }));
+  }
+
+  /** The controller did something: the time without input starts again. */
+  private used(s: Stream) {
+    if (s.idle) clearTimeout(s.idle);
+    s.idle = setTimeout(() => {
+      s.controller?.send(JSON.stringify({ type: "idle" }));
+      this.setController(s, null);
+    }, this.times.controlIdleMs ?? CONTROL_IDLE_MS);
+    s.idle.unref?.();
+  }
+
   private setController(s: Stream, ws: ServerWebSocket<ViewerSocketData> | null) {
     // Whoever had control may have left in the middle of a drag: the button is let go, or
     // the bot would go on with a mouse that is still pressed.
     if (s.held) this.hub.sendTo(s.computerId, { t: "view.input", id: s.id, input: { kind: "up", ...s.held } });
     s.held = null;
     s.controller = ws;
+    if (ws) this.used(s);
+    else if (s.idle) clearTimeout(s.idle);
+    if (ws) {
+      ws.send(JSON.stringify({ type: "focus", field: s.field }));
+      // The computer looks at what the keyboard goes to while someone acts, and when asked.
+      this.hub.sendTo(s.computerId, { t: "view.refresh", id: s.id });
+    }
     for (const v of s.viewers) v.send(JSON.stringify({ type: "control", you: v === ws, held: ws !== null }));
     if (ws) this.taken?.(s.botId, s.source);
   }
@@ -335,6 +387,8 @@ export class Views {
     this.heard(s);
     if (s.catchUp) clearTimeout(s.catchUp);
     s.catchUp = null;
+    if (s.idle) clearTimeout(s.idle);
+    s.idle = null;
   }
 
   private endStream(s: Stream, reason: string, again: boolean) {

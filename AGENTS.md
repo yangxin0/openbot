@@ -213,6 +213,11 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   go. Pictures come faster while the owner acts. Dropdown lists are drawn inside the page
   (a headless browser draws no windows), so they show in the picture and in bots'
   screenshots.
+- Control ends cleanly: what is held down is let go (by the server, and by the computer when
+  the view stops first), and five minutes without input give it back. Only whoever is in
+  control is told what their typing goes into (`view.focus`; a password field puts their
+  keyboard in password mode) and gets the text they copied (`view.copied`; never out of a
+  password field). Neither is stored or logged. A touch screen has a field to type in.
 - In control, the keyboard is a hidden text field in the dialog (`live-keys.ts`): keys that
   are not characters and shortcuts go as keys (with Shift), everything that makes a
   character (any layout, Option or AltGr, an input method, a paste) arrives as text. Escape

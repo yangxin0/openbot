@@ -621,7 +621,7 @@ What bots' browsers learn from OpenMausBot and OpenBot-NC, in this order:
     "uncertain", a `restart_browser` tool, results that say an action may have happened.
 94. [x] Passkeys: a virtual authenticator, so a passkey prompt fails at once instead of
     waiting.
-95. [ ] Take-over details: held keys let go on leaving, control given back after 5 minutes
+95. [x] Take-over details: held keys let go on leaving, control given back after 5 minutes
     without input, a masked password field, copied text comes back.
 
 ## Not planned yet

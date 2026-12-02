@@ -437,7 +437,7 @@ describe("taking over", () => {
 
 describe("the relay alone", () => {
   /** Views over a hub that only records what would go to the computer, with short waits. */
-  function relay(desktop: { screen: boolean; input: boolean } | null = null) {
+  function relay(desktop: { screen: boolean; input: boolean } | null = null, times: { controlIdleMs?: number } = {}) {
     const store = new Store(":memory:");
     const sent: ServerToComputer[] = [];
     const hub = { views: null, isOnline: () => true, sendTo: (_c: string, m: ServerToComputer) => sent.push(m) } as unknown as Hub;
@@ -464,7 +464,7 @@ describe("the relay alone", () => {
         perm_write: "ask",
       });
     const b = addBot("B");
-    const views = new Views(store, hub, { silenceMs: 60, catchUpMs: 30 });
+    const views = new Views(store, hub, { silenceMs: 60, catchUpMs: 30, ...times });
     const socket = (buffered = 0, botId = b.id, source = "browser") => ({
       data: { kind: "viewer", userId: user.id, session: "s", botId, source },
       got: [] as any[],
@@ -504,6 +504,47 @@ describe("the relay alone", () => {
     expect(a.got.at(-1)).toEqual({ type: "state", state: "live" });
     expect(cleanInput({ kind: "dialog", accept: true, text: "y", more: 1 })).toEqual({ kind: "dialog", accept: true, text: "y" });
     expect(cleanInput({ kind: "dialog", accept: "yes" })).toBeNull();
+  });
+
+  test("control without input goes back by itself, and says why; input starts the time again", async () => {
+    const r = relay(null, { controlIdleMs: 120 });
+    const a = r.socket();
+    r.views.open(a as any);
+    r.frame(r.startId(), 1); // the computer answers
+    r.views.message(a as any, JSON.stringify({ type: "control", take: true }));
+    for (let i = 0; i < 4; i++) {
+      await Bun.sleep(60);
+      r.views.message(a as any, JSON.stringify({ type: "input", input: { kind: "move", x: 1, y: 1 } }));
+    }
+    expect(r.views.controlled(r.botId, "browser")).toBe(true);
+    r.views.message(a as any, JSON.stringify({ type: "input", input: { kind: "down", x: 1, y: 1 } }));
+    await Bun.sleep(300);
+    expect(r.views.controlled(r.botId, "browser")).toBe(false);
+    expect(a.got.slice(-2)).toEqual([{ type: "idle" }, { type: "control", you: false, held: false }]);
+    // What was held down is let go.
+    expect(r.sent.at(-1)).toMatchObject({ t: "view.input", input: { kind: "up" } });
+  });
+
+  test("what the controller types into, and what they copied, are theirs alone", () => {
+    const r = relay();
+    const [a, b] = [r.socket(), r.socket()];
+    r.views.open(a as any);
+    r.views.open(b as any);
+    const id = r.startId();
+    // Nobody in control: copied text goes nowhere.
+    r.views.copied(r.computerId, { t: "view.copied", id, text: "secret" });
+    r.views.message(a as any, JSON.stringify({ type: "control", take: true }));
+    r.views.focus(r.computerId, { t: "view.focus", id, field: "password" });
+    r.views.focus("other computer", { t: "view.focus", id, field: "text" });
+    r.views.copied(r.computerId, { t: "view.copied", id, text: "x".repeat(200_000) });
+    const of = (v: any, type: string) => v.got.filter((m: any) => m.type === type);
+    expect(of(a, "focus").map((m: any) => m.field)).toEqual(["none", "password"]);
+    expect(of(a, "copied").map((m: any) => m.text.length)).toEqual([100_000]);
+    expect([...of(b, "focus"), ...of(b, "copied")]).toEqual([]);
+    // Who takes control later is told at once.
+    r.views.message(a as any, JSON.stringify({ type: "control", take: false }));
+    r.views.message(b as any, JSON.stringify({ type: "control", take: true }));
+    expect(of(b, "focus")).toEqual([{ type: "focus", field: "password" }]);
   });
 
   test("a computer has one desktop: its bots' viewers share one stream and one control", () => {

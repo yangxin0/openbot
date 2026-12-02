@@ -86,6 +86,10 @@ developer saw it.
 
 ## Live view
 
+- **A release sent with the goodbye can be dropped.** The server let go of a held button when
+  its viewer left, then stopped the view; on the computer the release waited behind earlier
+  input, and by its turn the view was gone. Whoever holds the state (here the computer) lets go
+  itself when it ends, whatever else was sent.
 - **"Take control" has to mean a screen you can use, not a list of supported gestures.** It
   sent a click when you clicked and nothing else of the mouse, so the first thing the
   developer needed it for, a puzzle whose pieces are dragged, could not be done ("in-control

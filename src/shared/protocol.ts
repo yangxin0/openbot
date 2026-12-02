@@ -230,6 +230,23 @@ export interface ViewStateMessage {
   dialog?: PageDialog;
 }
 
+/** What the keyboard goes to on the page someone controls. */
+export type FocusField = "none" | "text" | "password";
+
+/** For whoever is in control: what their typing goes into now; sent when it changes. */
+export interface ViewFocusMessage {
+  t: "view.focus";
+  id: string;
+  field: FocusField;
+}
+
+/** For whoever is in control: the text they copied on the page. */
+export interface ViewCopiedMessage {
+  t: "view.copied";
+  id: string;
+  text: string;
+}
+
 export type ComputerToServer =
   | HelloMessage
   | CapabilitiesMessage
@@ -239,7 +256,9 @@ export type ComputerToServer =
   | ApprovalRequestMessage
   | ViewFrameMessage
   | ViewEndMessage
-  | ViewStateMessage;
+  | ViewStateMessage
+  | ViewFocusMessage
+  | ViewCopiedMessage;
 
 // ---------- server -> computer ----------
 
