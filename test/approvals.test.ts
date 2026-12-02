@@ -206,7 +206,7 @@ describe("browser toolset calls", () => {
     app.store.setComputerCapabilities(computerId, {
       tools: ["shell", "read_file", "write_file", "edit_file", "list_files"],
       acp: [],
-      browser: { engine: "chromium", executable: "/x", headed: false },
+      browser: { engine: "chromium", executable: "/x" },
       desktop: null,
     });
     const calls: any[] = [];

@@ -49,13 +49,12 @@ describe("ACP agents", () => {
 describe("browser", () => {
   test("finds Chrome on macOS and Chromium on Linux", () => {
     const mac = fakeEnv({ platform: "darwin", paths: ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"] });
-    expect(detectBrowser(null, mac, true)).toEqual({
+    expect(detectBrowser(null, mac)).toEqual({
       engine: "chrome",
       executable: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-      headed: true,
     });
     const linux = fakeEnv({ bins: { chromium: "/usr/bin/chromium" }, paths: ["/usr/bin/chromium"] });
-    expect(detectBrowser(null, linux, false)).toEqual({ engine: "chromium", executable: "/usr/bin/chromium", headed: false });
+    expect(detectBrowser(null, linux)).toEqual({ engine: "chromium", executable: "/usr/bin/chromium" });
   });
 
   test("falls back to a Chromium that Playwright downloaded", () => {
@@ -64,8 +63,8 @@ describe("browser", () => {
       dirs: { [cache]: ["chromium-1200", "chromium-1248", "ffmpeg-1"] },
       paths: [`${cache}/chromium-1248/chrome-linux64/chrome`],
     });
-    expect(detectBrowser(null, env, false)?.executable).toBe(`${cache}/chromium-1248/chrome-linux64/chrome`);
-    expect(detectBrowser(null, fakeEnv(), false)).toBeNull();
+    expect(detectBrowser(null, env)?.executable).toBe(`${cache}/chromium-1248/chrome-linux64/chrome`);
+    expect(detectBrowser(null, fakeEnv())).toBeNull();
   });
 });
 

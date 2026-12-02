@@ -76,9 +76,9 @@ export function detectAcp(config: Pick<ComputerConfig, "acp"> | null, env: Detec
   return out;
 }
 
-export function detectBrowser(config: Pick<ComputerConfig, "browser"> | null, env: DetectEnv, headed: boolean): BrowserCapability | null {
+export function detectBrowser(config: Pick<ComputerConfig, "browser"> | null, env: DetectEnv): BrowserCapability | null {
   const configured = config?.browser?.executable;
-  if (configured && env.exists(configured)) return { engine: config?.browser?.engine ?? "chromium", executable: configured, headed };
+  if (configured && env.exists(configured)) return { engine: config?.browser?.engine ?? "chromium", executable: configured };
   const candidates: [BrowserCapability["engine"], string][] = [];
   if (env.platform === "darwin") {
     for (const root of ["/Applications", join(env.home, "Applications")]) {
@@ -107,7 +107,7 @@ export function detectBrowser(config: Pick<ComputerConfig, "browser"> | null, en
       if (path) candidates.push([engine, path]);
     }
   }
-  for (const [engine, path] of candidates) if (env.exists(path)) return { engine, executable: path, headed };
+  for (const [engine, path] of candidates) if (env.exists(path)) return { engine, executable: path };
   // A Chromium that Playwright downloaded earlier also works.
   const cache = env.platform === "darwin" ? join(env.home, "Library/Caches/ms-playwright") : join(env.home, ".cache/ms-playwright");
   for (const dir of env
@@ -121,7 +121,7 @@ export function detectBrowser(config: Pick<ComputerConfig, "browser"> | null, en
             .map((d) => join(cache, dir, d, "Chromium.app/Contents/MacOS/Chromium"))
             .find((p) => env.exists(p))
         : [join(cache, dir, "chrome-linux64/chrome"), join(cache, dir, "chrome-linux/chrome")].find((p) => env.exists(p));
-    if (path) return { engine: "chromium", executable: path, headed };
+    if (path) return { engine: "chromium", executable: path };
   }
   return null;
 }
@@ -189,7 +189,7 @@ export async function detectCapabilities(config: ComputerConfig | null, env: Det
   return {
     tools,
     acp: detectAcp(config, env),
-    browser: detectBrowser(config, env, desktop !== null),
+    browser: detectBrowser(config, env),
     desktop,
     view: config?.view !== false,
   };
@@ -211,7 +211,7 @@ export function describeCapabilities(caps: ComputerCapabilities, platform: NodeJ
   }
   lines.push(
     caps.browser
-      ? `Browser: ${caps.browser.engine} (${caps.browser.headed ? "visible" : "headless"}) at ${caps.browser.executable}`
+      ? `Browser: ${caps.browser.engine} at ${caps.browser.executable}`
       : "Browser: none found. Install Google Chrome, Microsoft Edge or Chromium.",
   );
   if (caps.desktop) {

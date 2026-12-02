@@ -86,6 +86,13 @@ developer saw it.
 
 ## Desktop app
 
+- **A bot's visible browser window takes focus.** The first plan made bots' Chrome a window
+  whenever the computer had a desktop, so you could watch and take over. On macOS a new Chrome
+  window comes to the front, so each time a bot started its browser (after a restart, or after
+  30 idle minutes) it jumped over whatever the developer was doing; they called it an extremely
+  big issue. Live view had long done the watching. Bots' browsers are headless now, sending the
+  user agent of Chrome with a window. Anything an agent starts on a person's desktop must stay
+  out of their way.
 - **`bun run dist` packs the computer agent; it does not build it.** electron-builder copies
   `dist/openbot-computer-<os>-<arch>` from the repository root, which only
   `bun scripts/build-computer.ts` makes. Every Mac rebuild for two days shipped the agent of

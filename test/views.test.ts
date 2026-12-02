@@ -59,7 +59,7 @@ async function connectComputer(caps: object) {
         shell: "/bin/sh",
         agentVersion: "t",
       },
-      capabilities: { tools: ["shell"], acp: [], browser: { engine: "chrome", executable: "/x", headed: false }, desktop: null, ...caps },
+      capabilities: { tools: ["shell"], acp: [], browser: { engine: "chrome", executable: "/x" }, desktop: null, ...caps },
     }),
   );
   await waitFor(() => toComputer.some((m) => m.t === "welcome"));
@@ -246,7 +246,7 @@ describe("slow viewers", () => {
     store.setComputerCapabilities(c.id, {
       tools: [],
       acp: [],
-      browser: { engine: "chrome", executable: "/x", headed: false },
+      browser: { engine: "chrome", executable: "/x" },
       desktop: null,
       view: true,
     });

@@ -12,7 +12,7 @@ import { type Button, Desktop, type InputDriver, type Point } from "../src/compu
 import { ViewManager } from "../src/computer/view.ts";
 import type { ComputerToServer } from "../src/shared/protocol.ts";
 
-const chrome = detectBrowser(null, realEnv(), false);
+const chrome = detectBrowser(null, realEnv());
 
 async function waitFor<T>(fn: () => T | undefined | null | false, ms = 8000): Promise<T> {
   const end = Date.now() + ms;

@@ -76,7 +76,7 @@ export function contextNote(opts: {
     );
     const caps = computer.capabilities_json ? (JSON.parse(computer.capabilities_json) as ComputerCapabilities) : null;
     if (caps?.acp.length) lines.push(`coding agents (code_agent): ${caps.acp.map((a) => `${a.id} (${a.name})`).join(", ")}`);
-    if (caps?.browser) lines.push(`browser: ${caps.browser.engine}${caps.browser.headed ? "" : " (headless)"}`);
+    if (caps?.browser) lines.push(`browser: ${caps.browser.engine}`);
     if (caps?.desktop) {
       const missing = [caps.desktop.screen ? "" : "screen capture", caps.desktop.input ? "" : "mouse and keyboard"].filter(Boolean);
       lines.push(

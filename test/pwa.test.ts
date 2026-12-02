@@ -8,7 +8,7 @@ import { type App, startApp } from "../src/server/app.ts";
 import { loadConfig } from "../src/server/config.ts";
 import { webRoutes } from "../src/server/web.ts";
 
-const chrome = detectBrowser(null, realEnv(), false);
+const chrome = detectBrowser(null, realEnv());
 let app: App;
 
 beforeAll(async () => {

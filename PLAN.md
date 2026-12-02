@@ -576,6 +576,8 @@ their own; steps fold, details open on demand; soft and round, no shadows on fla
     canvas's Foundations); content inside a message keeps its own.
 80. [x] Bots' Chrome runs with its sandbox (Playwright turned it off, so the visible window
     said "unsupported command-line flag: --no-sandbox"); only a root user goes without.
+81. [x] Bots' Chrome runs headless, never as a window that takes focus; you watch it and take
+    over in live view, and sites still see the user agent of Chrome with a window.
 
 ## Not planned yet
 

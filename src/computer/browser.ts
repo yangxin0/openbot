@@ -1,6 +1,8 @@
 // Browser use: runs the members of Anthropic's browser toolset
 // (browser_toolset_20260801) against a real browser through Playwright.
 // Each bot gets its own persistent profile, so its logins survive restarts.
+// The browser runs headless (a window would take focus from what you are doing);
+// you watch it and take over in live view.
 //
 // Element references: read_page and find return tags such as [ref_5]; they map
 // to Playwright's AI snapshot refs (aria-ref=e5), which stay stable for an
@@ -13,6 +15,8 @@ import type { BrowserCapability, BrowserStateBlock, ToolResultContent } from "..
 export const VIEWPORT = { width: 1280, height: 800 };
 const MAX_TEXT = 50_000;
 const IDLE_MS = 30 * 60 * 1000;
+// Chrome refuses to start sandboxed only as root.
+const SANDBOX = process.getuid?.() !== 0;
 
 const DISABLED_MEMBERS = new Set(["javascript_exec", "file_upload", "read_console", "read_network"]);
 
@@ -59,7 +63,9 @@ export class BrowserManager {
   private sessions = new Map<string, Session>();
   private starting = new Map<string, Promise<Session>>();
   private sweeper: ReturnType<typeof setInterval>;
+  private userAgent: Promise<string | undefined> | null = null;
 
+  /** headless: false opens a visible window for each bot (computer config `browser.headless`). */
   constructor(
     private cap: BrowserCapability | null,
     private home: string,
@@ -120,16 +126,16 @@ export class BrowserManager {
     const pending = this.starting.get(botId);
     if (pending) return pending;
     const p = (async () => {
-      const headless = this.opts.headless ?? !this.cap!.headed;
+      const headless = this.opts.headless ?? true;
       const context = await chromium.launchPersistentContext(join(this.home, "browser", botId.replace(/[^\w-]/g, "_")), {
         executablePath: this.cap!.executable,
         headless,
+        userAgent: headless ? await this.visibleUserAgent() : undefined,
         viewport: VIEWPORT,
         deviceScaleFactor: 1,
-        // Playwright turns Chrome's sandbox off unless asked (a "--no-sandbox" warning bar
-        // in the visible window, and pages from anywhere in an unsandboxed renderer).
-        // Chrome refuses to start sandboxed only as root.
-        chromiumSandbox: process.getuid?.() !== 0,
+        // Playwright turns Chrome's sandbox off unless asked: pages from anywhere would
+        // run in an unsandboxed renderer.
+        chromiumSandbox: SANDBOX,
         args: ["--no-first-run", "--no-default-browser-check"],
       });
       const s: Session = { context, tabs: new Map(), ids: new Map(), active: null, nextTab: 1, opened: [], lastUsed: Date.now() };
@@ -142,6 +148,26 @@ export class BrowserManager {
     })().finally(() => this.starting.delete(botId));
     this.starting.set(botId, p);
     return p;
+  }
+
+  /**
+   * The user agent this browser sends with a window. Headless it says "HeadlessChrome",
+   * which some sites refuse; learned once from a throwaway headless browser.
+   */
+  private visibleUserAgent(): Promise<string | undefined> {
+    this.userAgent ??= (async () => {
+      const browser = await chromium.launch({ executablePath: this.cap!.executable, headless: true, chromiumSandbox: SANDBOX });
+      try {
+        const page = await browser.newPage();
+        return (await page.evaluate(() => navigator.userAgent)).replace("HeadlessChrome/", "Chrome/");
+      } finally {
+        await browser.close();
+      }
+    })().catch(() => {
+      this.userAgent = null; // try again next time
+      return undefined;
+    });
+    return this.userAgent;
   }
 
   private register(s: Session, page: Page, opened: boolean) {

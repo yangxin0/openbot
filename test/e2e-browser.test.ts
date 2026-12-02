@@ -12,7 +12,7 @@ import { type App, startApp } from "../src/server/app.ts";
 import { loadConfig } from "../src/server/config.ts";
 import type { ApprovalDTO, BotDTO, ComputerDTO, MessageDTO } from "../src/shared/api.ts";
 
-const hasBrowser = detectBrowser(null, realEnv(), false) !== null;
+const hasBrowser = detectBrowser(null, realEnv()) !== null;
 let app: App;
 let site: ReturnType<typeof Bun.serve>;
 let dir: string;

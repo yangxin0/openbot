@@ -6,7 +6,7 @@ import { BrowserManager, checkUrl, playwrightKey, renderSnapshot } from "../src/
 import { detectBrowser, realEnv } from "../src/computer/capabilities.ts";
 import type { BrowserStateBlock } from "../src/shared/protocol.ts";
 
-const cap = detectBrowser(null, realEnv(), false);
+const cap = detectBrowser(null, realEnv());
 let server: ReturnType<typeof Bun.serve>;
 let browser: BrowserManager;
 let dir: string;
@@ -30,11 +30,19 @@ const PAGES: Record<string, string> = {
 beforeAll(() => {
   server = Bun.serve({
     port: 0,
-    fetch: (req) => new Response(PAGES[new URL(req.url).pathname] ?? "not found", { headers: { "content-type": "text/html" } }),
+    fetch: (req) => {
+      const path = new URL(req.url).pathname;
+      // What the site sees of the browser.
+      if (path === "/agent")
+        return new Response(`<!doctype html><title>Agent</title><p>${req.headers.get("user-agent")}</p>`, {
+          headers: { "content-type": "text/html" },
+        });
+      return new Response(PAGES[path] ?? "not found", { headers: { "content-type": "text/html" } });
+    },
   });
   base = `http://127.0.0.1:${server.port}`;
   dir = mkdtempSync(join(tmpdir(), "openbot-browser-"));
-  browser = new BrowserManager(cap, dir, { headless: true });
+  browser = new BrowserManager(cap, dir); // headless unless asked: no window takes focus
 });
 
 afterAll(async () => {
@@ -123,6 +131,14 @@ describe.skipIf(!cap)("browser", () => {
     const stale = await browser.exec("bot1", "left_click", { target: { type: "ref", ref: "ref_999" } });
     expect(stale.isError).toBe(true);
     expect((await browser.exec("bot1", "switch_tab", { tab_id: "tab-99" })).isError).toBe(true);
+  }, 30_000);
+
+  test("headless, yet sites see the user agent of Chrome with a window", async () => {
+    await browser.exec("bot1", "navigate", { url: `${base}/agent` });
+    const seen = text(await browser.exec("bot1", "get_page_text", {}));
+    expect(seen).toContain("Chrome/");
+    expect(seen).not.toContain("Headless");
+    expect(await browser.activePage("bot1")?.evaluate(() => navigator.userAgent)).not.toContain("Headless");
   }, 30_000);
 
   test("each bot has its own browser", async () => {

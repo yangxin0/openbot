@@ -176,7 +176,7 @@ function Capabilities({ computer: c }: { computer: ComputerDTO }) {
   const caps = c.capabilities;
   const items: { label: string; warn?: string }[] = [];
   for (const a of caps.acp) items.push({ label: `${a.name} coding agent` });
-  if (caps.browser) items.push({ label: `Browser (${caps.browser.engine}${caps.browser.headed ? "" : ", headless"})` });
+  if (caps.browser) items.push({ label: `Browser (${caps.browser.engine})` });
   if (caps.desktop) {
     const d = caps.desktop;
     const missing = [!d.screen && "screen recording", !d.input && "mouse and keyboard"].filter(Boolean).join(" and ");

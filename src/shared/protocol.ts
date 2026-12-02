@@ -47,8 +47,6 @@ export interface AcpAgentInfo {
 export interface BrowserCapability {
   engine: "chrome" | "msedge" | "chromium";
   executable: string;
-  /** False when there is no desktop: the browser then runs headless. */
-  headed: boolean;
 }
 
 export interface DesktopCapability {

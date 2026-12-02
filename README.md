@@ -99,6 +99,8 @@ A bot whose computer has Chrome, Edge or Chromium gets a **browser** with its ow
 logins stay between tasks. It reads pages as an accessibility tree with element references,
 clicks, types, fills forms and manages tabs. Reading and navigating need no approval; clicks
 and typing follow the bot's browser permission, asked per site ("Always on github.com").
+The browser runs headless, so no window ever takes your focus; watch it live (below). Set
+`"browser": { "headless": false }` in a computer's `computer.json` for a window per bot.
 
 A bot whose computer has a desktop it may control gets **computer use**: screenshots, the
 mouse and the keyboard. Every desktop action except waiting follows the bot's desktop
