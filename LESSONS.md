@@ -304,6 +304,13 @@ developer saw it.
 
 ## Libraries
 
+- **A passkey prompt waits for ever in headless Chrome**, and one virtual authenticator is not
+  enough (measured on Chrome 158): the usual "internal" one ends what it could answer, but a
+  request limited to a security key or to a phone still waits. One each for `internal`, `usb`
+  and `cable` ends all of them in about 10 ms, also in frames of other sites. With user
+  verification (`hasUserVerification: true, isUserVerified: false`) none can be registered; a
+  U2F one lets a site create a key that nobody has. Test on `localhost`: an address is no
+  domain, and one request left waiting makes the next fail with another error.
 - **Playwright drops a bot's downloads unless they are saved.** They sit in a temporary folder
   that goes with the browser. Going to a file's address fails with "Download is starting",
   possibly before the `download` event, so wait for that event before calling it an error. The

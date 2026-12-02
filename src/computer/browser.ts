@@ -19,6 +19,7 @@ import { type BrowserContext, type CDPSession, chromium, type Dialog, type Downl
 import type { BrowserCapability, BrowserStateBlock, BrowserStateChange, PageDialog, ToolResultContent } from "../shared/protocol.ts";
 import { freePath, MAX_DOWNLOAD_BYTES, MAX_DOWNLOADS, MAX_DOWNLOADS_AT_ONCE, reportedUrl, safeName, uploadPaths } from "./browser-files.ts";
 import { humanChecks } from "./human-check.ts";
+import { endPasskeyPrompts } from "./passkeys.ts";
 
 export const VIEWPORT = { width: 1280, height: 800 };
 const MAX_TEXT = 50_000;
@@ -112,6 +113,9 @@ interface Session {
   /** What the bot hears with its next result. */
   notes: string[];
   titles: WeakMap<Page, string>;
+  /** When each tab's own DevTools session is set up. */
+  ready: WeakMap<Page, Promise<void>>;
+  headless: boolean;
   /** The bot's working folder: downloads/ and uploads/ are in it. */
   workspace: string;
   downloads: { active: Map<Download, { page: Page; done: Promise<void>; tooLarge?: boolean }>; count: number };
@@ -536,6 +540,8 @@ export class BrowserManager {
         uncertain: new Map(),
         notes: [],
         titles: new WeakMap(),
+        ready: new WeakMap(),
+        headless,
         workspace: "",
         downloads: { active: new Map(), count: 0 },
         changes: [],
@@ -553,6 +559,7 @@ export class BrowserManager {
       if (identity) await this.present(context, identity);
       if (s.tabs.size === 0) this.register(s, await context.newPage(), false);
       if (headless) await this.listsInPage(context);
+      await Promise.all([...s.tabs.values()].map((page) => s.ready.get(page)));
       this.sessions.set(botId, s);
       return s;
     })().finally(() => this.starting.delete(botId));
@@ -708,7 +715,10 @@ export class BrowserManager {
     });
     page.on("crash", () => s.dialogs.delete(page));
     page.on("download", (download) => void this.downloaded(s, page, download));
-    void this.watchSizes(s, page).catch(() => {});
+    s.ready.set(
+      page,
+      this.prepare(s, page).catch(() => {}),
+    );
     page.on("filechooser", (chooser) => {
       if (s.uploading) return;
       s.notes.push(`The page asks for ${chooser.isMultiple() ? "files" : "a file"}. Give it with file_upload on the element you used.`);
@@ -757,9 +767,16 @@ export class BrowserManager {
     return this.opts.maxDownloadBytes ?? MAX_DOWNLOAD_BYTES;
   }
 
-  /** Ends a download that grows (or says it will grow) over the limit. */
-  private async watchSizes(s: Session, page: Page) {
+  /** A tab's own DevTools session, kept for as long as the tab: passkey prompts end, downloads are measured. */
+  private async prepare(s: Session, page: Page) {
     const cdp = await s.context.newCDPSession(page);
+    // With a window, Chrome can show its sheet.
+    if (s.headless) await endPasskeyPrompts(cdp).catch(() => {});
+    await this.watchSizes(s, page, cdp);
+  }
+
+  /** Ends a download that grows (or says it will grow) over the limit. */
+  private async watchSizes(s: Session, page: Page, cdp: CDPSession) {
     const urls = new Map<string, string>();
     cdp.on("Page.downloadWillBegin", (e) => urls.set(e.guid, e.url));
     cdp.on("Page.downloadProgress", (e) => {
@@ -1057,6 +1074,7 @@ export class BrowserManager {
       case "new_tab": {
         const page = await s.context.newPage();
         this.register(s, page, false);
+        await s.ready.get(page);
         const id = s.ids.get(page)!;
         s.active = id;
         s.opened = s.opened.filter((x) => x !== id);

@@ -601,6 +601,71 @@ describe.skipIf(!cap)("a page that hangs does not hang the bot", () => {
   }, 30_000);
 });
 
+test.skipIf(!cap)(
+  "a passkey prompt, which headless could never show, ends at once, and none is created",
+  async () => {
+    const home = mkdtempSync(join(tmpdir(), "openbot-passkey-"));
+    const manager = new BrowserManager(cap, home);
+    const site = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: () => new Response("<!doctype html><title>Sign in</title>", { headers: { "content-type": "text/html" } }),
+    });
+    /** What each kind of request comes to: the error's name, or "waits". */
+    const ask = () =>
+      manager.activePage("p")!.evaluate(async () => {
+        const challenge = new Uint8Array(32);
+        const known = (transport: string) => ({
+          allowCredentials: [{ type: "public-key", id: new Uint8Array(16), transports: [transport] }],
+        });
+        const create = (authenticatorSelection: object) =>
+          navigator.credentials.create({
+            publicKey: {
+              challenge,
+              rp: { name: "x", id: location.hostname },
+              user: { id: new Uint8Array(8), name: "a", displayName: "a" },
+              pubKeyCredParams: [{ type: "public-key", alg: -7 }],
+              authenticatorSelection,
+            },
+          });
+        const get = (more: object = {}) => navigator.credentials.get({ publicKey: { challenge, ...more } as any });
+        const out: string[] = [];
+        for (const request of [
+          () => get(),
+          () => get(known("usb")),
+          () => get(known("hybrid")),
+          () => create({ authenticatorAttachment: "platform" }),
+          () => create({ authenticatorAttachment: "cross-platform", userVerification: "discouraged" }),
+        ]) {
+          out.push(
+            await Promise.race([
+              request().then(
+                () => "made",
+                (e) => e.name,
+              ),
+              new Promise<string>((r) => setTimeout(() => r("waits"), 1500)),
+            ]),
+          );
+        }
+        return out;
+      });
+    try {
+      // A passkey belongs to a name, so not 127.0.0.1.
+      await manager.exec("p", "navigate", { url: `http://localhost:${site.port}/` });
+      const none = Array(5).fill("NotAllowedError");
+      expect(await ask()).toEqual(none);
+      await manager.exec("p", "new_tab", {});
+      await manager.exec("p", "navigate", { url: `http://localhost:${site.port}/` });
+      expect(await ask()).toEqual(none);
+    } finally {
+      await manager.closeAll();
+      site.stop(true);
+      rmSync(home, { recursive: true, force: true });
+    }
+  },
+  40_000,
+);
+
 // Playwright cancels dialogs nobody listens to: a page's confirm() said "no" and nobody knew
 // that it had asked. Now the bot (or its owner) is told and answers.
 describe.skipIf(!cap)("what a page asks waits for an answer", () => {

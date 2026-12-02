@@ -151,6 +151,9 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   and nothing acts there again until a look worked; a page that does not answer is said to at
   once. `restart_browser` ends the browser properly (sign-ins stay). A lost connection or a
   timeout of any tool says that what it was doing may have happened.
+- A headless browser cannot show Chrome's passkey sheet, so each tab has virtual
+  authenticators that hold nothing and never verify anyone (`passkeys.ts`): every request ends
+  at once as if the sheet had been closed, and no passkey is ever created.
 - Files (`browser-files.ts`): what sites send is saved in `downloads/` of the bot's working
   folder (bounded size and count, safe names, never executable, its address reported without
   the query) and reported once in `browser_state` (`download_started/completed/failed`, the
