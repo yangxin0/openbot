@@ -238,6 +238,10 @@ developer saw it.
 
 ## Libraries
 
+- **Playwright starts Chrome without its sandbox unless asked.** `chromiumSandbox` defaults to
+  false, so every bot's Chrome ran with `--no-sandbox`: pages from anywhere in unsandboxed
+  renderers, and a warning bar in the visible window that the developer asked about. Headless
+  tests never show the bar. Pass `chromiumSandbox: true` (Chrome refuses it only as root).
 - **imapflow 2.x IDLEs on its own.** Auto-IDLE starts 15 s after the connection goes quiet, and
   a plain `idle()` call does not wait for the connection to be free. The email adapter called
   `idle()` in a loop next to auto-IDLE; about one full test run in five, its mail check hung

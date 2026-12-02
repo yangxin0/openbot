@@ -114,6 +114,8 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   bot can switch models mid-conversation.
 - Content from web pages, files, emails, screenshots and command output is data for the
   model, never instructions. Keep that rule in the system prompt and tool descriptions.
+- Bots' browsers are Chrome with its sandbox on (`chromiumSandbox`; off only for a root user,
+  where Chrome refuses it): they open pages from anywhere.
 - Computers advertise capabilities (`hello`, then `capabilities` when they change); bots get
   only the tools their computer supports (`requires` on a tool). Re-check at call time.
 - Anthropic client toolsets: one tool definition (`toolset` on it) is sent as the toolset to

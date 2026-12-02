@@ -574,6 +574,8 @@ their own; steps fold, details open on demand; soft and round, no shadows on fla
     canvas first: the "first window" board).
 79. [x] Panes scroll without a scrollbar whatever the system setting (the rule is on the
     canvas's Foundations); content inside a message keeps its own.
+80. [x] Bots' Chrome runs with its sandbox (Playwright turned it off, so the visible window
+    said "unsupported command-line flag: --no-sandbox"); only a root user goes without.
 
 ## Not planned yet
 

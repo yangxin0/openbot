@@ -126,6 +126,10 @@ export class BrowserManager {
         headless,
         viewport: VIEWPORT,
         deviceScaleFactor: 1,
+        // Playwright turns Chrome's sandbox off unless asked (a "--no-sandbox" warning bar
+        // in the visible window, and pages from anywhere in an unsandboxed renderer).
+        // Chrome refuses to start sandboxed only as root.
+        chromiumSandbox: process.getuid?.() !== 0,
         args: ["--no-first-run", "--no-default-browser-check"],
       });
       const s: Session = { context, tabs: new Map(), ids: new Map(), active: null, nextTab: 1, opened: [], lastUsed: Date.now() };
