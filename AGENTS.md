@@ -130,8 +130,15 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
 - Bots' browsers are Chrome with its sandbox on (`chromiumSandbox`; off only for a root user,
   where Chrome refuses it): they open pages from anywhere. They run headless, never as a window
   (a new window takes focus from what you are doing); you watch and take over in live view.
-  Sites still see the user agent of Chrome with a window (headless says "HeadlessChrome"):
-  the bot's own browser is asked for it, and its context says "Chrome" instead.
+  Sites see Chrome as it is, minus "Headless", the same wherever a page can ask: the request,
+  the page, frames, workers and service workers, the client hints, and no
+  `navigator.webdriver`. The bot's own browser is asked for its identity once (in a tab of
+  its own, on a loopback page, since only secure pages read hints) and it is kept in
+  `browser-identity.json` until Chrome updates; every start then sets it with
+  `--user-agent` and Chrome's own override (`Emulation.setUserAgentOverride` with the real
+  hints) in each page and frame. Never imitate it with scripts in the page: sites check that
+  the values are Chrome's own. `test/browser.test.ts` measures it on local pages;
+  `scripts/check-browser-identity.ts` shows what public bot-detection pages say (manual).
 - Computers advertise capabilities (`hello`, then `capabilities` when they change); bots get
   only the tools their computer supports (`requires` on a tool). Re-check at call time.
 - Anthropic client toolsets: one tool definition (`toolset` on it) is sent as the toolset to

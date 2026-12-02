@@ -608,7 +608,7 @@ their own; steps fold, details open on demand; soft and round, no shadows on fla
 
 What bots' browsers learn from OpenMausBot and OpenBot-NC, in this order:
 
-89. [ ] A complete, honest identity: Chrome's user agent and client hints without
+89. [x] A complete, honest identity: Chrome's user agent and client hints without
     "Headless", everywhere a page can ask (pages, frames, workers, service workers); no
     `navigator.webdriver`; a test on a local site, a script for public ones.
 90. [ ] Hand a human check (a CAPTCHA, a puzzle) to the owner: the bot asks, the owner takes

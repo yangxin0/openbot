@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BrowserManager, checkUrl, playwrightKey, renderSnapshot } from "../src/computer/browser.ts";
@@ -150,8 +150,10 @@ describe.skipIf(!cap)("browser", () => {
 
 /** The main Chrome processes that run with a profile under `folder`. */
 function chromes(folder: string): number[] {
-  return spawnSync("ps", ["-ax", "-o", "pid=,args="], { encoding: "utf8" })
-    .stdout.split("\n")
+  const r = spawnSync("ps", ["-ax", "-o", "pid=,args="], { encoding: "utf8" });
+  if (r.error || r.stdout == null) throw new Error(`ps failed: ${r.error?.message} status=${r.status} stderr=${r.stderr}`);
+  return r.stdout
+    .split("\n")
     .filter((line) => line.includes(folder) && !line.includes("--type="))
     .map((line) => Number.parseInt(line, 10));
 }
@@ -166,6 +168,95 @@ async function collect(times: number) {
     await Bun.sleep(150);
   }
 }
+
+// How the bot's browser presents itself to sites: everywhere a page can ask, the same
+// Chrome with no "Headless" and no automation flag, measured on local pages.
+describe.skipIf(!cap)("a bot's browser says it is Chrome, the same everywhere", () => {
+  let home: string;
+  let site: ReturnType<typeof Bun.serve>;
+  const asked: { userAgent: string; hints: string }[] = [];
+  beforeAll(() => {
+    home = mkdtempSync(join(tmpdir(), "openbot-identity-"));
+    site = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: (req) => {
+        const url = new URL(req.url);
+        asked.push({ userAgent: req.headers.get("user-agent") ?? "", hints: req.headers.get("sec-ch-ua") ?? "" });
+        const js = (code: string) => new Response(code, { headers: { "content-type": "text/javascript" } });
+        if (url.pathname === "/worker.js") return js("postMessage(navigator.userAgent)");
+        if (url.pathname === "/sw.js") return js('self.addEventListener("message", (e) => e.source.postMessage(navigator.userAgent));');
+        return new Response(
+          `<!doctype html><title>Probe</title><script>
+            new Worker("/worker.js").onmessage = (e) => { window.workerAgent = e.data; };
+            navigator.serviceWorker.register("/sw.js").then(() => navigator.serviceWorker.ready).then((r) => {
+              navigator.serviceWorker.onmessage = (e) => { window.serviceAgent = e.data; };
+              r.active.postMessage("who");
+            });
+          </script>`,
+          { headers: { "content-type": "text/html" } },
+        );
+      },
+    });
+  });
+  afterAll(() => {
+    site.stop(true);
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  /** Starts a bot's browser in `home`, opens the probe page and reads what it says. */
+  async function measure() {
+    const manager = new BrowserManager(cap, home);
+    try {
+      asked.length = 0;
+      await manager.exec("id", "navigate", { url: `http://127.0.0.1:${site.port}/` });
+      const page = manager.activePage("id")!;
+      await page.waitForFunction(() => (window as any).workerAgent && (window as any).serviceAgent, null, { timeout: 10_000 });
+      const seen = await page.evaluate(async () => {
+        const data = (navigator as any).userAgentData;
+        const high = await data.getHighEntropyValues(["fullVersionList", "platformVersion", "architecture"]);
+        return {
+          page: navigator.userAgent,
+          worker: (window as any).workerAgent as string,
+          serviceWorker: (window as any).serviceAgent as string,
+          webdriver: navigator.webdriver,
+          brands: data.brands.map((b: { brand: string }) => b.brand) as string[],
+          fullVersions: high.fullVersionList.length as number,
+          platformVersion: high.platformVersion as string,
+          native: String(Object.getOwnPropertyDescriptor(Navigator.prototype, "userAgent")?.get).includes("[native code]"),
+        };
+      });
+      return { ...seen, header: asked[0]?.userAgent ?? "", hintHeader: asked[0]?.hints ?? "" };
+    } finally {
+      await manager.closeAll();
+    }
+  }
+
+  test("the first start learns the browser's identity; every start after it says it everywhere", async () => {
+    const first = await measure();
+    expect(first.page).toContain("Chrome/");
+    expect(first.page).not.toContain("Headless");
+    expect(first.header).toBe(first.page);
+    expect(first.webdriver).toBe(false);
+    // What it learned is kept for the next start (and the next bot).
+    const saved = JSON.parse(readFileSync(join(home, "browser-identity.json"), "utf8"));
+    expect(saved.userAgent).toBe(first.page);
+    expect(saved.product).toMatch(/Chrome\/\d+\./);
+
+    const later = await measure();
+    // The same line in the request, the page, a worker and a service worker.
+    expect(later.header).toBe(first.page);
+    expect([later.page, later.worker, later.serviceWorker]).toEqual([first.page, first.page, first.page]);
+    expect(later.webdriver).toBe(false);
+    // Client hints: the real brands (none "Headless"), and the detailed ones not left empty.
+    expect(later.brands.some((b) => /headless/i.test(b))).toBe(false);
+    expect(later.hintHeader).not.toMatch(/headless/i);
+    expect(later.fullVersions).toBeGreaterThan(0);
+    expect(later.platformVersion).not.toBe("");
+    // Chrome's own values, not a script's imitation of them.
+    expect(later.native).toBe(true);
+  }, 60_000);
+});
 
 // Bun 1.3.11 closed a finished subprocess's pipes again when it collected its handle
 // (fixed in Bun 1.4). A browser started after another one had closed could lose its

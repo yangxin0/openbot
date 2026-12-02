@@ -12,9 +12,9 @@
 // to Playwright's AI snapshot refs (aria-ref=e5), which stay stable for an
 // element until the page navigates.
 
-import { readlinkSync } from "node:fs";
+import { readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type BrowserContext, chromium, type Page } from "playwright-core";
+import { type BrowserContext, type CDPSession, chromium, type Frame, type Page } from "playwright-core";
 import type { BrowserCapability, BrowserStateBlock, ToolResultContent } from "../shared/protocol.ts";
 
 export const VIEWPORT = { width: 1280, height: 800 };
@@ -68,6 +68,22 @@ interface Session {
 }
 
 type Target = { type: "coordinate"; x: number; y: number } | { type: "ref"; ref: string };
+
+/**
+ * How this computer's Chrome presents itself, learned from Chrome itself: its user agent with
+ * "HeadlessChrome" said as "Chrome", and its detailed client hints (version list, platform
+ * version, architecture). `product` is the exact build ("HeadlessChrome/158.0.8127.107"),
+ * to notice an update.
+ */
+interface Identity {
+  executable: string;
+  product: string;
+  userAgent: string;
+  metadata: Record<string, unknown>;
+}
+
+/** What a secure page reads of its browser's client hints: everything Chrome's override takes. */
+const HINTS = ["architecture", "bitness", "formFactors", "fullVersionList", "model", "platformVersion", "wow64"];
 
 /**
  * The process of the browser that holds a profile: Chrome writes "<host>-<pid>" into the
@@ -190,6 +206,7 @@ export class BrowserManager {
     const p = (async () => {
       const headless = this.opts.headless ?? true;
       const profile = join(this.home, "browser", botId.replace(/[^\w-]/g, "_"));
+      const known = headless ? this.savedIdentity() : null;
       const context = await chromium.launchPersistentContext(profile, {
         executablePath: this.cap!.executable,
         headless,
@@ -198,8 +215,17 @@ export class BrowserManager {
         // Playwright turns Chrome's sandbox off unless asked: pages from anywhere would
         // run in an unsandboxed renderer.
         chromiumSandbox: SANDBOX,
-        args: ["--no-first-run", "--no-default-browser-check"],
+        args: [
+          "--no-first-run",
+          "--no-default-browser-check",
+          // Without this Chrome tells every page that a program drives it (navigator.webdriver).
+          "--disable-blink-features=AutomationControlled",
+          // The user agent everywhere at once: pages, frames, workers and service workers.
+          ...(known ? [`--user-agent=${known.userAgent}`] : []),
+        ],
       });
+      // Learned (in a tab of this very browser) before the bot's tabs are counted.
+      const identity = headless ? await this.identityOf(context, known).catch(() => null) : null;
       const s: Session = {
         context,
         profile,
@@ -216,11 +242,9 @@ export class BrowserManager {
       context.on("close", () => {
         if (this.sessions.get(botId) === s) this.sessions.delete(botId);
       });
+      if (identity) await this.present(context, identity);
       if (s.tabs.size === 0) this.register(s, await context.newPage(), false);
-      if (headless) {
-        await this.sayChrome(context, [...s.tabs.values()][0]);
-        await this.listsInPage(context);
-      }
+      if (headless) await this.listsInPage(context);
       this.sessions.set(botId, s);
       return s;
     })().finally(() => this.starting.delete(botId));
@@ -228,24 +252,114 @@ export class BrowserManager {
     return p;
   }
 
+  private identityFile(): string {
+    return join(this.home, "browser-identity.json");
+  }
+
+  /** The identity learned before for this computer's browser, if any. */
+  private savedIdentity(): Identity | null {
+    try {
+      const saved = JSON.parse(readFileSync(this.identityFile(), "utf8")) as Identity;
+      return saved.executable === this.cap!.executable && typeof saved.userAgent === "string" ? saved : null;
+    } catch {
+      return null;
+    }
+  }
+
   /**
-   * Headless, Chrome says "HeadlessChrome" in its user agent, which some sites refuse. The
-   * browser is asked for its own user agent, and this context (every page, popup and
-   * request of it) says "Chrome" instead, as the same browser would with a window.
+   * Headless, Chrome says "HeadlessChrome" and sites refuse it. A browser seen for the first
+   * time (or after an update) is asked who it is: its user agent, and its detailed client hints,
+   * which only a secure page can read, so a tab of this same browser opens a page the agent
+   * serves on 127.0.0.1 for a moment. Never a second browser for this (LESSONS.md, Bun).
+   * Returns null when there is nothing to change (the browser does not say "Headless").
    */
-  private async sayChrome(context: BrowserContext, page: Page) {
-    const cdp = await context.newCDPSession(page);
-    const own = (await cdp.send("Browser.getVersion")).userAgent;
+  private async identityOf(context: BrowserContext, known: Identity | null): Promise<Identity | null> {
+    const first = context.pages()[0] ?? (await context.newPage());
+    const cdp = await context.newCDPSession(first);
+    const version = await cdp.send("Browser.getVersion");
     void cdp.detach().catch(() => {});
-    if (!own.includes("HeadlessChrome/")) return;
-    const userAgent = own.replace("HeadlessChrome/", "Chrome/");
-    await context.setExtraHTTPHeaders({ "User-Agent": userAgent });
-    await context.addInitScript((value) => {
-      const say = (key: "userAgent" | "appVersion", text: string) =>
-        Object.defineProperty(Navigator.prototype, key, { get: () => text, configurable: true });
-      say("userAgent", value);
-      say("appVersion", value.replace(/^Mozilla\//, ""));
-    }, userAgent);
+    if (known?.product === version.product) return known;
+    if (known) {
+      // Chrome was updated, and this start already told it the old version (a launch flag):
+      // learn again, without the flag, next time; meanwhile the same identity, renumbered.
+      rmSync(this.identityFile(), { force: true });
+      const full = /\/([\d.]+)/.exec(version.product)?.[1] ?? "";
+      const major = full.split(".")[0];
+      const renumber = (list: unknown, value: string) =>
+        Array.isArray(list) ? list.map((b) => (/Chrom/.test(b.brand) ? { ...b, version: value } : b)) : list;
+      return {
+        ...known,
+        product: version.product,
+        userAgent: known.userAgent.replace(/Chrome\/\d+\.0\.0\.0/, `Chrome/${major}.0.0.0`),
+        metadata: {
+          ...known.metadata,
+          brands: renumber(known.metadata.brands, major),
+          fullVersionList: renumber(known.metadata.fullVersionList, full),
+        },
+      };
+    }
+    if (!version.userAgent.includes("HeadlessChrome/")) return null;
+    const probe = await context.newPage();
+    const server = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: () => new Response("<!doctype html><title>OpenBot</title>", { headers: { "content-type": "text/html" } }),
+    });
+    try {
+      await probe.goto(`http://127.0.0.1:${server.port}/`, { timeout: 15_000 });
+      const metadata = await probe.evaluate(async (hints) => {
+        const data = (navigator as unknown as { userAgentData: any }).userAgentData;
+        const high = await data.getHighEntropyValues(hints);
+        return { brands: data.brands, mobile: data.mobile, platform: data.platform, ...high };
+      }, HINTS);
+      const identity: Identity = {
+        executable: this.cap!.executable,
+        product: version.product,
+        userAgent: version.userAgent.replace("HeadlessChrome/", "Chrome/"),
+        metadata,
+      };
+      writeFileSync(this.identityFile(), JSON.stringify(identity, null, 2));
+      return identity;
+    } finally {
+      server.stop(true);
+      await probe.close().catch(() => {});
+    }
+  }
+
+  /**
+   * Every page and cross-site frame of this browser says the learned identity through
+   * Chrome's own override: the user agent with "Chrome", and the real client hints (the
+   * launch flag alone empties those). The override lasts as long as its session, so the
+   * sessions are kept, one per page or frame.
+   */
+  private async present(context: BrowserContext, identity: Identity) {
+    const override = { userAgent: identity.userAgent, userAgentMetadata: identity.metadata };
+    const sessions = new WeakMap<Page | Frame, Promise<CDPSession | null>>();
+    const tell = (target: Page | Frame) => {
+      let told = sessions.get(target);
+      if (!told) {
+        // A frame of the page's own site shares the page's session, and Playwright refuses one.
+        told = context
+          .newCDPSession(target)
+          .then(async (cdp) => {
+            await cdp.send("Emulation.setUserAgentOverride", override as never);
+            return cdp;
+          })
+          .catch(() => null);
+        sessions.set(target, told);
+      }
+      return told;
+    };
+    const watch = (page: Page) => {
+      void tell(page);
+      // A cross-site frame gets its own process, and a session of its own, once it navigates.
+      page.on("framenavigated", (frame) => {
+        if (frame !== page.mainFrame()) void tell(frame);
+      });
+    };
+    for (const page of context.pages()) watch(page);
+    context.on("page", watch);
+    await Promise.all(context.pages().map((page) => tell(page)));
   }
 
   /**

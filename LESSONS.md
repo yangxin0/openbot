@@ -304,6 +304,18 @@ developer saw it.
 
 ## Libraries
 
+- **Changing only the user agent of headless Chrome leaves it saying "Headless" elsewhere.**
+  Measured on Chrome 158: Playwright's `userAgent` option changes pages but not service
+  workers, and makes up client hints of its own (an x86 Mac with macOS 10_15_7);
+  `--user-agent` reaches every worker but empties the detailed client hints (no full
+  versions, no platform version), which no real Chrome sends; `navigator.webdriver` is true
+  until `--disable-blink-features=AutomationControlled`. Only Chrome's own override with the
+  real hints (`Emulation.setUserAgentOverride` with `userAgentMetadata`) gives everything, and
+  it has to be sent to each page and each cross-site frame, with the session kept open. The
+  real hints are read in the bot's own browser on a loopback page: `about:blank` is not a
+  secure context and has no `userAgentData`. Left over: a popup's first script and the first
+  load of a cross-site frame still see the empty hints of `--user-agent`.
+
 - **Playwright starts Chrome without its sandbox unless asked.** `chromiumSandbox` defaults to
   false, so every bot's Chrome ran with `--no-sandbox`: pages from anywhere in unsandboxed
   renderers, and a warning bar in the visible window that the developer asked about. Headless
