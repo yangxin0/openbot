@@ -84,6 +84,23 @@ developer saw it.
   shows as cancelled with no steps; rerun it (`gh run rerun <id> --failed`) instead of
   looking for a bug.
 
+## Live view
+
+- **A stream that sends only changes needs an answer for "nothing changed".** Chrome's
+  screencast sends a frame when the page repaints: a page that sits still sends one, a page
+  whose script hangs sends none. The first live view passed every frame on and had no other
+  word, so a frozen page (a bank's slider puzzle hung it) showed "Waiting for the first
+  picture…" for ever, a second device joining a still page got nothing, and one lost frame or
+  acknowledgement stopped the view for good. Whatever forwards changes must also: send the
+  current state to whoever joins, tell "still" from "stuck" by asking, and treat every wait as
+  something that ends in a picture or a reason.
+- **`max-height: 100%` needs a parent with a definite height.** The view's picture sat in a
+  grid with an automatic row, so in a wide window it filled the width and lost its bottom; no
+  test noticed. Drawing the dialog on the canvas and putting the app beside it did.
+- **Freeze a real page to test "not responding".** `page.evaluate` of a loop that spins for
+  seven seconds blocks everything on the page; a `Runtime.evaluate` over DevTools then gets no
+  answer until it ends, which is what the view asks every two seconds.
+
 ## Desktop app
 
 - **A bot's visible browser window takes focus.** The first plan made bots' Chrome a window

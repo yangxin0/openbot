@@ -578,6 +578,10 @@ their own; steps fold, details open on demand; soft and round, no shadows on fla
     said "unsupported command-line flag: --no-sandbox"); only a root user goes without.
 81. [x] Bots' Chrome runs headless, never as a window that takes focus; you watch it and take
     over in live view, and sites still see the user agent of Chrome with a window.
+82. [x] A live view that never just waits (designed on the canvas first: "Watching a bot
+    work"): a picture or the reason there is none (browser not open, page not responding),
+    the picture again for who joins or missed it, back by itself after a lost connection,
+    input in order, and the whole page fitted into the frame.
 
 ## Not planned yet
 

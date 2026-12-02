@@ -142,6 +142,9 @@ export class Hub {
       case "view.end":
         this.views?.ended(ws.data.computerId, msg);
         return;
+      case "view.state":
+        this.views?.state(ws.data.computerId, msg);
+        return;
       case "approval.request": {
         const p = this.pending.get(msg.callId);
         const answer = (allow: boolean, scope: ApprovalResponseMessage["scope"] = "once") =>

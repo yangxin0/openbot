@@ -4291,6 +4291,9 @@ button.computer-chip {
   min-height: 0;
   margin: 0 16px;
   display: grid;
+  /* One cell exactly as large as the frame, or the picture's max-height has nothing
+     to measure against and a wide window cuts the page off at the bottom. */
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
   border: 1px solid #2a313b;
   border-radius: 12px;
@@ -4305,18 +4308,44 @@ button.computer-chip {
   cursor: crosshair;
 }
 
+/* The picture and the reason there is no live one share the middle. */
+.live-screen > * {
+  grid-area: 1 / 1;
+}
+
 .live-screen img {
   display: block;
   max-width: 100%;
   max-height: 100%;
   object-fit: contain;
   user-select: none;
+  transition: opacity 0.2s;
+}
+
+/* Not live any more: the last picture stays, dimmed, under the reason. */
+.live-screen img.stale {
+  opacity: 0.3;
 }
 
 .live-empty {
+  max-width: 420px;
   color: #9aa4b4;
   font-size: 14px;
+  line-height: 1.5;
   padding: 20px;
+  text-align: center;
+}
+
+.live-note {
+  z-index: 1;
+  max-width: 374px;
+  padding: 12px 16px;
+  border: 1px solid #2a313b;
+  border-radius: 12px;
+  background: rgb(13 17 23 / 0.94);
+  color: #e2e7ef;
+  font-size: 14px;
+  line-height: 1.5;
   text-align: center;
 }
 
@@ -4424,6 +4453,10 @@ button.computer-chip {
   .live-status.on::before,
   .menu {
     animation: none;
+  }
+
+  .live-screen img {
+    transition: none;
   }
 }
 

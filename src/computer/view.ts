@@ -3,15 +3,35 @@
 // server asks. At most two frames are unacknowledged and no more than `fps`
 // go out a second; a frame that must wait is replaced by newer ones, so the
 // view never lags behind and nothing piles up.
+//
+// A view must never just wait. Chrome sends a screencast frame only when the
+// page repaints, so a browser view runs a loop that ends every case in a
+// picture or a reason: it waits for the bot's browser to open, follows its
+// tabs, takes a screenshot when no frame comes, and asks the page a question
+// every two seconds to tell a page that is stuck from one that is still.
 
 import type { CDPSession, Page } from "playwright-core";
-import type { ComputerToServer, ViewInputMessage, ViewStartMessage } from "../shared/protocol.ts";
-import type { BrowserManager } from "./browser.ts";
+import type { ComputerToServer, ViewInputMessage, ViewStartMessage, ViewState } from "../shared/protocol.ts";
+import { type BrowserManager, VIEWPORT } from "./browser.ts";
 import type { Desktop } from "./desktop.ts";
 
 const MAX_IN_FLIGHT = 2;
 const MAX_FPS = 4;
 const MAX_DESKTOP_FPS = 2;
+/** Acknowledgements can get lost; frames older than this count as delivered. */
+const ACK_WAIT_MS = 5000;
+/** How often a browser view looks at the bot's browser. */
+const TICK_MS = 500;
+/** How often the page is asked whether it still answers, and how long it may take. */
+const ASK_EVERY_MS = 2000;
+const ANSWER_MS = 2500;
+/** No screencast frame this long after attaching: take a screenshot instead. */
+const FIRST_FRAME_MS = 1500;
+/** Desktop captures that may fail in a row before the view ends. */
+const MAX_FAILED_CAPTURES = 3;
+/** Take over: how long one click or key may take, and how many may wait. */
+const INPUT_MS = 5000;
+const MAX_QUEUED_INPUTS = 30;
 
 interface Frame {
   mime: "image/jpeg";
@@ -28,8 +48,26 @@ interface Stream {
   /** The newest frame that had to wait. */
   waiting: Frame | null;
   timer: ReturnType<typeof setTimeout> | null;
+  /** The newest picture, sent again when a viewer joins or missed it. */
+  last: Frame | null;
+  /** What was last said about the picture (null: nothing yet). */
+  state: ViewState | null;
+  /** The owner's input, applied one after another. */
+  inputs: Promise<void>;
+  queued: number;
   stop(): void;
 }
+
+/** Fails when the work takes longer than `ms` (a page that is stuck never answers). */
+function within<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`no answer within ${ms} ms`)), ms);
+  });
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
+}
+
+const text = (err: unknown) => (err instanceof Error ? err.message.split("\n")[0] : String(err));
 
 export class ViewManager {
   private streams = new Map<string, Stream>();
@@ -43,10 +81,26 @@ export class ViewManager {
 
   start(msg: ViewStartMessage) {
     this.stop(msg.id);
-    const st: Stream = { msg, seq: 0, acked: 0, lastSent: 0, waiting: null, timer: null, stop: () => {} };
+    const st: Stream = {
+      msg,
+      seq: 0,
+      acked: 0,
+      lastSent: 0,
+      waiting: null,
+      timer: null,
+      last: null,
+      state: null,
+      inputs: Promise.resolve(),
+      queued: 0,
+      stop: () => {},
+    };
     this.streams.set(msg.id, st);
-    const run = msg.source === "desktop" ? this.desktopStream(st) : this.browserStream(st);
-    run.catch((err) => this.end(st, `The view could not start: ${err instanceof Error ? err.message : String(err)}`));
+    try {
+      if (msg.source === "desktop") this.desktopStream(st);
+      else this.browserStream(st);
+    } catch (err) {
+      this.end(st, `The view could not start: ${text(err)}`);
+    }
   }
 
   stop(id: string) {
@@ -64,57 +118,89 @@ export class ViewManager {
     this.flush(st);
   }
 
+  /** A viewer joined or missed the newest picture: send it again. */
+  refresh(id: string) {
+    const st = this.streams.get(id);
+    if (st?.last) this.offer(st, st.last);
+  }
+
   stopAll() {
     for (const id of [...this.streams.keys()]) this.stop(id);
   }
 
-  /** The owner took over: their input goes to the bot's tab or the desktop. */
-  async input(id: string, input: ViewInputMessage["input"]) {
+  /**
+   * The owner took over: their input goes to the bot's tab or the desktop, one
+   * after another (a click, then typing, must land in that order). Nothing is
+   * sent to a page that is stuck, and input far ahead of a slow page is dropped.
+   */
+  input(id: string, input: ViewInputMessage["input"]): Promise<void> {
     const st = this.streams.get(id);
-    if (!st) return;
-    try {
-      if (st.msg.source === "browser") {
-        const page = this.browser()?.activePage(st.msg.botId);
-        if (!page) return;
-        if (input.kind === "click") await page.mouse.click(input.x, input.y, { button: input.button ?? "left" });
-        else if (input.kind === "scroll") {
-          await page.mouse.move(input.x, input.y);
-          await page.mouse.wheel(input.dx, input.dy);
-        } else if (input.kind === "type") await page.keyboard.type(input.text);
-        else await page.keyboard.press(input.key);
-      } else {
-        await this.desktop()?.control(input);
-      }
-    } catch (err) {
-      this.log(`live view input: ${err instanceof Error ? err.message : err}`);
-    }
+    if (!st || (st.state !== null && st.state !== "live") || st.queued >= MAX_QUEUED_INPUTS) return Promise.resolve();
+    st.queued++;
+    st.inputs = st.inputs
+      .then(() => (this.streams.has(id) ? within(this.apply(st, input), INPUT_MS) : undefined))
+      .catch((err) => this.log(`live view input: ${text(err)}`))
+      .finally(() => {
+        st.queued--;
+      });
+    return st.inputs;
+  }
+
+  private async apply(st: Stream, input: ViewInputMessage["input"]) {
+    if (st.msg.source === "desktop") return void (await this.desktop()?.control(input));
+    const page = this.browser()?.activePage(st.msg.botId);
+    if (!page) return;
+    if (input.kind === "click") await page.mouse.click(input.x, input.y, { button: input.button ?? "left" });
+    else if (input.kind === "scroll") {
+      await page.mouse.move(input.x, input.y);
+      await page.mouse.wheel(input.dx, input.dy);
+    } else if (input.kind === "type") await page.keyboard.type(input.text);
+    else await page.keyboard.press(input.key);
   }
 
   // ---------- sources ----------
 
-  private async browserStream(st: Stream) {
+  private browserStream(st: Stream) {
     const bm = this.browser();
-    const first = bm?.activePage(st.msg.botId);
-    if (!bm || !first) return this.end(st, "The bot has not opened its browser yet.");
+    if (!bm) return this.end(st, "This computer has no browser.");
+    /** The tab the screencast is attached to, and its DevTools session. */
     let page: Page | null = null;
     let cdp: CDPSession | null = null;
-    const detach = async () => {
+    let attachedAt = 0;
+    /** Pictures of this tab since attaching. */
+    let frames = 0;
+    /** When the page was last asked whether it answers; `open`: no answer yet. */
+    let asked = 0;
+    let open = false;
+    let busy = false;
+    let lastError = "";
+
+    const detach = () => {
       const old = cdp;
       cdp = null;
-      await old?.send("Page.stopScreencast").catch(() => {});
-      await old?.detach().catch(() => {});
+      page = null;
+      open = false;
+      // Not awaited: a page that is stuck may never answer.
+      void old?.send("Page.stopScreencast").catch(() => {});
+      void old?.detach().catch(() => {});
     };
+
     const attach = async (p: Page) => {
-      await detach();
-      page = p;
+      detach();
       const session = await p.context().newCDPSession(p);
+      if (!this.streams.has(st.msg.id)) return void session.detach().catch(() => {});
       cdp = session;
+      page = p;
+      attachedAt = Date.now();
+      frames = 0;
+      asked = 0;
       session.on(
         "Page.screencastFrame",
         (f: { data: string; sessionId: number; metadata: { deviceWidth: number; deviceHeight: number } }) => {
           void session.send("Page.screencastFrameAck", { sessionId: f.sessionId }).catch(() => {});
           // Frames from the middle of a navigation can come without a size; skip them.
           if (cdp !== session || !(f.metadata.deviceWidth > 0 && f.metadata.deviceHeight > 0)) return;
+          frames++;
           // Width and height are the page's viewport: the coordinates input uses.
           this.offer(st, {
             mime: "image/jpeg",
@@ -132,30 +218,86 @@ export class ViewManager {
         everyNthFrame: 1,
       });
     };
-    await attach(first);
-    // Follow the bot to whatever tab it switches to.
-    const follow = setInterval(() => {
-      const now = bm.activePage(st.msg.botId);
-      if (!now) return this.end(st, "The bot's browser closed.");
-      if (now !== page) void attach(now).catch((err) => this.log(`live view: ${err}`));
-    }, 500);
+
+    /** A question only a page that still runs can answer. */
+    const ask = (session: CDPSession) => {
+      asked = Date.now();
+      open = true;
+      const answered = () => {
+        if (cdp === session) open = false;
+      };
+      // An error is an answer too (the page is navigating, say): only silence means stuck.
+      session.send("Runtime.evaluate", { expression: "1" }).then(answered, answered);
+    };
+
+    /** The screencast sent nothing (it only sends when the page repaints): a screenshot. */
+    const snapshot = async (session: CDPSession, p: Page) => {
+      const shot = await within(session.send("Page.captureScreenshot", { format: "jpeg", quality: 60 }), ANSWER_MS);
+      if (cdp !== session) return;
+      const size = p.viewportSize() ?? VIEWPORT;
+      frames++;
+      this.offer(st, { mime: "image/jpeg", data: shot.data, width: size.width, height: size.height });
+    };
+
+    const tick = async () => {
+      if (busy || !this.streams.has(st.msg.id)) return;
+      busy = true;
+      try {
+        // Also keeps the bot's browser from closing as idle while someone watches.
+        const now = bm.activePage(st.msg.botId);
+        if (!now) {
+          // Not open yet, or closed: the view waits for it.
+          detach();
+          st.last = null;
+          st.waiting = null;
+          return this.say(st, "no-browser");
+        }
+        // Follow the bot to whatever tab it switches to.
+        if (now !== page) await attach(now);
+        const session = cdp;
+        if (!session) return;
+        if (!open && Date.now() - asked >= ASK_EVERY_MS) ask(session);
+        if (open && Date.now() - asked > ANSWER_MS) return this.say(st, "not-responding");
+        // A page that was stuck is live again only once it has answered.
+        if (st.state === "not-responding" && open) return;
+        this.say(st, "live");
+        if (frames === 0 && Date.now() - attachedAt > FIRST_FRAME_MS) {
+          attachedAt = Date.now(); // if this fails too, try again after the same wait
+          await snapshot(session, now);
+        }
+        lastError = "";
+      } catch (err) {
+        // Tried again at the next tick; the same trouble is logged once.
+        const line = text(err);
+        if (line !== lastError) this.log(`live view: ${line}`);
+        lastError = line;
+      } finally {
+        busy = false;
+      }
+    };
+
+    const timer = setInterval(() => void tick(), TICK_MS);
+    void tick();
     st.stop = () => {
-      clearInterval(follow);
-      void detach();
+      clearInterval(timer);
+      detach();
     };
   }
 
-  private async desktopStream(st: Stream) {
+  private desktopStream(st: Stream) {
     const d = this.desktop();
     if (!d?.canView) return this.end(st, "This computer does not let OpenBot see its screen.");
     let busy = false;
+    let failed = 0;
     const tick = async () => {
-      if (busy || !this.streams.has(st.msg.id) || st.seq - st.acked >= MAX_IN_FLIGHT) return;
+      if (busy || !this.streams.has(st.msg.id) || this.full(st)) return;
       busy = true;
       try {
         this.offer(st, await d.frame(st.msg.maxWidth));
+        failed = 0;
       } catch (err) {
-        this.end(st, `Could not capture the screen: ${err instanceof Error ? err.message : String(err)}`);
+        // One failed capture (the screen was locking, say) is not the end.
+        if (++failed >= MAX_FAILED_CAPTURES) this.end(st, `Could not capture the screen: ${text(err)}`);
       } finally {
         busy = false;
       }
@@ -169,12 +311,22 @@ export class ViewManager {
 
   /** A new frame: sent now if allowed, otherwise kept (replacing any older waiting one). */
   private offer(st: Stream, frame: Frame) {
+    st.last = frame;
     st.waiting = frame;
     this.flush(st);
   }
 
+  /** Whether as many frames as allowed still wait for their acknowledgement. */
+  private full(st: Stream): boolean {
+    if (st.seq - st.acked < MAX_IN_FLIGHT) return false;
+    if (Date.now() - st.lastSent < ACK_WAIT_MS) return true;
+    // Acknowledgements that never come must not stop the view for good.
+    st.acked = st.seq;
+    return false;
+  }
+
   private flush(st: Stream) {
-    if (!st.waiting || !this.streams.has(st.msg.id) || st.seq - st.acked >= MAX_IN_FLIGHT) return;
+    if (!st.waiting || !this.streams.has(st.msg.id) || this.full(st)) return;
     const gap = 1000 / Math.min(MAX_FPS, Math.max(0.2, st.msg.fps));
     const wait = st.lastSent + gap - Date.now();
     if (wait > 0) {
@@ -188,6 +340,13 @@ export class ViewManager {
     st.waiting = null;
     st.lastSent = Date.now();
     this.send({ t: "view.frame", id: st.msg.id, seq: ++st.seq, mime: f.mime, data: f.data, width: f.width, height: f.height });
+  }
+
+  /** Tells the server what the view shows now, when that changes. */
+  private say(st: Stream, state: ViewState) {
+    if (st.state === state || !this.streams.has(st.msg.id)) return;
+    st.state = state;
+    this.send({ t: "view.state", id: st.msg.id, state });
   }
 
   private end(st: Stream, reason: string) {

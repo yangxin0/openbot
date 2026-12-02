@@ -151,6 +151,9 @@ export class Connection {
       case "view.ack":
         this.views.ack(msg.id, Number(msg.seq) || 0);
         return;
+      case "view.refresh":
+        this.views.refresh(msg.id);
+        return;
       case "view.input":
         void this.views.input(msg.id, msg.input);
         return;

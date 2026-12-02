@@ -142,6 +142,13 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   watches, over the computer's one socket; at most two unacknowledged, newest wins, slow
   viewers miss frames; the server keeps none. One viewer at a time may take over; the bot's
   browser or computer tool calls wait until control is given back.
+- A view never just waits (the canvas's "Watching a bot work" board): it shows a live picture
+  or says why there is none. Chrome sends a frame only when the page repaints, so the computer
+  keeps the newest picture and sends it again for whoever joins or missed it (`view.refresh`),
+  takes a screenshot when no frame comes, and says what the view shows (`view.state`: the
+  bot's browser is not open, the page does not answer), staying open through both. Every
+  ending says whether trying again can help (`again`); the page then reconnects by itself and
+  keeps the last picture, dimmed. Input in control is applied in order, never to a stuck page.
 - The desktop app shows only the chosen server's web app (other links open in the browser; only
   that server may ask for permissions). The page gets nothing of Node or Electron except the
   small bridge in `preload.ts`; check every bridge message in the main process. Each server

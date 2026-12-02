@@ -1,6 +1,7 @@
 // The live view relay: owner-only viewer sockets, one stream per bot and
 // source, frames passed on and acknowledged, slow viewers miss frames, and
-// views end when the computer ends them or goes away.
+// nobody is left waiting without a reason: who joins gets the picture and
+// the view's state, every ending says whether trying again can help.
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { type App, startApp } from "../src/server/app.ts";
@@ -130,6 +131,8 @@ describe("live view", () => {
     const b = await viewer();
     await waitFor(() => b.got.some((m) => m.type === "started"));
     expect(starts()).toHaveLength(1);
+    // The computer sends a picture only when it changes: for who joins, it is asked for again.
+    await waitFor(() => toComputer.find((m) => m.t === "view.refresh" && m.id === start.id));
 
     computer.send(JSON.stringify({ t: "view.frame", id: start.id, seq: 1, mime: "image/jpeg", data: "AAAA", width: 640, height: 400 }));
     for (const v of [a, b]) {
@@ -153,11 +156,36 @@ describe("live view", () => {
     const start = await waitFor(() => starts().at(-1)!.id !== starts()[0].id && starts().at(-1));
     computer.send(JSON.stringify({ t: "view.end", id: start.id, reason: "The browser was closed." }));
     await waitFor(() => v.closed);
-    expect(v.got.at(-1)).toEqual({ type: "end", reason: "The browser was closed." });
+    expect(v.got.at(-1)).toEqual({ type: "end", reason: "The browser was closed.", again: false });
 
     const desk = await viewer("desktop");
     await waitFor(() => desk.closed);
-    expect(desk.got.at(-1).reason).toBe("This computer does not let OpenBot see its screen.");
+    expect(desk.got.at(-1)).toEqual({ type: "end", reason: "This computer does not let OpenBot see its screen.", again: false });
+  });
+
+  test("why there is no picture is passed on, and told to a viewer who joins", async () => {
+    const a = await viewer();
+    await waitFor(() => a.got.some((m) => m.type === "started"));
+    const start = starts().at(-1)!;
+    computer.send(JSON.stringify({ t: "view.state", id: start.id, state: "no-browser" }));
+    await waitFor(() => a.got.find((m) => m.type === "state"));
+    computer.send(JSON.stringify({ t: "view.state", id: start.id, state: "made up" }));
+    computer.send(JSON.stringify({ t: "view.state", id: start.id, state: "not-responding" }));
+    await waitFor(() => a.got.filter((m) => m.type === "state").length === 2);
+    expect(a.got.filter((m) => m.type === "state")).toEqual([
+      { type: "state", state: "no-browser" },
+      { type: "state", state: "not-responding" },
+    ]);
+
+    const b = await viewer();
+    await waitFor(() => b.got.find((m) => m.type === "state"));
+    expect(b.got).toEqual([
+      { type: "started", source: "browser" },
+      { type: "state", state: "not-responding" },
+    ]);
+    a.ws.close();
+    b.ws.close();
+    await waitFor(() => toComputer.find((m) => m.t === "view.stop" && m.id === start.id));
   });
 
   test("an older agent, or a computer going away, ends the view", async () => {
@@ -165,12 +193,17 @@ describe("live view", () => {
     await waitFor(() => v.got.some((m) => m.type === "started"));
     computer.close();
     await waitFor(() => v.closed);
-    expect(v.got.at(-1)).toEqual({ type: "end", reason: "The computer disconnected." });
+    // Waiting can help here: the page tries again by itself.
+    expect(v.got.at(-1)).toEqual({ type: "end", reason: "The computer disconnected.", again: true });
+    const offline = await viewer();
+    await waitFor(() => offline.closed);
+    expect(offline.got.at(-1)).toEqual({ type: "end", reason: "The computer is offline.", again: true });
 
     await connectComputer({});
     const old = await viewer();
     await waitFor(() => old.closed);
     expect(old.got.at(-1).reason).toContain("does not offer the live view");
+    expect(old.got.at(-1).again).toBe(false);
   });
 });
 
@@ -188,6 +221,12 @@ describe("taking over", () => {
     await waitFor(() => a.got.find((m) => m.type === "control" && m.you));
     expect(b.got.find((m) => m.type === "control")).toEqual({ type: "control", you: false, held: true });
     expect(app.views.controlled(bot.id, "browser")).toBe(true);
+
+    // Someone who joins now learns that the control is taken.
+    const late = await viewer();
+    await waitFor(() => late.got.find((m) => m.type === "control"));
+    expect(late.got.find((m) => m.type === "control")).toEqual({ type: "control", you: false, held: true });
+    late.ws.close();
 
     b.ws.send(JSON.stringify({ type: "control", take: true }));
     b.ws.send(JSON.stringify({ type: "input", input: { kind: "type", text: "not mine" } }));
@@ -225,6 +264,32 @@ describe("taking over", () => {
     v.ws.close();
   });
 
+  test("a bot that moves to another computer, or is deleted, ends its views here", async () => {
+    const v = await viewer();
+    await waitFor(() => v.got.some((m) => m.type === "started"));
+    const start = starts().at(-1)!;
+    const home = bot.computerId;
+    await api("PATCH", `/api/bots/${bot.id}`, { computerId: null });
+    await waitFor(() => v.closed);
+    expect(v.got.at(-1)).toEqual({ type: "end", reason: "The bot moved to another computer.", again: true });
+    await waitFor(() => toComputer.find((m) => m.t === "view.stop" && m.id === start.id));
+    const none = await viewer();
+    await waitFor(() => none.closed);
+    expect(none.got.at(-1)).toEqual({ type: "end", reason: "This bot has no computer.", again: false });
+    await api("PATCH", `/api/bots/${bot.id}`, { computerId: home });
+
+    const other = (await api("POST", "/api/bots", { name: "Gone", computerId: home })).body as BotDTO;
+    const ws = new WebSocket(`${app.url.replace("http", "ws")}/api/bots/${other.id}/view?source=browser`, {
+      headers: { cookie, origin: app.url },
+    } as any);
+    const got: any[] = [];
+    ws.onmessage = (ev) => got.push(JSON.parse(String(ev.data)));
+    await waitFor(() => got.some((m) => m.type === "started"));
+    await api("DELETE", `/api/bots/${other.id}`);
+    await waitFor(() => got.find((m) => m.type === "end"));
+    expect(got.at(-1)).toEqual({ type: "end", reason: "This bot was deleted.", again: false });
+  });
+
   test("input is checked", () => {
     expect(cleanInput({ kind: "click", x: 1, y: 2 })).toEqual({ kind: "click", x: 1, y: 2, button: "left" });
     expect(cleanInput({ kind: "click", x: -1, y: 2 })).toBeNull();
@@ -236,8 +301,9 @@ describe("taking over", () => {
   });
 });
 
-describe("slow viewers", () => {
-  test("a viewer that falls behind misses frames; the computer is acknowledged anyway", () => {
+describe("the relay alone", () => {
+  /** Views over a hub that only records what would go to the computer, with short waits. */
+  function relay() {
     const store = new Store(":memory:");
     const sent: ServerToComputer[] = [];
     const hub = { views: null, isOnline: () => true, sendTo: (_c: string, m: ServerToComputer) => sent.push(m) } as unknown as Hub;
@@ -262,32 +328,91 @@ describe("slow viewers", () => {
       perm_shell: "ask",
       perm_write: "ask",
     });
-    const views = new Views(store, hub);
-    const fast = {
+    const views = new Views(store, hub, { silenceMs: 60, catchUpMs: 30 });
+    const socket = (buffered = 0) => ({
       data: { kind: "viewer", userId: user.id, botId: b.id, source: "browser" },
-      got: [] as string[],
+      got: [] as any[],
+      buffered,
+      closed: false,
       send(m: string) {
-        this.got.push(m);
+        this.got.push(JSON.parse(m));
       },
-      close() {},
-      getBufferedAmount: () => 0,
-    };
-    const slow = {
-      ...fast,
-      got: [] as string[],
-      send(m: string) {
-        this.got.push(m);
+      close() {
+        this.closed = true;
       },
-      getBufferedAmount: () => 5_000_000,
-    };
-    views.open(fast as any);
-    views.open(slow as any);
-    const id = (sent.find((m) => m.t === "view.start") as { id: string }).id;
-    views.frame(c.id, { t: "view.frame", id, seq: 7, mime: "image/jpeg", data: "AAAA", width: 1, height: 1 });
-    expect(fast.got.filter((m) => m.includes('"frame"'))).toHaveLength(1);
-    expect(slow.got.filter((m) => m.includes('"frame"'))).toHaveLength(0);
-    expect(views.stats(b.id)).toEqual({ sent: 1, dropped: 1 });
-    expect(sent.at(-1)).toEqual({ t: "view.ack", id, seq: 7 });
-    store.close();
+      getBufferedAmount() {
+        return this.buffered;
+      },
+    });
+    const frame = (id: string, seq: number, data = "AAAA") =>
+      views.frame(c.id, { t: "view.frame", id, seq, mime: "image/jpeg", data, width: 1, height: 1 });
+    const startId = () => (sent.find((m) => m.t === "view.start") as { id: string }).id;
+    return { store, sent, views, socket, frame, startId, botId: b.id, computerId: c.id };
+  }
+
+  test("a viewer that falls behind misses frames; the computer is acknowledged anyway", () => {
+    const r = relay();
+    const fast = r.socket();
+    const slow = r.socket(5_000_000);
+    r.views.open(fast as any);
+    r.views.open(slow as any);
+    const id = r.startId();
+    r.frame(id, 7);
+    expect(fast.got.filter((m) => m.type === "frame")).toHaveLength(1);
+    expect(slow.got.filter((m) => m.type === "frame")).toHaveLength(0);
+    expect(r.views.stats(r.botId)).toEqual({ sent: 1, dropped: 1 });
+    expect(r.sent.at(-1)).toEqual({ t: "view.ack", id, seq: 7 });
+    r.views.close(fast as any);
+    r.views.close(slow as any);
+    r.store.close();
+  });
+
+  test("once it keeps up again, the picture it missed is asked for again", async () => {
+    const r = relay();
+    const slow = r.socket(5_000_000);
+    r.views.open(slow as any);
+    const id = r.startId();
+    r.frame(id, 1);
+    await Bun.sleep(80);
+    expect(r.sent.some((m) => m.t === "view.refresh")).toBe(false); // still behind
+    slow.buffered = 0;
+    await waitFor(() => r.sent.find((m) => m.t === "view.refresh"));
+    expect(r.sent.filter((m) => m.t === "view.refresh")).toEqual([{ t: "view.refresh", id }]);
+    r.views.close(slow as any);
+    r.store.close();
+  });
+
+  test("a frame too large to pass on is still acknowledged, or the computer would stop sending", () => {
+    const r = relay();
+    const v = r.socket();
+    r.views.open(v as any);
+    const id = r.startId();
+    r.frame(id, 1, "A".repeat(3_000_001));
+    expect(v.got.filter((m) => m.type === "frame")).toHaveLength(0);
+    expect(r.sent.at(-1)).toEqual({ t: "view.ack", id, seq: 1 });
+    r.views.close(v as any);
+    r.store.close();
+  });
+
+  test("a computer that never answers ends the view with a reason, for another try", async () => {
+    const silent = relay();
+    const v = silent.socket();
+    silent.views.open(v as any);
+    await waitFor(() => v.closed);
+    expect(v.got).toEqual([
+      { type: "started", source: "browser" },
+      { type: "end", reason: "The computer is not answering.", again: true },
+    ]);
+    silent.store.close();
+
+    // A frame or a word about the picture is an answer.
+    const answering = relay();
+    const w = answering.socket();
+    answering.views.open(w as any);
+    answering.views.state(answering.computerId, { t: "view.state", id: answering.startId(), state: "no-browser" });
+    await Bun.sleep(120);
+    expect(w.closed).toBe(false);
+    answering.views.close(w as any);
+    answering.store.close();
   });
 });

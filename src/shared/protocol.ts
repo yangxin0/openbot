@@ -171,11 +171,24 @@ export interface ViewFrameMessage {
   height: number;
 }
 
-/** The computer ended a live view (the browser closed, capture failed). */
+/** The computer ended a live view for good (capture keeps failing, nothing it may show). */
 export interface ViewEndMessage {
   t: "view.end";
   id: string;
   reason: string;
+}
+
+/**
+ * Why a live view has a picture or not: "live", "no-browser" (the bot's browser is not open;
+ * the view waits for it) or "not-responding" (the page does not answer; the view keeps asking).
+ */
+export type ViewState = "live" | "no-browser" | "not-responding";
+
+/** The computer says what a live view shows now; sent when it changes. */
+export interface ViewStateMessage {
+  t: "view.state";
+  id: string;
+  state: ViewState;
 }
 
 export type ComputerToServer =
@@ -186,7 +199,8 @@ export type ComputerToServer =
   | ToolResultMessage
   | ApprovalRequestMessage
   | ViewFrameMessage
-  | ViewEndMessage;
+  | ViewEndMessage
+  | ViewStateMessage;
 
 // ---------- server -> computer ----------
 
@@ -242,6 +256,12 @@ export interface ViewAckMessage {
   seq: number;
 }
 
+/** Send the newest picture again: a viewer joined, or one missed it. */
+export interface ViewRefreshMessage {
+  t: "view.refresh";
+  id: string;
+}
+
 /** The owner's mouse or keyboard in the view (take over). */
 export interface ViewInputMessage {
   t: "view.input";
@@ -262,6 +282,7 @@ export type ServerToComputer =
   | ViewStartMessage
   | ViewStopMessage
   | ViewAckMessage
+  | ViewRefreshMessage
   | ViewInputMessage;
 
 export function parseJson<T>(raw: string | Buffer | ArrayBuffer | Uint8Array): T | null {

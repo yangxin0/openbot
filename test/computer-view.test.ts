@@ -1,8 +1,9 @@
 // Live view on the computer: Chrome's screencast of a bot's tab (following
 // tab switches), desktop captures, pacing (at most two unacknowledged
-// frames, newest wins), and ending with a reason.
+// frames, newest wins), and never just waiting: a view says why it has no
+// picture (the browser is not open, the page is stuck) and comes back.
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -48,16 +49,80 @@ describe.skipIf(!chrome)("browser view", () => {
     rmSync(dir, { recursive: true, force: true });
   }, 15_000);
 
-  test("a bot without an open browser has nothing to show", async () => {
+  test("a view opened before the bot's browser waits for it, then shows it", async () => {
     const sent: ComputerToServer[] = [];
     const views = new ViewManager(
       (m) => sent.push(m),
       () => bm,
       () => undefined,
     );
-    views.start({ t: "view.start", id: "v0", botId: "nobody", source: "browser", maxWidth: 800, fps: 2 });
-    expect(await waitFor(() => sent[0])).toEqual({ t: "view.end", id: "v0", reason: "The bot has not opened its browser yet." });
-  });
+    views.start({ t: "view.start", id: "v0", botId: "late", source: "browser", maxWidth: 800, fps: 2 });
+    expect(await waitFor(() => sent[0])).toEqual({ t: "view.state", id: "v0", state: "no-browser" });
+    await Bun.sleep(700);
+    expect(sent).toHaveLength(1); // said once, and the view goes on
+
+    await bm.exec("late", "navigate", { url: `http://127.0.0.1:${site.port}/` });
+    await waitFor(() => sent.find((m) => m.t === "view.frame"));
+    expect(sent.filter((m) => m.t === "view.state").map((m) => m.state)).toEqual(["no-browser", "live"]);
+    views.stopAll();
+  }, 30_000);
+
+  test("a page that sits still sends one picture; it is sent again for a viewer who joins", async () => {
+    await bm.exec("still", "navigate", { url: `http://127.0.0.1:${site.port}/other` });
+    await Bun.sleep(500);
+    const sent: ComputerToServer[] = [];
+    const views = new ViewManager(
+      (m) => {
+        sent.push(m);
+        if (m.t === "view.frame") views.ack(m.id, m.seq);
+      },
+      () => bm,
+      () => undefined,
+    );
+    views.start({ t: "view.start", id: "s1", botId: "still", source: "browser", maxWidth: 800, fps: 4 });
+    const frames = () => sent.filter((m) => m.t === "view.frame") as Extract<ComputerToServer, { t: "view.frame" }>[];
+    await waitFor(() => frames()[0]);
+    await Bun.sleep(1200);
+    const before = frames().length;
+    views.refresh("s1");
+    await waitFor(() => frames().length > before);
+    expect(frames().at(-1)!.data).toBe(frames()[before - 1].data);
+    views.stopAll();
+  }, 30_000);
+
+  test("a page that stops answering is called not responding, takes no input, and comes back", async () => {
+    await bm.exec("stuck", "navigate", { url: `http://127.0.0.1:${site.port}/` });
+    const page = bm.activePage("stuck")!;
+    const sent: ComputerToServer[] = [];
+    const views = new ViewManager(
+      (m) => {
+        sent.push(m);
+        if (m.t === "view.frame") views.ack(m.id, m.seq);
+      },
+      () => bm,
+      () => undefined,
+    );
+    views.start({ t: "view.start", id: "k1", botId: "stuck", source: "browser", maxWidth: 800, fps: 2 });
+    const states = () => sent.filter((m) => m.t === "view.state").map((m) => m.state);
+    await waitFor(() => sent.find((m) => m.t === "view.frame"));
+    expect(states()).toEqual(["live"]);
+
+    // The page's script loops for seven seconds: nothing on it answers meanwhile.
+    void page
+      .evaluate(() => {
+        const end = Date.now() + 7000;
+        while (Date.now() < end);
+      })
+      .catch(() => {});
+    await waitFor(() => states().at(-1) === "not-responding", 7000);
+    const started = Date.now();
+    await views.input("k1", { kind: "click", x: 10, y: 10 });
+    expect(Date.now() - started).toBeLessThan(200); // dropped, not queued behind the stuck page
+
+    await waitFor(() => states().at(-1) === "live", 10_000);
+    expect(states()).toEqual(["live", "not-responding", "live"]);
+    views.stopAll();
+  }, 40_000);
 
   test("screencast frames, at most two unacknowledged, following the active tab", async () => {
     await bm.exec("b1", "navigate", { url: `http://127.0.0.1:${site.port}/` });
@@ -105,6 +170,77 @@ describe.skipIf(!chrome)("browser view", () => {
     await Bun.sleep(500);
     expect(frames().length).toBe(after);
   }, 30_000);
+});
+
+describe("browser view, with a fake tab", () => {
+  /** A tab whose DevTools session answers what the test says; `calls` lists what was asked. */
+  function fakeTab(answer: (method: string) => unknown) {
+    const calls: string[] = [];
+    const typed: string[] = [];
+    const session = {
+      on() {},
+      async send(method: string) {
+        calls.push(method);
+        return answer(method);
+      },
+      async detach() {},
+    };
+    const page = {
+      context: () => ({ newCDPSession: async () => session }),
+      viewportSize: () => ({ width: 1280, height: 800 }),
+      mouse: {
+        // A click takes a while; what is typed after it must still land after it.
+        click: async (x: number, y: number) => {
+          await Bun.sleep(80);
+          typed.push(`click ${x},${y}`);
+        },
+        move: async () => {},
+        wheel: async () => {},
+      },
+      keyboard: {
+        type: async (t: string) => {
+          typed.push(`type ${t}`);
+        },
+        press: async (k: string) => {
+          typed.push(`key ${k}`);
+        },
+      },
+    };
+    return { calls, typed, bm: { activePage: () => page } as unknown as BrowserManager };
+  }
+
+  test("no screencast frame: a screenshot is sent instead, so the view never just waits", async () => {
+    const tab = fakeTab((method) => (method === "Page.captureScreenshot" ? { data: "U0hPVA==" } : {}));
+    const sent: ComputerToServer[] = [];
+    const views = new ViewManager(
+      (m) => sent.push(m),
+      () => tab.bm,
+      () => undefined,
+    );
+    views.start({ t: "view.start", id: "f1", botId: "b", source: "browser", maxWidth: 1280, fps: 2 });
+    const f = await waitFor(() => sent.find((m) => m.t === "view.frame"));
+    expect(f).toMatchObject({ mime: "image/jpeg", data: "U0hPVA==", width: 1280, height: 800 });
+    expect(tab.calls).toContain("Page.startScreencast");
+    await Bun.sleep(1200);
+    expect(sent.filter((m) => m.t === "view.frame")).toHaveLength(1); // once, not at every look
+    views.stopAll();
+  });
+
+  test("what the owner does lands in the order they did it", async () => {
+    const tab = fakeTab(() => ({}));
+    const views = new ViewManager(
+      () => {},
+      () => tab.bm,
+      () => undefined,
+    );
+    views.start({ t: "view.start", id: "o1", botId: "b", source: "browser", maxWidth: 1280, fps: 2 });
+    // As they arrive from the server: not awaited one by one.
+    void views.input("o1", { kind: "click", x: 5, y: 6 });
+    void views.input("o1", { kind: "type", text: "a" });
+    await views.input("o1", { kind: "key", key: "Enter" });
+    expect(tab.typed).toEqual(["click 5,6", "type a", "key Enter"]);
+    views.stopAll();
+  });
 });
 
 describe("desktop view", () => {
@@ -180,6 +316,63 @@ describe("desktop view", () => {
     await views.input("d3", { kind: "type", text: "hi" });
     views.stopAll();
     expect(log).toEqual(["click right 700,400", "scroll 0,3 at 10,10", "key ctrl+a", "type hi"]);
+  });
+
+  test("acknowledgements that never come do not stop the view for good", async () => {
+    const desktop = new Desktop({ driver: "macos", width: 1512, height: 982, scale: 2, screen: true, input: true }, new Driver());
+    const sent: ComputerToServer[] = [];
+    const views = new ViewManager(
+      (m) => sent.push(m),
+      () => undefined,
+      () => desktop,
+    );
+    views.start({ t: "view.start", id: "d4", botId: "b", source: "desktop", maxWidth: 756, fps: 2 });
+    await waitFor(() => sent.length === 2);
+    await Bun.sleep(700);
+    expect(sent).toHaveLength(2);
+    // Six seconds later (by the clock the view reads) the two frames count as delivered.
+    setSystemTime(new Date(Date.now() + 6000));
+    try {
+      for (let i = 0; i < 100 && sent.length < 3; i++) await Bun.sleep(20);
+    } finally {
+      setSystemTime();
+    }
+    expect(sent.length).toBeGreaterThanOrEqual(3);
+    views.stopAll();
+  });
+
+  test("one failed capture is not the end; three in a row are", async () => {
+    const flaky = new Driver();
+    let calls = 0;
+    flaky.capture = async () => {
+      if (++calls <= 2) throw new Error("the screen is locked");
+      return "/tmp/shot.png";
+    };
+    const sent: ComputerToServer[] = [];
+    const views = new ViewManager(
+      (m) => sent.push(m),
+      () => undefined,
+      () => new Desktop({ driver: "macos", width: 1512, height: 982, scale: 2, screen: true, input: true }, flaky),
+    );
+    views.start({ t: "view.start", id: "d5", botId: "b", source: "desktop", maxWidth: 756, fps: 2 });
+    expect((await waitFor(() => sent[0])).t).toBe("view.frame");
+    views.stopAll();
+
+    const broken = new Driver();
+    broken.capture = async () => {
+      throw new Error("the screen is locked");
+    };
+    const ended: ComputerToServer[] = [];
+    new ViewManager(
+      (m) => ended.push(m),
+      () => undefined,
+      () => new Desktop({ driver: "macos", width: 1512, height: 982, scale: 2, screen: true, input: true }, broken),
+    ).start({ t: "view.start", id: "d6", botId: "b", source: "desktop", maxWidth: 756, fps: 2 });
+    expect(await waitFor(() => ended[0])).toEqual({
+      t: "view.end",
+      id: "d6",
+      reason: "Could not capture the screen: the screen is locked",
+    });
   });
 
   test("a screen the agent may not see ends the view", async () => {

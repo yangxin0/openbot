@@ -124,7 +124,9 @@ the mouse and keyboard.
 to the bot's owner). Press "Take control" to click and type yourself, for example for a login or
 an MFA code; the bot's browser or desktop actions wait until you give it back. Frames travel
 over the computer's existing connection only while you watch, a few per second, and the server
-keeps none. Set `"view": false` in a computer's `computer.json` to turn this off.
+keeps none. The view always shows a live picture or says why there is none (the bot's browser is
+not open yet, the page stopped responding, the connection was lost) and comes back by itself.
+Set `"view": false` in a computer's `computer.json` to turn this off.
 
 Each computer reports what it offers (coding agents, a browser, a desktop) when it connects;
 Settings → Computers shows it, and bots get only the tools their computer supports.

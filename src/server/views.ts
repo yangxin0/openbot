@@ -4,9 +4,16 @@
 //
 // Nothing is ever queued: the computer keeps at most a couple of frames
 // unacknowledged, and a viewer that falls behind simply misses frames.
+//
+// A viewer is never left waiting without a reason. The computer sends a
+// frame only when the picture changes, so whoever joins a running view, or
+// missed the newest frame, gets it sent again; the computer's word on why
+// there is no picture (`view.state`) is passed on and told to who joins; a
+// computer that says nothing ends the view; and every ending says whether
+// trying again can help (`again`), which the page then does by itself.
 
 import type { ServerWebSocket } from "bun";
-import type { ViewEndMessage, ViewFrameMessage } from "../shared/protocol.ts";
+import type { ViewEndMessage, ViewFrameMessage, ViewState, ViewStateMessage } from "../shared/protocol.ts";
 import { newId, type Store } from "./db.ts";
 import type { Hub } from "./hub.ts";
 
@@ -22,6 +29,16 @@ export interface ViewerSocketData {
 /** A viewer with more than this waiting to be sent misses frames. */
 const MAX_VIEWER_BUFFER = 1_000_000;
 const MAX_FRAME_CHARS = 3_000_000;
+/** A computer that sends neither a frame nor a word this long after `view.start` is not answering. */
+const SILENCE_MS = 10_000;
+/** How often viewers that missed a frame are looked at again. */
+const CATCH_UP_MS = 1000;
+
+export interface ViewTimes {
+  silenceMs: number;
+  catchUpMs: number;
+}
+const STATES: ViewState[] = ["live", "no-browser", "not-responding"];
 
 interface Stream {
   id: string;
@@ -31,6 +48,13 @@ interface Stream {
   viewers: Set<ServerWebSocket<ViewerSocketData>>;
   /** The viewer who took over the mouse and keyboard; the bot waits meanwhile. */
   controller: ServerWebSocket<ViewerSocketData> | null;
+  /** What the computer last said about the picture; told to viewers who join. */
+  state: ViewState;
+  /** Viewers that missed the newest frame; it is asked for again once they keep up. */
+  behind: Set<ServerWebSocket<ViewerSocketData>>;
+  catchUp: ReturnType<typeof setTimeout> | null;
+  /** Runs out when the computer never answers `view.start`. */
+  silence: ReturnType<typeof setTimeout> | null;
   sent: number;
   dropped: number;
 }
@@ -41,6 +65,7 @@ export class Views {
   constructor(
     private store: Store,
     private hub: Hub,
+    private times: ViewTimes = { silenceMs: SILENCE_MS, catchUpMs: CATCH_UP_MS },
   ) {
     hub.views = this;
   }
@@ -49,35 +74,59 @@ export class Views {
   open(ws: ServerWebSocket<ViewerSocketData>) {
     const { botId, source } = ws.data;
     const bot = this.store.bot(botId);
-    const end = (reason: string) => {
-      ws.send(JSON.stringify({ type: "end", reason }));
+    // `again`: waiting can help, so the page tries again by itself.
+    const end = (reason: string, again = false) => {
+      ws.send(JSON.stringify({ type: "end", reason, again }));
       ws.close(1000, "view ended");
     };
     if (!bot?.computer_id) return end("This bot has no computer.");
-    if (!this.hub.isOnline(bot.computer_id)) return end("The computer is offline.");
+    if (!this.hub.isOnline(bot.computer_id)) return end("The computer is offline.", true);
     const caps = this.store.capabilitiesOf(bot.computer_id);
     if (!caps.view) return end("This computer does not offer the live view (turned off, or an older agent).");
     if (source === "browser" && !caps.browser) return end("This computer has no browser.");
     if (source === "desktop" && !caps.desktop?.screen) return end("This computer does not let OpenBot see its screen.");
 
-    let stream = [...this.streams.values()].find((s) => s.botId === botId && s.source === source && s.computerId === bot.computer_id);
-    if (!stream) {
-      stream = { id: newId("view"), botId, computerId: bot.computer_id, source, viewers: new Set(), controller: null, sent: 0, dropped: 0 };
-      this.streams.set(stream.id, stream);
-      this.hub.sendTo(bot.computer_id, { t: "view.start", id: stream.id, botId, source, maxWidth: 1280, fps: 2 });
+    const running = [...this.streams.values()].find((s) => s.botId === botId && s.source === source && s.computerId === bot.computer_id);
+    if (running) {
+      // Joining a view that runs: say where it stands, and ask for the picture again
+      // (the computer sends one only when it changes).
+      running.viewers.add(ws);
+      ws.send(JSON.stringify({ type: "started", source }));
+      if (running.state !== "live") ws.send(JSON.stringify({ type: "state", state: running.state }));
+      if (running.controller) ws.send(JSON.stringify({ type: "control", you: false, held: true }));
+      this.hub.sendTo(running.computerId, { t: "view.refresh", id: running.id });
+      return;
     }
-    stream.viewers.add(ws);
+    const stream: Stream = {
+      id: newId("view"),
+      botId,
+      computerId: bot.computer_id,
+      source,
+      viewers: new Set([ws]),
+      controller: null,
+      state: "live",
+      behind: new Set(),
+      catchUp: null,
+      silence: null,
+      sent: 0,
+      dropped: 0,
+    };
+    this.streams.set(stream.id, stream);
+    stream.silence = setTimeout(() => this.endStream(stream, "The computer is not answering.", true), this.times.silenceMs);
+    stream.silence.unref?.();
+    this.hub.sendTo(bot.computer_id, { t: "view.start", id: stream.id, botId, source, maxWidth: 1280, fps: 2 });
     ws.send(JSON.stringify({ type: "started", source }));
   }
 
   close(ws: ServerWebSocket<ViewerSocketData>) {
     for (const s of this.streams.values()) {
       if (!s.viewers.delete(ws)) continue;
+      s.behind.delete(ws);
       // Leaving gives control back.
       if (s.controller === ws) this.setController(s, null);
       if (s.viewers.size > 0) continue;
       // The last viewer left: the computer stops capturing.
-      this.streams.delete(s.id);
+      this.forget(s);
       this.hub.sendTo(s.computerId, { t: "view.stop", id: s.id });
     }
   }
@@ -90,11 +139,18 @@ export class Views {
       this.hub.sendTo(computerId, { t: "view.stop", id: String(msg.id) });
       return;
     }
+    this.heard(s);
+    const seq = Number(msg.seq) || 0;
     const mime = msg.mime === "image/png" ? "image/png" : "image/jpeg";
-    if (typeof msg.data !== "string" || msg.data.length > MAX_FRAME_CHARS) return;
+    if (typeof msg.data !== "string" || msg.data.length > MAX_FRAME_CHARS) {
+      // Not passed on, but acknowledged: the computer stops sending while frames are unacknowledged.
+      s.dropped++;
+      this.hub.sendTo(computerId, { t: "view.ack", id: s.id, seq });
+      return;
+    }
     const out = JSON.stringify({
       type: "frame",
-      seq: Number(msg.seq) || 0,
+      seq,
       mime,
       width: Number(msg.width) || 0,
       height: Number(msg.height) || 0,
@@ -103,24 +159,45 @@ export class Views {
     for (const v of s.viewers) {
       if (v.getBufferedAmount() > MAX_VIEWER_BUFFER) {
         s.dropped++;
+        s.behind.add(v);
         continue;
       }
       v.send(out);
+      s.behind.delete(v);
       s.sent++;
     }
-    this.hub.sendTo(computerId, { t: "view.ack", id: s.id, seq: Number(msg.seq) || 0 });
+    if (s.behind.size > 0 && !s.catchUp) this.later(s);
+    this.hub.sendTo(computerId, { t: "view.ack", id: s.id, seq });
   }
 
-  /** The computer ended a stream (for example the browser closed). */
+  /** The computer says why a view has a picture or not (the browser is not open, the page is stuck). */
+  state(computerId: string, msg: ViewStateMessage) {
+    const s = this.streams.get(String(msg.id));
+    if (!s || s.computerId !== computerId || !STATES.includes(msg.state)) return;
+    this.heard(s);
+    s.state = msg.state;
+    for (const v of s.viewers) v.send(JSON.stringify({ type: "state", state: s.state }));
+  }
+
+  /** The computer ended a stream for good (it may not show the screen, capture keeps failing). */
   ended(computerId: string, msg: ViewEndMessage) {
     const s = this.streams.get(String(msg.id));
     if (!s || s.computerId !== computerId) return;
-    this.endStream(s, String(msg.reason ?? "The view ended.").slice(0, 300));
+    this.endStream(s, String(msg.reason ?? "The view ended.").slice(0, 300), false);
   }
 
-  /** The computer disconnected: every view of it ends. */
+  /** The bot moved to another computer or was deleted: its views end here, and the computer stops capturing. */
+  botChanged(botId: string, reason: string, again: boolean) {
+    for (const s of [...this.streams.values()]) {
+      if (s.botId !== botId) continue;
+      this.hub.sendTo(s.computerId, { t: "view.stop", id: s.id });
+      this.endStream(s, reason, again);
+    }
+  }
+
+  /** The computer disconnected: every view of it ends, and may start again when it is back. */
   computerGone(computerId: string) {
-    for (const s of [...this.streams.values()]) if (s.computerId === computerId) this.endStream(s, "The computer disconnected.");
+    for (const s of [...this.streams.values()]) if (s.computerId === computerId) this.endStream(s, "The computer disconnected.", true);
   }
 
   /**
@@ -162,11 +239,47 @@ export class Views {
     return s ? { sent: s.sent, dropped: s.dropped } : null;
   }
 
-  private endStream(s: Stream, reason: string) {
-    s.controller = null;
+  /** The computer answered `view.start`. */
+  private heard(s: Stream) {
+    if (s.silence) clearTimeout(s.silence);
+    s.silence = null;
+  }
+
+  /**
+   * A viewer that missed a frame may have missed the last one for a long time (a page
+   * that sits still sends no more): once it keeps up again, the picture is asked for again.
+   */
+  private catchUp(s: Stream) {
+    s.catchUp = null;
+    if (!this.streams.has(s.id)) return;
+    let ready = false;
+    for (const v of s.behind) {
+      if (v.getBufferedAmount() > MAX_VIEWER_BUFFER) continue;
+      s.behind.delete(v);
+      ready = true;
+    }
+    if (ready) this.hub.sendTo(s.computerId, { t: "view.refresh", id: s.id });
+    if (s.behind.size > 0) this.later(s);
+  }
+
+  private later(s: Stream) {
+    s.catchUp = setTimeout(() => this.catchUp(s), this.times.catchUpMs);
+    s.catchUp.unref?.();
+  }
+
+  private forget(s: Stream) {
     this.streams.delete(s.id);
+    this.heard(s);
+    if (s.catchUp) clearTimeout(s.catchUp);
+    s.catchUp = null;
+  }
+
+  private endStream(s: Stream, reason: string, again: boolean) {
+    if (!this.streams.has(s.id)) return;
+    s.controller = null;
+    this.forget(s);
     for (const v of s.viewers) {
-      v.send(JSON.stringify({ type: "end", reason }));
+      v.send(JSON.stringify({ type: "end", reason, again }));
       v.close(1000, "view ended");
     }
   }

@@ -640,6 +640,10 @@ route("PATCH", "/api/bots/:id", async (ctx) => {
   });
   ctx.app.events.toUser(ctx.user.id, { type: "bots.changed" });
   if (input.computerId !== undefined) ctx.app.events.toUser(ctx.user.id, { type: "computers.changed" });
+  // Someone watching follows the bot to its new computer (the page opens the view again).
+  if (input.computerId !== undefined && input.computerId !== bot.computer_id) {
+    ctx.app.views.botChanged(bot.id, "The bot moved to another computer.", true);
+  }
   return json(fullBot(ctx.app, ctx.app.store.bot(bot.id)!));
 });
 
@@ -648,6 +652,7 @@ route("DELETE", "/api/bots/:id", async (ctx) => {
   ctx.app.runner.stop(bot.id);
   await ctx.app.runner.idle(bot.id);
   for (const r of ctx.app.store.routinesOf(bot.id)) ctx.app.routines.delete(r);
+  ctx.app.views.botChanged(bot.id, "This bot was deleted.", false);
   ctx.app.store.deleteBot(bot.id);
   ctx.app.events.toUser(ctx.user.id, { type: "bots.changed" });
   ctx.app.events.toUser(ctx.user.id, { type: "computers.changed" });

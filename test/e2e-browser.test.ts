@@ -147,4 +147,39 @@ describe.skipIf(!hasBrowser)("browser end to end", () => {
     expect(frame.data.startsWith("/9j/")).toBe(true);
     view.close();
   }, 90_000);
+
+  test("a view opened before the bot's browser waits for it; a second device gets the picture at once", async () => {
+    const computer = ((await api("GET", "/api/computers")).body as ComputerDTO[])[0];
+    const bot = (await api("POST", "/api/bots", { name: "Late", computerId: computer.id, workspace: join(dir, "ws") })).body as BotDTO;
+    const watch = () => {
+      const got: any[] = [];
+      const ws = new WebSocket(`${app.url.replace("http", "ws")}/api/bots/${bot.id}/view?source=browser`, {
+        headers: { cookie, origin: app.url },
+      } as any);
+      ws.onmessage = (ev) => got.push(JSON.parse(String(ev.data)));
+      return { ws, got };
+    };
+
+    // Nothing to see yet: the view says so and stays open.
+    const first = watch();
+    await waitFor("the reason there is no picture", async () => first.got.find((m) => m.type === "state"));
+    expect(first.got.slice(0, 2)).toEqual([
+      { type: "started", source: "browser" },
+      { type: "state", state: "no-browser" },
+    ]);
+
+    // The bot opens its browser: the same view goes live by itself.
+    await step(bot, `/browse navigate {"url":"http://127.0.0.1:${site.port}/"}`);
+    await waitFor("the first picture", async () => first.got.find((m) => m.type === "frame"));
+    expect(first.got.filter((m) => m.type === "state").at(-1)).toEqual({ type: "state", state: "live" });
+    expect(first.got.some((m) => m.type === "end")).toBe(false);
+
+    // The page sits still now, so no new frames come; who joins gets the picture anyway.
+    await Bun.sleep(1500);
+    const second = watch();
+    const joined = await waitFor("the picture for the second viewer", async () => second.got.find((m) => m.type === "frame"), 5000);
+    expect(joined).toMatchObject({ mime: "image/jpeg", width: 1280, height: 800 });
+    first.ws.close();
+    second.ws.close();
+  }, 90_000);
 });

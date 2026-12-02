@@ -1,8 +1,11 @@
 import { type KeyboardEvent, type MouseEvent, useEffect, useRef, useState, type WheelEvent } from "react";
 import type { BotDTO, ComputerDTO } from "../../shared/api.ts";
+import type { ViewState } from "../../shared/protocol.ts";
 import { Icon } from "../icons.tsx";
 
 type Source = "browser" | "desktop";
+/** connecting: the first try; lost: the view ended or broke and is tried again; ended: for good. */
+type Phase = "connecting" | "open" | "lost" | "ended";
 
 interface Frame {
   src: string;
@@ -38,11 +41,20 @@ export function viewSources(computer: ComputerDTO | null): Source[] {
  * Watch the bot's browser or desktop live, and take over the mouse and
  * keyboard (for a login, an MFA prompt). The bot's actions there wait while
  * you are in control.
+ *
+ * The middle always shows a live picture or the reason there is none (the
+ * canvas's "Watching a bot work" board): a picture that is not live stays,
+ * dimmed, under the reason, and the view comes back by itself after a lost
+ * connection, a restarted browser or a computer that reconnects.
  */
 export function LiveView({ bot, sources, onClose }: { bot: BotDTO; sources: Source[]; onClose: () => void }) {
   const [source, setSource] = useState<Source>(sources[0]);
   const [frame, setFrame] = useState<Frame | null>(null);
-  const [status, setStatus] = useState("Connecting…");
+  /** A picture arrived since this connection started (an older one is not live). */
+  const [fresh, setFresh] = useState(false);
+  const [phase, setPhase] = useState<Phase>("connecting");
+  const [state, setState] = useState<ViewState>("live");
+  const [reason, setReason] = useState("");
   const [control, setControl] = useState<{ you: boolean; held: boolean }>({ you: false, held: false });
   const ws = useRef<WebSocket | null>(null);
   const area = useRef<HTMLDivElement>(null);
@@ -54,24 +66,78 @@ export function LiveView({ bot, sources, onClose }: { bot: BotDTO; sources: Sour
 
   useEffect(() => {
     setFrame(null);
-    setStatus("Connecting…");
+    setFresh(false);
+    setPhase("connecting");
+    setState("live");
+    setReason("");
     setControl({ you: false, held: false });
-    const socket = new WebSocket(
-      `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/bots/${bot.id}/view?source=${source}`,
-    );
-    ws.current = socket;
-    socket.onmessage = (ev) => {
-      const m = JSON.parse(String(ev.data));
-      if (m.type === "started") setStatus("Waiting for the first picture…");
-      else if (m.type === "frame") {
-        setFrame({ src: `data:${m.mime};base64,${m.data}`, width: m.width, height: m.height });
-        setStatus("Live");
-      } else if (m.type === "control") setControl({ you: m.you, held: m.held });
-      else if (m.type === "end") setStatus(m.reason);
+    let left = false;
+    let tries = 0;
+    let again: ReturnType<typeof setTimeout> | undefined;
+    const connect = () => {
+      const socket = new WebSocket(
+        `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/bots/${bot.id}/view?source=${source}`,
+      );
+      ws.current = socket;
+      // The server said that waiting will not help.
+      let final = false;
+      socket.onmessage = (ev) => {
+        const m = JSON.parse(String(ev.data));
+        if (m.type === "started") {
+          tries = 0;
+          setPhase("open");
+          setState("live");
+          setFresh(false);
+          setReason("");
+        } else if (m.type === "frame") {
+          setFrame({ src: `data:${m.mime};base64,${m.data}`, width: m.width, height: m.height });
+          setFresh(true);
+        } else if (m.type === "state") {
+          setState(m.state);
+          // A browser that closed has no picture any more; the next one is a first picture again.
+          if (m.state === "no-browser") {
+            setFrame(null);
+            setFresh(false);
+          }
+        } else if (m.type === "control") setControl({ you: m.you, held: m.held });
+        else if (m.type === "end") {
+          final = !m.again;
+          setReason(String(m.reason));
+        }
+      };
+      socket.onclose = () => {
+        if (left || ws.current !== socket) return;
+        setControl({ you: false, held: false });
+        if (final) return setPhase("ended");
+        // Ended for a reason that can pass, or the connection broke: try again, less and less often.
+        setPhase("lost");
+        again = setTimeout(connect, Math.min(10_000, 1500 * 2 ** tries++));
+      };
     };
-    socket.onclose = () => setStatus((s) => (s === "Live" || s.startsWith("Waiting") || s === "Connecting…" ? "The view closed." : s));
-    return () => socket.close();
+    connect();
+    return () => {
+      left = true;
+      clearTimeout(again);
+      ws.current?.close();
+    };
   }, [bot.id, source]);
+
+  const live = phase === "open" && state === "live" && fresh;
+  /** Why there is no live picture ("" while there is one). */
+  const note =
+    phase === "ended"
+      ? reason
+      : phase === "lost"
+        ? `${reason || "Connection lost."} Trying again…`
+        : phase === "connecting"
+          ? "Connecting…"
+          : state === "no-browser"
+            ? `${bot.name}'s browser is not open. The picture starts when ${bot.name} opens it.`
+            : state === "not-responding"
+              ? "The page is not responding."
+              : fresh
+                ? ""
+                : "Waiting for the first picture…";
 
   const send = (msg: unknown) => ws.current?.readyState === WebSocket.OPEN && ws.current.send(JSON.stringify(msg));
   /** A point on the picture in the page's or screen's own coordinates. */
@@ -83,17 +149,17 @@ export function LiveView({ bot, sources, onClose }: { bot: BotDTO; sources: Sour
     };
   };
   const click = (e: MouseEvent<HTMLImageElement>, button: "left" | "right") => {
-    if (!control.you || !frame) return;
+    if (!control.you || !live || !frame) return;
     e.preventDefault();
     area.current?.focus();
     send({ type: "input", input: { kind: "click", ...at(e), button } });
   };
   const wheel = (e: WheelEvent<HTMLImageElement>) => {
-    if (!control.you || !frame) return;
+    if (!control.you || !live || !frame) return;
     send({ type: "input", input: { kind: "scroll", ...at(e), dx: Math.round(e.deltaX), dy: Math.round(e.deltaY) } });
   };
   const key = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (!control.you) return;
+    if (!control.you || !live) return;
     const combo = (e.ctrlKey || e.metaKey) && e.key.length === 1;
     if (SPECIAL.has(e.key) || combo) {
       e.preventDefault();
@@ -121,8 +187,9 @@ export function LiveView({ bot, sources, onClose }: { bot: BotDTO; sources: Sour
         ) : (
           <span />
         )}
-        <span className={status === "Live" ? "live-status on" : "live-status"}>
-          {status === "Live" ? `${bot.name}'s ${source}` : status}
+        {/* Always whose screen this is; the light means the picture is live. */}
+        <span className={live ? "live-status on" : "live-status"}>
+          {bot.name}'s {source}
         </span>
         <button type="button" className="round-icon dark" aria-label="Close" title="Close" onClick={onClose}>
           <Icon name="minimize" />
@@ -133,6 +200,7 @@ export function LiveView({ bot, sources, onClose }: { bot: BotDTO; sources: Sour
         {frame ? (
           // biome-ignore lint/a11y/useKeyWithClickEvents: keys go to the surrounding area
           <img
+            className={live ? undefined : "stale"}
             src={frame.src}
             alt={`${bot.name}'s ${source}`}
             draggable={false}
@@ -140,9 +208,12 @@ export function LiveView({ bot, sources, onClose }: { bot: BotDTO; sources: Sour
             onContextMenu={(e) => click(e, "right")}
             onWheel={wheel}
           />
-        ) : (
-          <div className="live-empty">{status}</div>
-        )}
+        ) : null}
+        {note ? (
+          <div className={frame ? "live-note" : "live-empty"} role="status">
+            {note}
+          </div>
+        ) : null}
       </div>
       <div className="live-bottom">
         <fieldset className="live-control" aria-label="Control">
@@ -152,7 +223,7 @@ export function LiveView({ bot, sources, onClose }: { bot: BotDTO; sources: Sour
           <button
             type="button"
             aria-pressed={control.you}
-            disabled={!frame || (control.held && !control.you)}
+            disabled={!live || (control.held && !control.you)}
             onClick={() => !control.you && send({ type: "control", take: true })}
             title="Use the mouse and keyboard yourself; the bot waits"
           >
