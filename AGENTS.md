@@ -63,6 +63,8 @@ cd apps/desktop
 bun install && node node_modules/electron/install.js
 bun run typecheck && bun run build
 bun run test        # unit tests with bun, then the smoke test with node (Playwright + Electron)
+(cd ../.. && bun scripts/build-computer.ts darwin-arm64)   # the agent the app packs
+bun run dist        # packs the app with dist/openbot-computer-* (never builds it)
 ```
 
 The phone apps build in the Mobile workflow (`.github/workflows/mobile.yml`): iOS with

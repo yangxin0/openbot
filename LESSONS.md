@@ -86,6 +86,11 @@ developer saw it.
 
 ## Desktop app
 
+- **`bun run dist` packs the computer agent; it does not build it.** electron-builder copies
+  `dist/openbot-computer-<os>-<arch>` from the repository root, which only
+  `bun scripts/build-computer.ts` makes. Every Mac rebuild for two days shipped the agent of
+  30 Nov, so the Chrome sandbox fix was missing from the first rebuild. Build the agent first
+  (and on the server, rebuild its downloads), then check the app's copy contains the change.
 - **The smoke test runs whatever is in `apps/desktop/dist`.** `bun run test` used to start the
   smoke test without building, so it tested the main process from before the change and
   failed with the old tray menu. The script builds first now; after changing `src/` there,
