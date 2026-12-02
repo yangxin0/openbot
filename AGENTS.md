@@ -149,6 +149,17 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   bot's browser is not open, the page does not answer), staying open through both. Every
   ending says whether trying again can help (`again`); the page then reconnects by itself and
   keeps the last picture, dimmed. Input in control is applied in order, never to a stuck page.
+- Taking over changes what an approval is about. A tool call waits for a screen the owner
+  holds before its approval is decided, never after; what the server knew of the bot's
+  browser (its address, for per-site approvals) is dropped the moment the owner takes it, and
+  the computer is asked where the browser is (`list_tabs`) before the next decision. If that
+  fails the site is unknown and the action needs a card.
+- A bot has its own browser, a computer has one desktop: the desktop views of all its bots
+  are one stream with one person in control, and that control makes every one of its bots'
+  desktop actions wait. On the computer the owner's input takes its turn in the desktop's
+  queue (`wait` holds no turn); a desktop that takes no input can be watched, not taken.
+- A view ends with what it depends on: the viewer's session (signing a device out), the bot
+  (moved or deleted) and the computer (removed).
 - The desktop app shows only the chosen server's web app (other links open in the browser; only
   that server may ask for permissions). The page gets nothing of Node or Electron except the
   small bridge in `preload.ts`; check every bridge message in the main process. Each server

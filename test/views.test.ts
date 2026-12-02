@@ -264,6 +264,114 @@ describe("taking over", () => {
     v.ws.close();
   });
 
+  test("after the owner had the browser, a click is approved for the site it is on now", async () => {
+    const calls = () => toComputer.filter((m) => m.t === "tool.call") as any[];
+    const answer = (call: { id: string }, url: string) =>
+      computer.send(
+        JSON.stringify({ t: "tool.result", id: call.id, isError: false, content: [{ type: "text", text: "ok" }], meta: { url } }),
+      );
+    const card = async () => {
+      for (let i = 0; i < 300; i++) {
+        const open = (await api("GET", "/api/approvals")).body as { id: string; site?: string; group: string }[];
+        if (open[0]) return open[0];
+        await Bun.sleep(10);
+      }
+      throw new Error("no approval card");
+    };
+    const click = '/browse left_click {"target":{"type":"coordinate","x":5,"y":5}}';
+
+    // The bot is on a site, and may click there from now on.
+    let n = calls().length;
+    await api("POST", `/api/bots/${bot.id}/inbox`, { text: '/browse navigate {"url":"https://shop.example/"}' });
+    answer(await waitFor(() => calls()[n]), "https://shop.example/");
+    await app.runner.idle(bot.id);
+    n = calls().length;
+    await api("POST", `/api/bots/${bot.id}/inbox`, { text: click });
+    const first = await card();
+    expect(first).toMatchObject({ group: "browser", site: "shop.example" });
+    await api("PATCH", `/api/approvals/${first.id}`, { decision: "site" });
+    answer(await waitFor(() => calls()[n]), "https://shop.example/");
+    await app.runner.idle(bot.id);
+
+    // The owner takes the browser; the bot's next click waits.
+    const v = await viewer();
+    await waitFor(() => v.got.some((m) => m.type === "started"));
+    v.ws.send(JSON.stringify({ type: "control", take: true }));
+    await waitFor(() => app.views.controlled(bot.id, "browser"));
+    n = calls().length;
+    await api("POST", `/api/bots/${bot.id}/inbox`, { text: click });
+    await Bun.sleep(300);
+    expect(calls().length).toBe(n);
+
+    // Given back: first a look at where the browser is now (the owner went to another
+    // site), then a card for that site. The click itself has not run.
+    v.ws.send(JSON.stringify({ type: "control", take: false }));
+    const look = await waitFor(() => calls()[n]);
+    expect(look).toMatchObject({ tool: "browser", input: { member: "list_tabs" } });
+    answer(look, "https://bank.example/login");
+    const second = await card();
+    expect(second).toMatchObject({ group: "browser", site: "bank.example" });
+    expect(calls().length).toBe(n + 1);
+    await api("PATCH", `/api/approvals/${second.id}`, { decision: "deny" });
+    await app.runner.idle(bot.id);
+    expect(calls().length).toBe(n + 1);
+
+    // Still on the site where it may click: no card, the click runs after the look.
+    v.ws.send(JSON.stringify({ type: "control", take: true }));
+    await waitFor(() => app.views.controlled(bot.id, "browser"));
+    n = calls().length;
+    await api("POST", `/api/bots/${bot.id}/inbox`, { text: click });
+    await Bun.sleep(200);
+    v.ws.send(JSON.stringify({ type: "control", take: false }));
+    answer(await waitFor(() => calls()[n]), "https://shop.example/cart");
+    const ran = await waitFor(() => calls()[n + 1]);
+    expect(ran.input).toMatchObject({ member: "left_click" });
+    answer(ran, "https://shop.example/cart");
+    await app.runner.idle(bot.id);
+    v.ws.close();
+  });
+
+  test("a device that is signed out stops watching", async () => {
+    const res = await fetch(`${app.url}/api/session`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ username: "owner", password: "password123" }),
+    });
+    const other = res.headers.get("set-cookie")!.split(";")[0];
+    const theirs = await viewer("browser", other);
+    const mine = await viewer();
+    await waitFor(() => theirs.got.some((m) => m.type === "started") && mine.got.some((m) => m.type === "started"));
+    expect((await api("DELETE", "/api/sessions")).status).toBe(204); // sign out every other device
+    await waitFor(() => theirs.closed);
+    expect(theirs.got.at(-1)).toEqual({ type: "end", reason: "This device was signed out.", again: false });
+    await Bun.sleep(100);
+    expect(mine.closed).toBe(false);
+    mine.ws.close();
+  });
+
+  test("removing a computer ends its views for good", async () => {
+    // A second computer with its own bot, so the others keep theirs.
+    const { body: pair } = await api("POST", "/api/pairing-codes", {});
+    const extra = (await api("POST", "/api/computers", { code: pair.code })).body;
+    const [main, mainToken] = [computer, token];
+    token = extra.token;
+    await connectComputer({ view: true });
+    const second = computer;
+    [computer, token] = [main, mainToken];
+    const there = (await api("POST", "/api/bots", { name: "There", computerId: extra.computerId })).body as BotDTO;
+
+    const got: any[] = [];
+    const ws = new WebSocket(`${app.url.replace("http", "ws")}/api/bots/${there.id}/view?source=browser`, {
+      headers: { cookie, origin: app.url },
+    } as any);
+    ws.onmessage = (ev) => got.push(JSON.parse(String(ev.data)));
+    await waitFor(() => got.some((m) => m.type === "started"));
+    expect((await api("DELETE", `/api/computers/${extra.computerId}`)).status).toBe(204);
+    await waitFor(() => got.find((m) => m.type === "end"));
+    expect(got.at(-1)).toEqual({ type: "end", reason: "This computer was removed from OpenBot.", again: false });
+    second.close();
+  });
+
   test("a bot that moves to another computer, or is deleted, ends its views here", async () => {
     const v = await viewer();
     await waitFor(() => v.got.some((m) => m.type === "started"));
@@ -298,12 +406,18 @@ describe("taking over", () => {
     expect(cleanInput({ kind: "key", key: "Control+a" })).toEqual({ kind: "key", key: "Control+a" });
     expect(cleanInput({ kind: "key", key: "rm -rf /;" })).toBeNull();
     expect(cleanInput({ kind: "eval", js: "x" })).toBeNull();
+    // Shift with a named key, shortcuts with punctuation, and the plus key itself.
+    for (const key of ["Shift+Tab", "Control+/", "Meta+=", "Control++", "Alt+ArrowLeft", "F5"]) {
+      expect(cleanInput({ kind: "key", key })).toEqual({ kind: "key", key });
+    }
+    for (const key of ["Control+", "Hyper+a", "Control+ab cd", ""]) expect(cleanInput({ kind: "key", key })).toBeNull();
+    expect(cleanInput({ kind: "scroll", x: -3, y: 1, dx: 0, dy: 10 })).toBeNull();
   });
 });
 
 describe("the relay alone", () => {
   /** Views over a hub that only records what would go to the computer, with short waits. */
-  function relay() {
+  function relay(desktop: { screen: boolean; input: boolean } | null = null) {
     const store = new Store(":memory:");
     const sent: ServerToComputer[] = [];
     const hub = { views: null, isOnline: () => true, sendTo: (_c: string, m: ServerToComputer) => sent.push(m) } as unknown as Hub;
@@ -313,24 +427,26 @@ describe("the relay alone", () => {
       tools: [],
       acp: [],
       browser: { engine: "chrome", executable: "/x" },
-      desktop: null,
+      desktop: desktop ? { driver: "macos", width: 1512, height: 982, scale: 2, ...desktop } : null,
       view: true,
     });
-    const b = store.createBot({
-      user_id: user.id,
-      name: "B",
-      color: "#000",
-      instructions: "",
-      model: "m",
-      effort: "high",
-      computer_id: c.id,
-      workspace: "~",
-      perm_shell: "ask",
-      perm_write: "ask",
-    });
+    const addBot = (name: string) =>
+      store.createBot({
+        user_id: user.id,
+        name,
+        color: "#000",
+        instructions: "",
+        model: "m",
+        effort: "high",
+        computer_id: c.id,
+        workspace: "~",
+        perm_shell: "ask",
+        perm_write: "ask",
+      });
+    const b = addBot("B");
     const views = new Views(store, hub, { silenceMs: 60, catchUpMs: 30 });
-    const socket = (buffered = 0) => ({
-      data: { kind: "viewer", userId: user.id, botId: b.id, source: "browser" },
+    const socket = (buffered = 0, botId = b.id, source = "browser") => ({
+      data: { kind: "viewer", userId: user.id, session: "s", botId, source },
       got: [] as any[],
       buffered,
       closed: false,
@@ -347,8 +463,50 @@ describe("the relay alone", () => {
     const frame = (id: string, seq: number, data = "AAAA") =>
       views.frame(c.id, { t: "view.frame", id, seq, mime: "image/jpeg", data, width: 1, height: 1 });
     const startId = () => (sent.find((m) => m.t === "view.start") as { id: string }).id;
-    return { store, sent, views, socket, frame, startId, botId: b.id, computerId: c.id };
+    return { store, sent, views, socket, frame, startId, addBot, botId: b.id, computerId: c.id };
   }
+
+  test("a computer has one desktop: its bots' viewers share one stream and one control", () => {
+    const r = relay({ screen: true, input: true });
+    const other = r.addBot("C").id;
+    const a = r.socket(0, r.botId, "desktop");
+    const b = r.socket(0, other, "desktop");
+    r.views.open(a as any);
+    r.views.open(b as any);
+    expect(r.sent.filter((m) => m.t === "view.start")).toHaveLength(1); // one capture
+    r.frame(r.startId(), 1);
+    expect(b.got.some((m) => m.type === "frame")).toBe(true);
+
+    const take = JSON.stringify({ type: "control", take: true });
+    r.views.message(a as any, take);
+    // Whoever took the desktop through one bot holds it for every bot of the computer.
+    expect(r.views.controlled(r.botId, "desktop")).toBe(true);
+    expect(r.views.controlled(other, "desktop")).toBe(true);
+    expect(r.views.controlled(other, "browser")).toBe(false);
+    r.views.message(b as any, take);
+    expect(b.got.filter((m) => m.type === "control").at(-1)).toEqual({ type: "control", you: false, held: true });
+
+    // The first bot moves away: its viewer stops, the other goes on watching the same desktop.
+    r.views.botChanged(r.botId, "The bot moved to another computer.", true);
+    expect(a.closed).toBe(true);
+    expect(b.closed).toBe(false);
+    expect(r.views.controlled(other, "desktop")).toBe(false);
+    expect(r.sent.some((m) => m.t === "view.stop")).toBe(false);
+    r.views.close(b as any);
+    expect(r.sent.at(-1)).toEqual({ t: "view.stop", id: r.startId() });
+    r.store.close();
+  });
+
+  test("a desktop that takes no input can be watched but not taken: the bots would only wait", () => {
+    const r = relay({ screen: true, input: false });
+    const v = r.socket(0, r.botId, "desktop");
+    r.views.open(v as any);
+    r.views.message(v as any, JSON.stringify({ type: "control", take: true }));
+    expect(r.views.controlled(r.botId, "desktop")).toBe(false);
+    expect(v.got.some((m) => m.type === "control")).toBe(false);
+    r.views.close(v as any);
+    r.store.close();
+  });
 
   test("a viewer that falls behind misses frames; the computer is acknowledged anyway", () => {
     const r = relay();

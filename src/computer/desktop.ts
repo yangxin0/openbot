@@ -5,9 +5,13 @@
 // Screenshots are the logical screen scaled by `factor` to fit the model's
 // image limits; a model coordinate becomes a screen point by dividing by it.
 
-import type { DesktopCapability, ToolResultContent } from "../shared/protocol.ts";
+import type { DesktopCapability, ToolResultContent, ViewInputMessage } from "../shared/protocol.ts";
 
 /** Image limits that every model with the computer toolset accepts. */
+type ViewInput = ViewInputMessage["input"];
+
+/** The owner's input in the live view waits this long behind a bot's action, then is dropped. */
+const CONTROL_WAIT_MS = 3000;
 const MAX_LONG_EDGE = 1568;
 const MAX_PIXELS = 1_150_000;
 
@@ -70,6 +74,8 @@ export class Desktop {
   private imageH: number;
   /** One action at a time: bots on one computer share its mouse and keyboard. */
   private queue: Promise<unknown> = Promise.resolve();
+  /** Wheel movement from the live view not yet turned into whole lines. */
+  private wheel = { x: 0, y: 0 };
 
   constructor(
     private cap: DesktopCapability | null,
@@ -104,17 +110,38 @@ export class Desktop {
     return !!this.cap?.screen && !!this.driver;
   }
 
-  /** Input from the owner in the live view, in logical screen coordinates. */
-  async control(input: import("../shared/protocol.ts").ViewInputMessage["input"]) {
+  /**
+   * Input from the owner in the live view, in logical screen coordinates. It takes its
+   * turn with the bots' actions (there is one mouse and one keyboard): an action a bot
+   * had already started finishes first. Input that waited too long behind one is
+   * dropped: a click that lands seconds late is worse than none.
+   */
+  control(input: ViewInput): Promise<void> {
+    const asked = Date.now();
+    const next = this.queue.then(() => (Date.now() - asked > CONTROL_WAIT_MS ? undefined : this.applyControl(input)));
+    this.queue = next.catch(() => {});
+    return next;
+  }
+
+  private async applyControl(input: ViewInput) {
     if (!this.cap?.input || !this.driver) return;
     const d = this.driver;
     if (input.kind === "click") await d.click({ x: input.x, y: input.y }, input.button ?? "left", 1, []);
     else if (input.kind === "scroll") {
-      // Browser wheel deltas are pixels; the drivers scroll in lines.
-      const lines = (v: number) => (v === 0 ? 0 : Math.sign(v) * Math.max(1, Math.round(Math.abs(v) / 100)));
-      await d.scroll({ x: input.x, y: input.y }, lines(input.dx), lines(input.dy), []);
+      // Browser wheel deltas are pixels; the drivers scroll in lines (100 pixels each).
+      // What is left over is kept: a trackpad sends a few pixels at a time, and counting
+      // each as a line would scroll dozens of times too far.
+      const lines = (axis: "x" | "y", v: number) => {
+        this.wheel[axis] += v / 100;
+        const whole = Math.round(this.wheel[axis]);
+        this.wheel[axis] -= whole;
+        return whole;
+      };
+      const dx = lines("x", input.dx);
+      const dy = lines("y", input.dy);
+      if (dx !== 0 || dy !== 0) await d.scroll({ x: input.x, y: input.y }, dx, dy, []);
     } else if (input.kind === "type") await d.type(input.text);
-    else await d.key(parseChord(input.key), "press");
+    else await d.key(parseCombo(input.key), "press");
   }
 
   /**
@@ -137,6 +164,8 @@ export class Desktop {
   }
 
   exec(member: string, a: Record<string, any>, signal?: AbortSignal): Promise<DesktopOutcome> {
+    // Waiting uses neither mouse nor keyboard: it holds nobody up.
+    if (member === "wait") return this.run(member, a, signal);
     const next = this.queue.then(() => this.run(member, a, signal));
     this.queue = next.catch(() => {});
     return next;
@@ -290,6 +319,18 @@ export function parseChord(text: string): string[] {
       const lower = k.toLowerCase();
       return KEY_ALIASES[lower] ?? (k.length === 1 ? k : lower);
     });
+}
+
+/**
+ * A key from the live view, as the page names it: modifiers, then one key, joined by "+"
+ * ("Control+a", "Shift+Tab", "Control++" for the plus key itself).
+ */
+export function parseCombo(text: string): string[] {
+  // The key itself may be "+": then the text ends with it.
+  const at = text.endsWith("+") ? text.length - 1 : text.lastIndexOf("+") + 1;
+  const key = text.slice(at);
+  const lower = key.toLowerCase();
+  return [...parseChord(text.slice(0, at)), KEY_ALIASES[lower] ?? (key.length === 1 ? key : lower)];
 }
 
 function modifierKeys(text: unknown): string[] {

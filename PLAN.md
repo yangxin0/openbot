@@ -582,6 +582,10 @@ their own; steps fold, details open on demand; soft and round, no shadows on fla
     work"): a picture or the reason there is none (browser not open, page not responding),
     the picture again for who joins or missed it, back by itself after a lost connection,
     input in order, and the whole page fitted into the frame.
+83. [x] Take-over is safe and belongs to the right thing (after another review): approvals
+    are decided after a take-over, on the site the browser is on then; one desktop per
+    computer means one stream and one control for all its bots; the owner's desktop input
+    takes its turn with bots' actions; views end with their session, bot and computer.
 
 ## Not planned yet
 

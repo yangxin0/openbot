@@ -55,14 +55,21 @@ interface Stream {
   /** The owner's input, applied one after another. */
   inputs: Promise<void>;
   queued: number;
+  /** A scroll that waits for its turn; more scrolling is added to it instead of queued. */
+  scroll: Extract<ViewInput, { kind: "scroll" }> | null;
   stop(): void;
 }
+
+type ViewInput = ViewInputMessage["input"];
+
+/** No answer in time. */
+class Late extends Error {}
 
 /** Fails when the work takes longer than `ms` (a page that is stuck never answers). */
 function within<T>(work: Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`no answer within ${ms} ms`)), ms);
+    timer = setTimeout(() => reject(new Late(`no answer within ${ms} ms`)), ms);
   });
   return Promise.race([work, late]).finally(() => clearTimeout(timer));
 }
@@ -92,6 +99,7 @@ export class ViewManager {
       state: null,
       inputs: Promise.resolve(),
       queued: 0,
+      scroll: null,
       stop: () => {},
     };
     this.streams.set(msg.id, st);
@@ -132,13 +140,29 @@ export class ViewManager {
    * The owner took over: their input goes to the bot's tab or the desktop, one
    * after another (a click, then typing, must land in that order). Nothing is
    * sent to a page that is stuck, and input far ahead of a slow page is dropped.
+   * Scrolling that waits is added up: a trackpad sends dozens of small steps a second,
+   * which must not push clicks and keys out of the queue.
    */
-  input(id: string, input: ViewInputMessage["input"]): Promise<void> {
+  input(id: string, input: ViewInput): Promise<void> {
     const st = this.streams.get(id);
-    if (!st || (st.state !== null && st.state !== "live") || st.queued >= MAX_QUEUED_INPUTS) return Promise.resolve();
+    if (!st || (st.state !== null && st.state !== "live")) return Promise.resolve();
+    if (input.kind === "scroll" && st.scroll) {
+      st.scroll.dx += input.dx;
+      st.scroll.dy += input.dy;
+      st.scroll.x = input.x;
+      st.scroll.y = input.y;
+      return st.inputs;
+    }
+    if (st.queued >= MAX_QUEUED_INPUTS) return Promise.resolve();
+    const next = input.kind === "scroll" ? { ...input } : input;
+    if (next.kind === "scroll") st.scroll = next;
     st.queued++;
     st.inputs = st.inputs
-      .then(() => (this.streams.has(id) ? within(this.apply(st, input), INPUT_MS) : undefined))
+      .then(() => {
+        // Its turn: scrolling from now on waits as a new one.
+        if (st.scroll === next) st.scroll = null;
+        return this.streams.has(id) ? within(this.apply(st, next), INPUT_MS) : undefined;
+      })
       .catch((err) => this.log(`live view input: ${text(err)}`))
       .finally(() => {
         st.queued--;
@@ -146,7 +170,7 @@ export class ViewManager {
     return st.inputs;
   }
 
-  private async apply(st: Stream, input: ViewInputMessage["input"]) {
+  private async apply(st: Stream, input: ViewInput) {
     if (st.msg.source === "desktop") return void (await this.desktop()?.control(input));
     const page = this.browser()?.activePage(st.msg.botId);
     if (!page) return;
@@ -187,7 +211,10 @@ export class ViewManager {
 
     const attach = async (p: Page) => {
       detach();
-      const session = await p.context().newCDPSession(p);
+      // The picture of the tab before is not a picture of this one.
+      st.last = null;
+      st.waiting = null;
+      const session = await within(p.context().newCDPSession(p), ANSWER_MS);
       if (!this.streams.has(st.msg.id)) return void session.detach().catch(() => {});
       cdp = session;
       page = p;
@@ -210,13 +237,22 @@ export class ViewManager {
           });
         },
       );
-      await session.send("Page.startScreencast", {
-        format: "jpeg",
-        quality: 60,
-        maxWidth: st.msg.maxWidth,
-        maxHeight: st.msg.maxWidth,
-        everyNthFrame: 1,
-      });
+      try {
+        await within(
+          session.send("Page.startScreencast", {
+            format: "jpeg",
+            quality: 60,
+            maxWidth: st.msg.maxWidth,
+            maxHeight: st.msg.maxWidth,
+            everyNthFrame: 1,
+          }),
+          ANSWER_MS,
+        );
+      } catch (err) {
+        // Not attached after all: the next look tries again from the start.
+        if (cdp === session) detach();
+        throw err;
+      }
     };
 
     /** A question only a page that still runs can answer. */
@@ -253,7 +289,15 @@ export class ViewManager {
           return this.say(st, "no-browser");
         }
         // Follow the bot to whatever tab it switches to.
-        if (now !== page) await attach(now);
+        if (now !== page) {
+          try {
+            await attach(now);
+          } catch (err) {
+            // A tab that cannot even be attached to in time does not answer.
+            if (err instanceof Late) this.say(st, "not-responding");
+            throw err;
+          }
+        }
         const session = cdp;
         if (!session) return;
         if (!open && Date.now() - asked >= ASK_EVERY_MS) ask(session);

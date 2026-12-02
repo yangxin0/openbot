@@ -22,6 +22,8 @@ export type ViewSource = "browser" | "desktop";
 export interface ViewerSocketData {
   kind: "viewer";
   userId: string;
+  /** The session this viewer signed in with (its token's hash); the view ends with it. */
+  session: string;
   botId: string;
   source: ViewSource;
 }
@@ -40,8 +42,14 @@ export interface ViewTimes {
 }
 const STATES: ViewState[] = ["live", "no-browser", "not-responding"];
 
+/**
+ * A bot has its own browser, so a browser stream belongs to one bot. A computer has one
+ * desktop for all its bots, so its desktop stream is shared by whoever watches any of them:
+ * one capture, and one person in control.
+ */
 interface Stream {
   id: string;
+  /** The bot whose browser this is; for a desktop, the bot the first viewer came through. */
   botId: string;
   computerId: string;
   source: ViewSource;
@@ -61,6 +69,8 @@ interface Stream {
 
 export class Views {
   private streams = new Map<string, Stream>();
+  /** Told when the owner takes a bot's browser: what the server knew about its page is old. */
+  taken: ((botId: string, source: ViewSource) => void) | null = null;
 
   constructor(
     private store: Store,
@@ -86,7 +96,9 @@ export class Views {
     if (source === "browser" && !caps.browser) return end("This computer has no browser.");
     if (source === "desktop" && !caps.desktop?.screen) return end("This computer does not let OpenBot see its screen.");
 
-    const running = [...this.streams.values()].find((s) => s.botId === botId && s.source === source && s.computerId === bot.computer_id);
+    const running = [...this.streams.values()].find(
+      (s) => s.source === source && s.computerId === bot.computer_id && (source === "desktop" || s.botId === botId),
+    );
     if (running) {
       // Joining a view that runs: say where it stands, and ask for the picture again
       // (the computer sends one only when it changes).
@@ -186,12 +198,36 @@ export class Views {
     this.endStream(s, String(msg.reason ?? "The view ended.").slice(0, 300), false);
   }
 
-  /** The bot moved to another computer or was deleted: its views end here, and the computer stops capturing. */
+  /**
+   * The bot moved to another computer or was deleted: whoever watched through it stops.
+   * (A desktop stream others still watch through another bot goes on for them.)
+   */
   botChanged(botId: string, reason: string, again: boolean) {
+    this.drop((v) => v.data.botId === botId, reason, again);
+  }
+
+  /** The computer was removed from the account: its views end for good. */
+  computerRemoved(computerId: string) {
     for (const s of [...this.streams.values()]) {
-      if (s.botId !== botId) continue;
-      this.hub.sendTo(s.computerId, { t: "view.stop", id: s.id });
-      this.endStream(s, reason, again);
+      if (s.computerId === computerId) this.endStream(s, "This computer was removed from OpenBot.", false);
+    }
+  }
+
+  /** Devices of this user were signed out: a view opened with a session that is gone ends. */
+  sessionsChanged(userId: string) {
+    const live = new Set(this.store.sessionsOf(userId).map((s) => s.token_hash));
+    this.drop((v) => v.data.userId === userId && !live.has(v.data.session), "This device was signed out.", false);
+  }
+
+  /** Ends the view for some viewers; a stream nobody watches any more stops on the computer. */
+  private drop(which: (v: ServerWebSocket<ViewerSocketData>) => boolean, reason: string, again: boolean) {
+    for (const s of [...this.streams.values()]) {
+      for (const v of [...s.viewers]) {
+        if (!which(v)) continue;
+        v.send(JSON.stringify({ type: "end", reason, again }));
+        this.close(v);
+        v.close(1000, "view ended");
+      }
     }
   }
 
@@ -214,7 +250,9 @@ export class Views {
     }
     if (!s || !msg || typeof msg !== "object") return;
     if (msg.type === "control") {
-      if (msg.take === true && (!s.controller || s.controller === ws)) this.setController(s, ws);
+      // Control of a desktop that takes no input would only make the bots wait.
+      const can = s.source === "browser" || this.store.capabilitiesOf(s.computerId).desktop?.input === true;
+      if (msg.take === true && can && (!s.controller || s.controller === ws)) this.setController(s, ws);
       else if (msg.take === false && s.controller === ws) this.setController(s, null);
       return;
     }
@@ -223,14 +261,23 @@ export class Views {
     if (input) this.hub.sendTo(s.computerId, { t: "view.input", id: s.id, input });
   }
 
-  /** Whether someone controls this bot's browser or desktop right now. */
+  /**
+   * Whether someone controls this bot's browser, or the desktop of its computer, right now.
+   * The desktop is one for every bot of the computer: whoever took it through one bot's view
+   * holds it for all of them.
+   */
   controlled(botId: string, source: ViewSource): boolean {
-    return [...this.streams.values()].some((s) => s.botId === botId && s.source === source && s.controller !== null);
+    const held = [...this.streams.values()].filter((s) => s.source === source && s.controller !== null);
+    if (held.length === 0) return false;
+    if (source === "browser") return held.some((s) => s.botId === botId);
+    const computerId = this.store.bot(botId)?.computer_id;
+    return held.some((s) => s.computerId === computerId);
   }
 
   private setController(s: Stream, ws: ServerWebSocket<ViewerSocketData> | null) {
     s.controller = ws;
     for (const v of s.viewers) v.send(JSON.stringify({ type: "control", you: v === ws, held: ws !== null }));
+    if (ws) this.taken?.(s.botId, s.source);
   }
 
   /** How many frames went out and how many viewers missed (tests and logs). */
@@ -286,6 +333,7 @@ export class Views {
 }
 
 type ViewInput = import("../shared/protocol.ts").ViewInputMessage["input"];
+const KEY = /^(?:(?:Control|Meta|Alt|Shift)\+){0,4}(?:[A-Za-z][A-Za-z0-9]{1,20}|[\x21-\x7e])$/;
 
 /** Checks a viewer's input before it reaches the computer. */
 export function cleanInput(raw: any): ViewInput | null {
@@ -300,13 +348,15 @@ export function cleanInput(raw: any): ViewInput | null {
     }
     case "scroll": {
       const [x, y, dx, dy] = [n(raw.x), n(raw.y), n(raw.dx, 5000), n(raw.dy, 5000)];
-      if (x === null || y === null || dx === null || dy === null) return null;
+      if (x === null || y === null || x < 0 || y < 0 || dx === null || dy === null) return null;
       return { kind: "scroll", x, y, dx, dy };
     }
     case "type":
       return typeof raw.text === "string" && raw.text.length > 0 && raw.text.length <= 2000 ? { kind: "type", text: raw.text } : null;
     case "key":
-      return typeof raw.key === "string" && /^[\w+ -]{1,40}$/.test(raw.key) ? { kind: "key", key: raw.key } : null;
+      // Modifiers, then one key: a named one (Enter, ArrowUp, F5) or one printable character,
+      // so shortcuts with punctuation (Control+/, Meta+=) pass too.
+      return typeof raw.key === "string" && KEY.test(raw.key) ? { kind: "key", key: raw.key } : null;
     default:
       return null;
   }

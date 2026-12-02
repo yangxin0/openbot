@@ -122,6 +122,8 @@ export class Runner {
   private handlers: ThreadHandler[] = [];
   /** The page each bot's browser shows, from the last browser result (for per-site approvals). */
   private browserUrls = new Map<string, string>();
+  /** Bots whose owner had the browser since then (live view): the page may be another. */
+  private movedBrowsers = new Set<string>();
   routines: RoutineService | null = null;
   calls: Calls | null = null;
   vault: Vault | null = null;
@@ -522,9 +524,23 @@ export class Runner {
     }
 
     const group = permissionFor(def, input);
-    const site = group === "browser" ? siteOf(this.browserUrls.get(bot.id)) : null;
-    // An owner who approved this very call (asked by someone else) is not asked twice.
-    if (group && !ownerApproved && needsApproval(bot, def, this.grantsOf(run, bot), site, input)) {
+    const screen = def.name === "browser" ? "browser" : def.name === "computer" ? "desktop" : null;
+    // The approval must be about what is true when the action runs. While the owner has
+    // this screen (live view) the action waits, and afterwards the bot may be on another
+    // computer and its browser on another site: so wait first, then decide. A card can stay
+    // open long enough for the owner to take over meanwhile; then all of it is done again.
+    for (;;) {
+      if (screen && this.views?.controlled(bot.id, screen)) {
+        const waited = await this.waitForScreen(run, bot.id, screen);
+        if (waited) return result(errorResult(waited));
+        bot = this.store.bot(run.botId);
+        if (!bot) return result(errorResult("The bot was deleted."));
+        if (!bot.computer_id) return result(errorResult(NO_COMPUTER));
+        if (!this.hub.isOnline(bot.computer_id)) return result(await this.callComputer(run, bot, toolUse.id, def, input));
+      }
+      const site = group === "browser" ? await this.siteNow(run, bot, def) : null;
+      // An owner who approved this very call (asked by someone else) is not asked twice.
+      if (!group || ownerApproved || !needsApproval(bot, def, this.grantsOf(run, bot), site, input)) break;
       const title = group === "desktop" ? `control the desktop (${String(input.action ?? "").replace(/_/g, " ")})` : undefined;
       const outcome = await this.askApproval(run, bot, toolUse.id, def.name, input, group, { site, title });
       const refused = refusal(outcome);
@@ -532,13 +548,7 @@ export class Runner {
       // The user may have rebound the bot while the card was open.
       bot = this.store.bot(run.botId);
       if (!bot?.computer_id) return result(errorResult(NO_COMPUTER));
-    }
-
-    // The owner took over this screen in the live view: wait until they give it back.
-    const screen = def.name === "browser" ? "browser" : def.name === "computer" ? "desktop" : null;
-    if (screen && this.views?.controlled(bot.id, screen)) {
-      const waited = await this.waitForScreen(run, bot.id, screen);
-      if (waited) return result(errorResult(waited));
+      if (!screen || !this.views?.controlled(bot.id, screen)) break;
     }
 
     // Vault placeholders are filled in after approval, in a copy for the computer only.
@@ -817,8 +827,44 @@ export class Runner {
     });
     emit(redactor.flush());
     const result = redactor.active ? redactResult(redactor, raw) : raw;
-    if (result.meta?.url) this.browserUrls.set(bot.id, result.meta.url);
+    if (result.meta?.url) {
+      this.browserUrls.set(bot.id, result.meta.url);
+      this.movedBrowsers.delete(bot.id);
+    }
     return result;
+  }
+
+  /** The owner took a bot's screen in the live view: what the server knew about its browser is old. */
+  screenTaken(botId: string, screen: "browser" | "desktop") {
+    if (screen !== "browser") return;
+    this.browserUrls.delete(botId);
+    this.movedBrowsers.add(botId);
+  }
+
+  /**
+   * The site the bot's browser shows now, for per-site approvals. After the owner had the
+   * browser it is unknown, so the computer is asked (a look at the tabs, which changes
+   * nothing); if that fails it stays unknown, and the action needs an approval.
+   */
+  private async siteNow(run: ActiveRun, bot: BotRow, def: ToolDef): Promise<string | null> {
+    if (this.movedBrowsers.has(bot.id) && bot.computer_id && def.where === "computer") {
+      const look = { action: "list_tabs" };
+      const tabs = await this.hub
+        .call({
+          computerId: bot.computer_id,
+          tool: def.name,
+          input: def.toComputer ? def.toComputer(look) : look,
+          context: { botId: bot.id, botName: bot.name, workspace: bot.workspace },
+          timeoutSeconds: 20,
+          signal: run.abort.signal,
+        })
+        .catch(() => null);
+      if (tabs && !tabs.isError && tabs.meta?.url) {
+        this.browserUrls.set(bot.id, tabs.meta.url);
+        this.movedBrowsers.delete(bot.id);
+      }
+    }
+    return siteOf(this.browserUrls.get(bot.id));
   }
 
   private askApproval(

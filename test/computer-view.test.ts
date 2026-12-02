@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BrowserManager } from "../src/computer/browser.ts";
 import { detectBrowser, realEnv } from "../src/computer/capabilities.ts";
-import { type Button, Desktop, type InputDriver, type Point } from "../src/computer/desktop.ts";
+import { type Button, Desktop, type InputDriver, type Point, parseCombo } from "../src/computer/desktop.ts";
 import { ViewManager } from "../src/computer/view.ts";
 import type { ComputerToServer } from "../src/shared/protocol.ts";
 
@@ -195,7 +195,9 @@ describe("browser view, with a fake tab", () => {
           typed.push(`click ${x},${y}`);
         },
         move: async () => {},
-        wheel: async () => {},
+        wheel: async (dx: number, dy: number) => {
+          typed.push(`wheel ${dx},${dy}`);
+        },
       },
       keyboard: {
         type: async (t: string) => {
@@ -206,8 +208,70 @@ describe("browser view, with a fake tab", () => {
         },
       },
     };
-    return { calls, typed, bm: { activePage: () => page } as unknown as BrowserManager };
+    return { calls, typed, page, bm: { activePage: () => page } as unknown as BrowserManager };
   }
+
+  test("a screencast that could not start is started again", async () => {
+    let failed = false;
+    const tab = fakeTab((method) => {
+      if (method === "Page.startScreencast" && !failed) {
+        failed = true;
+        throw new Error("Target is busy");
+      }
+      return method === "Page.captureScreenshot" ? { data: "U0hPVA==" } : {};
+    });
+    const logged: string[] = [];
+    const views = new ViewManager(
+      () => {},
+      () => tab.bm,
+      () => undefined,
+      (line) => logged.push(line),
+    );
+    views.start({ t: "view.start", id: "r1", botId: "b", source: "browser", maxWidth: 1280, fps: 2 });
+    await waitFor(() => tab.calls.filter((m) => m === "Page.startScreencast").length >= 2);
+    expect(logged).toEqual(["live view: Target is busy"]);
+    views.stopAll();
+  });
+
+  test("after a tab switch, the picture of the tab before is not sent again", async () => {
+    const one = fakeTab((method) => (method === "Page.captureScreenshot" ? { data: "T05F" } : {}));
+    const two = fakeTab(() => new Promise(() => {})); // nothing of this tab yet
+    let active: unknown = one.page;
+    const sent: ComputerToServer[] = [];
+    const views = new ViewManager(
+      (m) => {
+        sent.push(m);
+        if (m.t === "view.frame") views.ack(m.id, m.seq);
+      },
+      () => ({ activePage: () => active }) as unknown as BrowserManager,
+      () => undefined,
+    );
+    views.start({ t: "view.start", id: "t1", botId: "b", source: "browser", maxWidth: 1280, fps: 4 });
+    await waitFor(() => sent.find((m) => m.t === "view.frame"));
+    active = two.page;
+    await Bun.sleep(700);
+    const before = sent.filter((m) => m.t === "view.frame").length;
+    views.refresh("t1"); // someone joins now
+    await Bun.sleep(400);
+    expect(sent.filter((m) => m.t === "view.frame").length).toBe(before);
+    views.stopAll();
+  });
+
+  test("scrolling that waits is added up, and does not push other input out", async () => {
+    const tab = fakeTab(() => ({}));
+    const views = new ViewManager(
+      () => {},
+      () => tab.bm,
+      () => undefined,
+    );
+    views.start({ t: "view.start", id: "w1", botId: "b", source: "browser", maxWidth: 1280, fps: 2 });
+    void views.input("w1", { kind: "click", x: 1, y: 1 });
+    // A trackpad gesture: a hundred small steps while the click is still on its way.
+    for (let i = 0; i < 100; i++) void views.input("w1", { kind: "scroll", x: 9, y: 9, dx: 0, dy: 3 });
+    await views.input("w1", { kind: "key", key: "Enter" });
+    expect(tab.typed).toEqual(["click 1,1", "wheel 0,300", "key Enter"]);
+    views.stopAll();
+  });
 
   test("no screencast frame: a screenshot is sent instead, so the view never just waits", async () => {
     const tab = fakeTab((method) => (method === "Page.captureScreenshot" ? { data: "U0hPVA==" } : {}));
@@ -316,6 +380,82 @@ describe("desktop view", () => {
     await views.input("d3", { kind: "type", text: "hi" });
     views.stopAll();
     expect(log).toEqual(["click right 700,400", "scroll 0,3 at 10,10", "key ctrl+a", "type hi"]);
+  });
+
+  test("a trackpad's small steps add up to lines instead of each counting as one", async () => {
+    const lines: number[] = [];
+    const driver = new Driver();
+    driver.scroll = async (_p: Point, _dx: number, dy: number) => {
+      lines.push(dy);
+    };
+    const desktop = new Desktop({ driver: "macos", width: 1512, height: 982, scale: 2, screen: true, input: true }, driver);
+    // 240 pixels in steps of 3: about two lines, not eighty.
+    for (let i = 0; i < 80; i++) await desktop.control({ kind: "scroll", x: 10, y: 10, dx: 0, dy: 3 });
+    expect(lines.reduce((a, b) => a + b, 0)).toBe(2);
+    expect(lines.length).toBeLessThanOrEqual(3);
+  });
+
+  test("the owner's input takes its turn with a bot's action; waiting too long, it is dropped", async () => {
+    const log: string[] = [];
+    // The bot's click is held until the test lets it finish.
+    let held: Promise<void> | null = null;
+    let release = () => {};
+    const hold = () => {
+      held = new Promise<void>((r) => {
+        release = () => {
+          held = null;
+          r();
+        };
+      });
+    };
+    const driver = new Driver();
+    driver.click = async () => {
+      if (held) await held;
+      log.push("click");
+    };
+    driver.type = async (t: string) => {
+      log.push(`type ${t}`);
+    };
+    const desktop = new Desktop({ driver: "macos", width: 1512, height: 982, scale: 2, screen: true, input: true }, driver);
+    hold();
+    const bot = desktop.exec("left_click", { coordinate: [1, 1] });
+    await Bun.sleep(30);
+    const typing = desktop.control({ kind: "type", text: "a" });
+    await Bun.sleep(30);
+    expect(log).toEqual([]); // not in between
+    release();
+    await Promise.all([bot, typing]);
+    expect(log).toEqual(["click", "type a"]);
+
+    // Four seconds behind a bot's action (by the clock the desktop reads): too late to be wanted.
+    hold();
+    const slow = desktop.exec("left_click", { coordinate: [1, 1] });
+    await Bun.sleep(30);
+    const late = desktop.control({ kind: "type", text: "b" });
+    setSystemTime(new Date(Date.now() + 4000));
+    try {
+      release();
+      await Promise.all([slow, late]);
+    } finally {
+      setSystemTime();
+    }
+    expect(log).toEqual(["click", "type a", "click"]);
+
+    // A bot that only waits holds nobody up.
+    const waiting = desktop.exec("wait", { duration: 2 });
+    const started = Date.now();
+    await desktop.control({ kind: "type", text: "c" });
+    expect(Date.now() - started).toBeLessThan(500);
+    expect(log.at(-1)).toBe("type c");
+    await waiting;
+  });
+
+  test("keys from the view: modifiers, then one key", () => {
+    expect(parseCombo("Shift+Tab")).toEqual(["shift", "tab"]);
+    expect(parseCombo("Control+a")).toEqual(["ctrl", "a"]);
+    expect(parseCombo("Control++")).toEqual(["ctrl", "+"]);
+    expect(parseCombo("Meta+Shift+ArrowLeft")).toEqual(["super", "shift", "left"]);
+    expect(parseCombo("Enter")).toEqual(["return"]);
   });
 
   test("acknowledgements that never come do not stop the view for good", async () => {

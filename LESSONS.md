@@ -86,6 +86,22 @@ developer saw it.
 
 ## Live view
 
+- **An approval is about the page when the action runs, not when it was asked.** A click was
+  approved by the site of the bot's last result, and only then waited for the owner to give
+  the browser back: the owner could have gone to a bank meanwhile, and the click ran there
+  unasked. Another reviewer found it; my own review of the view looked at pictures and
+  connections, not at what a take-over does to decisions made before it. When a person can
+  change the state a decision was made on, decide after they are done, and drop what was
+  known before.
+- **One per computer is not one per bot.** Browser views were keyed by bot, and desktop views
+  were written the same way, so two bots on one computer had two captures and two people "in
+  control" of one mouse, and only the bot whose view was taken waited. Ask of every key: how
+  many of this thing are there really?
+- **Input is not only US keys.** The first take-over sent `keydown` characters and dropped
+  anything with Alt, so "@" could not be typed on a German Mac, and no input method worked.
+  Characters come from a text field (`input`, composition), keys from `keydown`; test with a
+  layout that needs a modifier for a common character.
+
 - **A stream that sends only changes needs an answer for "nothing changed".** Chrome's
   screencast sends a frame when the page repaints: a page that sits still sends one, a page
   whose script hangs sends none. The first live view passed every frame on and had no other

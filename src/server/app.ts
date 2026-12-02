@@ -4,7 +4,7 @@ import type { Server, ServerWebSocket } from "bun";
 import { Calls } from "./agent/calls.ts";
 import { Models } from "./agent/providers/index.ts";
 import { Runner } from "./agent/runner.ts";
-import { bearerToken, sameOrigin, sessionUser } from "./auth.ts";
+import { bearerToken, readCookie, SESSION_COOKIE, sameOrigin, sessionUser } from "./auth.ts";
 import { emailFactory } from "./channels/email.ts";
 import { fakeFactory } from "./channels/fake.ts";
 import { type AdapterFactory, Channels } from "./channels/manager.ts";
@@ -12,7 +12,7 @@ import { slackFactory } from "./channels/slack.ts";
 import { telegramFactory } from "./channels/telegram.ts";
 import type { Config } from "./config.ts";
 import { applyStoredSettings } from "./console.ts";
-import { Store } from "./db.ts";
+import { Store, sha256 } from "./db.ts";
 import { type BrowserSocketData, Events, topicFor } from "./events.ts";
 import { handleHttp } from "./http.ts";
 import { type ComputerSocketData, Hub } from "./hub.ts";
@@ -83,6 +83,7 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
   });
   const views = new Views(store, hub);
   runner.views = views;
+  views.taken = (botId, source) => runner.screenTaken(botId, source);
   const notifier = new Notifier(store, events, push, { holdMs: opts.notifyHoldMs });
   await applyStoredSettings({ store, vault, models, push, config });
 
@@ -134,7 +135,8 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
         if (!user || !sameOrigin(req)) return new Response("Sign in first", { status: 401 });
         if (!bot || bot.user_id !== user.id) return new Response("No such bot", { status: 404 });
         const source = url.searchParams.get("source") === "desktop" ? "desktop" : "browser";
-        if (srv.upgrade(req, { data: { kind: "viewer", userId: user.id, botId: bot.id, source } })) return undefined;
+        const session = sha256(readCookie(req, SESSION_COOKIE) ?? "");
+        if (srv.upgrade(req, { data: { kind: "viewer", userId: user.id, session, botId: bot.id, source } })) return undefined;
         return new Response("WebSocket upgrade expected", { status: 426 });
       }
 
