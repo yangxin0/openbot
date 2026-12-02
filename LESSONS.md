@@ -105,8 +105,8 @@ developer saw it.
 - **A stream that sends only changes needs an answer for "nothing changed".** Chrome's
   screencast sends a frame when the page repaints: a page that sits still sends one, a page
   whose script hangs sends none. The first live view passed every frame on and had no other
-  word, so a frozen page (a bank's slider puzzle hung it) showed "Waiting for the first
-  picture…" for ever, a second device joining a still page got nothing, and one lost frame or
+  word, so a browser that had died (see Bun; I first took it for a page frozen by a bank's
+  slider puzzle) showed "Waiting for the first picture…" for ever, a second device joining a still page got nothing, and one lost frame or
   acknowledgement stopped the view for good. Whatever forwards changes must also: send the
   current state to whoever joins, tell "still" from "stuck" by asking, and treat every wait as
   something that ends in a picture or a reason.
@@ -298,6 +298,22 @@ developer saw it.
   `idle({ whenFree: true })`.
 
 ## Bun
+
+- **A finished subprocess's pipes are closed twice (Bun 1.3.11); never start a browser to
+  close it again.** To learn Chrome's user agent, the agent started a first headless Chrome,
+  closed it, then started the bot's. When Bun collected the first one's handle it closed its
+  pipes again, and those numbers by then belonged to the bot's Chrome, which lost its control
+  pipe and quit: cleanly, without a crash report, seconds or minutes after opening a page.
+  Playwright did not notice, so every later call waited 30 seconds for nothing. Browser use
+  was broken for hours and I blamed a site's slider puzzle, then the network. It never showed
+  in tests (short runs, no collection in between) or from a shell (the agent has to be busy).
+  What found it: the bot's Chrome was simply not running any more, and the system log
+  (`/usr/bin/log show`; `log` alone is a zsh builtin) showed it exit by itself. Rules now:
+  one browser process per bot, ask it what you need to know; collect a closed browser's
+  handles (`Bun.gc(true)`) before another starts; check that a browser still answers before
+  using it. `test/browser.test.ts` forces collections after starting a browser.
+- **When a child process "hangs", look whether it still exists.** Three failures in a row
+  were read as a frozen page. `ps` would have shown at once that there was no browser.
 
 - **Read an upload's body before refusing it (Bun 1.3.11).** The picture upload answered 400
   from the Content-Length header without reading the body; the test's fetch never resolved and

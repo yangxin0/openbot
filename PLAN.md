@@ -594,6 +594,10 @@ their own; steps fold, details open on demand; soft and round, no shadows on fla
     when its key is set or it was added, its models as it lists them (no built-in Anthropic
     card or model list), its light from a real call, a Test that sends a real message, and a
     default model the server has.
+86. [x] Bots' browsers stay alive: the user-agent lookup no longer starts a second Chrome
+    (Bun closed its pipes twice and the bot's Chrome quit, breaking browser use); closed
+    browsers are collected before the next starts, and one that is gone is replaced before
+    a call instead of timing out.
 
 ## Not planned yet
 

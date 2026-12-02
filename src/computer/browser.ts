@@ -4,10 +4,18 @@
 // The browser runs headless (a window would take focus from what you are doing);
 // you watch it and take over in live view.
 //
+// One browser process per bot, and never a second one "just to ask something": Bun 1.3.11
+// closes a finished subprocess's pipes a second time when it collects its handle, and by
+// then those numbers can belong to the next browser's control pipe, which then quits
+// (LESSONS.md, Bun). So nothing here starts a browser to close it again, a closed browser
+// is collected before the next one starts, and a browser that stopped answering is
+// noticed before a call, not after it timed out.
+//
 // Element references: read_page and find return tags such as [ref_5]; they map
 // to Playwright's AI snapshot refs (aria-ref=e5), which stay stable for an
 // element until the page navigates.
 
+import { readlinkSync } from "node:fs";
 import { join } from "node:path";
 import { type BrowserContext, chromium, type Page } from "playwright-core";
 import type { BrowserCapability, BrowserStateBlock, ToolResultContent } from "../shared/protocol.ts";
@@ -15,6 +23,8 @@ import type { BrowserCapability, BrowserStateBlock, ToolResultContent } from "..
 export const VIEWPORT = { width: 1280, height: 800 };
 const MAX_TEXT = 50_000;
 const IDLE_MS = 30 * 60 * 1000;
+/** How long a browser may take to answer "are you there" before it counts as gone. */
+const ANSWER_MS = 3000;
 // Chrome refuses to start sandboxed only as root.
 const SANDBOX = process.getuid?.() !== 0;
 
@@ -48,6 +58,9 @@ export interface BrowserOutcome {
 
 interface Session {
   context: BrowserContext;
+  /** The bot's profile folder, and the browser process that holds it (null if unknown). */
+  profile: string;
+  pid: number | null;
   tabs: Map<string, Page>;
   ids: Map<Page, string>;
   active: string | null;
@@ -59,17 +72,31 @@ interface Session {
 
 type Target = { type: "coordinate"; x: number; y: number } | { type: "ref"; ref: string };
 
+/**
+ * The process of the browser that holds a profile: Chrome writes "<host>-<pid>" into the
+ * profile's lock (a link named SingletonLock; Windows has none, and null is returned).
+ */
+function holderOf(profile: string): number | null {
+  try {
+    const pid = Number(readlinkSync(join(profile, "SingletonLock")).split("-").pop());
+    return Number.isInteger(pid) && pid > 1 ? pid : null;
+  } catch {
+    return null;
+  }
+}
+
 export class BrowserManager {
   private sessions = new Map<string, Session>();
   private starting = new Map<string, Promise<Session>>();
   private sweeper: ReturnType<typeof setInterval>;
-  private userAgent: Promise<string | undefined> | null = null;
+  /** A browser of ours closed and its handle was not collected yet. */
+  private closed = false;
 
   /** headless: false opens a visible window for each bot (computer config `browser.headless`). */
   constructor(
     private cap: BrowserCapability | null,
     private home: string,
-    private opts: { headless?: boolean } = {},
+    private opts: { headless?: boolean; answerMs?: number } = {},
   ) {
     this.sweeper = setInterval(() => this.closeIdle(), 60_000);
     this.sweeper.unref?.();
@@ -81,7 +108,15 @@ export class BrowserManager {
     if (signal?.aborted) return fail("Cancelled.");
     let s: Session;
     try {
+      // A browser that is gone (it crashed, or lost its pipe) must not make this call wait
+      // for a timeout: it is replaced, and the bot is told its pages are gone.
+      const old = this.sessions.get(botId);
+      const gone = old !== undefined && !(await this.answers(old));
+      if (gone) this.drop(botId, old, true);
       s = await this.session(botId);
+      if (gone && member !== "navigate") {
+        return fail("The browser had stopped and was started again; the pages it had open are gone. Navigate again.");
+      }
     } catch (err) {
       return fail(`Could not start the browser: ${err instanceof Error ? err.message : String(err)}`);
     }
@@ -107,17 +142,62 @@ export class BrowserManager {
     clearInterval(this.sweeper);
     const all = [...this.sessions.values()];
     this.sessions.clear();
+    if (all.length) this.closed = true;
     await Promise.all(all.map((s) => Promise.race([s.context.close().catch(() => {}), Bun.sleep(3000)])));
   }
 
   private closeIdle() {
     const limit = Date.now() - IDLE_MS;
-    for (const [botId, s] of this.sessions) {
-      if (s.lastUsed < limit) {
-        this.sessions.delete(botId);
-        void s.context.close().catch(() => {});
+    for (const [botId, s] of this.sessions) if (s.lastUsed < limit) this.drop(botId, s);
+  }
+
+  /** Whether the browser itself (not a page, which may be busy) still answers. */
+  private async answers(s: Session): Promise<boolean> {
+    const page = [...s.tabs.values()][0];
+    if (!page) return false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<false>((resolve) => {
+      timer = setTimeout(() => resolve(false), this.opts.answerMs ?? ANSWER_MS);
+    });
+    const asked = (async () => {
+      const cdp = await s.context.newCDPSession(page);
+      try {
+        await cdp.send("Browser.getVersion");
+        return true;
+      } finally {
+        void cdp.detach().catch(() => {});
+      }
+    })().catch(() => false);
+    return Promise.race([asked, late]).finally(() => clearTimeout(timer));
+  }
+
+  /**
+   * Forgets a bot's browser and closes it (not waited for: it may never answer). One that
+   * stopped answering is ended at once: until it is gone it keeps the bot's profile, and
+   * the next browser could not start.
+   */
+  private drop(botId: string, s: Session, unanswering = false) {
+    if (this.sessions.get(botId) === s) this.sessions.delete(botId);
+    this.closed = true;
+    if (unanswering && s.pid !== null && holderOf(s.profile) === s.pid) {
+      try {
+        process.kill(s.pid, "SIGKILL");
+      } catch {
+        // gone already
       }
     }
+    void s.context.close().catch(() => {});
+  }
+
+  /**
+   * Collects the handles of browsers that closed, now: Bun closes their pipes again when it
+   * collects them, and that must happen before a new browser's pipes can get those numbers.
+   */
+  private async collectClosed() {
+    if (!this.closed) return;
+    this.closed = false;
+    await Bun.sleep(150); // let the closed browser's process end first
+    Bun.gc(true);
   }
 
   private session(botId: string): Promise<Session> {
@@ -126,11 +206,12 @@ export class BrowserManager {
     const pending = this.starting.get(botId);
     if (pending) return pending;
     const p = (async () => {
+      await this.collectClosed();
       const headless = this.opts.headless ?? true;
-      const context = await chromium.launchPersistentContext(join(this.home, "browser", botId.replace(/[^\w-]/g, "_")), {
+      const profile = join(this.home, "browser", botId.replace(/[^\w-]/g, "_"));
+      const context = await chromium.launchPersistentContext(profile, {
         executablePath: this.cap!.executable,
         headless,
-        userAgent: headless ? await this.visibleUserAgent() : undefined,
         viewport: VIEWPORT,
         deviceScaleFactor: 1,
         // Playwright turns Chrome's sandbox off unless asked: pages from anywhere would
@@ -138,11 +219,28 @@ export class BrowserManager {
         chromiumSandbox: SANDBOX,
         args: ["--no-first-run", "--no-default-browser-check"],
       });
-      const s: Session = { context, tabs: new Map(), ids: new Map(), active: null, nextTab: 1, opened: [], lastUsed: Date.now() };
+      const s: Session = {
+        context,
+        profile,
+        pid: holderOf(profile),
+        tabs: new Map(),
+        ids: new Map(),
+        active: null,
+        nextTab: 1,
+        opened: [],
+        lastUsed: Date.now(),
+      };
       for (const page of context.pages()) this.register(s, page, false);
       context.on("page", (page) => this.register(s, page, true));
-      context.on("close", () => this.sessions.delete(botId));
+      context.on("close", () => {
+        if (this.sessions.get(botId) === s) this.sessions.delete(botId);
+        this.closed = true;
+        // Soon, not only before the next browser: until then the numbers could go to
+        // anything the agent opens (a socket, a command's pipes).
+        setTimeout(() => void this.collectClosed(), 500).unref?.();
+      });
       if (s.tabs.size === 0) this.register(s, await context.newPage(), false);
+      if (headless) await this.sayChrome(context, [...s.tabs.values()][0]);
       this.sessions.set(botId, s);
       return s;
     })().finally(() => this.starting.delete(botId));
@@ -151,23 +249,23 @@ export class BrowserManager {
   }
 
   /**
-   * The user agent this browser sends with a window. Headless it says "HeadlessChrome",
-   * which some sites refuse; learned once from a throwaway headless browser.
+   * Headless, Chrome says "HeadlessChrome" in its user agent, which some sites refuse. The
+   * browser is asked for its own user agent, and this context (every page, popup and
+   * request of it) says "Chrome" instead, as the same browser would with a window.
    */
-  private visibleUserAgent(): Promise<string | undefined> {
-    this.userAgent ??= (async () => {
-      const browser = await chromium.launch({ executablePath: this.cap!.executable, headless: true, chromiumSandbox: SANDBOX });
-      try {
-        const page = await browser.newPage();
-        return (await page.evaluate(() => navigator.userAgent)).replace("HeadlessChrome/", "Chrome/");
-      } finally {
-        await browser.close();
-      }
-    })().catch(() => {
-      this.userAgent = null; // try again next time
-      return undefined;
-    });
-    return this.userAgent;
+  private async sayChrome(context: BrowserContext, page: Page) {
+    const cdp = await context.newCDPSession(page);
+    const own = (await cdp.send("Browser.getVersion")).userAgent;
+    void cdp.detach().catch(() => {});
+    if (!own.includes("HeadlessChrome/")) return;
+    const userAgent = own.replace("HeadlessChrome/", "Chrome/");
+    await context.setExtraHTTPHeaders({ "User-Agent": userAgent });
+    await context.addInitScript((value) => {
+      const say = (key: "userAgent" | "appVersion", text: string) =>
+        Object.defineProperty(Navigator.prototype, key, { get: () => text, configurable: true });
+      say("userAgent", value);
+      say("appVersion", value.replace(/^Mozilla\//, ""));
+    }, userAgent);
   }
 
   private register(s: Session, page: Page, opened: boolean) {

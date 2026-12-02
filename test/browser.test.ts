@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -145,6 +146,87 @@ describe.skipIf(!cap)("browser", () => {
     const r = await browser.exec("bot2", "list_tabs", {});
     expect(state(r)?.tabs).toEqual([{ tab_id: "tab-1", title: "", url: "about:blank", active: true }]);
   }, 30_000);
+});
+
+/** The main Chrome processes that run with a profile under `folder`. */
+function chromes(folder: string): number[] {
+  return spawnSync("ps", ["-ax", "-o", "pid=,args="], { encoding: "utf8" })
+    .stdout.split("\n")
+    .filter((line) => line.includes(folder) && !line.includes("--type="))
+    .map((line) => Number.parseInt(line, 10));
+}
+
+/** What a busy agent does all day: make garbage and collect it. */
+async function collect(times: number) {
+  for (let i = 0; i < times; i++) {
+    let junk: unknown[] = [];
+    for (let k = 0; k < 100_000; k++) junk.push({ k, text: `x${k}` });
+    junk = [];
+    Bun.gc(true);
+    await Bun.sleep(150);
+  }
+}
+
+// Bun 1.3.11 closes a finished subprocess's pipes again when it collects its handle. A
+// browser started after another one had closed could lose its control pipe that way and
+// quit: bots' browsers "froze" seconds after opening a page. These would have failed then.
+describe.skipIf(!cap)("a bot's browser stays alive", () => {
+  let home: string;
+  let manager: BrowserManager;
+  beforeAll(() => {
+    home = mkdtempSync(join(tmpdir(), "openbot-browser-life-"));
+    manager = new BrowserManager(cap, home, { answerMs: 1500 });
+  });
+  afterAll(async () => {
+    await manager.closeAll();
+    for (const pid of chromes(home)) process.kill(pid, "SIGKILL");
+    rmSync(home, { recursive: true, force: true });
+  }, 15_000);
+
+  test("one browser is started for a bot, never a second one to ask it something; it survives collections", async () => {
+    await manager.exec("a", "navigate", { url: `${base}/docs` });
+    expect(chromes(home)).toHaveLength(1);
+    await collect(6);
+    expect(chromes(home)).toHaveLength(1);
+    expect(text(await manager.exec("a", "get_page_text", {}))).toContain("How to shop.");
+  }, 30_000);
+
+  test("a browser started after another one closed survives too", async () => {
+    // The first one dies; the agent notices and collects what is left of it.
+    const [first] = chromes(home);
+    process.kill(first, "SIGKILL");
+    for (let i = 0; i < 100 && chromes(home).length > 0; i++) await Bun.sleep(50);
+    const again = await manager.exec("a", "navigate", { url: `${base}/docs` });
+    expect(again.isError).toBe(false);
+    const [second] = chromes(home);
+    expect(second).not.toBe(first);
+    await collect(6);
+    expect(chromes(home)).toEqual([second]);
+    expect(text(await manager.exec("a", "get_page_text", {}))).toContain("How to shop.");
+  }, 30_000);
+
+  test("a browser that stopped answering is replaced before the call, not after a timeout", async () => {
+    // Stopped, not ended: nothing tells the agent, it just gets no answer (as with a lost pipe).
+    const [stuck] = chromes(home);
+    process.kill(stuck, "SIGSTOP");
+    try {
+      const started = Date.now();
+      const r = await manager.exec("a", "get_page_text", {});
+      expect(r.isError).toBe(true);
+      expect(text(r)).toBe("The browser had stopped and was started again; the pages it had open are gone. Navigate again.");
+      expect(Date.now() - started).toBeLessThan(12_000);
+      // The next call works: a new browser, which a navigation starts without complaint.
+      expect((await manager.exec("a", "navigate", { url: `${base}/docs` })).isError).toBe(false);
+      expect(text(await manager.exec("a", "get_page_text", {}))).toContain("How to shop.");
+    } finally {
+      // The agent ends the browser it gave up on; this is for a run that failed before that.
+      try {
+        process.kill(stuck, "SIGKILL");
+      } catch {
+        // gone already
+      }
+    }
+  }, 40_000);
 });
 
 describe("browser helpers", () => {
