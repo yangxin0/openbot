@@ -130,6 +130,10 @@ developer saw it.
   big issue. Live view had long done the watching. Bots' browsers are headless now, sending the
   user agent of Chrome with a window. Anything an agent starts on a person's desktop must stay
   out of their way.
+- **An app started with `open` from a terminal gets that terminal's environment.** Relaunched
+  from a shell, the Mac app, its agent and every command a bot ran had the shell's variables,
+  session tokens of the tool being worked in among them. Start it without them
+  (`env -u NAME ... open OpenBot.app`), as Finder would.
 - **`bun run dist` packs the computer agent; it does not build it.** electron-builder copies
   `dist/openbot-computer-<os>-<arch>` from the repository root, which only
   `bun scripts/build-computer.ts` makes. Every Mac rebuild for two days shipped the agent of
@@ -206,6 +210,12 @@ developer saw it.
 
 ## Tests
 
+- **"Cannot reproduce" in a short run says nothing about a process that runs for hours.** The
+  browser outage (see Bun) passed every quick check: from source, with the packaged agent,
+  with a copy of the bot's profile. It needed a minute of work first. Reproduce in the
+  conditions of the failure: the packaged agent, kept busy, for minutes; and a change to
+  how the agent starts or ends processes gets that run before the developer's app is
+  relaunched with it.
 - **Hooks have the same 5-second limit as tests.** Closing headless Chrome in a `bun test`
   `afterAll` sometimes took longer on CI runners and failed the run as "(unnamed)". Give slow
   hooks a timeout (`afterAll(fn, 15_000)`), and bound shutdown work in the code itself
