@@ -1,6 +1,6 @@
 import { type FormEvent, type KeyboardEvent, type MouseEvent, useEffect, useRef, useState, type WheelEvent } from "react";
 import type { ApprovalDTO, BotDTO, ComputerDTO } from "../../shared/api.ts";
-import type { ViewState } from "../../shared/protocol.ts";
+import type { PageDialog, ViewState } from "../../shared/protocol.ts";
 import { api, errorText } from "../api.ts";
 import { Icon } from "../icons.tsx";
 import { sentKey } from "../live-keys.ts";
@@ -75,6 +75,8 @@ export function LiveView({
   const [fresh, setFresh] = useState(false);
   const [phase, setPhase] = useState<Phase>("connecting");
   const [state, setState] = useState<ViewState>("live");
+  /** What the page asks (with the state "dialog"): it stands still until it is answered. */
+  const [dialogAsks, setDialogAsks] = useState<PageDialog | null>(null);
   const [reason, setReason] = useState("");
   const [control, setControl] = useState<{ you: boolean; held: boolean }>({ you: false, held: false });
   const ws = useRef<WebSocket | null>(null);
@@ -110,6 +112,7 @@ export function LiveView({
     setFresh(false);
     setPhase("connecting");
     setState("live");
+    setDialogAsks(null);
     setReason("");
     setControl({ you: false, held: false });
     let left = false;
@@ -128,6 +131,7 @@ export function LiveView({
           tries = 0;
           setPhase("open");
           setState("live");
+          setDialogAsks(null);
           setFresh(false);
           setReason("");
           if (takeAtOnce.current) socket.send(JSON.stringify({ type: "control", take: true }));
@@ -137,6 +141,7 @@ export function LiveView({
           setFresh(true);
         } else if (m.type === "state") {
           setState(m.state);
+          setDialogAsks(m.dialog ?? null);
           // A browser that closed has no picture any more; the next one is a first picture again.
           if (m.state === "no-browser") {
             setFrame(null);
@@ -166,6 +171,8 @@ export function LiveView({
   }, [bot.id, source]);
 
   const live = phase === "open" && state === "live" && fresh;
+  /** The page asks something: no live picture, but it can be answered. */
+  const asks = phase === "open" && state === "dialog" ? dialogAsks : null;
   /** Nothing to take control of: this computer's desktop takes no input. */
   const fixed = source === "desktop" && watchOnly;
   /** Why there is no live picture ("" while there is one). */
@@ -178,17 +185,20 @@ export function LiveView({
           ? "Connecting…"
           : state === "no-browser"
             ? `${bot.name}'s browser is not open. The picture starts when ${bot.name} opens it.`
-            : state === "not-responding"
-              ? "The page is not responding."
-              : fresh
-                ? ""
-                : "Waiting for the first picture…";
+            : asks
+              ? ""
+              : state === "not-responding"
+                ? "The page is not responding."
+                : fresh
+                  ? ""
+                  : "Waiting for the first picture…";
 
   // In control, what you type goes to the screen at once, without a click on the picture
   // first. (On a phone the keyboard would cover the picture.)
+  const answering = asks !== null;
   useEffect(() => {
-    if (control.you && window.matchMedia("(pointer: fine)").matches) keys.current?.focus();
-  }, [control.you]);
+    if (control.you && !answering && window.matchMedia("(pointer: fine)").matches) keys.current?.focus();
+  }, [control.you, answering]);
 
   const send = (msg: unknown) => ws.current?.readyState === WebSocket.OPEN && ws.current.send(JSON.stringify(msg));
   /** A point on the picture in the page's or screen's own coordinates, never outside it. */
@@ -362,6 +372,15 @@ export function LiveView({
             onWheel={wheel}
           />
         ) : null}
+        {asks ? (
+          <PageAsks
+            key={`${asks.type} ${asks.message}`}
+            dialog={asks}
+            botName={bot.name}
+            inControl={control.you}
+            onAnswer={(accept, text) => send({ type: "input", input: { kind: "dialog", accept, ...(text === undefined ? {} : { text }) } })}
+          />
+        ) : null}
         {note ? (
           <div className={frame ? "live-note" : "live-empty"} role="status">
             {note}
@@ -377,7 +396,7 @@ export function LiveView({
           <button
             type="button"
             aria-pressed={control.you}
-            disabled={!live || fixed || (control.held && !control.you)}
+            disabled={(!live && !asks) || fixed || (control.held && !control.you)}
             onClick={() => !control.you && send({ type: "control", take: true })}
             title={fixed ? NO_INPUT : "Use the mouse and keyboard yourself; the bot waits"}
           >
@@ -401,5 +420,67 @@ export function LiveView({
         ) : null}
       </div>
     </dialog>
+  );
+}
+
+/** What a page asks with a dialog of its own (alert, confirm, prompt): in control, you answer it. */
+function PageAsks({
+  dialog: d,
+  botName,
+  inControl,
+  onAnswer,
+}: {
+  dialog: PageDialog;
+  botName: string;
+  inControl: boolean;
+  onAnswer: (accept: boolean, text?: string) => void;
+}) {
+  const [value, setValue] = useState(d.value ?? "");
+  return (
+    <form
+      className="live-ask"
+      aria-label="The page asks"
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && inControl) onAnswer(false);
+      }}
+      onSubmit={(e) => {
+        e.preventDefault();
+        onAnswer(true, d.type === "prompt" ? value : undefined);
+      }}
+    >
+      <div className="live-ask-top">
+        <span>{d.site ? `${d.site} ${d.type === "alert" ? "says" : "asks"}` : d.type === "alert" ? "The page says" : "The page asks"}</span>
+        <span className="live-ask-text">{d.type === "beforeunload" ? "Leave this page? Changes may not be saved." : d.message}</span>
+      </div>
+      {d.type === "prompt" && inControl ? (
+        <input
+          className="live-ask-field"
+          aria-label="Your answer"
+          // biome-ignore lint/a11y/noAutofocus: the page stands still until this is answered
+          autoFocus
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+        />
+      ) : null}
+      {inControl ? (
+        <div className="live-ask-bar">
+          {d.type === "alert" ? null : (
+            <button type="button" className="live-ask-btn" onClick={() => onAnswer(false)}>
+              Cancel
+            </button>
+          )}
+          <button
+            type="submit"
+            className="live-ask-btn ok"
+            // biome-ignore lint/a11y/noAutofocus: Enter answers, as in any dialog
+            autoFocus={d.type !== "prompt"}
+          >
+            {d.type === "beforeunload" ? "Leave" : "OK"}
+          </button>
+        </div>
+      ) : (
+        <span className="live-hint">{botName} answers it, or take control to answer it yourself.</span>
+      )}
+    </form>
   );
 }

@@ -161,7 +161,7 @@ export class Desktop {
       const dy = lines("y", input.dy);
       if (dx !== 0 || dy !== 0) await d.scroll({ x: input.x, y: input.y }, dx, dy, []);
     } else if (input.kind === "type") await d.type(input.text);
-    else await d.key(parseCombo(input.key), "press");
+    else if (input.kind === "key") await d.key(parseCombo(input.key), "press");
   }
 
   /**

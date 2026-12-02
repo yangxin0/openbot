@@ -43,7 +43,9 @@ describe.skipIf(!chrome)("browser view", () => {
               ? // A box that follows the pointer while it is pressed, as a slider or a puzzle piece does.
                 `<!doctype html><title>Drag</title><body style="margin:0"><div id="box" style="position:absolute;left:20px;top:20px;width:60px;height:60px;background:#c00"></div><p id="where" style="margin-top:120px">not moved</p>
                <script>let held=false;box.ondblclick=()=>{where.textContent="double click"};box.onmousedown=()=>{held=true};document.onmousemove=(e)=>{if(held)box.style.left=(e.clientX-30)+"px"};document.onmouseup=(e)=>{if(held){held=false;where.textContent="dropped at "+e.clientX}}</script>`
-              : `<!doctype html><title>Counter</title><p id="n">0</p><button onclick="n.textContent=+n.textContent+1">Add</button>`,
+              : new URL(req.url).pathname === "/ask"
+                ? `<!doctype html><title>Ask</title><body style="margin:0"><button style="width:200px;height:60px" onclick="v.textContent = 'said ' + confirm('Delete it?')">Delete</button><p id="v">nothing</p>`
+                : `<!doctype html><title>Counter</title><p id="n">0</p><button onclick="n.textContent=+n.textContent+1">Add</button>`,
         { headers: { "content-type": "text/html" } },
       ),
   });
@@ -122,6 +124,37 @@ describe.skipIf(!chrome)("browser view", () => {
       await views.input("g0", { kind: "up", x: 300, y: 50, ...(count ? { count } : {}) });
     }
     expect(await page.locator("#where").textContent()).toBe("double click");
+    views.stopAll();
+  }, 30_000);
+
+  test("what the page asks is said, not called stuck; the owner's answer reaches it", async () => {
+    await bm.exec("ask", "navigate", { url: `http://127.0.0.1:${site.port}/ask` });
+    const page = bm.activePage("ask")!;
+    const sent: ComputerToServer[] = [];
+    const views = new ViewManager(
+      (m) => {
+        sent.push(m);
+        if (m.t === "view.frame") views.ack(m.id, m.seq);
+      },
+      () => bm,
+      () => undefined,
+    );
+    views.start({ t: "view.start", id: "a0", botId: "ask", source: "browser", maxWidth: 800, fps: 4 });
+    const states = () => sent.filter((m) => m.t === "view.state") as Extract<ComputerToServer, { t: "view.state" }>[];
+    await waitFor(() => sent.find((m) => m.t === "view.frame"));
+    // Answers to nothing are dropped.
+    await views.input("a0", { kind: "dialog", accept: true });
+    // The press opens the dialog and waits behind it; the answer does not wait for the press.
+    void views.input("a0", { kind: "down", x: 100, y: 30 });
+    void views.input("a0", { kind: "up", x: 100, y: 30 });
+    const asked = await waitFor(() => states().find((s) => s.state === "dialog"));
+    expect(asked.dialog).toEqual({ type: "confirm", message: "Delete it?", site: `127.0.0.1:${site.port}` });
+    await Bun.sleep(3500); // longer than a page may take to answer before it counts as stuck
+    expect(states().some((s) => s.state === "not-responding")).toBe(false);
+    await views.input("a0", { kind: "dialog", accept: true });
+    await waitFor(() => states().at(-1)!.state === "live");
+    expect(await waitFor(async () => (await page.locator("#v").textContent()) === "said true")).toBe(true);
+    expect(states().some((s) => s.state === "not-responding")).toBe(false);
     views.stopAll();
   }, 30_000);
 
@@ -296,7 +329,7 @@ describe("browser view, with a fake tab", () => {
         },
       },
     };
-    return { calls, typed, page, bm: { activePage: () => page } as unknown as BrowserManager };
+    return { calls, typed, page, bm: { activePage: () => page, dialogOf: () => null } as unknown as BrowserManager };
   }
 
   test("a screencast that could not start is started again", async () => {
@@ -331,7 +364,7 @@ describe("browser view, with a fake tab", () => {
         sent.push(m);
         if (m.t === "view.frame") views.ack(m.id, m.seq);
       },
-      () => ({ activePage: () => active }) as unknown as BrowserManager,
+      () => ({ activePage: () => active, dialogOf: () => null }) as unknown as BrowserManager,
       () => undefined,
     );
     views.start({ t: "view.start", id: "t1", botId: "b", source: "browser", maxWidth: 1280, fps: 4 });

@@ -4365,6 +4365,74 @@ button.computer-chip {
   text-align: center;
 }
 
+/* What the page asks: it waits for an answer, the bot's or yours. */
+.live-ask {
+  z-index: 1;
+  width: 360px;
+  max-width: calc(100% - 32px);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid #2a313b;
+  border-radius: 14px;
+  background: rgb(13 17 23 / 0.96);
+  color: #e2e7ef;
+  text-align: left;
+}
+
+.live-ask-top {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  color: #9aa4b4;
+}
+
+.live-ask-text {
+  max-height: 200px;
+  overflow: auto;
+  font-size: 15px;
+  line-height: 1.45;
+  color: #e2e7ef;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.live-ask .live-ask-field {
+  height: 38px;
+  min-height: 0;
+  padding: 0 12px;
+  border: 1px solid #2a313b;
+  border-radius: 10px;
+  background: #161b22;
+  color: #e2e7ef;
+  font-size: 14px;
+}
+
+.live-ask-bar {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.live-ask .live-ask-btn {
+  min-height: 38px;
+  padding: 0 16px;
+  border: 1px solid #2a313b;
+  border-radius: 999px;
+  background: transparent;
+  color: #e2e7ef;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.live-ask .live-ask-btn.ok {
+  background: #f2f2f2;
+  border-color: #f2f2f2;
+  color: #161616;
+}
+
 .live-bottom {
   display: flex;
   flex-direction: column;

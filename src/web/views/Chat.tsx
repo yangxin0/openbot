@@ -562,6 +562,7 @@ const STEP_ICON: Record<string, string> = {
   vault_list: "vault",
   vault_request: "vault",
   hand_over: "pointer",
+  browser_dialog: "message",
 };
 
 /** One step: its icon, what it did, and its output on a click. */
@@ -882,6 +883,8 @@ export function toolTitle(name: string, input: any, toolset?: string): string {
       return "Listed vault items";
     case "vault_request":
       return `Asked for “${input?.name ?? ""}”`;
+    case "browser_dialog":
+      return `Answered the page: ${input?.accept ? (input?.text ? `“${input.text}”` : "OK") : "Cancel"}`;
     case "hand_over":
       return `Handed over: ${input?.what ?? ""}`;
     default:

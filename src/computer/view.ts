@@ -11,7 +11,7 @@
 // every two seconds to tell a page that is stuck from one that is still.
 
 import type { CDPSession, Page } from "playwright-core";
-import type { ComputerToServer, ViewInputMessage, ViewStartMessage, ViewState } from "../shared/protocol.ts";
+import type { ComputerToServer, PageDialog, ViewInputMessage, ViewStartMessage, ViewState } from "../shared/protocol.ts";
 import { type BrowserManager, VIEWPORT } from "./browser.ts";
 import type { Desktop } from "./desktop.ts";
 
@@ -58,8 +58,9 @@ interface Stream {
   timer: ReturnType<typeof setTimeout> | null;
   /** The newest picture, sent again when a viewer joins or missed it. */
   last: Frame | null;
-  /** What was last said about the picture (null: nothing yet). */
+  /** What was last said about the picture (null: nothing yet), and what the page asks. */
   state: ViewState | null;
+  dialog: PageDialog | null;
   /** The owner's input, applied one after another. */
   inputs: Promise<void>;
   queued: number;
@@ -111,6 +112,7 @@ export class ViewManager {
       timer: null,
       last: null,
       state: null,
+      dialog: null,
       inputs: Promise.resolve(),
       queued: 0,
       tail: null,
@@ -162,6 +164,13 @@ export class ViewManager {
    */
   input(id: string, input: ViewInput): Promise<void> {
     const st = this.streams.get(id);
+    if (st && input.kind === "dialog") {
+      // Not in turn: what the owner did before may be waiting for this very answer.
+      if (st.state !== "dialog") return Promise.resolve();
+      st.actedAt = Date.now();
+      const answer = this.browser()?.answerDialog(st.msg.botId, input.accept, input.text) ?? Promise.resolve();
+      return answer.catch((err) => this.log(`live view input: ${text(err)}`));
+    }
     if (!st || (st.state !== null && st.state !== "live")) return Promise.resolve();
     st.actedAt = Date.now();
     const tail = st.tail;
@@ -213,7 +222,7 @@ export class ViewManager {
       await page.mouse.move(input.x, input.y);
       await page.mouse.wheel(input.dx, input.dy);
     } else if (input.kind === "type") await page.keyboard.type(input.text);
-    else await page.keyboard.press(input.key);
+    else if (input.kind === "key") await page.keyboard.press(input.key);
   }
 
   // ---------- sources ----------
@@ -321,6 +330,12 @@ export class ViewManager {
           st.last = null;
           st.waiting = null;
           return this.say(st, "no-browser");
+        }
+        // The page asks something and stands still: no picture, no answer, until it is answered.
+        const dialog = bm.dialogOf(st.msg.botId);
+        if (dialog) {
+          if (open) asked = Date.now(); // a question asked before is answered only after it
+          return this.say(st, "dialog", dialog);
         }
         // Follow the bot to whatever tab it switches to.
         if (now !== page) {
@@ -430,10 +445,11 @@ export class ViewManager {
   }
 
   /** Tells the server what the view shows now, when that changes. */
-  private say(st: Stream, state: ViewState) {
-    if (st.state === state || !this.streams.has(st.msg.id)) return;
+  private say(st: Stream, state: ViewState, dialog: PageDialog | null = null) {
+    if ((st.state === state && st.dialog === dialog) || !this.streams.has(st.msg.id)) return;
     st.state = state;
-    this.send({ t: "view.state", id: st.msg.id, state });
+    st.dialog = dialog;
+    this.send({ t: "view.state", id: st.msg.id, state, ...(dialog ? { dialog } : {}) });
   }
 
   private end(st: Stream, reason: string) {

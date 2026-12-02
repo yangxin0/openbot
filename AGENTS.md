@@ -139,6 +139,12 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   hints) in each page and frame. Never imitate it with scripts in the page: sites check that
   the values are Chrome's own. `test/browser.test.ts` measures it on local pages;
   `scripts/check-browser-identity.ts` shows what public bot-detection pages say (manual).
+- What a page asks with a dialog of its own (alert, confirm, prompt, leaving) is never answered
+  behind anyone's back: it stays open, the bot is told with its next result and answers with
+  `browser_dialog` (OK needs the browser permission), or its owner answers it in the view
+  (state `dialog`). A dialog stops its page, and the click that opened it ends only when it is
+  answered, so an action is raced against a dialog opening and the page is asked nothing
+  meanwhile. Only the bot's own leaving answers "leave this page?".
 - A step only a person may do (a CAPTCHA, a sign-in, a payment) is handed over, never tried:
   `hand_over` opens a card (an approval of group `handoff`: nothing to allow, so no grant, no
   Allow/Deny in notifications, no channel buttons), the owner takes over the bot's screen from

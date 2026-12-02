@@ -322,6 +322,146 @@ describe.skipIf(!cap)("a bot's browser stays alive", () => {
   }, 40_000);
 });
 
+test.skipIf(!cap)(
+  "an element inside a frame can be used by its reference",
+  async () => {
+    const home = mkdtempSync(join(tmpdir(), "openbot-frame-"));
+    const manager = new BrowserManager(cap, home);
+    const site = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: (req) =>
+        new Response(
+          new URL(req.url).pathname === "/inner"
+            ? "<button onclick=\"this.textContent = 'Pressed'\">Inside</button>"
+            : '<title>F</title><iframe src="/inner"></iframe>',
+          { headers: { "content-type": "text/html" } },
+        ),
+    });
+    try {
+      await manager.exec("f", "navigate", { url: `http://127.0.0.1:${site.port}/` });
+      const ref = /button "Inside"[^\n]*?\[(ref_f\d+e\d+)\]/.exec(text(await manager.exec("f", "read_page", {})))![1];
+      expect((await manager.exec("f", "left_click", { target: { type: "ref", ref } })).isError).toBe(false);
+      expect(text(await manager.exec("f", "read_page", {}))).toContain('button "Pressed"');
+    } finally {
+      await manager.closeAll();
+      site.stop(true);
+      rmSync(home, { recursive: true, force: true });
+    }
+  },
+  40_000,
+);
+
+// Playwright cancels dialogs nobody listens to: a page's confirm() said "no" and nobody knew
+// that it had asked. Now the bot (or its owner) is told and answers.
+describe.skipIf(!cap)("what a page asks waits for an answer", () => {
+  let home: string;
+  let site: ReturnType<typeof Bun.serve>;
+  let manager: BrowserManager;
+  const page = (body: string) => new Response(`<!doctype html><title>Ask</title>${body}`, { headers: { "content-type": "text/html" } });
+  beforeAll(() => {
+    home = mkdtempSync(join(tmpdir(), "openbot-dialog-"));
+    manager = new BrowserManager(cap, home);
+    site = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: (req) => {
+        const path = new URL(req.url).pathname;
+        if (path === "/load") return page("<script>alert('Welcome')</script><p id=p>after it</p>");
+        if (path === "/edit")
+          return page("<textarea id=t></textarea><script>addEventListener('beforeunload', (e) => e.preventDefault())</script>");
+        return page(`<p id=out>nothing yet</p>
+          <button onclick="out.textContent = 'deleted: ' + confirm('Delete the draft?')">Delete</button>
+          <button onclick="out.textContent = 'name: ' + prompt('Name it', 'Draft')">Name</button>
+          <button onclick="setTimeout(() => { out.textContent = 'late: ' + confirm('Still there?') }, 600)">Later</button>`);
+      },
+    });
+  });
+  afterAll(async () => {
+    await manager.closeAll();
+    site.stop(true);
+    rmSync(home, { recursive: true, force: true });
+  }, 15_000);
+  const url = (path = "/") => `http://127.0.0.1:${site.port}${path}`;
+  const click = async (name: string) => {
+    const found = text(await manager.exec("d", "find", { query: `${name} button` }));
+    const ref = new RegExp(`button "${name}"[^\\n]*?\\[(ref_\\w+)\\]`).exec(found)![1];
+    return manager.exec("d", "left_click", { target: { type: "ref", ref } });
+  };
+
+  test("a confirm: told at once, the page waits, and the bot's answer counts", async () => {
+    await manager.exec("d", "navigate", { url: url() });
+    const started = Date.now();
+    const asked = await click("Delete");
+    expect(asked.isError).toBe(false);
+    expect(text(asked)).toContain('A confirm dialog is open: "Delete the draft?"');
+    expect(text(asked)).toContain("browser_dialog");
+    expect(Date.now() - started).toBeLessThan(4000);
+    // Nothing else works on that page, and says why at once; the tabs can still be listed.
+    for (const member of ["read_page", "screenshot", "left_click"]) {
+      const r = await manager.exec("d", member, { target: { type: "coordinate", x: 5, y: 5 } });
+      expect(r.isError).toBe(true);
+      expect(text(r)).toContain("Delete the draft?");
+    }
+    const tabs = await manager.exec("d", "list_tabs", {});
+    expect(tabs.content).toHaveLength(1);
+    expect((tabs.content[0] as BrowserStateBlock).tabs[0].title).toBe("Ask");
+    const answered = await manager.exec("d", "dialog", { accept: true });
+    expect(text(answered)).toContain("Answered OK");
+    expect(text(await manager.exec("d", "get_page_text", {}))).toContain("deleted: true");
+    expect((await manager.exec("d", "dialog", { accept: true })).isError).toBe(true);
+  }, 40_000);
+
+  test("Cancel, and the text of a prompt", async () => {
+    await click("Delete");
+    await manager.exec("d", "dialog", { accept: false });
+    expect(text(await manager.exec("d", "get_page_text", {}))).toContain("deleted: false");
+    expect(text(await click("Name"))).toContain('A prompt dialog is open: "Name it" (filled in: "Draft")');
+    await manager.exec("d", "dialog", { accept: true, text: "Final" });
+    expect(text(await manager.exec("d", "get_page_text", {}))).toContain("name: Final");
+  }, 30_000);
+
+  test("an alert while a page loads does not hold up the bot", async () => {
+    const r = await manager.exec("d", "navigate", { url: url("/load") });
+    expect(r.isError).toBe(false);
+    expect(text(r)).toContain('An alert dialog is open: "Welcome"');
+    await manager.exec("d", "dialog", { accept: true });
+    expect(text(await manager.exec("d", "get_page_text", {}))).toContain("after it");
+  }, 30_000);
+
+  test("one that opens by itself is told with the next result; the owner's answer too", async () => {
+    await manager.exec("d", "navigate", { url: url() });
+    await click("Later");
+    await Bun.sleep(1200);
+    expect(manager.dialogOf("d")).toEqual({ type: "confirm", message: "Still there?", site: `127.0.0.1:${site.port}` });
+    await manager.answerDialog("d", true);
+    expect(manager.dialogOf("d")).toBeNull();
+    const told = text(await manager.exec("d", "get_page_text", {}));
+    expect(told).toContain("late: true");
+    expect(told).toContain('Your user answered what the page asked ("Still there?"): OK.');
+  }, 30_000);
+
+  test("going elsewhere ends it, and the bot is told it went unanswered", async () => {
+    await manager.exec("d", "navigate", { url: url() });
+    await click("Delete");
+    const r = await manager.exec("d", "navigate", { url: url("/?again") });
+    expect(r.isError).toBe(false);
+    await Bun.sleep(300);
+    const told = `${text(r)}\n${text(await manager.exec("d", "get_page_text", {}))}`;
+    expect(told).toContain('("Delete the draft?") ended unanswered');
+  }, 30_000);
+
+  test("the bot's own leaving answers “leave this page?”, and is told what that means", async () => {
+    await manager.exec("d", "navigate", { url: url("/edit") });
+    await manager.exec("d", "left_click", { target: { type: "coordinate", x: 60, y: 20 } });
+    await manager.exec("d", "type", { text: "unsaved" });
+    const r = await manager.exec("d", "navigate", { url: url("/?left") });
+    expect(r.isError).toBe(false);
+    expect(text(r)).toContain("changes not saved there are gone");
+    expect(text(await manager.exec("d", "get_page_text", {}))).toContain("nothing yet");
+  }, 30_000);
+});
+
 describe("checks that a person is there", () => {
   test("known by the address of their frame; badges and unseen ones are none", () => {
     expect(checkOf("https://challenges.cloudflare.com/cdn-cgi/challenge-platform/x")).toBe("Cloudflare check");

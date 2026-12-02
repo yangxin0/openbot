@@ -304,6 +304,18 @@ developer saw it.
 
 ## Libraries
 
+- **Playwright answers dialogs by itself when nobody listens.** `confirm()` returned false in
+  every bot's browser and nothing said that the page had asked. With a listener the dialog
+  stays, and then (measured on Chrome 158) the click that opened it, screenshots, snapshots and
+  `evaluate` wait until it is answered, `page.title()` returns "" instead of waiting, the mouse
+  and tab commands work, and navigating away ends it without any event. Race the action against
+  the dialog, keep the last known title, and ask the page after a navigation whether the dialog
+  is gone.
+- **Element references can have a frame's prefix (`f1e3`).** In frames, and for the page itself
+  after some navigations, Playwright's snapshot says `[ref=f1e3]`. Our check took only `e3`, so
+  a bot was told that a reference it had just read was none. A test that always starts on a
+  fresh page never saw it; the dialog tests, which navigate a lot, did.
+
 - **Changing only the user agent of headless Chrome leaves it saying "Headless" elsewhere.**
   Measured on Chrome 158: Playwright's `userAgent` option changes pages but not service
   workers, and makes up client hints of its own (an x86 Mac with macOS 10_15_7);

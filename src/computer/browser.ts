@@ -14,8 +14,8 @@
 
 import { readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type BrowserContext, type CDPSession, chromium, type Frame, type Page } from "playwright-core";
-import type { BrowserCapability, BrowserStateBlock, ToolResultContent } from "../shared/protocol.ts";
+import { type BrowserContext, type CDPSession, chromium, type Dialog, type Frame, type Page } from "playwright-core";
+import type { BrowserCapability, BrowserStateBlock, PageDialog, ToolResultContent } from "../shared/protocol.ts";
 import { humanChecks } from "./human-check.ts";
 
 export const VIEWPORT = { width: 1280, height: 800 };
@@ -23,10 +23,18 @@ const MAX_TEXT = 50_000;
 const IDLE_MS = 30 * 60 * 1000;
 /** How long a browser may take to answer "are you there" before it counts as gone. */
 const ANSWER_MS = 3000;
+/** How long an action may go on after a dialog opened (it may not be the action's own). */
+const DIALOG_GRACE_MS = 300;
+/** How long a page may take to say its title. */
+const TITLE_MS = 1000;
+const MAX_DIALOG_TEXT = 2000;
 // Chrome refuses to start sandboxed only as root.
 const SANDBOX = process.getuid?.() !== 0;
 
 const DISABLED_MEMBERS = new Set(["javascript_exec", "file_upload", "read_console", "read_network"]);
+
+/** What works while a dialog stops the page: everything else asks the page, which does not answer. */
+const DESPITE_DIALOG = new Set(["navigate", "new_tab", "list_tabs", "switch_tab", "close_tab", "wait", "dialog"]);
 
 const INTERACTIVE_ROLES = new Set([
   "button",
@@ -67,7 +75,34 @@ interface Session {
   opened: string[];
   /** The checks that a person is there the bot was told about, by tab, page and kind. */
   toldChecks: Set<string>;
+  /** What pages ask now (alert, confirm, prompt, leaving): it stays until someone answers. */
+  dialogs: Map<Page, OpenDialog>;
+  /** Told when a page opens a dialog. */
+  onDialog: Set<() => void>;
+  /** Pages the bot is leaving itself: their "leave this page?" is answered by that. */
+  leaving: Set<Page>;
+  /** What the bot hears with its next result. */
+  notes: string[];
+  titles: WeakMap<Page, string>;
   lastUsed: number;
+}
+
+interface OpenDialog {
+  dialog: Dialog;
+  info: PageDialog;
+  /** The bot was told about it. */
+  told: boolean;
+}
+
+/** What an action came to, before the notes and the list of tabs are added. */
+interface Piece {
+  text?: string;
+  image?: Extract<ToolResultContent, { type: "image" }>;
+  isError?: boolean;
+  /** "only": a result about tabs, which holds nothing but their list; "none": no list. */
+  tabs?: "only" | "none";
+  /** The tab this call opened. */
+  opened?: string;
 }
 
 type Target = { type: "coordinate"; x: number; y: number } | { type: "ref"; ref: string };
@@ -135,12 +170,111 @@ export class BrowserManager {
       return fail(`Could not start the browser: ${err instanceof Error ? err.message : String(err)}`);
     }
     s.lastUsed = Date.now();
-    try {
-      return await this.run(s, member, args);
-    } catch (err) {
-      const message = err instanceof Error ? err.message.split("\n")[0] : String(err);
-      return fail(`Error: ${message}`);
+    return this.attempt(s, member, args);
+  }
+
+  /**
+   * Runs one action, but never waits for a page that cannot go on: a dialog (alert, confirm,
+   * prompt) stops its page, and whatever opened it only ends once the dialog is answered.
+   */
+  private async attempt(s: Session, member: string, args: Record<string, any>): Promise<BrowserOutcome> {
+    const on = typeof args.tab_id === "string" ? s.tabs.get(args.tab_id) : s.active ? s.tabs.get(s.active) : undefined;
+    const waiting = on && s.dialogs.get(on);
+    if (waiting && !DESPITE_DIALOG.has(member)) {
+      waiting.told = true;
+      return fail(`Not done: ${dialogText(waiting.info)} The page waits for it. Answer it first with browser_dialog.`);
     }
+    let heard = () => {};
+    const opened = new Promise<"dialog">((resolve) => {
+      heard = () => resolve("dialog");
+      s.onDialog.add(heard);
+    });
+    const work = this.run(s, member, args).catch(
+      (err): Piece => ({ isError: true, text: `Error: ${err instanceof Error ? err.message.split("\n")[0] : String(err)}` }),
+    );
+    try {
+      let piece = await Promise.race([work, opened]);
+      if (piece === "dialog") piece = await Promise.race([work, Bun.sleep(DIALOG_GRACE_MS).then(() => "dialog" as const)]);
+      // The action did what it could; the rest of it waits behind the dialog.
+      if (piece === "dialog") piece = { text: `${member} made the page ask something.` };
+      return await this.finish(s, piece);
+    } finally {
+      s.onDialog.delete(heard);
+    }
+  }
+
+  /** What an action came to, with what else the bot should know and the tabs. */
+  private async finish(s: Session, piece: Piece): Promise<BrowserOutcome> {
+    if (piece.tabs === "only") {
+      const block = await this.state(s);
+      if (piece.opened) {
+        block.state_changes = (block.state_changes ?? []).filter((c) => c.tab_id !== piece.opened);
+        block.state_changes.push({ type: "tab_opened", tab_id: piece.opened });
+      }
+      return { isError: false, content: [block], meta: this.meta(s) };
+    }
+    const check = piece.isError ? "" : await this.checkNote(s);
+    const notes = this.takeNotes(s);
+    const text = [piece.text, ...(check ? [check] : []), ...notes].filter(Boolean).join("\n");
+    if (piece.isError) return { isError: true, content: [{ type: "text", text }] };
+    return {
+      isError: false,
+      content: [
+        ...(text ? [{ type: "text" as const, text }] : []),
+        ...(piece.image ? [piece.image] : []),
+        ...(piece.tabs === "none" ? [] : [await this.state(s)]),
+      ],
+      meta: this.meta(s),
+    };
+  }
+
+  /** What the bot was not told yet: dialogs that opened, and what happened meanwhile. */
+  private takeNotes(s: Session): string[] {
+    const out = s.notes.splice(0).map((n) => `[${n}]`);
+    for (const [page, d] of s.dialogs) {
+      if (d.told) continue;
+      d.told = true;
+      const where = s.ids.get(page);
+      out.push(
+        `[${where && where !== s.active ? `In ${where}: ` : ""}${dialogText(d.info)} The page waits for it. Answer it with browser_dialog.]`,
+      );
+    }
+    return out;
+  }
+
+  /** A page opened a dialog: it stays open until the bot or its owner answers it. */
+  private dialogOpened(s: Session, dialog: Dialog) {
+    const page = dialog.page();
+    const type = dialog.type() as PageDialog["type"];
+    if (!page || (type === "beforeunload" && s.leaving.has(page))) {
+      // The bot is leaving the page itself: that is the answer.
+      void dialog.accept().catch(() => {});
+      if (page) s.notes.push("The page asked whether to leave it; you did, so changes not saved there are gone.");
+      return;
+    }
+    const info: PageDialog = { type, message: clean(dialog.message()).slice(0, MAX_DIALOG_TEXT) };
+    if (type === "prompt") info.value = clean(dialog.defaultValue()).slice(0, MAX_DIALOG_TEXT);
+    const site = siteOf(page.url());
+    if (site) info.site = site;
+    s.dialogs.set(page, { dialog, info, told: false });
+    for (const tell of s.onDialog) tell();
+  }
+
+  /** What the tab a bot looks at asks now (live view), or null. */
+  dialogOf(botId: string): PageDialog | null {
+    const page = this.activePage(botId);
+    return (page && this.sessions.get(botId)?.dialogs.get(page)?.info) ?? null;
+  }
+
+  /** The owner, in control, answers what the page asks; the bot hears of it. */
+  async answerDialog(botId: string, accept: boolean, text?: string) {
+    const s = this.sessions.get(botId);
+    const page = this.activePage(botId);
+    const open = page ? s?.dialogs.get(page) : undefined;
+    if (!s || !page || !open) return;
+    s.dialogs.delete(page);
+    await (accept ? open.dialog.accept(open.info.type === "prompt" ? (text ?? "") : undefined) : open.dialog.dismiss());
+    s.notes.push(`Your user answered what the page asked (${JSON.stringify(open.info.message)}): ${accept ? "OK" : "Cancel"}.`);
   }
 
   /** The tab a bot looks at now, or null when its browser is not open (live view). */
@@ -239,8 +373,16 @@ export class BrowserManager {
         nextTab: 1,
         opened: [],
         toldChecks: new Set(),
+        dialogs: new Map(),
+        onDialog: new Set(),
+        leaving: new Set(),
+        notes: [],
+        titles: new WeakMap(),
         lastUsed: Date.now(),
       };
+      // Without this, Playwright cancels every dialog at once: a page's confirm() said "no"
+      // and nobody knew that it had asked.
+      context.on("dialog", (dialog) => this.dialogOpened(s, dialog));
       for (const page of context.pages()) this.register(s, page, false);
       context.on("page", (page) => this.register(s, page, true));
       context.on("close", () => {
@@ -391,7 +533,20 @@ export class BrowserManager {
     s.ids.set(page, id);
     if (opened) s.opened.push(id);
     if (!s.active) s.active = id;
+    // A dialog ends with the page that asked; nothing says so, but a page that answers has none.
+    page.on("framenavigated", (frame) => {
+      const open = frame === page.mainFrame() ? s.dialogs.get(page) : undefined;
+      if (!open) return;
+      const answers = Promise.race([page.evaluate(() => true).catch(() => true), Bun.sleep(TITLE_MS).then(() => false)]);
+      void answers.then((gone) => {
+        if (!gone || s.dialogs.get(page) !== open) return;
+        s.dialogs.delete(page);
+        s.notes.push(`What the page asked (${JSON.stringify(open.info.message)}) ended unanswered: the page changed.`);
+      });
+    });
+    page.on("crash", () => s.dialogs.delete(page));
     page.on("close", () => {
+      s.dialogs.delete(page);
       s.tabs.delete(id);
       s.ids.delete(page);
       if (s.active === id) s.active = [...s.tabs.keys()].at(-1) ?? null;
@@ -409,7 +564,7 @@ export class BrowserManager {
     const tabs = await Promise.all(
       [...s.tabs.entries()].map(async ([tab_id, page]) => ({
         tab_id,
-        title: clean(await page.title().catch(() => "")),
+        title: clean(await this.titleOf(s, page)),
         url: clean(page.url()),
         ...(tab_id === s.active ? { active: true } : {}),
       })),
@@ -420,59 +575,57 @@ export class BrowserManager {
     return block;
   }
 
+  /** A page's title; the last one known when the page does not answer (a dialog, a busy script). */
+  private async titleOf(s: Session, page: Page): Promise<string> {
+    const known = s.titles.get(page) ?? "";
+    if (s.dialogs.has(page)) return known;
+    const title = await Promise.race([page.title().catch(() => known), Bun.sleep(TITLE_MS).then(() => known)]);
+    s.titles.set(page, title);
+    return title;
+  }
+
   private meta(s: Session): BrowserOutcome["meta"] {
     const page = s.active ? s.tabs.get(s.active) : undefined;
     return page ? { url: page.url() } : undefined;
   }
 
-  /** A text acknowledgment plus the tab state. */
-  private async done(s: Session, text: string): Promise<BrowserOutcome> {
-    const said = text + (await this.checkNote(s));
-    return { isError: false, content: [{ type: "text", text: said }, await this.state(s)], meta: this.meta(s) };
-  }
-
   /** Says, once for each page, that it shows a check that a person is there. */
   private async checkNote(s: Session): Promise<string> {
     const page = s.active ? s.tabs.get(s.active) : undefined;
-    if (!page) return "";
+    if (!page || s.dialogs.has(page)) return "";
     const where = page.url().split("#")[0];
     const fresh = (await humanChecks(page)).filter((kind) => !s.toldChecks.has(`${s.active} ${where} ${kind}`));
     for (const kind of fresh) s.toldChecks.add(`${s.active} ${where} ${kind}`);
     if (fresh.length === 0) return "";
-    return `\n[This page shows a check that a person is there (${fresh.join(", ")}). Do not try to solve it: hand it to your user with hand_over.]`;
+    return `[This page shows a check that a person is there (${fresh.join(", ")}). Do not try to solve it: hand it to your user with hand_over.]`;
   }
 
-  private async run(s: Session, member: string, a: Record<string, any>): Promise<BrowserOutcome> {
+  private async run(s: Session, member: string, a: Record<string, any>): Promise<Piece> {
     switch (member) {
       case "navigate": {
         const page = this.page(s, a.tab_id);
         const url = String(a.url ?? "").trim();
-        if (url === "back") await page.goBack({ timeout: 30_000 });
-        else if (url === "forward") await page.goForward({ timeout: 30_000 });
-        else if (url === "reload") await page.reload({ timeout: 30_000 });
-        else {
-          const target = checkUrl(url);
-          await page.goto(target, { waitUntil: "domcontentloaded", timeout: 30_000 });
-          // A redirect could lead to a scheme we refuse.
-          if (!/^(https?:|about:blank)/.test(page.url())) {
-            await page.goto("about:blank");
-            return fail("The page redirected to a URL scheme that is not allowed.");
-          }
+        const target = ["back", "forward", "reload"].includes(url) ? null : checkUrl(url);
+        s.leaving.add(page);
+        try {
+          if (url === "back") await page.goBack({ timeout: 30_000 });
+          else if (url === "forward") await page.goForward({ timeout: 30_000 });
+          else if (url === "reload") await page.reload({ timeout: 30_000 });
+          else if (target) await page.goto(target, { waitUntil: "domcontentloaded", timeout: 30_000 });
+        } finally {
+          s.leaving.delete(page);
         }
-        return this.done(s, `Navigated to ${clean(page.url())}`);
+        // A redirect could lead to a scheme we refuse.
+        if (!/^(https?:|about:blank)/.test(page.url())) {
+          await page.goto("about:blank");
+          return { isError: true, text: "The page redirected to a URL scheme that is not allowed." };
+        }
+        return { text: `Navigated to ${clean(page.url())}` };
       }
       case "screenshot": {
         const page = this.page(s, a.tab_id);
         const data = (await page.screenshot({ type: "png" })).toString("base64");
-        return {
-          isError: false,
-          content: [
-            { type: "text", text: `Screenshot of ${s.ids.get(page)}` },
-            { type: "image", mediaType: "image/png", data },
-            await this.state(s),
-          ],
-          meta: this.meta(s),
-        };
+        return { text: `Screenshot of ${s.ids.get(page)}`, image: { type: "image", mediaType: "image/png", data } };
       }
       case "zoom": {
         const page = this.page(s, a.tab_id);
@@ -485,7 +638,7 @@ export class BrowserManager {
           const shot = (await cdp.send("Page.captureScreenshot", { format: "png", clip: { x: x0, y: y0, width, height, scale } })) as {
             data: string;
           };
-          return { isError: false, content: [{ type: "image", mediaType: "image/png", data: shot.data }], meta: this.meta(s) };
+          return { image: { type: "image", mediaType: "image/png", data: shot.data }, tabs: "none" };
         } finally {
           await cdp.detach().catch(() => {});
         }
@@ -505,19 +658,19 @@ export class BrowserManager {
           await withModifiers(page, modifiers, () => page.mouse.click(num(t?.x), num(t?.y), { button, clickCount }));
         }
         await settle(page);
-        return this.done(s, t?.type === "ref" ? `Clicked element ${t.ref}.` : `Clicked at (${num(t?.x)}, ${num(t?.y)}).`);
+        return { text: t?.type === "ref" ? `Clicked element ${t.ref}.` : `Clicked at (${num(t?.x)}, ${num(t?.y)}).` };
       }
       case "hover": {
         const page = this.page(s, a.tab_id);
         const t = a.target as Target;
         if (t?.type === "ref") await this.locate(page, t.ref).hover({ timeout: 10_000 });
         else await page.mouse.move(num(t?.x), num(t?.y));
-        return this.done(s, "Hovered.");
+        return { text: "Hovered." };
       }
       case "mouse_move": {
         const page = this.page(s, a.tab_id);
         await page.mouse.move(num(a.target?.x), num(a.target?.y));
-        return this.done(s, "Moved the pointer.");
+        return { text: "Moved the pointer." };
       }
       case "left_mouse_down":
       case "left_mouse_up": {
@@ -525,7 +678,7 @@ export class BrowserManager {
         await page.mouse.move(num(a.target?.x), num(a.target?.y));
         if (member === "left_mouse_down") await page.mouse.down();
         else await page.mouse.up();
-        return this.done(s, member === "left_mouse_down" ? "Pressed the left button." : "Released the left button.");
+        return { text: member === "left_mouse_down" ? "Pressed the left button." : "Released the left button." };
       }
       case "left_click_drag": {
         const page = this.page(s, a.tab_id);
@@ -533,7 +686,7 @@ export class BrowserManager {
         await page.mouse.down();
         await page.mouse.move(num(a.target?.x), num(a.target?.y), { steps: 12 });
         await page.mouse.up();
-        return this.done(s, "Dragged.");
+        return { text: "Dragged." };
       }
       case "scroll": {
         const page = this.page(s, a.tab_id);
@@ -543,17 +696,17 @@ export class BrowserManager {
         await page.mouse.move(num(a.target?.x ?? VIEWPORT.width / 2), num(a.target?.y ?? VIEWPORT.height / 2));
         await page.mouse.wheel(dx, dy);
         await page.waitForTimeout(150);
-        return this.done(s, `Scrolled ${a.scroll_direction ?? "down"}.`);
+        return { text: `Scrolled ${a.scroll_direction ?? "down"}.` };
       }
       case "scroll_to": {
         const page = this.page(s, a.tab_id);
         await this.locate(page, a.target?.ref).scrollIntoViewIfNeeded({ timeout: 10_000 });
-        return this.done(s, `Scrolled ${a.target?.ref} into view.`);
+        return { text: `Scrolled ${a.target?.ref} into view.` };
       }
       case "type": {
         const page = this.page(s, a.tab_id);
         await page.keyboard.type(String(a.text ?? ""));
-        return this.done(s, "Typed the text.");
+        return { text: "Typed the text." };
       }
       case "key": {
         const page = this.page(s, a.tab_id);
@@ -563,7 +716,7 @@ export class BrowserManager {
           .filter(Boolean);
         for (let i = 0; i < repeat; i++) for (const k of sequence) await page.keyboard.press(playwrightKey(k));
         await settle(page);
-        return this.done(s, `Pressed ${a.text}.`);
+        return { text: `Pressed ${a.text}.` };
       }
       case "hold_key": {
         const page = this.page(s, a.tab_id);
@@ -573,11 +726,11 @@ export class BrowserManager {
         for (const k of keys) await page.keyboard.down(k);
         await page.waitForTimeout(Math.max(0, Math.min(30, Number(a.duration ?? 1))) * 1000);
         for (const k of keys.reverse()) await page.keyboard.up(k);
-        return this.done(s, `Held ${a.text}.`);
+        return { text: `Held ${a.text}.` };
       }
       case "wait": {
         await new Promise((r) => setTimeout(r, Math.max(0, Math.min(30, Number(a.duration ?? 1))) * 1000));
-        return this.done(s, "Waited.");
+        return { text: "Waited." };
       }
       case "read_page": {
         const page = this.page(s, a.tab_id);
@@ -588,7 +741,7 @@ export class BrowserManager {
         let text = renderSnapshot(raw, a.filter === "interactive");
         if (text.length > MAX_TEXT)
           text = `${text.slice(0, MAX_TEXT)}\n[Cut at ${MAX_TEXT} characters. Read a part with a smaller depth or a ref.]`;
-        return this.done(s, text || "(The page has no accessible content.)");
+        return { text: text || "(The page has no accessible content.)" };
       }
       case "find": {
         const page = this.page(s, a.tab_id);
@@ -609,7 +762,7 @@ export class BrowserManager {
           .filter((x) => x.score >= 1)
           .sort((x, y) => y.score - x.score)
           .slice(0, 20);
-        return this.done(s, scored.length ? scored.map((x) => x.l).join("\n") : `No elements match "${a.query}". Try read_page.`);
+        return { text: scored.length ? scored.map((x) => x.l).join("\n") : `No elements match "${a.query}". Try read_page.` };
       }
       case "get_page_text": {
         const page = this.page(s, a.tab_id);
@@ -620,7 +773,7 @@ export class BrowserManager {
           return (main ?? document.body)?.innerText ?? "";
         });
         if (text.length > MAX_TEXT) text = `${text.slice(0, MAX_TEXT)}\n[Cut at ${MAX_TEXT} characters.]`;
-        return this.done(s, text.trim() || "(The page has no visible text.)");
+        return { text: text.trim() || "(The page has no visible text.)" };
       }
       case "form_input": {
         const page = this.page(s, a.tab_id);
@@ -644,7 +797,7 @@ export class BrowserManager {
         ) {
           await el.setChecked(value === true || value === "true", { timeout: 10_000 });
         } else await el.fill(String(value ?? ""), { timeout: 10_000 });
-        return this.done(s, `Set ${a.target?.ref} to ${JSON.stringify(value)}.`);
+        return { text: `Set ${a.target?.ref} to ${JSON.stringify(value)}.` };
       }
       case "new_tab": {
         const page = await s.context.newPage();
@@ -652,33 +805,60 @@ export class BrowserManager {
         const id = s.ids.get(page)!;
         s.active = id;
         s.opened = s.opened.filter((x) => x !== id);
-        const block = await this.state(s);
-        block.state_changes = [...(block.state_changes ?? []), { type: "tab_opened", tab_id: id }];
-        return { isError: false, content: [block], meta: this.meta(s) };
+        return { tabs: "only", opened: id };
       }
       case "list_tabs":
-        return { isError: false, content: [await this.state(s)], meta: this.meta(s) };
+        return { tabs: "only" };
       case "switch_tab": {
         const page = this.page(s, String(a.tab_id));
         s.active = String(a.tab_id);
         await page.bringToFront().catch(() => {});
-        return { isError: false, content: [await this.state(s)], meta: this.meta(s) };
+        return { tabs: "only" };
       }
       case "close_tab": {
         const page = this.page(s, String(a.tab_id));
         await page.close();
-        return { isError: false, content: [await this.state(s)], meta: this.meta(s) };
+        return { tabs: "only" };
+      }
+      case "dialog": {
+        const active = s.active ? s.tabs.get(s.active) : undefined;
+        const page = a.tab_id ? this.page(s, String(a.tab_id)) : active && s.dialogs.has(active) ? active : [...s.dialogs.keys()][0];
+        const open = page && s.dialogs.get(page);
+        if (!page || !open) return { isError: true, text: "No page is asking anything." };
+        const accept = a.accept === true;
+        s.dialogs.delete(page);
+        await (accept ? open.dialog.accept(open.info.type === "prompt" ? String(a.text ?? "") : undefined) : open.dialog.dismiss());
+        await settle(page);
+        return { text: `Answered ${accept ? "OK" : "Cancel"} to: ${dialogText(open.info)}` };
       }
       default:
-        return fail(`Unknown browser action "${member}".`);
+        return { isError: true, text: `Unknown browser action "${member}".` };
     }
   }
 
   private locate(page: Page, ref: unknown) {
-    const m = /^ref_([a-z]*\d+|e\d+)$/.exec(String(ref ?? ""));
+    // "ref_5" is e5 of the page; "ref_f2e5" is e5 of its second frame (and, after some
+    // navigations, of the page itself).
+    const m = /^ref_(f\d+e\d+|e?\d+)$/.exec(String(ref ?? ""));
     if (!m) throw new Error(`${String(ref)} is not an element reference. Use one from read_page or find.`);
     const aria = /^\d+$/.test(m[1]) ? `e${m[1]}` : m[1];
     return page.locator(`aria-ref=${aria}`).describe(String(ref));
+  }
+}
+
+/** What a page asks, in words: A confirm dialog is open: "Delete it?" */
+function dialogText(d: PageDialog): string {
+  if (d.type === "beforeunload") return "The page asks whether to leave it (changes may not be saved).";
+  const value = d.value ? ` (filled in: ${JSON.stringify(d.value)})` : "";
+  return `${d.type === "alert" ? "An" : "A"} ${d.type} dialog is open: ${JSON.stringify(d.message)}${value}.`;
+}
+
+/** "shop.example" for "https://shop.example/x". */
+function siteOf(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return "";
   }
 }
 

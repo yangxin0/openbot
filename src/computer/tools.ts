@@ -71,6 +71,9 @@ export async function runTool(run: ToolRun): Promise<ToolOutcome> {
           run.signal,
         );
       }
+      case "browser_dialog":
+        if (!run.browser) return fail("This computer has no browser.");
+        return await run.browser.exec(run.context.botId, "dialog", run.input, run.signal);
       case "computer": {
         if (!run.desktop) return fail("This computer has no desktop that bots can control.");
         return await run.desktop.exec(String(run.input.member), (run.input.input as Record<string, any>) ?? {}, run.signal);

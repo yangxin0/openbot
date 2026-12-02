@@ -13,7 +13,7 @@
 // trying again can help (`again`), which the page then does by itself.
 
 import type { ServerWebSocket } from "bun";
-import type { ViewEndMessage, ViewFrameMessage, ViewState, ViewStateMessage } from "../shared/protocol.ts";
+import type { PageDialog, ViewEndMessage, ViewFrameMessage, ViewState, ViewStateMessage } from "../shared/protocol.ts";
 import { newId, type Store } from "./db.ts";
 import type { Hub } from "./hub.ts";
 
@@ -40,7 +40,8 @@ export interface ViewTimes {
   silenceMs: number;
   catchUpMs: number;
 }
-const STATES: ViewState[] = ["live", "no-browser", "not-responding"];
+const STATES: ViewState[] = ["live", "no-browser", "not-responding", "dialog"];
+const DIALOGS: PageDialog["type"][] = ["alert", "confirm", "prompt", "beforeunload"];
 
 /**
  * A bot has its own browser, so a browser stream belongs to one bot. A computer has one
@@ -60,6 +61,8 @@ interface Stream {
   held: { x: number; y: number; button: "left" | "right" } | null;
   /** What the computer last said about the picture; told to viewers who join. */
   state: ViewState;
+  /** With the state "dialog": what the page asks. */
+  dialog: PageDialog | null;
   /** Viewers that missed the newest frame; it is asked for again once they keep up. */
   behind: Set<ServerWebSocket<ViewerSocketData>>;
   catchUp: ReturnType<typeof setTimeout> | null;
@@ -106,7 +109,7 @@ export class Views {
       // (the computer sends one only when it changes).
       running.viewers.add(ws);
       ws.send(JSON.stringify({ type: "started", source }));
-      if (running.state !== "live") ws.send(JSON.stringify({ type: "state", state: running.state }));
+      if (running.state !== "live") ws.send(stateOf(running));
       if (running.controller) ws.send(JSON.stringify({ type: "control", you: false, held: true }));
       this.hub.sendTo(running.computerId, { t: "view.refresh", id: running.id });
       return;
@@ -120,6 +123,7 @@ export class Views {
       controller: null,
       held: null,
       state: "live",
+      dialog: null,
       behind: new Set(),
       catchUp: null,
       silence: null,
@@ -191,7 +195,8 @@ export class Views {
     if (!s || s.computerId !== computerId || !STATES.includes(msg.state)) return;
     this.heard(s);
     s.state = msg.state;
-    for (const v of s.viewers) v.send(JSON.stringify({ type: "state", state: s.state }));
+    s.dialog = msg.state === "dialog" ? cleanDialog(msg.dialog) : null;
+    for (const v of s.viewers) v.send(stateOf(s));
   }
 
   /** The computer ended a stream for good (it may not show the screen, capture keeps failing). */
@@ -343,6 +348,21 @@ export class Views {
   }
 }
 
+const stateOf = (s: Stream) => JSON.stringify({ type: "state", state: s.state, ...(s.dialog ? { dialog: s.dialog } : {}) });
+
+/** What a page asks, as the computer reports it: known types and bounded text only. */
+function cleanDialog(raw: unknown): PageDialog {
+  const d = (raw ?? {}) as Record<string, unknown>;
+  const str = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : "");
+  const type = DIALOGS.find((t) => t === d.type) ?? "alert";
+  return {
+    type,
+    message: str(d.message, 2000),
+    ...(type === "prompt" ? { value: str(d.value, 2000) } : {}),
+    ...(d.site ? { site: str(d.site, 200) } : {}),
+  };
+}
+
 type ViewInput = import("../shared/protocol.ts").ViewInputMessage["input"];
 const MODS = ["Control", "Meta", "Alt", "Shift"];
 const KEY = /^(?:(?:Control|Meta|Alt|Shift)\+){0,4}(?:[A-Za-z][A-Za-z0-9]{1,20}|[\x21-\x7e])$/;
@@ -372,6 +392,9 @@ export function cleanInput(raw: any): ViewInput | null {
       if (x === null || y === null || x < 0 || y < 0 || dx === null || dy === null) return null;
       return { kind: "scroll", x, y, dx, dy };
     }
+    case "dialog":
+      if (typeof raw.accept !== "boolean") return null;
+      return { kind: "dialog", accept: raw.accept, ...(typeof raw.text === "string" ? { text: raw.text.slice(0, 2000) } : {}) };
     case "type":
       return typeof raw.text === "string" && raw.text.length > 0 && raw.text.length <= 2000 ? { kind: "type", text: raw.text } : null;
     case "key":

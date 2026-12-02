@@ -23,6 +23,7 @@ export type ComputerToolName =
   | "screenshot"
   | "code_agent"
   | "browser"
+  | "browser_dialog"
   | "computer";
 
 export interface ComputerInfo {
@@ -91,6 +92,15 @@ export interface BrowserStateBlock {
   type: "browser_state";
   tabs: { tab_id: string; title: string; url: string; active?: boolean }[];
   state_changes?: { type: "tab_opened"; tab_id: string }[];
+}
+
+/** What a page asks with a dialog of its own; the page stands still until it is answered. */
+export interface PageDialog {
+  type: "alert" | "confirm" | "prompt" | "beforeunload";
+  message: string;
+  /** For a prompt: what its field holds. */
+  value?: string;
+  site?: string;
 }
 
 export type ToolResultContent =
@@ -180,15 +190,18 @@ export interface ViewEndMessage {
 
 /**
  * Why a live view has a picture or not: "live", "no-browser" (the bot's browser is not open;
- * the view waits for it) or "not-responding" (the page does not answer; the view keeps asking).
+ * the view waits for it), "not-responding" (the page does not answer; the view keeps asking) or
+ * "dialog" (the page asks something and stands still until it is answered).
  */
-export type ViewState = "live" | "no-browser" | "not-responding";
+export type ViewState = "live" | "no-browser" | "not-responding" | "dialog";
 
 /** The computer says what a live view shows now; sent when it changes. */
 export interface ViewStateMessage {
   t: "view.state";
   id: string;
   state: ViewState;
+  /** What the page asks, with the state "dialog". */
+  dialog?: PageDialog;
 }
 
 export type ComputerToServer =
@@ -279,7 +292,9 @@ export interface ViewInputMessage {
     | { kind: "move"; x: number; y: number }
     | { kind: "scroll"; x: number; y: number; dx: number; dy: number }
     | { kind: "type"; text: string }
-    | { kind: "key"; key: string };
+    | { kind: "key"; key: string }
+    /** The answer to what the page asks; only with the state "dialog". */
+    | { kind: "dialog"; accept: boolean; text?: string };
 }
 
 export type ServerToComputer =

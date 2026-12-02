@@ -105,6 +105,48 @@ afterAll(async () => {
   await app.stop();
 }, 15_000);
 
+describe.skipIf(!chrome)("what the page asks", () => {
+  const inputs = () =>
+    (toComputer.filter((m) => m.t === "view.input") as Extract<ServerToComputer, { t: "view.input" }>[]).map((m) => m.input);
+
+  test("it is shown over the dimmed picture; in control, you answer it", async () => {
+    const before = starts().length;
+    await page.locator(".nameplate").click();
+    await page.locator(".side-panel button", { hasText: "Watch" }).click();
+    const start = await pictured(before);
+    const ask = (dialog: object) => computer.send(JSON.stringify({ t: "view.state", id: start.id, state: "dialog", dialog }));
+    ask({ type: "confirm", message: "Delete the draft?", site: "shop.example" });
+    const box = page.locator(".live-ask");
+    await box.waitFor();
+    expect(await box.textContent()).toBe("shop.example asksDelete the draft?Pal answers it, or take control to answer it yourself.");
+    expect(await page.locator(".live-screen img.stale").count()).toBe(1);
+    // Control can be taken though there is no live picture: that is how it is answered.
+    await page.getByRole("button", { name: "Take control" }).click();
+    await box.getByRole("button", { name: "Cancel" }).click();
+    await waitFor(() => inputs().length === 1);
+    ask({ type: "prompt", message: "Name?", value: "Draft" });
+    await box.getByLabel("Your answer").fill("Final");
+    await page.keyboard.press("Enter");
+    await waitFor(() => inputs().length === 2);
+    ask({ type: "alert", message: "Saved" });
+    await box.getByText("Saved").waitFor();
+    expect(await box.getByRole("button", { name: "Cancel" }).count()).toBe(0);
+    await waitFor(async () => (await page.evaluate(() => document.activeElement?.textContent)) === "OK");
+    await page.keyboard.press("Enter");
+    await waitFor(() => inputs().length === 3);
+    expect(inputs()).toEqual([
+      { kind: "dialog", accept: false },
+      { kind: "dialog", accept: true, text: "Final" },
+      { kind: "dialog", accept: true },
+    ]);
+    computer.send(JSON.stringify({ t: "view.state", id: start.id, state: "live" }));
+    await box.waitFor({ state: "detached" });
+    // The keyboard is the screen's again.
+    await waitFor(async () => (await page.evaluate(() => document.activeElement?.className)) === "live-keys");
+    await page.locator(".live-top button[title=Close]").click();
+  }, 30_000);
+});
+
 describe.skipIf(!chrome)("a step handed over", () => {
   const card = () => page.locator("section[aria-label='Pal hands over to you']");
 
@@ -122,7 +164,7 @@ describe.skipIf(!chrome)("a step handed over", () => {
     expect(await page.locator(".live-hint").textContent()).toBe("Pal asks: Solve the puzzle to sign in");
 
     // Closing the view only gives control back: the step still waits.
-    await page.getByRole("button", { name: "Close" }).click();
+    await page.locator(".live-top button[title=Close]").click();
     await waitFor(() => !app.views.controlled(bot.id, "browser"));
     expect(await card().count()).toBe(1);
     expect(await results()).toEqual([]);
@@ -135,7 +177,7 @@ describe.skipIf(!chrome)("a step handed over", () => {
     expect(app.views.controlled(bot.id, "browser")).toBe(false);
     // The view stays, watching: what the bot does next can be seen.
     await page.getByRole("button", { name: "Watching" }).waitFor();
-    await page.getByRole("button", { name: "Close" }).click();
+    await page.locator(".live-top button[title=Close]").click();
     await card().waitFor({ state: "detached" });
   }, 30_000);
 

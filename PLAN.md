@@ -613,7 +613,7 @@ What bots' browsers learn from OpenMausBot and OpenBot-NC, in this order:
     `navigator.webdriver`; a test on a local site, a script for public ones.
 90. [x] Hand a human check (a CAPTCHA, a puzzle) to the owner: the bot asks, the owner takes
     over in live view and gives it back (canvas first).
-91. [ ] Dialogs are explicit state: an alert, confirm or prompt waits for the bot's answer
+91. [x] Dialogs are explicit state: an alert, confirm or prompt waits for the bot's answer
     instead of being dismissed.
 92. [ ] Uploads and downloads.
 93. [ ] Hang discipline: time budgets, only reads retried, a browser state that can be

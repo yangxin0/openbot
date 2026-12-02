@@ -36,6 +36,8 @@ const MAX_STEPS = 200;
 /** How long an approval card waits: a person chatting may step away; automations should not hang. */
 const APPROVAL_TTL_CHAT_MS = 12 * 3600 * 1000;
 const APPROVAL_TTL_AUTOMATED_MS = 30 * 60 * 1000;
+/** Tools that work on the bot's browser: they wait while its owner has it. */
+const BROWSER_TOOLS: ReadonlySet<string> = new Set(["browser", "browser_dialog"]);
 
 export type InputSource = "chat" | "routine" | "webhook" | "call" | "channel";
 
@@ -524,7 +526,7 @@ export class Runner {
     }
 
     const group = permissionFor(def, input);
-    const screen = def.name === "browser" ? "browser" : def.name === "computer" ? "desktop" : null;
+    const screen = def.name === "computer" ? "desktop" : BROWSER_TOOLS.has(def.name) ? "browser" : null;
     // The approval must be about what is true when the action runs. While the owner has
     // this screen (live view) the action waits, and afterwards the bot may be on another
     // computer and its browser on another site: so wait first, then decide. A card can stay
@@ -538,7 +540,7 @@ export class Runner {
         if (!bot.computer_id) return result(errorResult(NO_COMPUTER));
         if (!this.hub.isOnline(bot.computer_id)) return result(await this.callComputer(run, bot, toolUse.id, def, input));
       }
-      const site = group === "browser" ? await this.siteNow(run, bot, def) : null;
+      const site = group === "browser" ? await this.siteNow(run, bot) : null;
       // An owner who approved this very call (asked by someone else) is not asked twice.
       if (!group || ownerApproved || !needsApproval(bot, def, this.grantsOf(run, bot), site, input)) break;
       const title = group === "desktop" ? `control the desktop (${String(input.action ?? "").replace(/_/g, " ")})` : undefined;
@@ -875,14 +877,13 @@ export class Runner {
    * browser it is unknown, so the computer is asked (a look at the tabs, which changes
    * nothing); if that fails it stays unknown, and the action needs an approval.
    */
-  private async siteNow(run: ActiveRun, bot: BotRow, def: ToolDef): Promise<string | null> {
-    if (this.movedBrowsers.has(bot.id) && bot.computer_id && def.where === "computer") {
-      const look = { action: "list_tabs" };
+  private async siteNow(run: ActiveRun, bot: BotRow): Promise<string | null> {
+    if (this.movedBrowsers.has(bot.id) && bot.computer_id) {
       const tabs = await this.hub
         .call({
           computerId: bot.computer_id,
-          tool: def.name,
-          input: def.toComputer ? def.toComputer(look) : look,
+          tool: "browser",
+          input: { member: "list_tabs", input: {} },
           context: { botId: bot.id, botName: bot.name, workspace: bot.workspace },
           timeoutSeconds: 20,
           signal: run.abort.signal,

@@ -486,6 +486,26 @@ describe("the relay alone", () => {
     return { store, sent, views, socket, frame, startId, addBot, botId: b.id, computerId: c.id };
   }
 
+  test("what the page asks is passed on, checked, and told to who joins", () => {
+    const r = relay();
+    const a = r.socket();
+    r.views.open(a as any);
+    const say = (state: string, dialog?: unknown) =>
+      r.views.state(r.computerId, { t: "view.state", id: r.startId(), state, dialog } as any);
+    say("dialog", { type: "prompt", message: "Name?", value: "x", site: "shop.example", extra: 1 });
+    const asked = { type: "state", state: "dialog", dialog: { type: "prompt", message: "Name?", value: "x", site: "shop.example" } };
+    expect(a.got.at(-1)).toEqual(asked);
+    const b = r.socket();
+    r.views.open(b as any);
+    expect(b.got).toContainEqual(asked);
+    say("dialog", { type: "evil", message: 5 });
+    expect(a.got.at(-1)).toEqual({ type: "state", state: "dialog", dialog: { type: "alert", message: "" } });
+    say("live");
+    expect(a.got.at(-1)).toEqual({ type: "state", state: "live" });
+    expect(cleanInput({ kind: "dialog", accept: true, text: "y", more: 1 })).toEqual({ kind: "dialog", accept: true, text: "y" });
+    expect(cleanInput({ kind: "dialog", accept: "yes" })).toBeNull();
+  });
+
   test("a computer has one desktop: its bots' viewers share one stream and one control", () => {
     const r = relay({ screen: true, input: true });
     const other = r.addBot("C").id;
