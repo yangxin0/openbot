@@ -70,10 +70,19 @@ export function hiddenModels(store: Store): Set<string> {
   return new Set(JSON.parse(store.setting("models.hidden") ?? "[]") as string[]);
 }
 
-/** The model new bots get: OPENBOT_DEFAULT_MODEL, else the console's choice, else the built-in one. */
-export function defaultModel(d: Pick<ConsoleDeps, "store" | "config">): string {
+/**
+ * The model new bots get: OPENBOT_DEFAULT_MODEL, else the console's choice, else the
+ * built-in one if this server has it, else the first model one of its providers offers.
+ * Only a server without any model yet names a model it does not have (bots made then say
+ * what is missing).
+ */
+export function defaultModel(d: Pick<ConsoleDeps, "store" | "config" | "models">): string {
   if (d.config.defaultModelFromEnv) return d.config.defaultModel;
-  return d.store.setting("models.default") ?? d.config.defaultModel;
+  const chosen = d.store.setting("models.default");
+  if (chosen) return chosen;
+  const hidden = hiddenModels(d.store);
+  const offered = d.models.list().filter((m) => !hidden.has(m.id));
+  return offered.some((m) => m.id === d.config.defaultModel) ? d.config.defaultModel : (offered[0]?.id ?? d.config.defaultModel);
 }
 
 /** Push to the phone apps from credentials saved in the console (environment variables win). */

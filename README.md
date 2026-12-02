@@ -413,9 +413,15 @@ Model ids look like `<provider>/<model>`, for example `anthropic/claude-opus-5-5
 
 | Provider type      | API                                 | Set up with                                                    |
 | ------------------ | ----------------------------------- | -------------------------------------------------------------- |
-| `anthropic`        | Anthropic Messages API (official SDK) | `ANTHROPIC_API_KEY` (or an `ant auth login` profile), `ANTHROPIC_BASE_URL` |
+| `anthropic`        | Anthropic Messages API (official SDK) | `ANTHROPIC_API_KEY` (or `ANTHROPIC_AUTH_TOKEN`, or `ANTHROPIC_PROFILE` for an `ant auth login` profile), `ANTHROPIC_BASE_URL` |
 | `openai-responses` | OpenAI Responses API                | `OPENAI_API_KEY`, `OPENAI_BASE_URL` (default for OpenAI)       |
 | `openai-chat`      | OpenAI Chat Completions API         | `OPENAI_API=chat`, or `XAI_API_KEY` for xAI Grok               |
+
+A provider is on the server only when one of its variables is set, or an admin added it in
+the server console: nothing is listed in case it works. Its models are the ones it lists itself
+(Anthropic's Models API, `/models` elsewhere) unless you write the list (`"models"`). The
+console shows each provider's last real answer, and its Test sends one of its models a short
+message, as a bot would.
 
 **Any OpenAI-compatible API works** (Ollama, vLLM, LM Studio, llama.cpp, OpenRouter, Groq,
 Together, DeepSeek, Mistral, Azure OpenAI, LiteLLM and others). For one endpoint, point the

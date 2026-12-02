@@ -16,6 +16,18 @@ export interface OpenAIProviderOptions {
 }
 
 /** What a text-only model gets in place of an image. */
+/** What a service wrote when it refused, for the end of a sentence: " (Incorrect API key provided)". */
+function said(text: string): string {
+  let message = text.trim().slice(0, 200);
+  try {
+    const body = JSON.parse(text);
+    message = String(body.error?.message ?? body.message ?? message).slice(0, 200);
+  } catch {
+    // not JSON
+  }
+  return message ? ` (${message.replace(/\.$/, "")})` : "";
+}
+
 export const NO_IMAGE_NOTE = "[An image was returned here, but this model cannot see images.]";
 
 /** Shared parts of the two OpenAI API styles (Chat Completions and Responses). */
@@ -40,20 +52,27 @@ export abstract class OpenAIBase {
     this.images = opts.images !== false;
   }
 
+  get asksForModels(): boolean {
+    return this.fallbackModels.length === 0;
+  }
+
+  /** What the service lists at /models, unless an admin wrote the list. */
   async listModels(): Promise<ModelOption[]> {
     const configured = this.fallbackModels.map((m) => ({ id: `${this.id}/${m}`, label: `${this.label} ${m}` }));
     if (configured.length) return configured;
+    let res: Response;
     try {
-      const res = await fetch(`${this.baseUrl}/models`, { headers: this.headers(), signal: AbortSignal.timeout(10_000) });
-      if (!res.ok) return [];
-      const body = (await res.json()) as { data?: { id: string }[] };
-      return (body.data ?? [])
-        .map((m) => m.id)
-        .sort()
-        .map((id) => ({ id: `${this.id}/${id}`, label: `${this.label} ${id}` }));
-    } catch {
-      return [];
+      res = await fetch(`${this.baseUrl}/models`, { headers: this.headers(), signal: AbortSignal.timeout(10_000) });
+    } catch (err) {
+      throw new ProviderError(`${this.label} could not be reached: ${err instanceof Error ? err.message : String(err)}`);
     }
+    if (!res.ok) throw new ProviderError(`${this.label} answered ${res.status}${said(await res.text().catch(() => ""))}`);
+    const body = (await res.json().catch(() => null)) as { data?: { id: string }[] } | null;
+    if (!Array.isArray(body?.data)) throw new ProviderError(`${this.label} did not answer with a list of models: check its address.`);
+    return body.data
+      .map((m) => m.id)
+      .sort()
+      .map((id) => ({ id: `${this.id}/${id}`, label: `${this.label} ${id}` }));
   }
 
   protected headers(): Record<string, string> {

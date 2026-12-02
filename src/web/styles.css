@@ -4877,6 +4877,30 @@ button.computer-chip {
   flex: 1 1 220px;
 }
 
+/* A provider set on the server: its test, and what the test said beside it. */
+.provider-test {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+/* Under a section's heading: a rule in small print, and what the lights mean. */
+.console-head p.head-note {
+  margin-top: 6px;
+  font-size: 13px;
+}
+
+.light-key {
+  margin-left: 12px;
+  white-space: nowrap;
+}
+
+.light-key .led {
+  margin-right: 6px;
+  vertical-align: 1px;
+}
+
 .add-tile {
   min-height: 52px;
   border-radius: 16px;

@@ -365,15 +365,112 @@ describe("Anthropic toolsets", () => {
   });
 });
 
+describe("a provider's models are the provider's", () => {
+  // A stand-in for Anthropic's Models API (two pages), or its refusal.
+  let refusal: { status: number; message: string } | null = null;
+  const asked: { path: string; key: string | null; auth: string | null }[] = [];
+  const anthropic = Bun.serve({
+    port: 0,
+    fetch(req) {
+      const url = new URL(req.url);
+      asked.push({ path: url.pathname + url.search, key: req.headers.get("x-api-key"), auth: req.headers.get("authorization") });
+      if (refusal) {
+        return Response.json({ type: "error", error: { type: "permission_error", message: refusal.message } }, { status: refusal.status });
+      }
+      const model = (id: string, name: string) => ({ type: "model", id, display_name: name, created_at: "2026-01-01T00:00:00Z" });
+      return url.searchParams.get("after_id")
+        ? Response.json({
+            data: [model("claude-haiku-5-5", "Claude Haiku 5.5")],
+            has_more: false,
+            first_id: "claude-haiku-5-5",
+            last_id: "claude-haiku-5-5",
+          })
+        : Response.json({
+            data: [model("claude-opus-5-5", "Claude Opus 5.5"), model("claude-sonnet-5-5", "Claude Sonnet 5.5")],
+            has_more: true,
+            first_id: "claude-opus-5-5",
+            last_id: "claude-sonnet-5-5",
+          });
+    },
+  });
+  afterAll(() => anthropic.stop(true));
+  const there = () => `http://127.0.0.1:${anthropic.port}`;
+
+  test("Anthropic is asked what this key can use: no list of our own", async () => {
+    refusal = null;
+    asked.length = 0;
+    const provider = new AnthropicProvider({ apiKey: "sk-ant-test", baseURL: there() });
+    expect(provider.asksForModels).toBe(true);
+    expect(await provider.listModels()).toEqual([
+      { id: "anthropic/claude-opus-5-5", label: "Claude Opus 5.5" },
+      { id: "anthropic/claude-sonnet-5-5", label: "Claude Sonnet 5.5" },
+      { id: "anthropic/claude-haiku-5-5", label: "Claude Haiku 5.5" },
+    ]);
+    expect(asked.map((a) => a.path.split("?")[0])).toEqual(["/v1/models", "/v1/models"]);
+    expect(asked[0].auth).toBe("Bearer sk-ant-test");
+
+    // A bearer token instead of a key.
+    asked.length = 0;
+    await new AnthropicProvider({ authToken: "token-1", baseURL: there() }).listModels();
+    expect(asked[0].auth).toBe("Bearer token-1");
+
+    // A list the admin wrote is used as written, and nothing is asked.
+    asked.length = 0;
+    const written = new AnthropicProvider({ apiKey: "k", baseURL: there(), models: ["claude-opus-5-5"] });
+    expect(written.asksForModels).toBe(false);
+    expect(await written.listModels()).toEqual([{ id: "anthropic/claude-opus-5-5", label: "Anthropic claude-opus-5-5" }]);
+    expect(asked).toEqual([]);
+  });
+
+  test("a provider that refuses offers no models and is marked with what it said", async () => {
+    // What Anthropic answers a server in a region it does not serve.
+    refusal = { status: 403, message: "Request not allowed" };
+    const models = new Models({
+      ...loadConfig({ ANTHROPIC_API_KEY: "sk-ant-test", ANTHROPIC_BASE_URL: there(), OPENAI_API_KEY: "o", OPENAI_BASE_URL: base() }),
+    });
+    await models.refresh();
+    expect(models.list().map((m) => m.id)).toEqual(["openai/fake-model"]);
+    expect(models.health.get("anthropic")).toMatchObject({ ok: false, error: "Anthropic answered 403 (Request not allowed)" });
+    // The one that answered is marked as working: asking for its models was a real call.
+    expect(models.health.get("openai")).toMatchObject({ ok: true, error: null });
+
+    // Allowed again: its models are back and its light is on.
+    refusal = null;
+    await models.refresh();
+    expect(models.list().map((m) => m.id)).toContain("anthropic/claude-opus-5-5");
+    expect(models.health.get("anthropic")).toMatchObject({ ok: true, error: null });
+  });
+
+  test("an OpenAI-compatible service that cannot be asked says why", async () => {
+    const closed = new OpenAIChatProvider({ id: "gone", label: "Gone", baseUrl: "http://127.0.0.1:9/v1" });
+    await expect(closed.listModels()).rejects.toThrow("Gone could not be reached");
+    // An address that answers, but not with models.
+    const wrong = new OpenAIChatProvider({ id: "wrong", label: "Wrong", baseUrl: `${there()}/nothing` });
+    refusal = { status: 404, message: "no such page" };
+    await expect(wrong.listModels()).rejects.toThrow("Wrong answered 404 (no such page)");
+    refusal = null;
+  });
+});
+
 describe("provider configuration", () => {
   test("shortcuts: OpenAI uses the Responses API unless OPENAI_API=chat; xAI uses Chat Completions", () => {
     const list = loadProviders({ ANTHROPIC_API_KEY: "a", OPENAI_API_KEY: "o", XAI_API_KEY: "x" });
-    expect(list.map((p) => [p.id, p.type])).toEqual([
-      ["anthropic", "anthropic"],
-      ["openai", "openai-responses"],
-      ["xai", "openai-chat"],
+    expect(list.map((p) => [p.id, p.type, p.env])).toEqual([
+      ["anthropic", "anthropic", "ANTHROPIC_API_KEY"],
+      ["openai", "openai-responses", "OPENAI_API_KEY"],
+      ["xai", "openai-chat", "XAI_API_KEY"],
     ]);
-    expect(loadProviders({ OPENAI_API_KEY: "o", OPENAI_API: "chat" })[1].type).toBe("openai-chat");
+    expect(loadProviders({ OPENAI_API_KEY: "o", OPENAI_API: "chat" })[0].type).toBe("openai-chat");
+  });
+
+  test("a provider is on the server only when something set it: no key, no provider", () => {
+    expect(loadProviders({})).toEqual([]);
+    expect(loadProviders({ OPENAI_API_KEY: "o" }).map((p) => p.id)).toEqual(["openai"]);
+    // Anthropic by a key, a bearer token, an `ant auth login` profile or an address; the card names which.
+    for (const name of ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_PROFILE", "ANTHROPIC_BASE_URL"]) {
+      expect(loadProviders({ [name]: "v" })).toMatchObject([{ id: "anthropic", env: name }]);
+    }
+    expect(loadProviders({ ANTHROPIC_API_KEY: "" })).toEqual([]);
   });
 
   test("OPENBOT_PROVIDERS adds providers, reads keys from env and replaces shortcuts", () => {
@@ -419,7 +516,8 @@ describe("provider configuration", () => {
     expect(models.resolve("local/m1").provider.id).toBe("local");
     expect(models.resolve("openai/gpt-5").model).toBe("gpt-5");
     expect(models.resolve("gpt-5").provider.id).toBe("openai");
-    expect(models.resolve("claude-opus-5-5").provider.id).toBe("anthropic");
+    expect(() => models.resolve("claude-opus-5-5")).toThrow('The model provider "anthropic" is not configured');
+    expect(() => models.resolve("anthropic/claude-opus-5-5")).toThrow('it has no provider "anthropic"');
     expect(() => models.resolve("grok-4")).toThrow("not configured");
     await models.refresh();
     expect(models.list().map((m) => m.id)).toContain("local/m1");

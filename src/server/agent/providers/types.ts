@@ -45,6 +45,15 @@ export interface TurnResult {
 export interface ModelProvider {
   readonly id: string;
   readonly label: string;
+  /**
+   * Whether `listModels` asks the provider (a real call that shows its key works) or
+   * returns a list someone wrote (an admin's, or a test's).
+   */
+  readonly asksForModels?: boolean;
+  /**
+   * The models this provider offers. Never a list of our own: the provider is asked,
+   * unless an admin wrote the list. Throws, with the provider's words, when it cannot be asked.
+   */
   listModels(): Promise<ModelOption[]>;
   turn(req: TurnRequest): Promise<TurnResult>;
 }

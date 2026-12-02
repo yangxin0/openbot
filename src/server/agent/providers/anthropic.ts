@@ -28,19 +28,21 @@ const TOOLSET_MODELS = {
 } as const;
 const TOOLSET_TYPES = { browser: "browser_toolset_20260801", computer: "computer_toolset_20260801" } as const;
 
+/** What a provider said when it refused: "Anthropic answered 403 (Request not allowed)". */
+function answerOf(label: string, err: unknown): string {
+  if (err instanceof Anthropic.APIError && err.status) {
+    const said = (err.error as { error?: { message?: string } } | undefined)?.error?.message ?? err.message;
+    return `${label} answered ${err.status} (${String(said).slice(0, 200)})`;
+  }
+  return `${label} could not be reached: ${err instanceof Error ? err.message : String(err)}`;
+}
+
 export function usesToolset(model: string, toolset: "browser" | "computer"): boolean {
   return TOOLSET_MODELS[toolset].test(model);
 }
 
 // Web search / fetch with dynamic filtering.
 const WEB_TOOLS = /^claude-(opus-(5-5|5|4-[678])|sonnet-(5-5|5|4-6)|fable-5(-[12])?|mythos-5(-[12])?)\b/;
-
-const DEFAULT_MODELS: { model: string; label: string }[] = [
-  { model: "claude-opus-5-5", label: "Claude Opus 5.5" },
-  { model: "claude-sonnet-5-5", label: "Claude Sonnet 5.5" },
-  { model: "claude-haiku-5-5", label: "Claude Haiku 5.5" },
-  { model: "claude-fable-5-2", label: "Claude Fable 5.2" },
-];
 
 const MAX_TOKENS = 64000;
 const COMPACTED_STUB = "(Earlier conversation was compacted; see the summary that follows.)";
@@ -51,18 +53,40 @@ export class AnthropicProvider implements ModelProvider {
   private client: Anthropic;
   private models: string[] | undefined;
 
-  constructor(opts: { id?: string; label?: string; apiKey?: string; baseURL?: string; models?: string[] } = {}) {
+  constructor(
+    opts: { id?: string; label?: string; apiKey?: string; authToken?: string; profile?: string; baseURL?: string; models?: string[] } = {},
+  ) {
     this.id = opts.id ?? "anthropic";
     this.label = opts.label ?? "Anthropic";
     this.models = opts.models;
-    // With no key given, the SDK reads ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN
-    // or an `ant auth login` profile.
-    this.client = new Anthropic({ apiKey: opts.apiKey, baseURL: opts.baseURL, maxRetries: 3 });
+    // One credential, the first given: an API key, a bearer token, or an `ant auth login`
+    // profile (the SDK takes only one of them).
+    const credential = opts.apiKey
+      ? { apiKey: opts.apiKey }
+      : opts.authToken
+        ? { authToken: opts.authToken }
+        : opts.profile
+          ? { profile: opts.profile }
+          : {};
+    this.client = new Anthropic({ ...credential, baseURL: opts.baseURL, maxRetries: 3 });
   }
 
+  get asksForModels(): boolean {
+    return !this.models?.length;
+  }
+
+  /** What Anthropic lists for this key (the Models API), unless an admin wrote the list. */
   async listModels(): Promise<ModelOption[]> {
     if (this.models?.length) return this.models.map((m) => ({ id: `${this.id}/${m}`, label: `${this.label} ${m}` }));
-    return DEFAULT_MODELS.map((m) => ({ id: `${this.id}/${m.model}`, label: m.label }));
+    const found: ModelOption[] = [];
+    try {
+      for await (const m of this.client.models.list({}, { timeout: 15_000, maxRetries: 1 })) {
+        found.push({ id: `${this.id}/${m.id}`, label: m.display_name });
+      }
+    } catch (err) {
+      throw new ProviderError(answerOf(this.label, err));
+    }
+    return found;
   }
 
   async turn(req: TurnRequest): Promise<TurnResult> {

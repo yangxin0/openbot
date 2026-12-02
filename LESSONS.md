@@ -319,6 +319,18 @@ developer saw it.
 
 ## Model API
 
+- **Never show what was not checked.** The console had an Anthropic card on a server with no
+  Anthropic key ("the SDK might find credentials"), labelled it "Set on the server:
+  ANTHROPIC_API_KEY" from the provider's name alone, listed four models from a table in the
+  code, and its Test said "Working: 4 models" after reading that same table. All four claims
+  were false on the developer's server, which Anthropic does not even serve. A status is the
+  result of a real call, a label names what is really set, a list comes from the service, and
+  a test does the thing it claims to test: listing models shows a key is accepted, only a
+  message shows that bots can work.
+- **A default that names a provider is not a default.** New bots got
+  `anthropic/claude-opus-5-5` whatever the server had. The default is the admin's choice, else
+  a model the server really offers.
+
 - **Keep the conversation append-only.** Newer Claude models bind each thinking block to the
   exact conversation before it. Editing the system prompt or earlier messages makes those
   blocks invalid (a 400 on new accounts). The Anthropic provider sends

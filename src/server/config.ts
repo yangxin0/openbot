@@ -11,6 +11,11 @@ export interface ProviderConfig {
   label?: string;
   baseUrl?: string;
   apiKey?: string;
+  /** Anthropic only: a bearer token (ANTHROPIC_AUTH_TOKEN) or an `ant auth login` profile (ANTHROPIC_PROFILE). */
+  authToken?: string;
+  profile?: string;
+  /** The environment variable that put this provider on the server (shown in the console). */
+  env?: string;
   /** Read the key from this environment variable instead of writing it into OPENBOT_PROVIDERS. */
   apiKeyEnv?: string;
   /** Models to offer when the endpoint cannot list them. */
@@ -110,16 +115,22 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
  * OPENBOT_PROVIDERS replaces a shortcut provider with the same id.
  */
 export function loadProviders(env: Record<string, string | undefined>): ProviderConfig[] {
-  const list: ProviderConfig[] = [
-    // Always listed: the Anthropic SDK can also find credentials in an `ant auth login` profile.
-    {
+  // A provider is on the server only when something real says so: a key, a token, a login
+  // profile or an address. Nothing is listed "in case it works".
+  const list: ProviderConfig[] = [];
+  const anthropic = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_PROFILE", "ANTHROPIC_BASE_URL"].find((name) => env[name]);
+  if (anthropic) {
+    list.push({
       id: "anthropic",
       type: "anthropic",
       label: "Anthropic",
       apiKey: env.ANTHROPIC_API_KEY || undefined,
+      authToken: env.ANTHROPIC_AUTH_TOKEN || undefined,
+      profile: env.ANTHROPIC_PROFILE || undefined,
       baseUrl: env.ANTHROPIC_BASE_URL || undefined,
-    },
-  ];
+      env: anthropic,
+    });
+  }
   if (env.OPENAI_API_KEY || env.OPENAI_BASE_URL) {
     list.push({
       id: "openai",
@@ -127,6 +138,7 @@ export function loadProviders(env: Record<string, string | undefined>): Provider
       label: env.OPENAI_LABEL ?? "OpenAI",
       baseUrl: env.OPENAI_BASE_URL || "https://api.openai.com/v1",
       apiKey: env.OPENAI_API_KEY || undefined,
+      env: env.OPENAI_API_KEY ? "OPENAI_API_KEY" : "OPENAI_BASE_URL",
     });
   }
   if (env.XAI_API_KEY) {
@@ -136,6 +148,7 @@ export function loadProviders(env: Record<string, string | undefined>): Provider
       label: "xAI",
       baseUrl: env.XAI_BASE_URL || "https://api.x.ai/v1",
       apiKey: env.XAI_API_KEY,
+      env: "XAI_API_KEY",
     });
   }
   if (env.OPENBOT_PROVIDERS) {
@@ -163,7 +176,11 @@ export function loadProviders(env: Record<string, string | undefined>): Provider
       if (raw.images !== undefined && typeof raw.images !== "boolean") {
         throw new Error(`OPENBOT_PROVIDERS: "images" of provider "${raw.id}" must be true or false.`);
       }
-      const p: ProviderConfig = { ...raw, apiKey: raw.apiKey ?? (raw.apiKeyEnv ? env[raw.apiKeyEnv] : undefined) };
+      const p: ProviderConfig = {
+        ...raw,
+        apiKey: raw.apiKey ?? (raw.apiKeyEnv ? env[raw.apiKeyEnv] : undefined),
+        env: "OPENBOT_PROVIDERS",
+      };
       const at = list.findIndex((x) => x.id === p.id);
       if (at >= 0) list[at] = p;
       else list.push(p);

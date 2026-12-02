@@ -10,7 +10,15 @@ export function createProvider(p: ProviderConfig): ModelProvider {
   const label = p.label ?? p.id;
   switch (p.type) {
     case "anthropic":
-      return new AnthropicProvider({ id: p.id, label, apiKey: p.apiKey, baseURL: p.baseUrl, models: p.models });
+      return new AnthropicProvider({
+        id: p.id,
+        label,
+        apiKey: p.apiKey,
+        authToken: p.authToken,
+        profile: p.profile,
+        baseURL: p.baseUrl,
+        models: p.models,
+      });
     case "openai-responses":
     case "openai-chat": {
       const opts = {
@@ -69,8 +77,23 @@ export class Models {
     this.health.set(providerId, { ok: error === null, error, at: Date.now() });
   }
 
+  /**
+   * Asks every provider for its models. One that cannot be asked offers none and is
+   * marked as failing with what it said; one that answered is marked as working.
+   */
   async refresh(): Promise<void> {
-    const lists = await Promise.all([...this.providers.values()].map((p) => p.listModels().catch(() => [])));
+    const lists = await Promise.all(
+      [...this.providers.values()].map(async (p) => {
+        try {
+          const models = await p.listModels();
+          if (p.asksForModels) this.note(p.id, null);
+          return models;
+        } catch (err) {
+          this.note(p.id, err instanceof Error ? err.message : String(err));
+          return [];
+        }
+      }),
+    );
     const seen = new Set<string>();
     const all: ModelOption[] = [];
     for (const opt of [...lists.flat(), ...this.config.extraModels.map((id) => ({ id, label: id }))]) {
@@ -99,6 +122,14 @@ export class Models {
         : /^(gpt|o\d)/.test(modelId)
           ? "openai"
           : null;
+    if (this.providers.size === 0) {
+      throw new ProviderError("This server has no model provider yet. An admin adds one in the server console, under Models.");
+    }
+    if (slash > 0) {
+      throw new ProviderError(
+        `The model "${modelId}" is not on this server: it has no provider "${modelId.slice(0, slash)}". Pick another model in the bot's settings.`,
+      );
+    }
     if (!guess)
       throw new ProviderError(`Unknown model "${modelId}". Use "<provider>/<model>" with one of: ${this.providerIds.join(", ")}.`);
     const provider = this.providers.get(guess);

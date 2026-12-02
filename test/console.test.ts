@@ -17,15 +17,25 @@ import type {
 
 let app: App;
 
-// A fake OpenAI-compatible service, so adding a provider never reaches the internet.
+// A fake OpenAI-compatible service, so adding a provider never reaches the internet. It lists
+// two models and answers a chat message; `asked` keeps what it was asked to answer.
+const asked: { model: string; text: string }[] = [];
 const fake = Bun.serve({
   port: 0,
   hostname: "127.0.0.1",
-  fetch(req) {
+  async fetch(req) {
     const url = new URL(req.url);
-    if (url.pathname === "/v1/models") {
-      if (req.headers.get("authorization") !== "Bearer sk-good") return Response.json({ error: { message: "bad key" } }, { status: 401 });
-      return Response.json({ data: [{ id: "fake-large" }, { id: "fake-small" }] });
+    if (req.headers.get("authorization") !== "Bearer sk-good") return Response.json({ error: { message: "bad key" } }, { status: 401 });
+    if (url.pathname === "/v1/models") return Response.json({ data: [{ id: "fake-large" }, { id: "fake-small" }] });
+    if (url.pathname === "/v1/chat/completions") {
+      const body = (await req.json()) as { model: string; messages: { role: string; content: unknown }[] };
+      asked.push({ model: body.model, text: JSON.stringify(body.messages.at(-1)?.content) });
+      // A key that may list models but not use this one, as a region block or an empty balance does.
+      if (body.model === "fake-small") return Response.json({ error: { message: "this model is not on your plan" } }, { status: 403 });
+      const events = [{ choices: [{ delta: { content: "OK" }, finish_reason: "stop" }] }, "[DONE]"];
+      return new Response(events.map((e) => `data: ${typeof e === "string" ? e : JSON.stringify(e)}\n\n`).join(""), {
+        headers: { "content-type": "text/event-stream" },
+      });
     }
     return new Response("not found", { status: 404 });
   },
@@ -51,7 +61,19 @@ const ada = client();
 
 beforeAll(async () => {
   app = await startApp({
-    ...loadConfig({}),
+    // One provider set on the server (its models written by the admin), as OPENBOT_PROVIDERS does.
+    ...loadConfig({
+      OPENBOT_PROVIDERS: JSON.stringify([
+        {
+          id: "envai",
+          type: "openai-chat",
+          label: "Env AI",
+          baseUrl: `http://127.0.0.1:${fake.port}/v1`,
+          apiKey: "sk-good",
+          models: ["env-model"],
+        },
+      ]),
+    }),
     port: 0,
     host: "127.0.0.1",
     dbPath: ":memory:",
@@ -179,6 +201,33 @@ describe("the server console, part 2", () => {
     expect(me.tokensThisMonth).toBeGreaterThan(0);
   });
 
+  test("a card is a provider the server really has: nothing is listed in case it works", async () => {
+    const cards = ((await ada("GET", "/api/server/models")).body as AdminModelsDTO).providers;
+    // No key for Anthropic was set, so there is no Anthropic card (and no Claude model to pick).
+    expect(cards.map((c) => c.id).sort()).toEqual(["envai", "mock"]);
+    expect(((await ada("GET", "/api/config")).body as ConfigDTO).models.some((m) => m.id.startsWith("anthropic/"))).toBe(false);
+
+    // The one set on the server names the variable that put it there. Its models were
+    // written by the admin and nothing was asked of it yet: its light is not on.
+    const env = cards.find((c) => c.id === "envai")!;
+    expect(env).toMatchObject({
+      source: "env",
+      env: "OPENBOT_PROVIDERS",
+      hasKey: true,
+      status: "unknown",
+      error: null,
+      models: ["envai/env-model"],
+      listed: false,
+    });
+
+    // Trying it sends a real message; then the light says what happened.
+    asked.length = 0;
+    expect((await ada("POST", "/api/server/providers/envai/tests")).body).toMatchObject({ ok: true, model: "Env AI env-model" });
+    expect(asked.map((a) => a.model)).toEqual(["env-model"]);
+    const after = ((await ada("GET", "/api/server/models")).body as AdminModelsDTO).providers.find((c) => c.id === "envai")!;
+    expect(after.status).toBe("ok");
+  });
+
   test("providers added in the console are sealed, tested, listed and removed; models can be hidden", async () => {
     const baseUrl = `http://127.0.0.1:${fake.port}/v1`;
     const added = await ada("POST", "/api/server/providers", {
@@ -193,12 +242,35 @@ describe("the server console, part 2", () => {
     // The key is sealed in the database.
     const row = app.store.storedProvider("fakeai")!;
     expect(Buffer.from(row.ciphertext!).toString()).not.toContain("sk-good");
-    expect((await ada("POST", "/api/server/providers/fakeai/tests")).body).toMatchObject({ ok: true, models: 2 });
+    // It was asked for its models when it was added, and answered: its light is on, and the
+    // card says the list is the provider's own.
+    expect(added.body).toMatchObject({ status: "ok", listed: true, env: null });
 
+    // The test is a real message to one of its models, not a look at a list.
+    asked.length = 0;
+    const tried = (await ada("POST", "/api/server/providers/fakeai/tests")).body;
+    expect(tried).toMatchObject({ ok: true, model: "Fake AI fake-large", error: null });
+    expect(tried.ms).toBeGreaterThanOrEqual(0);
+    expect(asked).toHaveLength(1);
+    expect(asked[0].model).toBe("fake-large");
+    expect(asked[0].text).toContain("OK");
+
+    // A key the service rejects: the card says so in the service's words, and offers no models.
     await ada("PATCH", "/api/server/providers/fakeai", { apiKey: "sk-bad" });
     const failed = (await ada("POST", "/api/server/providers/fakeai/tests")).body;
-    expect(failed.ok).toBe(false);
+    expect(failed).toMatchObject({ ok: false, model: null, error: "Fake AI answered 401 (bad key)" });
+    const card = ((await ada("GET", "/api/server/models")).body as AdminModelsDTO).providers.find((x) => x.id === "fakeai")!;
+    expect(card).toMatchObject({ status: "error", error: "Fake AI answered 401 (bad key)", models: [] });
+    expect(((await ada("GET", "/api/config")).body as ConfigDTO).models.some((m) => m.id.startsWith("fakeai/"))).toBe(false);
     await ada("PATCH", "/api/server/providers/fakeai", { apiKey: "sk-good" });
+
+    // Listing models is not the same as being able to use them: the default model is the one
+    // tried, and its refusal is what the test reports.
+    await ada("PATCH", "/api/server/models", { defaultModel: "fakeai/fake-small" });
+    expect((await ada("POST", "/api/server/providers/fakeai/tests")).body).toMatchObject({
+      ok: false,
+      error: "Fake AI returned HTTP 403: this model is not on your plan",
+    });
 
     // Hidden models leave the pickers; the default model is a setting.
     const models = (await ada("PATCH", "/api/server/models", { hidden: ["fakeai/fake-small"], defaultModel: "fakeai/fake-large" }))
@@ -208,7 +280,7 @@ describe("the server console, part 2", () => {
     expect(config.models.map((m) => m.id)).toContain("fakeai/fake-large");
     expect(config.models.map((m) => m.id)).not.toContain("fakeai/fake-small");
     expect(config.defaultModel).toBe("fakeai/fake-large");
-    expect((await ada("PATCH", "/api/server/providers/anthropic", { label: "x" })).status).toBe(409); // from the environment
+    expect((await ada("PATCH", "/api/server/providers/envai", { label: "x" })).status).toBe(409); // from the environment
     await ada("PATCH", "/api/server/models", { defaultModel: "mock/scripted", hidden: [] });
 
     expect((await ada("DELETE", "/api/server/providers/fakeai")).status).toBe(204);
@@ -248,6 +320,61 @@ async function signIn() {
   });
   return { cookie: (res.headers.get("set-cookie") ?? "").split(";")[0] };
 }
+
+describe("a server without a model provider", () => {
+  test("says so to the admin and in the chat; a bot can still be made, and gets a real model once there is one", async () => {
+    const bare = await startApp({ ...loadConfig({}), port: 0, host: "127.0.0.1", dbPath: ":memory:" });
+    try {
+      let cookie = "";
+      const call = async (method: string, path: string, data?: unknown) => {
+        const res = await fetch(bare.url + path, {
+          method,
+          headers: { "content-type": "application/json", cookie },
+          body: data === undefined ? undefined : JSON.stringify(data),
+        });
+        const set = res.headers.get("set-cookie");
+        if (set) cookie = set.split(";")[0];
+        const text = await res.text();
+        return { status: res.status, body: text ? JSON.parse(text) : null };
+      };
+      await call("POST", "/api/users", { username: "ada", password: "correct horse" });
+      const models = (await call("GET", "/api/server/models")).body as AdminModelsDTO;
+      expect(models.providers).toEqual([]);
+      expect(models.models).toEqual([]);
+      const overview = (await call("GET", "/api/server")).body as ServerOverviewDTO;
+      expect(overview.attention).toContainEqual({
+        kind: "provider",
+        text: "No model provider yet: bots cannot think without one.",
+        section: "models",
+      });
+
+      // A bot can be made anyway; asked something, it says what is missing.
+      const made = await call("POST", "/api/bots", { name: "Early" });
+      expect(made.status).toBe(201);
+      await call("POST", `/api/bots/${made.body.id}/inbox`, { text: "hello" });
+      await bare.runner.idle(made.body.id);
+      const notices = ((await call("GET", `/api/bots/${made.body.id}/messages`)).body.messages as { role: string; content: any[] }[])
+        .filter((m) => m.role === "notice")
+        .map((m) => m.content[0].text);
+      expect(notices).toEqual(["Error: This server has no model provider yet. An admin adds one in the server console, under Models."]);
+
+      // With a provider, new bots get one of its models, not a name of our own.
+      const baseUrl = `http://127.0.0.1:${fake.port}/v1`;
+      await call("POST", "/api/server/providers", { id: "fakeai", label: "Fake AI", type: "openai-chat", baseUrl, apiKey: "sk-good" });
+      expect((await call("GET", "/api/config")).body.defaultModel).toBe("fakeai/fake-large");
+      expect((await call("POST", "/api/bots", { name: "Later" })).body.model).toBe("fakeai/fake-large");
+      // The bot made before names a provider this server does not have.
+      await call("POST", `/api/bots/${made.body.id}/inbox`, { text: "hello again" });
+      await bare.runner.idle(made.body.id);
+      const again = ((await call("GET", `/api/bots/${made.body.id}/messages`)).body.messages as { role: string; content: any[] }[])
+        .filter((m) => m.role === "notice")
+        .map((m) => m.content[0].text);
+      expect(again.at(-1)).toContain('it has no provider "anthropic". Pick another model in the bot\'s settings.');
+    } finally {
+      await bare.stop();
+    }
+  });
+});
 
 describe("rotating the vault key from the console", () => {
   test("keys sealed before the rotation still open after it", async () => {

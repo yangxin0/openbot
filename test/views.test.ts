@@ -164,9 +164,11 @@ describe("live view", () => {
   });
 
   test("why there is no picture is passed on, and told to a viewer who joins", async () => {
+    const before = starts().length;
     const a = await viewer();
     await waitFor(() => a.got.some((m) => m.type === "started"));
-    const start = starts().at(-1)!;
+    // The computer hears of the view on its own socket, perhaps a moment after the viewer.
+    const start = await waitFor(() => starts()[before]);
     computer.send(JSON.stringify({ t: "view.state", id: start.id, state: "no-browser" }));
     await waitFor(() => a.got.find((m) => m.type === "state"));
     computer.send(JSON.stringify({ t: "view.state", id: start.id, state: "made up" }));
@@ -210,10 +212,11 @@ describe("live view", () => {
 describe("taking over", () => {
   test("one viewer at a time controls; only their input reaches the computer; leaving gives control back", async () => {
     await connectComputer({ view: true });
+    const before = starts().length;
     const a = await viewer();
     const b = await viewer();
     await waitFor(() => a.got.some((m) => m.type === "started") && b.got.some((m) => m.type === "started"));
-    const start = starts().at(-1)!;
+    const start = await waitFor(() => starts()[before]);
     const inputs = () => toComputer.filter((m) => m.t === "view.input");
 
     b.ws.send(JSON.stringify({ type: "input", input: { kind: "click", x: 5, y: 5 } }));
@@ -373,9 +376,10 @@ describe("taking over", () => {
   });
 
   test("a bot that moves to another computer, or is deleted, ends its views here", async () => {
+    const before = starts().length;
     const v = await viewer();
     await waitFor(() => v.got.some((m) => m.type === "started"));
-    const start = starts().at(-1)!;
+    const start = await waitFor(() => starts()[before]);
     const home = bot.computerId;
     await api("PATCH", `/api/bots/${bot.id}`, { computerId: null });
     await waitFor(() => v.closed);

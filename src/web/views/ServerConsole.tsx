@@ -7,6 +7,7 @@ import type {
   AdminPushDTO,
   AdminUserDTO,
   InviteDTO,
+  ProviderTestDTO,
   ServerOverviewDTO,
 } from "../../shared/api.ts";
 import { api, errorText } from "../api.ts";
@@ -94,12 +95,13 @@ export function ServerConsole({ section }: { section: string }) {
 }
 
 /** The app icon: a violet bot on a dark tile. */
-export function Head({ title, sub, actions }: { title: string; sub?: string; actions?: ReactNode }) {
+export function Head({ title, sub, note, actions }: { title: string; sub?: string; note?: ReactNode; actions?: ReactNode }) {
   return (
     <div className="console-head">
       <div className="console-head-text">
         <h1>{title}</h1>
         {sub ? <p className="muted">{sub}</p> : null}
+        {note ? <p className="muted head-note">{note}</p> : null}
       </div>
       {actions ? <div className="row-buttons">{actions}</div> : null}
     </div>
@@ -651,9 +653,28 @@ function Models({ onChange }: { onChange: () => void }) {
       .catch((err) => toast(errorText(err)));
   if (!data) return <Head title="Models" />;
   const hidden = data.models.filter((m) => m.hidden).map((m) => m.id);
+  const labels = new Map(data.models.map((m) => [m.id, m.label]));
   return (
     <>
-      <Head title="Models" sub="Where bots get their models. People pick a model per bot from the ones you turn on." />
+      <Head
+        title="Models"
+        sub="Where bots get their models. People pick a model per bot from the ones you turn on."
+        note={
+          <>
+            A card is a provider this server can really use: one with a key here or on the server. Its light, its models and its test come
+            from asking it, never from a list of our own.{" "}
+            <span className="light-key">
+              <span className="led on" aria-hidden="true" /> Working
+            </span>
+            <span className="light-key">
+              <span className="led error" aria-hidden="true" /> Not working
+            </span>
+            <span className="light-key">
+              <span className="led" aria-hidden="true" /> Not tried yet
+            </span>
+          </>
+        }
+      />
       <section className="card padded setting-card" aria-label="Default for new bots">
         <span className="row-text">
           <strong>Default for new bots</strong>
@@ -661,6 +682,8 @@ function Models({ onChange }: { onChange: () => void }) {
         </span>
         {data.defaultModel.env ? (
           <EnvChip name={data.defaultModel.env} />
+        ) : data.models.length === 0 ? (
+          <span className="muted small-text">No model yet</span>
         ) : (
           <select
             aria-label="Default for new bots"
@@ -678,10 +701,20 @@ function Models({ onChange }: { onChange: () => void }) {
           </select>
         )}
       </section>
+      {data.providers.length === 0 ? (
+        <section className="card padded" aria-label="No provider yet">
+          <h2 className="card-title">No provider yet</h2>
+          <p className="muted">
+            Bots cannot think without one. Add one below, or set a key on the server (<code>ANTHROPIC_API_KEY</code>,{" "}
+            <code>OPENAI_API_KEY</code>, <code>XAI_API_KEY</code>) and start it again.
+          </p>
+        </section>
+      ) : null}
       {data.providers.map((p) => (
         <ProviderCard
           key={p.id}
           provider={p}
+          labels={labels}
           onChange={() => {
             load();
             onChange();
@@ -704,6 +737,7 @@ function Models({ onChange }: { onChange: () => void }) {
       )}
       <section className="card padded" aria-label="Models people can pick">
         <h2 className="card-title">Models people can pick</h2>
+        {data.models.length === 0 ? <p className="muted">None yet: models come from the providers above.</p> : null}
         {data.models.map((m) => (
           <div key={m.id} className="line-row">
             <span className="row-text">
@@ -725,18 +759,45 @@ function Models({ onChange }: { onChange: () => void }) {
   );
 }
 
-function ProviderCard({ provider: p, onChange }: { provider: AdminProviderDTO; onChange: () => void }) {
+/** Up to three of a provider's models by name, and how many more: what it really offers. */
+function offered(p: AdminProviderDTO, labels: Map<string, string>): string {
+  // Anthropic names its models; the others give ids.
+  const names = p.models.map((id) => (p.type === "anthropic" ? (labels.get(id) ?? id) : id.slice(p.id.length + 1)));
+  if (names.length === 0) return "";
+  const more = names.length - 3;
+  return `${names.slice(0, 3).join(", ")}${more > 0 ? ` and ${more} more` : ""}${p.listed ? `, as ${p.label} lists them` : ""}.`;
+}
+
+/**
+ * A provider this server can really use. Its light is how its last real call went, its
+ * models are what it lists (or what an admin wrote), and Test asks one of them to answer.
+ */
+function ProviderCard({
+  provider: p,
+  labels,
+  onChange,
+}: {
+  provider: AdminProviderDTO;
+  labels: Map<string, string>;
+  onChange: () => void;
+}) {
   const [key, setKey] = useState("");
   const [baseUrl, setBaseUrl] = useState(p.baseUrl ?? "");
+  const [testing, setTesting] = useState(false);
   const [result, setResult] = useState<string | null>(null);
-  const test = () =>
-    api
-      .post<{ ok: boolean; models: number; error: string | null }>(`/api/server/providers/${p.id}/tests`)
+  const test = () => {
+    setTesting(true);
+    setResult(null);
+    return api
+      .post<ProviderTestDTO>(`/api/server/providers/${p.id}/tests`)
       .then((r) => {
-        setResult(r.ok ? `Working: ${r.models} models.` : (r.error ?? "It failed."));
+        // What went wrong is the provider's own answer, on the card once it is loaded again.
+        setResult(r.ok ? `Working: ${r.model} answered in ${(r.ms / 1000).toFixed(1)} s.` : null);
         onChange();
       })
-      .catch((err) => setResult(errorText(err)));
+      .catch((err) => setResult(errorText(err)))
+      .finally(() => setTesting(false));
+  };
   const save = () =>
     api
       .patch(`/api/server/providers/${p.id}`, { ...(key ? { apiKey: key } : {}), ...(baseUrl !== (p.baseUrl ?? "") ? { baseUrl } : {}) })
@@ -745,20 +806,34 @@ function ProviderCard({ provider: p, onChange }: { provider: AdminProviderDTO; o
         return test();
       })
       .catch((err) => toast(errorText(err)));
+  const changed = !!key || baseUrl !== (p.baseUrl ?? "");
+  const models = offered(p, labels);
   return (
     <section className={p.status === "error" ? "card padded provider-card failing" : "card padded provider-card"} aria-label={p.label}>
       <div className="provider-head">
-        <span className={p.status === "ok" ? "led on" : p.status === "error" ? "led error" : "led"} aria-hidden="true" />
+        <span
+          className={p.status === "ok" ? "led on" : p.status === "error" ? "led error" : "led"}
+          role="img"
+          aria-label={p.status === "ok" ? "Working" : p.status === "error" ? "Not working" : "Not tried yet"}
+        />
         <h2 className="card-title">{p.label}</h2>
-        {p.type !== "anthropic" ? <span className="chip">OpenAI-compatible</span> : null}
         <span className="head-spacer" />
+        {p.type !== "anthropic" ? <span className="chip">OpenAI-compatible</span> : null}
         {p.env ? <EnvChip name={p.env} /> : null}
-        {p.status === "error" ? <span className="error-text">{p.error}</span> : null}
       </div>
-      <p className="muted">
-        {p.models.length ? `${p.models.map((m) => m.split("/").pop()).join(", ")}.` : "No models listed."}
-        {p.env ? " Its key comes from the server's environment, so it is changed there." : ""}
-      </p>
+      {models || p.env ? (
+        <p className="muted">
+          {models}
+          {p.env ? `${models ? " " : ""}The key comes from the server's environment, so it is changed there.` : ""}
+        </p>
+      ) : null}
+      {p.status === "error" ? (
+        <p className="error-text">
+          {p.models.length ? "" : "No models: "}
+          {p.error}
+          {p.error?.endsWith(".") ? "" : "."}
+        </p>
+      ) : null}
       {p.source === "console" ? (
         <div className="provider-fields">
           {p.type !== "anthropic" ? (
@@ -777,12 +852,8 @@ function ProviderCard({ provider: p, onChange }: { provider: AdminProviderDTO; o
             />
           </label>
           <span className="row-buttons">
-            <button
-              type="button"
-              className={key || baseUrl !== (p.baseUrl ?? "") ? "primary" : ""}
-              onClick={key || baseUrl !== (p.baseUrl ?? "") ? save : test}
-            >
-              {key || baseUrl !== (p.baseUrl ?? "") ? "Save and test" : "Test"}
+            <button type="button" className={changed && !testing ? "primary" : ""} disabled={testing} onClick={changed ? save : test}>
+              {testing ? "Testing…" : changed ? "Save and test" : "Test"}
             </button>
             <button
               type="button"
@@ -799,14 +870,19 @@ function ProviderCard({ provider: p, onChange }: { provider: AdminProviderDTO; o
             </button>
           </span>
         </div>
+      ) : null}
+      {p.source === "console" ? (
+        result ? (
+          <p className="muted small-text">{result}</p>
+        ) : null
       ) : (
-        <div className="row-buttons">
-          <button type="button" onClick={test}>
-            Test
+        <div className="provider-test">
+          <button type="button" disabled={testing} onClick={test}>
+            {testing ? "Testing…" : "Test"}
           </button>
+          {result ? <span className="muted small-text">{result}</span> : null}
         </div>
       )}
-      {result ? <p className="muted small-text">{result}</p> : null}
     </section>
   );
 }

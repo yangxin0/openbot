@@ -335,12 +335,24 @@ export interface AdminProviderDTO {
   type: "anthropic" | "openai-responses" | "openai-chat";
   baseUrl: string | null;
   source: "env" | "console";
-  /** For providers from the environment: the variable that sets them. */
+  /** For providers from the environment: the variable that put them on the server. */
   env: string | null;
   hasKey: boolean;
+  /** How its last real call went; "unknown" when nothing was tried yet. */
   status: "ok" | "error" | "unknown";
   error: string | null;
   models: string[];
+  /** Whether the provider itself listed these models (else an admin wrote the list). */
+  listed: boolean;
+}
+
+/** A provider tried for real: one of its models was asked to answer. */
+export interface ProviderTestDTO {
+  ok: boolean;
+  /** The model that answered (its label), or null when none could be asked. */
+  model: string | null;
+  ms: number;
+  error: string | null;
 }
 
 export interface AdminModelsDTO {

@@ -18,6 +18,7 @@ import type {
   ChannelDTO,
   ConfigDTO,
   InviteDTO,
+  ProviderTestDTO,
   ServerOverviewDTO,
   TemplateContent,
   ThreadDTO,
@@ -522,8 +523,10 @@ route("POST", "/api/bots", async (ctx) => {
   if (!input.name) throw new HttpError(400, "The bot needs a name.");
   checkPicture(input.pictureStyle, input.shape);
   checkBinding(ctx, input.computerId);
+  // A model someone chose must exist; the default is what the server has (a server without
+  // any model yet still makes bots: they say what is missing).
+  checkModel(ctx.app, input.model);
   const model = input.model ?? defaultModel(ctx.app);
-  checkModel(ctx.app, model);
   const count = ctx.app.store.botsOf(ctx.user.id).length;
   if (count >= 50) throw new HttpError(400, "You can have at most 50 bots.");
   const bot = ctx.app.store.createBot({
@@ -1632,6 +1635,9 @@ route(
 /** What needs the admin: providers failing, old computer agents, phones without push. */
 function attentionOf(app: App): ServerOverviewDTO["attention"] {
   const items: ServerOverviewDTO["attention"] = [];
+  if (app.models.providerList.length === 0) {
+    items.push({ kind: "provider", text: "No model provider yet: bots cannot think without one.", section: "models" });
+  }
   for (const [id, h] of app.models.health)
     if (!h.ok)
       items.push({
@@ -1757,11 +1763,6 @@ route("DELETE", "/api/server/computers/:id/connection", (ctx) => {
   return noContent();
 });
 
-/** Which environment variable configures a provider from the environment. */
-function providerEnv(id: string): string {
-  return id === "anthropic" ? "ANTHROPIC_API_KEY" : id === "openai" ? "OPENAI_API_KEY" : id === "xai" ? "XAI_API_KEY" : "OPENBOT_PROVIDERS";
-}
-
 function modelsDTO(app: App): AdminModelsDTO {
   const stored = new Map(app.store.storedProviders().map((p) => [p.id, p]));
   const hidden = hiddenModels(app.store);
@@ -1778,11 +1779,13 @@ function modelsDTO(app: App): AdminModelsDTO {
         type: (row?.type ?? env?.type ?? "anthropic") as AdminProviderDTO["type"],
         baseUrl: row?.base_url ?? env?.baseUrl ?? null,
         source: row ? "console" : "env",
-        env: row ? null : providerEnv(p.id),
-        hasKey: row ? !!row.ciphertext : !!env?.apiKey,
+        // The variable that really put it here (only set ones make a provider).
+        env: row ? null : (env?.env ?? null),
+        hasKey: row ? !!row.ciphertext : !!(env?.apiKey || env?.authToken || env?.profile),
         status: h ? (h.ok ? "ok" : "error") : "unknown",
         error: h?.error ?? null,
         models: all.filter((m) => m.id.startsWith(`${p.id}/`)).map((m) => m.id),
+        listed: app.models.get(p.id)?.asksForModels === true,
       };
     });
   return {
@@ -1883,21 +1886,40 @@ route("DELETE", "/api/server/providers/:id", async (ctx) => {
   return noContent();
 });
 
-// Try a provider's key: ask it for its models.
+// Try a provider for real: one of its models is asked to answer, the way a bot asks.
+// Listing models only shows that a key is accepted; an answer shows that bots can work
+// (credits, the server's region, the model itself). It costs a few tokens.
 route("POST", "/api/server/providers/:id/tests", async (ctx) => {
   admin(ctx);
   const provider = ctx.app.models.get(ctx.params.id);
   if (!provider) throw new HttpError(404, "No such provider.");
+  const started = Date.now();
+  const done = (result: Omit<ProviderTestDTO, "ms">) =>
+    created({ ...result, ms: Date.now() - started } satisfies ProviderTestDTO, `/api/server/providers/${provider.id}`);
   try {
-    const models = await provider.listModels();
-    // Providers answer an unusable key or address with no models.
-    if (models.length === 0) throw new Error("It answered with no models: check its address and key.");
+    const offered = await provider.listModels();
+    if (offered.length === 0) throw new Error(`${provider.label} lists no models: check its address and key.`);
+    const preferred = defaultModel(ctx.app);
+    const model = offered.find((m) => m.id === preferred) ?? offered[0];
+    await provider.turn({
+      model: model.id.slice(provider.id.length + 1),
+      system: "This is a connection test from the OpenBot server.",
+      messages: [{ role: "user", content: [{ type: "text", text: "Reply with the one word OK." }] }],
+      tools: [],
+      effort: "low",
+      signal: AbortSignal.timeout(60_000),
+      onText: () => {},
+      onThinking: () => {},
+      onReset: () => {},
+    });
     ctx.app.models.note(provider.id, null);
-    return created({ ok: true, models: models.length, error: null }, `/api/server/providers/${provider.id}`);
+    // A provider that could not be asked before has its models now.
+    await ctx.app.models.refresh();
+    return done({ ok: true, model: model.label, error: null });
   } catch (err) {
     const error = err instanceof Error ? err.message : String(err);
     ctx.app.models.note(provider.id, error);
-    return created({ ok: false, models: 0, error }, `/api/server/providers/${provider.id}`);
+    return done({ ok: false, model: null, error });
   }
 });
 

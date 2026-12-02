@@ -26,6 +26,7 @@ import type { ConversationMessage, ModelProvider, TurnRequest, TurnResult } from
 export class MockProvider implements ModelProvider {
   readonly id = "mock";
   readonly label = "Mock";
+  readonly asksForModels = false;
 
   async listModels(): Promise<ModelOption[]> {
     return [{ id: "mock/scripted", label: "Mock (scripted, no API key)" }];

@@ -590,6 +590,10 @@ their own; steps fold, details open on demand; soft and round, no shadows on fla
     "Watching only" first): characters from any layout, input methods and paste arrive as
     text, keys keep Shift, Escape stays a key, scrolling is added up; the Mac window's buttons
     get room; a desktop that takes no input shows why it cannot be taken.
+85. [x] Model cards show real providers (the console board's Models first): a provider only
+    when its key is set or it was added, its models as it lists them (no built-in Anthropic
+    card or model list), its light from a real call, a Test that sends a real message, and a
+    default model the server has.
 
 ## Not planned yet
 
