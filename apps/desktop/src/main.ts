@@ -76,6 +76,7 @@ const probe = {
   setComputer: (on: boolean) => setComputer(on),
   computer: () => computerState(),
   updates: () => updates?.state ?? null,
+  windowSize: () => win?.getSize() ?? null,
 };
 if (TEST) (globalThis as Record<string, unknown>).openbotDesktop = probe;
 
@@ -99,9 +100,10 @@ function openExternal(url: string) {
 
 function createWindow(showNow: boolean) {
   const profile = profiles.current;
+  // Grok Bot's first window, comfortable on a laptop (the canvas's "first window" board).
   const w = new BrowserWindow({
-    width: 1200,
-    height: 820,
+    width: 1040,
+    height: 760,
     minWidth: 380,
     minHeight: 520,
     title: "OpenBot",

@@ -144,6 +144,8 @@ after(async () => {
 test("pick a server, sign in, and use the app", async () => {
   const app = await launch();
   const picker = await app.firstWindow();
+  // The first window has Grok Bot's comfortable size.
+  assert.deepEqual(await probe(app, "windowSize"), [1040, 760]);
   await picker.getByLabel("Server address").fill("http://127.0.0.1:9");
   await picker.getByRole("button", { name: "Connect" }).click();
   await picker.getByText("No OpenBot server answers at http://127.0.0.1:9.").waitFor();

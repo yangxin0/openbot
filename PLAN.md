@@ -570,6 +570,8 @@ their own; steps fold, details open on demand; soft and round, no shadows on fla
     message (designed on the canvas first: the composer's drop state and what was added).
 77. [x] The web app on plain HTTP: adding a file no longer fails (no crypto.randomUUID) and copy
     buttons work (a fallback for the missing clipboard API); a test keeps such APIs out.
+78. [x] The desktop window opens at 1040 × 760, Grok Bot's comfortable size (designed on the
+    canvas first: the "first window" board).
 
 ## Not planned yet
 
