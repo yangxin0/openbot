@@ -282,6 +282,11 @@ developer saw it.
   the Mac app opens only http links, so a click on a picture in a chat showed nothing at all.
   The thumbnail looked right and nothing ever clicked it. What you can click needs a test that
   clicks it; pictures open in `PictureView.tsx`, and long ones are saved through a blob.
+- **A tap right after a swipe can be swallowed, but not on a Mac.** Chrome takes a swipe for a glide
+  and the next tap for stopping it, on Android, Windows and Linux (`fling_touchscreen_tap_suppression`
+  in its source); the Mac's Chrome does not, so the test passed here every time and failed in CI
+  every time. A page that handles a swipe itself says so with `preventDefault` in a `touchmove`
+  listener that is not passive (React's own are).
 - **Taking an open dialog out of the page loses the keyboard's place.** Only the dialog's own
   `close()` gives the focus back to what opened it; a close button that just unmounts the
   component leaves it on the page. Close it, and unmount in `onClose`.

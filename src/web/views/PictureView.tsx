@@ -1,4 +1,4 @@
-import { type CSSProperties, type PointerEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "../icons.tsx";
 
 /** Pictures to look at: those of one message or step, which of them first, and what they are. */
@@ -41,7 +41,6 @@ export function PictureView({ pictures, onClose }: { pictures: Pictures; onClose
   const [broken, setBroken] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const area = useRef<HTMLDivElement>(null);
-  const swipe = useRef<{ x: number; y: number } | null>(null);
   const src = srcs[n];
   const many = srcs.length > 1;
 
@@ -94,6 +93,40 @@ export function PictureView({ pictures, onClose }: { pictures: Pictures; onClose
     el.scrollTop = own.height * full.y - el.clientHeight / 2;
   }, [big, full, own]);
 
+  // A swipe to the side shows the next one. It is kept from the browser, which would take it for a
+  // glide and swallow the next tap (Chrome on Android, Windows and Linux).
+  useEffect(() => {
+    const el = area.current;
+    if (!el || !many || big) return;
+    let from: Touch | null = null;
+    const side = (t: Touch) => (from ? { x: t.clientX - from.clientX, y: Math.abs(t.clientY - from.clientY) } : { x: 0, y: 0 });
+    const start = (e: TouchEvent) => {
+      from = e.touches.length === 1 ? e.touches[0] : null;
+    };
+    const move = (e: TouchEvent) => {
+      const by = side(e.touches[0]);
+      if (from && Math.abs(by.x) > by.y) e.preventDefault();
+    };
+    const end = (e: TouchEvent) => {
+      const by = side(e.changedTouches[0]);
+      from = null;
+      if (Math.abs(by.x) > 50 && Math.abs(by.x) > 2 * by.y) go(by.x > 0 ? -1 : 1);
+    };
+    const cancel = () => {
+      from = null;
+    };
+    el.addEventListener("touchstart", start, { passive: true });
+    el.addEventListener("touchmove", move, { passive: false });
+    el.addEventListener("touchend", end);
+    el.addEventListener("touchcancel", cancel);
+    return () => {
+      el.removeEventListener("touchstart", start);
+      el.removeEventListener("touchmove", move);
+      el.removeEventListener("touchend", end);
+      el.removeEventListener("touchcancel", cancel);
+    };
+  }, [many, big, go]);
+
   // Waiting for its size, it is there but not seen, so it does not jump.
   const size: CSSProperties =
     own && scale !== null
@@ -102,7 +135,6 @@ export function PictureView({ pictures, onClose }: { pictures: Pictures; onClose
 
   // The dialog's own close gives the keyboard back to where it was in the chat.
   const leave = () => dialog.current?.close();
-  const touch = (e: PointerEvent) => e.pointerType === "touch" && many && !big;
 
   return (
     <dialog ref={dialog} className="picture-dialog" aria-label={caption} onClose={(e) => e.target === dialog.current && onClose()}>
@@ -142,24 +174,7 @@ export function PictureView({ pictures, onClose }: { pictures: Pictures; onClose
       </div>
       {/* biome-ignore lint/a11y/useKeyWithClickEvents: Escape closes it natively; the click is for beside the picture */}
       {/* biome-ignore lint/a11y/noStaticElementInteractions: as above */}
-      <div
-        ref={area}
-        className={big ? "picture-area full" : "picture-area"}
-        onClick={(e) => e.target === e.currentTarget && leave()}
-        onPointerDown={(e) => {
-          swipe.current = touch(e) ? { x: e.clientX, y: e.clientY } : null;
-        }}
-        onPointerUp={(e) => {
-          const from = swipe.current;
-          swipe.current = null;
-          if (!from) return;
-          const x = e.clientX - from.x;
-          if (Math.abs(x) > 50 && Math.abs(x) > 2 * Math.abs(e.clientY - from.y)) go(x > 0 ? -1 : 1);
-        }}
-        onPointerCancel={() => {
-          swipe.current = null;
-        }}
-      >
+      <div ref={area} className={big ? "picture-area full" : "picture-area"} onClick={(e) => e.target === e.currentTarget && leave()}>
         {broken ? (
           <p className="picture-why">This picture can’t be shown.</p>
         ) : (

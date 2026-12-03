@@ -226,6 +226,13 @@ describe.skipIf(!chrome)("opening a picture", () => {
       await page.goto(`${f.app.url}/#/bots/${bot.id}`);
       await thumb(0).tap();
       await sized(360, 760);
+      // What the page is told of fingers, for when this fails on a system that is not at hand.
+      await page.evaluate(() => {
+        const log: string[] = [];
+        Object.assign(window, { touchLog: log });
+        for (const t of ["pointerdown", "pointerup", "pointercancel", "touchstart", "touchend", "touchcancel", "click"])
+          document.addEventListener(t, (e) => log.push(`${t} ${(e.target as Element).closest("button")?.ariaLabel}`), true);
+      });
       const cdp = await phone.newCDPSession(page);
       const at = (x: number) => [{ x, y: 400 }];
       await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: at(300) });
@@ -233,8 +240,16 @@ describe.skipIf(!chrome)("opening a picture", () => {
       await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
       await sized(200, 100);
       expect(await page.locator(".picture-count > span").textContent()).toBe("2 of 2");
+      // The tap right after it counts: Chrome on Linux, Windows and Android ignores one that stops a glide.
       await page.getByLabel("Previous picture").tap();
-      await sized(360, 760);
+      await sized(360, 760).catch(async () => {
+        const seen = await page.evaluate(() => [
+          document.querySelector(".picture-count")?.textContent,
+          document.querySelector(".picture-area img")?.getAttribute("style"),
+          ...(window as unknown as { touchLog: string[] }).touchLog,
+        ]);
+        throw new Error(`The tap after a swipe: ${seen.join(", ")}`);
+      });
       await shown().tap();
       await sized(700, 1480);
     } finally {

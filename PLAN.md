@@ -653,6 +653,9 @@ canvas first: "A bot's computer"):
     `data:` address as a page): all of it first, full size on a click, the others of its message,
     saving it.
 
+106. [x] A tap right after a swipe between pictures counts, also in Chrome on Android, Windows
+    and Linux.
+
 ## Not planned yet
 
 WhatsApp, Discord and Matrix channels; native push without a relay; voice.
