@@ -183,7 +183,7 @@ describe.skipIf(!chrome)("in control of a page", () => {
     say({ t: "view.copied", text: "IBAN 123" });
     await waitFor(async () => (await hint()) === "Copied to this device.");
     expect(await page.evaluate(() => (window as any).__copied)).toBe("IBAN 123");
-    await waitFor(async () => (await hint())!.startsWith("Click and type"), 5000);
+    await waitFor(async () => (await hint())!.startsWith("You are in control"), 5000);
     await page.locator(".live-top button[title=Close]").click();
   }, 30_000);
 

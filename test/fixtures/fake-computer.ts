@@ -1,7 +1,7 @@
 // A server with one owner and a computer that a test plays: it hears every message, and answers
 // tool calls the way the test says.
 
-import { type App, startApp } from "../../src/server/app.ts";
+import { type App, type StartOptions, startApp } from "../../src/server/app.ts";
 import { loadConfig } from "../../src/server/config.ts";
 import type { BotDTO, ServerEvent } from "../../src/shared/api.ts";
 import { PROTOCOL_VERSION, type ToolCallMessage } from "../../src/shared/protocol.ts";
@@ -19,6 +19,8 @@ export async function waitFor<T>(fn: () => Promise<T | undefined | null | false>
 export interface FakeComputer {
   app: App;
   computerId: string;
+  /** What it says it can do. */
+  caps: typeof CAPS;
   /** What the owner's other devices hear. */
   events: ServerEvent[];
   /** Everything the server sent the computer. */
@@ -42,15 +44,18 @@ const CAPS = {
   view: true,
 };
 
-export async function fakeComputer(): Promise<FakeComputer> {
-  const app = await startApp({
-    ...loadConfig({}),
-    port: 0,
-    host: "127.0.0.1",
-    dbPath: ":memory:",
-    mockModel: true,
-    defaultModel: "mock/scripted",
-  });
+export async function fakeComputer(opts: StartOptions = {}): Promise<FakeComputer> {
+  const app = await startApp(
+    {
+      ...loadConfig({}),
+      port: 0,
+      host: "127.0.0.1",
+      dbPath: ":memory:",
+      mockModel: true,
+      defaultModel: "mock/scripted",
+    },
+    opts,
+  );
   let cookie = "";
   let ws: WebSocket;
   const api: FakeComputer["api"] = async (method, path, body) => {
@@ -72,6 +77,7 @@ export async function fakeComputer(): Promise<FakeComputer> {
   const f: FakeComputer = {
     app,
     computerId: enrolled.computerId,
+    caps: CAPS,
     events: [],
     got: [],
     onCall: (call) => ({ text: `${call.tool} done` }),

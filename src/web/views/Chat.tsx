@@ -1,7 +1,8 @@
 import { type CSSProperties, type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ApprovalDTO, BotDTO, ComputerDTO, Decision, InboxDTO, MessageDTO, ThreadDTO, VaultRequestDTO } from "../../shared/api.ts";
-import { agentUsable } from "../../shared/protocol.ts";
+import { agentUsable, type Part } from "../../shared/protocol.ts";
 import { api, errorText } from "../api.ts";
+import { canWatch, firstPart } from "../computer-parts.ts";
 import { Icon } from "../icons.tsx";
 import { Markdown } from "../markdown.tsx";
 import type { Mood } from "../pictures.tsx";
@@ -10,7 +11,8 @@ import { bubbleColors, type Item, itemsOf, type Step, shows } from "../transcrip
 import { accentStyle, BotMark, Field, localId, Menu, Working } from "../ui.tsx";
 import { BotPanel } from "./BotPanel.tsx";
 import { describeCron, patchBot } from "./BotSettings.tsx";
-import { LiveView, viewSources } from "./LiveView.tsx";
+import type { Watch } from "./ComputerCard.tsx";
+import { LiveView } from "./LiveView.tsx";
 
 const MIDRUN_PREFIX = "[The user sent this while you were working]\n";
 
@@ -27,8 +29,9 @@ export function Chat({ botId, threadId = MAIN }: { botId: string; threadId?: str
   const streaming = useStore((s) => s.streaming[k]);
   const allApprovals = useStore((s) => s.approvals);
   const threads = useStore((s) => s.threads[botId]);
+  const runs = useStore((s) => s.agentRuns[bot?.computerId ?? ""]);
   /** The live view is open; `take`: opened from a hand-over, with the mouse and keyboard yours. */
-  const [watching, setWatching] = useState<{ take?: ApprovalDTO } | null>(null);
+  const [watching, setWatching] = useState<{ part: Part; tab?: string; agent?: string; take?: ApprovalDTO } | null>(null);
   // Like Grok Bot, the bot's details open from its name; wide windows remember the choice.
   const [panel, setPanel] = useState(
     () => window.matchMedia("(min-width: 1100px)").matches && localStorage.getItem("openbot.panel") === "open",
@@ -58,7 +61,8 @@ export function Chat({ botId, threadId = MAIN }: { botId: string; threadId?: str
   const inbox = useMemo(() => (allInbox ?? []).filter((i) => i.threadId === threadId), [allInbox, threadId]);
   if (!bot) return <div className="empty-main">This bot does not exist anymore.</div>;
   const computer = computers.find((c) => c.id === bot.computerId) ?? null;
-  const sources = viewSources(computer);
+  const watchable = canWatch(computer);
+  const watch: Watch = (part, at = {}) => setWatching({ part, ...at });
   const thread = threads?.find((t) => t.id === threadId);
 
   const showPanel = (open: boolean) => {
@@ -94,8 +98,13 @@ export function Chat({ botId, threadId = MAIN }: { botId: string; threadId?: str
           )}
           <span className="head-spacer" />
           <ModelPill bot={bot} />
-          {sources.length && (bot.state === "running" || watching) ? (
-            <button type="button" className="pill" onClick={() => setWatching({})} title={`See ${bot.name}'s browser or desktop live`}>
+          {watchable && (bot.state === "running" || watching) ? (
+            <button
+              type="button"
+              className="pill"
+              onClick={() => watch(firstPart(computer, bot, runs ?? []))}
+              title={`See ${bot.name} work, live`}
+            >
               <Icon name="eye" size={15} /> Watch
             </button>
           ) : null}
@@ -112,13 +121,7 @@ export function Chat({ botId, threadId = MAIN }: { botId: string; threadId?: str
         </header>
 
         {watching ? (
-          <LiveView
-            bot={bot}
-            sources={sources}
-            watchOnly={computer?.capabilities?.desktop?.input === false}
-            take={watching.take}
-            onClose={() => setWatching(null)}
-          />
+          <LiveView bot={bot} computer={computer} start={watching} take={watching.take} onClose={() => setWatching(null)} />
         ) : null}
         {threads && threads.length > 1 ? <ThreadTabs bot={bot} threads={threads} current={threadId} /> : null}
         <Transcript
@@ -131,12 +134,12 @@ export function Chat({ botId, threadId = MAIN }: { botId: string; threadId?: str
           approvals={approvals}
           computer={computer}
           onChooseComputer={() => showPanel(true)}
-          onTakeOver={sources.length ? (take) => setWatching({ take }) : undefined}
+          onTakeOver={watchable ? (take) => setWatching({ part: "browser", take }) : undefined}
         />
         <OfflineNote />
         {threadId === MAIN ? <Composer bot={bot} inbox={inbox} /> : <ThreadNote title={thread?.title} />}
       </section>
-      {panel ? <BotPanel bot={bot} onClose={() => showPanel(false)} onWatch={sources.length ? () => setWatching({}) : undefined} /> : null}
+      {panel ? <BotPanel bot={bot} onClose={() => showPanel(false)} onWatch={watch} /> : null}
     </div>
   );
 }

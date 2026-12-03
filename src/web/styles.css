@@ -4287,20 +4287,34 @@ button.computer-chip {
   animation: led-pulse 1.4s ease-in-out infinite;
 }
 
-.live-screen {
+/* A screen in its frame: a browser's tabs and address over the picture. */
+.live-frame {
   flex: 1;
   min-height: 0;
   margin: 0 16px;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid #2a313b;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #161b22;
+}
+
+.live-frame.controlling {
+  border-color: #6d80f0;
+  box-shadow: 0 0 0 2px rgb(109 128 240 / 0.35);
+}
+
+.live-screen {
+  flex: 1;
+  min-height: 0;
   display: grid;
   /* One cell exactly as large as the frame, or the picture's max-height has nothing
      to measure against and a wide window cuts the page off at the bottom. */
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
-  border: 1px solid #2a313b;
-  border-radius: 12px;
   overflow: hidden;
   outline: none;
-  background: #161b22;
 }
 
 /* Takes the keyboard while you are in control (characters, input methods, paste); never seen. */
@@ -4319,9 +4333,561 @@ button.computer-chip {
 
 /* In control the picture is a screen you use: your own pointer, as on any screen. */
 .live-screen.controlling {
-  border-color: #6d80f0;
-  box-shadow: 0 0 0 2px rgb(109 128 240 / 0.35);
   cursor: default;
+}
+
+.live-badge {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: #2a313b;
+  color: #e2e7ef;
+  font-size: 11px;
+  font-weight: 600;
+  display: inline-grid;
+  place-items: center;
+}
+
+.live-switch button[aria-pressed="true"] .live-badge {
+  background: #d4d4d4;
+  color: #161616;
+}
+
+.live-tabs {
+  display: flex;
+  gap: 4px;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  border-bottom: 1px solid #2a313b;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.live-tabs li {
+  display: flex;
+  align-items: center;
+  flex: 0 1 200px;
+  min-width: 0;
+  border-radius: 8px;
+}
+
+.live-tabs li.on {
+  background: #2a313b;
+}
+
+.live-tabs button {
+  min-height: 40px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #9aa4b4;
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.live-tabs button:hover:not(:disabled) {
+  background: transparent;
+  color: #e2e7ef;
+}
+
+.live-tabs .live-tab {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  text-align: left;
+}
+
+.live-tab-bot {
+  display: grid;
+}
+
+.live-tabs li.on .live-tab {
+  color: #f2f4f8;
+}
+
+.live-tabs .live-tab-close {
+  flex: none;
+  width: 24px;
+  min-height: 24px;
+  margin: 0 6px 0 -4px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+}
+
+.live-tabs .live-plus {
+  flex: none;
+}
+
+.live-tabs .live-plus button {
+  width: 40px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+}
+
+.live-address {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 35px;
+  padding: 7px 14px;
+  border-bottom: 1px solid #2a313b;
+  font-size: 13px;
+  color: #9aa4b4;
+}
+
+.live-address form {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.live-address .live-field {
+  flex: 1;
+  min-width: 0;
+  min-height: 34px;
+  padding: 0 12px;
+  border: 1px solid #39424e;
+  border-radius: 9px;
+  background: #0d1117;
+  color: #e2e7ef;
+  font-size: 13px;
+}
+
+.live-address .live-follow {
+  flex: none;
+  min-height: 0;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #9db4ff;
+  font-size: 13px;
+  font-weight: 400;
+}
+
+/* ---------- the parts of a computer: the card, and lists of tabs and agents ---------- */
+
+.part-fold + .card-row,
+.part-fold + .part-fold,
+.card-row + .part-fold {
+  border-top: 1px solid var(--line);
+}
+
+.parts-card .card-row {
+  min-height: 60px;
+  padding: 11px 16px;
+}
+
+.parts-card .row-hint {
+  overflow-wrap: anywhere;
+}
+
+.row-hint.need {
+  color: var(--amber);
+}
+
+.part-list {
+  list-style: none;
+  margin: 0;
+  padding: 0 8px 8px;
+}
+
+.part-list button,
+.part-line {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 400;
+  text-align: left;
+}
+
+.part-list button:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.part-cut {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.part-note {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+.part-note.need {
+  color: var(--amber);
+}
+
+.part-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--green);
+}
+
+.part-dot.off {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--ink-2);
+}
+
+.part-dot.need {
+  background: var(--amber-led);
+}
+
+.part-dot.busy {
+  animation: led-pulse 1.4s ease-in-out infinite;
+}
+
+.part-chevron {
+  display: grid;
+  color: var(--ink-2);
+  transition: transform 160ms var(--ease);
+}
+
+.part-chevron.open {
+  transform: rotate(90deg);
+}
+
+.site-mark {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: #fff;
+}
+
+/* Agents, watched like a screen: the same dark bezel in both themes. */
+.agents-view {
+  --ink: #e2e7ef;
+  --ink-2: #9aa4b4;
+  --line: #39424e;
+  --line-strong: #39424e;
+  --raised: #1b212a;
+  --hover: #232a34;
+  --green: #35c27a;
+  --primary: #f2f2f2;
+  --primary-hover: #ffffff;
+  --on-primary: #161616;
+
+  flex: 1;
+  min-height: 0;
+  margin: 0 16px;
+  display: grid;
+  grid-template: minmax(0, 1fr) / 232px minmax(0, 1fr);
+  border: 1px solid #2a313b;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #161b22;
+}
+
+.agents-list {
+  list-style: none;
+  margin: 0;
+  padding: 8px;
+  border-right: 1px solid #2a313b;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.agents-list button {
+  width: 100%;
+  min-height: 52px;
+  padding: 8px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: #e2e7ef;
+  font-size: 14px;
+  font-weight: 400;
+  text-align: left;
+}
+
+.agents-list button:hover:not(:disabled, [aria-current="true"]) {
+  background: #1c222b;
+}
+
+.agents-list button[aria-current="true"] {
+  background: #2a313b;
+}
+
+.agents-name {
+  min-width: 0;
+}
+
+.agents-name small {
+  display: block;
+  font-size: 12px;
+  color: #9aa4b4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.agents-main {
+  min-width: 0;
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.agents-main > * {
+  flex: none;
+}
+
+.agents-view code {
+  padding: 0;
+  background: none;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  color: #e2e7ef;
+  overflow-wrap: anywhere;
+}
+
+.agents-from {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: #9aa4b4;
+}
+
+.agents-task {
+  align-self: flex-start;
+  max-width: 498px;
+  padding: 9px 14px;
+  border-radius: 16px;
+  background: #232a34;
+  font-size: 14px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.agents-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 0 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #b4bdca;
+}
+
+.agents-steps li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.agents-mark {
+  flex: none;
+  width: 16px;
+  height: 19px;
+  display: grid;
+  place-items: center;
+}
+
+.agents-mark i {
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+}
+
+.agents-steps .failed .agents-mark {
+  color: #ff8f8f;
+}
+
+.agents-lines {
+  display: inline-flex;
+  gap: 6px;
+  margin-left: 6px;
+}
+
+.agents-lines b {
+  font-weight: 400;
+}
+
+.agents-lines .added {
+  color: #5fd497;
+}
+
+.agents-lines .removed {
+  color: #ff8f8f;
+}
+
+.agents-ask {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid #39424e;
+  border-radius: 12px;
+  background: #1b212a;
+  font-size: 14px;
+}
+
+.agents-ask pre {
+  max-height: 120px;
+  margin: 0;
+  padding: 10px 12px;
+  overflow: auto;
+  border: 0;
+  border-radius: 8px;
+  background: #0d1117;
+  color: #b4bdca;
+  font-family: var(--mono);
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.agents-ask .approval-bar {
+  justify-content: flex-end;
+  margin: 0;
+}
+
+.agents-end {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  border-top: 1px solid #2a313b;
+  padding-top: 14px;
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.agents-end p {
+  margin: 0;
+  max-width: 640px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.agents-end.failed p {
+  color: #ff8f8f;
+}
+
+.agents-empty {
+  margin: auto;
+  max-width: 380px;
+  font-size: 14px;
+  line-height: 1.45;
+  text-align: center;
+  color: #9aa4b4;
+}
+
+.agents-back {
+  display: none;
+}
+
+.agents-bar .agents-stop {
+  min-height: 40px;
+  padding: 0 15px;
+  border: 1px solid #39424e;
+  border-radius: 999px;
+  background: transparent;
+  color: #e2e7ef;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* On a phone: whose screen it is is said by the picture; the agents' list first, one opens over it. */
+@media (max-width: 680px) {
+  .live-top {
+    grid-template-columns: 1fr auto;
+    padding: 10px 12px;
+  }
+
+  .live-top .live-status {
+    display: none;
+  }
+
+  .live-switch button {
+    padding: 6px 10px;
+  }
+
+  .live-frame,
+  .agents-view {
+    margin: 0 10px;
+  }
+
+  .live-tabs li:not(.live-plus) {
+    flex: 0 0 150px;
+  }
+
+  .live-frame:has(.live-tabs) .live-screen img {
+    align-self: start;
+  }
+
+  .agents-view {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .agents-view .agents-list {
+    border-right: 0;
+  }
+
+  .agents-view:not(.open) .agents-main,
+  .agents-view.open .agents-list {
+    display: none;
+  }
+
+  .agents-main .agents-back {
+    align-self: flex-start;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 32px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: #9db4ff;
+    font-size: 14px;
+    font-weight: 400;
+  }
 }
 
 /* The picture and the reason there is no live one share the middle. */
@@ -4553,8 +5119,13 @@ button.computer-chip {
   .status-line::before,
   .nameplate-status::before,
   .live-status.on::before,
+  .part-dot.busy,
   .menu {
     animation: none;
+  }
+
+  .part-chevron {
+    transition: none;
   }
 
   .live-screen img {

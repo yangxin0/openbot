@@ -267,6 +267,10 @@ developer saw it.
 
 ## Web UI
 
+- **An answer can be older than an event that came before it.** Opening the agents' view asked
+  for the list; the live socket told a step while the answer was on its way, and the answer, put
+  together just before, then took the step away again until the next event. Reading again after
+  subscribing is not enough: what was heard since the question was sent must win over the answer.
 - **Tests on localhost miss what breaks on plain HTTP.** Browsers count localhost as a secure
   context, so every test passed while adding a file on the developer's server
   (`http://<its private IP>:8080`) failed with "crypto.randomUUID is not a function", and copy

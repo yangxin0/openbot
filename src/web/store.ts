@@ -2,6 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 import type {
+  AgentRunDTO,
   ApprovalDTO,
   BotDTO,
   ChannelDTO,
@@ -19,6 +20,7 @@ import type {
   VaultRequestDTO,
 } from "../shared/api.ts";
 import { previewText } from "../shared/preview.ts";
+import type { BrowserTab } from "../shared/protocol.ts";
 import { api } from "./api.ts";
 import { cancelSaves, history, type SavedList, savedList, saveSoon } from "./history.ts";
 import { type MoodFacts, moodOf } from "./moods.ts";
@@ -56,6 +58,10 @@ export interface State {
   vaultRequests: VaultRequestDTO[];
   /** Channels per bot, loaded when its settings open. */
   channels: Record<string, ChannelDTO[]>;
+  /** The tabs of bots' browsers (null: not open), loaded when they are first shown. */
+  tabs: Record<string, BrowserTab[] | null>;
+  /** What coding agents do, per computer, newest first; loaded when first shown. */
+  agentRuns: Record<string, AgentRunDTO[]>;
   live: boolean;
   /** The server cannot be reached; the app shows what this device saved. */
   offline: boolean;
@@ -72,6 +78,8 @@ let state: State = {
   messages: {},
   hasMore: {},
   inbox: {},
+  tabs: {},
+  agentRuns: {},
   streaming: {},
   toolOutput: {},
   threads: {},
@@ -182,7 +190,7 @@ function setReadAt(botId: string, at: number) {
 
 /** Deletes everything this device saved (signing out). */
 export async function forgetDevice() {
-  setState({ messages: {}, hasMore: {}, bots: [], computers: [], approvals: [] });
+  setState({ messages: {}, hasMore: {}, bots: [], computers: [], approvals: [], tabs: {}, agentRuns: {} });
   // After emptying the lists: that change schedules writes, which are dropped here.
   cancelSaves();
   await history.clear();
@@ -311,6 +319,36 @@ function offlineOk(err: unknown, shown: unknown[] | undefined) {
 }
 
 export const refreshComputers = async () => setState({ computers: await api.get<ComputerDTO[]>("/api/computers") });
+// A list that is asked for can be older than what the live socket told meanwhile: each change is
+// told, so what was heard while the answer was on its way wins.
+const heardTabs = new Map<string, number>();
+const heardRuns = new Map<string, number>();
+let heard = 0;
+
+export async function loadTabs(botId: string) {
+  const from = ++heard;
+  const { tabs } = await api.get<{ tabs: BrowserTab[] | null }>(`/api/bots/${botId}/browser`);
+  if ((heardTabs.get(botId) ?? 0) > from) return;
+  setState((s) => ({ tabs: { ...s.tabs, [botId]: tabs } }));
+}
+
+export async function loadAgentRuns(computerId: string) {
+  const from = ++heard;
+  const asked = await api.get<AgentRunDTO[]>(`/api/computers/${computerId}/agent-runs`);
+  setState((s) => {
+    const newer = (s.agentRuns[computerId] ?? []).filter((r) => (heardRuns.get(r.id) ?? 0) > from);
+    return { agentRuns: { ...s.agentRuns, [computerId]: newer.reduce(withRun, asked) } };
+  });
+}
+
+/** The newest task of each bot with each agent, with one more told. */
+function withRun(runs: AgentRunDTO[], run: AgentRunDTO): AgentRunDTO[] {
+  if (runs.some((r) => r.id === run.id)) return runs.map((r) => (r.id === run.id ? run : r));
+  const same = (r: AgentRunDTO) => r.botId === run.botId && r.agent === run.agent;
+  if (runs.some((r) => same(r) && r.startedAt > run.startedAt)) return runs;
+  return [run, ...runs.filter((r) => !same(r))];
+}
+
 export const refreshBots = async () => setState({ bots: await api.get<BotDTO[]>("/api/bots") });
 export const refreshTemplates = async () => setState({ templates: await api.get<TemplateDTO[]>("/api/templates") });
 
@@ -390,7 +428,7 @@ function connectLive() {
     // Events may have been missed while disconnected, or (the first time) between loading the
     // lists and this socket opening: a computer that connected just then still shows offline.
     if (reconnect) void resync();
-    else void Promise.all([refreshComputers(), refreshBots()]).catch(() => {});
+    else void Promise.all([refreshComputers(), refreshBots(), ...reloadParts()]).catch(() => {});
   };
   ws.onmessage = (ev) => apply(JSON.parse(String(ev.data)) as ServerEvent);
   ws.onclose = () => {
@@ -409,8 +447,12 @@ export function disconnectLive() {
   ws?.close();
 }
 
+/** What is shown of computers' parts, asked again. */
+const reloadParts = () => [...Object.keys(state.tabs).map(loadTabs), ...Object.keys(state.agentRuns).map(loadAgentRuns)];
+
 async function resync() {
   await loadAll().catch(() => {});
+  void Promise.all(reloadParts()).catch(() => {});
   for (const k of Object.keys(state.messages)) {
     const [botId, threadId] = k.split("|");
     await loadThread(botId, threadId).catch(() => {});
@@ -460,6 +502,16 @@ function apply(e: ServerEvent) {
       return;
     case "computers.changed":
       void refreshComputers();
+      return;
+    case "browser.tabs":
+      heardTabs.set(e.botId, ++heard);
+      setState((s) => ({ tabs: { ...s.tabs, [e.botId]: e.tabs } }));
+      return;
+    case "agent.run":
+      heardRuns.set(e.run.id, ++heard);
+      setState((s) => ({
+        agentRuns: { ...s.agentRuns, [e.run.computerId]: withRun(s.agentRuns[e.run.computerId] ?? [], e.run) },
+      }));
       return;
     case "bot.read":
       setReadAt(e.botId, e.readAt);

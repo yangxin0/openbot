@@ -3,15 +3,16 @@ import type { BotDTO } from "../../shared/api.ts";
 import { Icon } from "../icons.tsx";
 import { useMood, useStore } from "../store.ts";
 import { BotMark, timeAgo, Working } from "../ui.tsx";
-import { ComputerSelect, MemoryList, RoutineList } from "./BotSettings.tsx";
+import { MemoryList, RoutineList } from "./BotSettings.tsx";
 import { BotStatus, threadHref } from "./Chat.tsx";
+import { ComputerCard, type Watch } from "./ComputerCard.tsx";
 
 /**
  * A bot's details, opened from its name like Grok Bot's: its picture and name,
  * then what it does (routines, its computer, its conversations) and what it
  * remembers. The gear opens its settings.
  */
-export function BotPanel({ bot, onClose, onWatch }: { bot: BotDTO; onClose: () => void; onWatch?: () => void }) {
+export function BotPanel({ bot, onClose, onWatch }: { bot: BotDTO; onClose: () => void; onWatch: Watch }) {
   const [tab, setTab] = useState<"activity" | "memory">("activity");
   const computer = useStore((s) => s.computers.find((c) => c.id === bot.computerId));
   const mood = useMood(bot);
@@ -54,39 +55,6 @@ export function BotPanel({ bot, onClose, onWatch }: { bot: BotDTO; onClose: () =
         </>
       )}
     </aside>
-  );
-}
-
-/** The computer behind the bot: where it works, whether it is there, and a way to watch or move it. */
-function ComputerCard({ bot, onWatch }: { bot: BotDTO; onWatch?: () => void }) {
-  const computer = useStore((s) => s.computers.find((c) => c.id === bot.computerId));
-  return (
-    <div className="card">
-      <div className="card-row">
-        <span className={computer?.online ? "row-icon on" : "row-icon"}>
-          <Icon name="monitor" />
-        </span>
-        <span className="row-text">
-          {computer ? computer.name : "No computer"}
-          <span className="row-hint">
-            {computer
-              ? computer.online
-                ? "Online"
-                : `Offline, last seen ${timeAgo(computer.lastSeen)}`
-              : "It can chat but not run commands."}
-          </span>
-        </span>
-        {onWatch ? (
-          <button type="button" className="pill small" onClick={onWatch}>
-            <Icon name="eye" size={16} /> Watch
-          </button>
-        ) : null}
-      </div>
-      <div className="card-row">
-        <span className="row-text">Works on</span>
-        <ComputerSelect bot={bot} />
-      </div>
-    </div>
   );
 }
 

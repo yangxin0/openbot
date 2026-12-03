@@ -153,6 +153,12 @@ const PATHS: Record<string, ReactNode> = {
     </>
   ),
   terminal: <path d="m5 8 4 4-4 4M12 17h7" />,
+  agent: (
+    <>
+      <rect x="3" y="4.5" width="18" height="15" rx="2.5" />
+      <path d="m7.5 10 2.5 2.5L7.5 15M13 15h4" />
+    </>
+  ),
   file: (
     <>
       <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />

@@ -1,11 +1,13 @@
 import { type FormEvent, type KeyboardEvent, type MouseEvent, useEffect, useRef, useState, type WheelEvent } from "react";
 import type { ApprovalDTO, BotDTO, ComputerDTO } from "../../shared/api.ts";
-import type { FocusField, PageDialog, ViewState } from "../../shared/protocol.ts";
+import type { BrowserTab, FocusField, PageDialog, Part, ViewState } from "../../shared/protocol.ts";
 import { api, errorText } from "../api.ts";
+import { readableUrl, siteMark, tabNeed, tabTitle, typedUrl } from "../computer-parts.ts";
 import { Icon } from "../icons.tsx";
 import { sentKey } from "../live-keys.ts";
-import { useStore } from "../store.ts";
-import { copy } from "../ui.tsx";
+import { loadAgentRuns, loadTabs, useStore } from "../store.ts";
+import { BotMark, copy } from "../ui.tsx";
+import { AgentsView } from "./AgentsView.tsx";
 
 type Source = "browser" | "desktop";
 /** connecting: the first try; lost: the view ended or broke and is tried again; ended: for good. */
@@ -28,12 +30,13 @@ const MAX_PASTE = 20_000;
 
 const NO_INPUT = "This computer does not let OpenBot use its mouse and keyboard.";
 
-/** What a computer can show: its browser, its desktop, or neither. */
-export function viewSources(computer: ComputerDTO | null): Source[] {
-  const caps = computer?.capabilities;
-  if (!computer?.online || !caps?.view) return [];
-  return [...(caps.browser ? (["browser"] as const) : []), ...(caps.desktop?.screen ? (["desktop"] as const) : [])];
-}
+/** A picture that does not come this long is waited for with words. */
+const SLOW_MS = 700;
+const PART_NAMES: [Part, string][] = [
+  ["desktop", "Desktop"],
+  ["browser", "Browser"],
+  ["agents", "Agents"],
+];
 
 /**
  * Watch the bot's browser or desktop live, and take over the mouse and
@@ -47,21 +50,34 @@ export function viewSources(computer: ComputerDTO | null): Source[] {
  */
 export function LiveView({
   bot,
-  sources,
-  watchOnly,
+  computer,
+  start,
   take,
   onClose,
 }: {
   bot: BotDTO;
-  sources: Source[];
-  /** A desktop that takes no input from OpenBot: it can be watched, not controlled. */
-  watchOnly: boolean;
+  computer: ComputerDTO | null;
+  /** The part to open, and which of its tabs or agents. */
+  start: { part: Part; tab?: string; agent?: string };
   /** Opened from a step the bot handed over: its screen is yours at once. */
   take?: ApprovalDTO;
   onClose: () => void;
 }) {
   const asked: Source = take?.input.screen === "desktop" ? "desktop" : "browser";
-  const [source, setSource] = useState<Source>(take && sources.includes(asked) ? asked : sources[0]);
+  const [part, setPart] = useState<Part>(take ? asked : start.part);
+  /** The screen that is shown; with the agents none is. */
+  const source: Source | null = part === "agents" ? null : part;
+  /** The tab you look at (null: wherever the bot is). The server may move it, when it closes say. */
+  const [tab, setTab] = useState<string | null>(start.tab ?? null);
+  const tabs = useStore((s) => s.tabs[bot.id]);
+  const runs = useStore((s) => (computer ? s.agentRuns[computer.id] : undefined));
+  const computerId = computer?.id;
+  useEffect(() => {
+    loadTabs(bot.id).catch(() => {});
+    if (computerId) loadAgentRuns(computerId).catch(() => {});
+  }, [bot.id, computerId]);
+  /** A desktop that takes no input from OpenBot: it can be watched, not controlled. */
+  const watchOnly = computer?.capabilities.desktop?.input === false;
   /** The step this bot handed over on this screen, while it waits (also when you came through Watch). */
   const handoff = useStore((s) =>
     s.approvals.find(
@@ -96,17 +112,10 @@ export function LiveView({
   const letGo = useRef<(() => void) | null>(null);
   useEffect(() => () => letGo.current?.(), []);
   const dialog = useRef<HTMLDialogElement>(null);
-  // What can be watched stays offered while the computer reconnects (it offers nothing then),
-  // and a bot that moved to a computer without this source shows what the new one has.
-  const [known, setKnown] = useState(sources);
-  const offered = sources.join();
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `offered` is `sources` by value
-  useEffect(() => {
-    if (sources.length) setKnown(sources);
-  }, [offered]);
-  useEffect(() => {
-    if (known.length && !known.includes(source)) setSource(known[0]);
-  }, [known, source]);
+  /** The tab to ask for when the view connects again. */
+  const tabNow = useRef(tab);
+  /** The picture takes its time: only then words say so (a tab's first picture takes a moment). */
+  const [slow, setSlow] = useState(false);
   useEffect(() => {
     const d = dialog.current;
     if (d && !d.open) d.showModal();
@@ -120,12 +129,15 @@ export function LiveView({
     setDialogAsks(null);
     setReason("");
     setControl({ you: false, held: false });
+    if (!source) return;
     let left = false;
     let tries = 0;
     let again: ReturnType<typeof setTimeout> | undefined;
     const connect = () => {
       const socket = new WebSocket(
-        `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/bots/${bot.id}/view?source=${source}`,
+        `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/bots/${bot.id}/view?source=${source}${
+          source === "browser" && tabNow.current ? `&tab=${tabNow.current}` : ""
+        }`,
       );
       ws.current = socket;
       // The server said that waiting will not help.
@@ -134,6 +146,8 @@ export function LiveView({
         const m = JSON.parse(String(ev.data));
         if (m.type === "started") {
           tries = 0;
+          tabNow.current = m.tab ?? null;
+          setTab(tabNow.current);
           setPhase("open");
           setState("live");
           setDialogAsks(null);
@@ -182,6 +196,13 @@ export function LiveView({
     };
   }, [bot.id, source]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another tab starts waiting anew
+  useEffect(() => {
+    setSlow(false);
+    if (fresh) return;
+    const t = setTimeout(() => setSlow(true), SLOW_MS);
+    return () => clearTimeout(t);
+  }, [fresh, tab, source]);
   const live = phase === "open" && state === "live" && fresh;
   /** The page asks something: no live picture, but it can be answered. */
   const asks = phase === "open" && state === "dialog" ? dialogAsks : null;
@@ -201,7 +222,7 @@ export function LiveView({
               ? ""
               : state === "not-responding"
                 ? "The page is not responding."
-                : fresh
+                : fresh || !slow
                   ? ""
                   : "Waiting for the first picture…";
 
@@ -327,7 +348,7 @@ export function LiveView({
 
   /** The field your keys go through: hidden, or on a touch screen the one you tap. */
   const keyboard = {
-    "aria-label": `Keyboard for ${bot.name}'s ${source}`,
+    "aria-label": `Keyboard for ${bot.name}'s ${source ?? "computer"}`,
     autoCapitalize: "off",
     autoCorrect: "off",
     autoComplete: "off",
@@ -348,6 +369,23 @@ export function LiveView({
     }
   };
 
+  const list = tabs ?? [];
+  const botTab = list.find((t) => t.active);
+  const shown = list.find((t) => t.id === tab) ?? botTab;
+  /** You look at another tab than the bot's. */
+  const away = source === "browser" && tab !== null && shown !== undefined && shown !== botTab;
+  const look = (t: BrowserTab | undefined) => {
+    const id = !t || t.active ? null : t.id;
+    setTab(id);
+    tabNow.current = id;
+    send({ type: "tab", tab: id });
+  };
+  const working = (runs ?? []).filter((r) => r.status === "working").length;
+  const badges: Record<Part, number> = { desktop: 0, browser: list.length, agents: working };
+  const where = computer?.name ?? "its computer";
+  const title =
+    part === "agents" ? `Agents on ${where}` : part === "desktop" ? `The desktop of ${where}` : `${bot.name}'s browser on ${where}`;
+
   return (
     <dialog
       ref={dialog}
@@ -358,114 +396,260 @@ export function LiveView({
       onCancel={(e) => control.you && e.preventDefault()}
     >
       <div className="live-top">
-        {known.length > 1 ? (
-          <fieldset className="live-switch" aria-label="What to watch">
-            {known.map((s) => (
-              <button key={s} type="button" aria-pressed={s === source} onClick={() => setSource(s)}>
-                {s === "browser" ? "Browser" : "Desktop"}
-              </button>
-            ))}
-          </fieldset>
-        ) : (
-          <span />
-        )}
+        <fieldset className="live-switch" aria-label="What to watch">
+          {PART_NAMES.map(([p, name]) => (
+            <button key={p} type="button" aria-pressed={p === part} onClick={() => setPart(p)}>
+              {name}
+              {badges[p] ? <span className="live-badge">{badges[p]}</span> : null}
+            </button>
+          ))}
+        </fieldset>
         {/* Always whose screen this is; the light means the picture is live. */}
-        <span className={live ? "live-status on" : "live-status"}>
-          {bot.name}'s {source}
-        </span>
+        <span className={(source ? live : working > 0) ? "live-status on" : "live-status"}>{title}</span>
         <button type="button" className="round-icon dark" aria-label="Close" title="Close" onClick={onClose}>
           <Icon name="minimize" />
         </button>
       </div>
-      <div className={control.you ? "live-screen controlling" : "live-screen"}>
-        {secret ? (
-          <input {...keyboard} ref={keys} className="live-keys" type="password" tabIndex={0} />
-        ) : (
-          <textarea {...keyboard} ref={keys} className="live-keys" tabIndex={control.you ? 0 : -1} />
-        )}
-        {frame ? (
-          <img
-            ref={picture}
-            className={live ? undefined : "stale"}
-            src={frame.src}
-            alt={`${bot.name}'s ${source}`}
-            draggable={false}
-            onMouseDown={press}
-            onMouseMove={hover}
-            // The right button goes to the other screen; this one's menu stays away.
-            onContextMenu={(e) => control.you && e.preventDefault()}
-            onWheel={wheel}
-          />
-        ) : null}
-        {asks ? (
-          <PageAsks
-            key={`${asks.type} ${asks.message}`}
-            dialog={asks}
-            botName={bot.name}
-            inControl={control.you}
-            onAnswer={(accept, text) => send({ type: "input", input: { kind: "dialog", accept, ...(text === undefined ? {} : { text }) } })}
-          />
-        ) : null}
-        {note ? (
-          <div className={frame ? "live-note" : "live-empty"} role="status">
-            {note}
+      {source === null ? (
+        computer ? (
+          <AgentsView bot={bot} computer={computer} first={start.agent} />
+        ) : null
+      ) : (
+        <>
+          <div className={control.you ? "live-frame controlling" : "live-frame"}>
+            {source === "browser" && list.length ? (
+              <>
+                <TabStrip
+                  bot={bot}
+                  tabs={list}
+                  shown={shown}
+                  handed={handoff !== undefined}
+                  inControl={control.you}
+                  onPick={look}
+                  onNew={() => send({ type: "tab.new" })}
+                  onClose={(t) => send({ type: "tab.close", tab: t.id })}
+                />
+                <div className="live-address">
+                  {control.you && shown ? (
+                    <Address
+                      key={`${shown.id} ${shown.url}`}
+                      url={shown.url}
+                      onGo={(url) => {
+                        send({ type: "tab.go", url });
+                        keys.current?.focus();
+                      }}
+                      onLeave={() => keys.current?.focus()}
+                    />
+                  ) : (
+                    <span className="part-cut">{shown ? readableUrl(shown.url) : ""}</span>
+                  )}
+                  {away && !control.you ? (
+                    <button type="button" className="live-follow" onClick={() => look(botTab)}>
+                      Back to {bot.name}'s tab
+                    </button>
+                  ) : null}
+                </div>
+              </>
+            ) : null}
+            <div className={control.you ? "live-screen controlling" : "live-screen"}>
+              {secret ? (
+                <input {...keyboard} ref={keys} className="live-keys" type="password" tabIndex={0} />
+              ) : (
+                <textarea {...keyboard} ref={keys} className="live-keys" tabIndex={control.you ? 0 : -1} />
+              )}
+              {frame ? (
+                <img
+                  ref={picture}
+                  className={live ? undefined : "stale"}
+                  src={frame.src}
+                  alt={`${bot.name}'s ${source}`}
+                  draggable={false}
+                  onMouseDown={press}
+                  onMouseMove={hover}
+                  // The right button goes to the other screen; this one's menu stays away.
+                  onContextMenu={(e) => control.you && e.preventDefault()}
+                  onWheel={wheel}
+                />
+              ) : null}
+              {asks ? (
+                <PageAsks
+                  key={`${asks.type} ${asks.message}`}
+                  dialog={asks}
+                  botName={bot.name}
+                  inControl={control.you}
+                  onAnswer={(accept, text) =>
+                    send({ type: "input", input: { kind: "dialog", accept, ...(text === undefined ? {} : { text }) } })
+                  }
+                />
+              ) : null}
+              {note ? (
+                <div className={frame ? "live-note" : "live-empty"} role="status">
+                  {note}
+                </div>
+              ) : null}
+            </div>
           </div>
-        ) : null}
-      </div>
-      <div className="live-bottom">
-        <fieldset className="live-control" aria-label="Control">
-          <button type="button" aria-pressed={!control.you} onClick={() => control.you && void giveBack()}>
-            <Icon name="eye" size={18} />{" "}
-            {control.you ? (handoff ? `Done, give back to ${bot.name}` : `Give back to ${bot.name}`) : "Watching"}
-          </button>
-          <button
-            type="button"
-            aria-pressed={control.you}
-            disabled={(!live && !asks) || fixed || (control.held && !control.you)}
-            onClick={() => !control.you && send({ type: "control", take: true })}
-            title={fixed ? NO_INPUT : "Use the mouse and keyboard yourself; the bot waits"}
-          >
-            <Icon name="pointer" size={18} />{" "}
-            {control.held && !control.you ? "Someone else is in control" : control.you ? "In control" : "Take control"}
-          </button>
-        </fieldset>
-        {touch && control.you && live ? (
-          <input
-            {...keyboard}
-            className="live-type"
-            aria-label="Type here"
-            placeholder="Type here"
-            type={secret ? "password" : "text"}
-            // The key next to the space bar sends Enter to the page, whatever it says.
-            enterKeyHint="enter"
-          />
-        ) : null}
-        {problem ? (
-          <p className="live-hint" role="alert">
-            {problem}
-          </p>
-        ) : word === "copied" && control.you ? (
-          <p className="live-hint" role="status">
-            Copied to this device.
-          </p>
-        ) : word === "idle" && !control.you ? (
-          <p className="live-hint" role="status">
-            Control went back to {bot.name} after 5 minutes without input.
-          </p>
-        ) : secret ? (
-          <p className="live-hint">You are in a password field. What you type goes to the page only.</p>
-        ) : control.you && handoff ? (
-          <p className="live-hint">
-            <b>{bot.name} asks: </b>
-            {handoff.title}
-          </p>
-        ) : control.you ? (
-          <p className="live-hint">Click and type on the picture; {bot.name} waits until you give it back.</p>
-        ) : fixed ? (
-          <p className="live-hint">{NO_INPUT}</p>
-        ) : null}
-      </div>
+          <div className="live-bottom">
+            <fieldset className="live-control" aria-label="Control">
+              <button type="button" aria-pressed={!control.you} onClick={() => control.you && void giveBack()}>
+                <Icon name="eye" size={18} />{" "}
+                {control.you ? (handoff ? `Done, give back to ${bot.name}` : `Give back to ${bot.name}`) : "Watching"}
+              </button>
+              <button
+                type="button"
+                aria-pressed={control.you}
+                disabled={(!live && !asks) || fixed || (control.held && !control.you)}
+                onClick={() => !control.you && send({ type: "control", take: true })}
+                title={fixed ? NO_INPUT : "Use the mouse and keyboard yourself; the bot waits"}
+              >
+                <Icon name="pointer" size={18} />{" "}
+                {control.held && !control.you ? "Someone else is in control" : control.you ? "In control" : "Take control"}
+              </button>
+            </fieldset>
+            {touch && control.you && live ? (
+              <input
+                {...keyboard}
+                className="live-type"
+                aria-label="Type here"
+                placeholder="Type here"
+                type={secret ? "password" : "text"}
+                // The key next to the space bar sends Enter to the page, whatever it says.
+                enterKeyHint="enter"
+              />
+            ) : null}
+            {problem ? (
+              <p className="live-hint" role="alert">
+                {problem}
+              </p>
+            ) : word === "copied" && control.you ? (
+              <p className="live-hint" role="status">
+                Copied to this device.
+              </p>
+            ) : word === "idle" && !control.you ? (
+              <p className="live-hint" role="status">
+                Control went back to {bot.name} after 5 minutes without input.
+              </p>
+            ) : secret ? (
+              <p className="live-hint">You are in a password field. What you type goes to the page only.</p>
+            ) : control.you && handoff ? (
+              <p className="live-hint">
+                <b>{bot.name} asks: </b>
+                {handoff.title}
+              </p>
+            ) : control.you ? (
+              <p className="live-hint">You are in control. {bot.name} waits until you give it back.</p>
+            ) : fixed ? (
+              <p className="live-hint">{NO_INPUT}</p>
+            ) : live || asks ? (
+              <p className="live-hint">
+                {source === "desktop"
+                  ? "Every bot on this computer shares this desktop."
+                  : away
+                    ? `You are looking at another tab. ${bot.name} stays on its own.`
+                    : `You are following ${bot.name}.`}
+              </p>
+            ) : null}
+          </div>
+        </>
+      )}
     </dialog>
+  );
+}
+
+/** All tabs of the bot's browser: its face marks the one it is on; in control they are yours to open and close. */
+function TabStrip({
+  bot,
+  tabs,
+  shown,
+  handed,
+  inControl,
+  onPick,
+  onNew,
+  onClose,
+}: {
+  bot: BotDTO;
+  tabs: BrowserTab[];
+  shown: BrowserTab | undefined;
+  /** The bot handed a step over: the tab it is on waits for you. */
+  handed: boolean;
+  inControl: boolean;
+  onPick: (t: BrowserTab) => void;
+  onNew: () => void;
+  onClose: (t: BrowserTab) => void;
+}) {
+  return (
+    <ul className="live-tabs" aria-label="Tabs">
+      {tabs.map((t) => {
+        const mark = siteMark(t.url);
+        const need = tabNeed(t) || (handed && t.active ? "Asks you" : "");
+        return (
+          <li key={t.id} className={t === shown ? "on" : undefined}>
+            <button type="button" className="live-tab" aria-current={t === shown} title={tabTitle(t)} onClick={() => onPick(t)}>
+              <span className="site-mark" style={{ background: mark.color }} aria-hidden="true">
+                {mark.letter}
+              </span>
+              <span className="part-cut">{tabTitle(t)}</span>
+              {t.active ? (
+                <span className="live-tab-bot" role="img" aria-label={`${bot.name} is here`}>
+                  <BotMark bot={bot} size={16} still decorative />
+                </span>
+              ) : null}
+              {need ? <span className="part-dot need" role="img" aria-label={need} /> : null}
+            </button>
+            {inControl ? (
+              <button type="button" className="live-tab-close" aria-label={`Close ${tabTitle(t)}`} onClick={() => onClose(t)}>
+                <Icon name="close" size={14} />
+              </button>
+            ) : null}
+          </li>
+        );
+      })}
+      {inControl ? (
+        <li className="live-plus">
+          <button type="button" aria-label="New tab" title="New tab" onClick={onNew}>
+            <Icon name="plus" size={16} />
+          </button>
+        </li>
+      ) : null}
+    </ul>
+  );
+}
+
+/** The address of the tab you use: type another and press Enter. */
+function Address({ url, onGo, onLeave }: { url: string; onGo: (url: string) => void; onLeave: () => void }) {
+  const [text, setText] = useState(readableUrl(url));
+  const [wrong, setWrong] = useState(false);
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        const to = typedUrl(text);
+        setWrong(!to);
+        if (to) onGo(to);
+      }}
+    >
+      <input
+        aria-label="Address"
+        className="live-field"
+        value={text}
+        placeholder="Type an address, like example.com"
+        autoCapitalize="off"
+        autoCorrect="off"
+        autoComplete="off"
+        spellCheck={false}
+        onFocus={(e) => e.currentTarget.select()}
+        onChange={(e) => {
+          setText(e.target.value);
+          setWrong(false);
+        }}
+        onKeyDown={(e) => {
+          if (e.key !== "Escape") return;
+          setText(readableUrl(url));
+          onLeave();
+        }}
+      />
+      {wrong ? <span role="alert">That is not a web address.</span> : null}
+    </form>
   );
 }
 
