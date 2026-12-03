@@ -64,6 +64,7 @@ export class AnthropicProvider implements ModelProvider {
   private client: Anthropic;
   private models: string[] | undefined;
   private route: ProxyRoute | undefined;
+  private env: string | undefined;
 
   constructor(
     opts: {
@@ -74,6 +75,8 @@ export class AnthropicProvider implements ModelProvider {
       profile?: string;
       baseURL?: string;
       models?: string[];
+      /** The environment variable its key comes from; none: it was added in the server console. */
+      env?: string;
       /** How it connects: through a proxy, or directly (the default). */
       route?: ProxyRoute;
     } = {},
@@ -91,6 +94,7 @@ export class AnthropicProvider implements ModelProvider {
           ? { profile: opts.profile }
           : {};
     this.route = opts.route;
+    this.env = opts.env;
     this.client = new Anthropic({ ...credential, baseURL: opts.baseURL, maxRetries: 3, fetch: opts.route?.fetch });
   }
 
@@ -196,8 +200,11 @@ export class AnthropicProvider implements ModelProvider {
       } catch (err) {
         if (req.signal.aborted) throw err;
         if (err instanceof Anthropic.AuthenticationError) {
-          throw new ProviderError("Anthropic rejected the API key. Set ANTHROPIC_API_KEY on the OpenBot server.");
+          const where = this.env ? `on the OpenBot server (${this.env})` : "in the server console, under Models";
+          throw new ProviderError(`${this.label} rejected the API key. An admin changes it ${where}.`);
         }
+        const proxy = proxySaid(err);
+        if (proxy) throw proxy;
         if (err instanceof Anthropic.APIError || attempt >= 2) throw err;
         req.onReset();
         continue;

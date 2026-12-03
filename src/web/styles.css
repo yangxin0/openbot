@@ -5568,6 +5568,13 @@ button.computer-chip {
   font-size: 13px;
 }
 
+/* Four choices: two rows in a narrow window. */
+.provider-kinds {
+  flex-wrap: wrap;
+  align-self: flex-start;
+  border-radius: 18px;
+}
+
 .provider-add-end {
   display: flex;
   flex-wrap: wrap;
@@ -5609,6 +5616,8 @@ button.computer-chip {
 
 .add-tile {
   min-height: 52px;
+  /* Its words break in a narrow window. */
+  white-space: normal;
   border-radius: 16px;
   border: 1.5px dashed var(--line-strong);
   background: transparent;

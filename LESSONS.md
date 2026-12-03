@@ -456,6 +456,10 @@ developer saw it.
 
 ## Model API
 
+- **An SDK fills in what you leave out.** Without a `baseURL` or a key, Anthropic's takes
+  `ANTHROPIC_BASE_URL` and `ANTHROPIC_API_KEY` from the server's environment: a key typed in the
+  console would have gone to whatever address the server has set. Say every such option out loud.
+  It also wraps errors ("Connection error."); what a proxy said is in the `cause`.
 - **Bun's `proxy` option is no promise that a proxy is used.** Measured on Bun 1.4.5: with
   `NO_PROXY` naming the service (or `*`), `fetch(url, { proxy })` connects directly without a
   word, and SOCKS5 is refused (`UnsupportedProxyProtocol`). `fetch(url, { unix })` goes to a

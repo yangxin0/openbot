@@ -663,6 +663,9 @@ canvas first: "A bot's computer"):
 
 109. [x] The server console: a provider's proxy on its card and when adding one.
 
+110. [x] The server console adds Anthropic, OpenAI and DeepSeek with only a key, and any other
+    service with its address (Chat Completions or Responses).
+
 ## Not planned yet
 
 WhatsApp, Discord and Matrix channels; native push without a relay; voice.

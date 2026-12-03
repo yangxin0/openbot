@@ -245,6 +245,24 @@ describe("every kind of provider goes through its proxy", () => {
           (e) => e.message,
         ),
       ).toStartWith("The proxy at 127.0.0.1:");
+      // Asked by a bot, too.
+      const turn = off.turn({
+        model: "one",
+        system: "",
+        messages: [{ role: "user", content: [{ type: "text", text: "hi" }] }],
+        tools: [],
+        effort: "low",
+        signal: new AbortController().signal,
+        onText: () => {},
+        onThinking: () => {},
+        onReset: () => {},
+      });
+      expect(
+        await turn.then(
+          () => "",
+          (e) => e.message,
+        ),
+      ).toStartWith("The proxy at 127.0.0.1:");
       off.close?.();
     }, 20_000);
 });

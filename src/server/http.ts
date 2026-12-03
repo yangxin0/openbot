@@ -1974,7 +1974,9 @@ route("POST", "/api/server/providers", async (ctx) => {
       .replace(/[^a-z0-9_-]/g, "")
       .slice(0, 30);
   if (!id) throw new HttpError(400, "Give the provider an id.");
-  if (ctx.app.models.get(id)) throw new HttpError(409, "A provider with that id exists.");
+  if (ctx.app.models.get(id)) throw new HttpError(409, "A provider with that name is already there. Give this one another name.");
+  // Without one, the SDK looks for a key of the server's own.
+  if (input.type === "anthropic" && !input.apiKey) throw new HttpError(400, "Anthropic needs a key.");
   await saveProvider(ctx.app, id, input, null);
   return created(
     modelsDTO(ctx.app).providers.find((p) => p.id === id),

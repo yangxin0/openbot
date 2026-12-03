@@ -19,6 +19,7 @@ export function createProvider(p: ProviderConfig): ModelProvider {
         authToken: p.authToken,
         profile: p.profile,
         baseURL: p.baseUrl,
+        env: p.env,
         models: p.models,
         route,
       });

@@ -366,6 +366,37 @@ describe("the server console, part 2", () => {
     }
   });
 
+  test("Anthropic can be added with a key; it goes to Anthropic, whatever the server's environment says", async () => {
+    const proxy = await fakeProxy("socks5");
+    // Nothing here reaches the internet: the proxy only writes down where it should go.
+    proxy.answer = 5;
+    process.env.ANTHROPIC_BASE_URL = `http://127.0.0.1:${fake.port}`;
+    try {
+      const add = (over: object) => ada("POST", "/api/server/providers", { label: "Anthropic", type: "anthropic", ...over });
+      const noKey = await add({});
+      expect([noKey.status, noKey.body.error]).toEqual([400, "Anthropic needs a key."]);
+      const added = await add({ apiKey: "sk-ant-x", proxy: { kind: "socks5", host: "127.0.0.1", port: proxy.port } });
+      expect(added.status).toBe(201);
+      expect(added.body).toMatchObject({
+        id: "anthropic",
+        type: "anthropic",
+        source: "console",
+        hasKey: true,
+        status: "error",
+        error: "The proxy works, but it can't reach api.anthropic.com.",
+      });
+      expect(new Set(proxy.asked.map((a) => a.to))).toEqual(new Set(["name api.anthropic.com:443"]));
+      expect(Buffer.from(app.store.storedProvider("anthropic")!.ciphertext!).toString()).not.toContain("sk-ant-x");
+      const again = await add({ apiKey: "sk-ant-y" });
+      expect([again.status, again.body.error]).toEqual([409, "A provider with that name is already there. Give this one another name."]);
+      expect((await ada("DELETE", "/api/server/providers/anthropic")).status).toBe(204);
+    } finally {
+      process.env.ANTHROPIC_BASE_URL = undefined;
+      delete process.env.ANTHROPIC_BASE_URL;
+      proxy.stop();
+    }
+  }, 30_000);
+
   test("computers, push, data and problems; a backup; everyone signed out", async () => {
     expect(Array.isArray((await ada("GET", "/api/server/computers")).body as AdminComputerDTO[])).toBe(true);
     const push = (await ada("GET", "/api/server/push")).body;

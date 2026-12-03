@@ -61,6 +61,21 @@ describe.skipIf(!chrome)("a provider's proxy", () => {
     await page.getByRole("button", { name: /Add a provider/ }).click();
     const form = page.locator('form[aria-label="Add a provider"]');
     expect(await form.locator(".provider-proxy-value").textContent()).toBe("None");
+    // Those known by name need only a key.
+    for (const name of ["Anthropic", "OpenAI", "DeepSeek"]) {
+      await form.getByRole("button", { name, exact: true }).click();
+      expect(await form.getByLabel("Name", { exact: true }).inputValue()).toBe(name);
+      expect(await form.getByLabel("Address", { exact: true }).count()).toBe(0);
+      expect(await form.getByRole("button", { name: "Responses" }).count()).toBe(0);
+      expect(await form.getByRole("button", { name: "Add", exact: true }).isDisabled()).toBe(true);
+      await form.getByLabel("Key").fill("sk-x");
+      expect(await form.getByRole("button", { name: "Add", exact: true }).isDisabled()).toBe(false);
+    }
+    await form.getByRole("button", { name: "OpenAI-compatible" }).click();
+    expect(await form.getByRole("button", { name: "Chat Completions" }).getAttribute("aria-pressed")).toBe("true");
+    expect(await form.getByRole("button", { name: "Responses" }).getAttribute("aria-pressed")).toBe("false");
+    expect(await form.getByLabel("Key").inputValue()).toBe("");
+    expect(await form.getByLabel("Name", { exact: true }).inputValue()).toBe("");
     await form.getByLabel("Name", { exact: true }).fill("Home");
     await form.getByLabel("Address", { exact: true }).fill(`http://home.example:${service.port}/v1`);
     await form.getByRole("button", { name: "Add", exact: true }).click();
@@ -132,8 +147,41 @@ describe.skipIf(!chrome)("a provider's proxy", () => {
     expect(socks5.asked).toHaveLength(before);
   }, 30_000);
 
+  test("each one known by name goes to its own address, through its proxy", async () => {
+    // Nothing here reaches the internet: the proxy only writes down where it should go.
+    socks5.wants = null;
+    socks5.answer = 5;
+    const known = [
+      { name: "Anthropic", host: "api.anthropic.com", type: "anthropic", fields: ["Key"] },
+      { name: "OpenAI", host: "api.openai.com", type: "openai-responses", fields: ["Address", "Key"] },
+      { name: "DeepSeek", host: "api.deepseek.com", type: "openai-chat", fields: ["Address", "Key"] },
+    ];
+    for (const k of known) {
+      await page.getByRole("button", { name: "Add a provider: Anthropic, OpenAI, DeepSeek or another" }).click();
+      const form = page.locator('form[aria-label="Add a provider"]');
+      await form.getByRole("button", { name: k.name, exact: true }).click();
+      await form.getByLabel("Key").fill("sk-x");
+      await form.getByRole("button", { name: "Add a proxy" }).click();
+      await form.getByRole("button", { name: "SOCKS5" }).click();
+      await form.getByLabel("Proxy address").fill(`127.0.0.1:${socks5.port}`);
+      await form.getByRole("button", { name: "Add", exact: true }).click();
+      await card(k.name).getByText(`The proxy works, but it can't reach ${k.host}.`, { exact: true }).waitFor();
+      expect(await card(k.name).locator("label").allTextContents()).toEqual(k.fields);
+      expect(socks5.asked.some((a) => a.to === `name ${k.host}:443`)).toBe(true);
+      expect(f.app.store.storedProvider(k.name.toLowerCase())?.type).toBe(k.type as "anthropic");
+    }
+    // A second one of the same name is refused, in words.
+    await page.getByRole("button", { name: /^Add a provider: / }).click();
+    const form = page.locator('form[aria-label="Add a provider"]');
+    await form.getByLabel("Key").fill("sk-x");
+    await form.getByRole("button", { name: "Add", exact: true }).click();
+    await form.getByText("A provider with that name is already there. Give this one another name.").waitFor();
+  }, 60_000);
+
   test("in a narrow window nothing sticks out", async () => {
     await page.setViewportSize({ width: 390, height: 844 });
+    // The form to add one is open too.
+    expect(await page.locator(".provider-kinds").count()).toBe(1);
     await card().getByRole("button", { name: "Add a proxy" }).click();
     await kind("SOCKS5").click();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);

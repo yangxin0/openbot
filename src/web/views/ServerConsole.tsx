@@ -14,6 +14,7 @@ import { api, errorText } from "../api.ts";
 import { Icon } from "../icons.tsx";
 import { toast, useStore } from "../store.ts";
 import { AppMark, BotMark, copy, Menu, Modal, timeAgo, UserMark } from "../ui.tsx";
+import { AddProvider } from "./AddProvider.tsx";
 import { ProviderProxy, type ProxyDraft, ProxyWarning, proxyToSave } from "./ProviderProxy.tsx";
 
 /** The console's sections; each item names its section in the hash route (#/server/<id>). */
@@ -733,7 +734,7 @@ function Models({ onChange }: { onChange: () => void }) {
         />
       ) : (
         <button type="button" className="add-tile" onClick={() => setAdding(true)}>
-          <Icon name="plus" size={18} /> Add a provider: any OpenAI-compatible service
+          <Icon name="plus" size={18} /> Add a provider: Anthropic, OpenAI, DeepSeek or another
         </button>
       )}
       <section className="card padded" aria-label="Models people can pick">
@@ -900,81 +901,6 @@ function ProviderCard({
         {result && !proxy ? <span className="muted small-text">{result}</span> : null}
       </div>
     </section>
-  );
-}
-
-function AddProvider({ onDone, onCancel }: { onDone: () => void; onCancel: () => void }) {
-  const [label, setLabel] = useState("");
-  const [baseUrl, setBaseUrl] = useState("");
-  const [apiKey, setKey] = useState("");
-  const [api2, setApi] = useState<"openai-chat" | "openai-responses">("openai-chat");
-  const [proxy, setProxy] = useState<ProxyDraft | null>(null);
-  const [error, setError] = useState("");
-  return (
-    <form
-      className="card padded stack"
-      aria-label="Add a provider"
-      onSubmit={async (e) => {
-        e.preventDefault();
-        try {
-          await api.post("/api/server/providers", {
-            label: label.trim(),
-            type: api2,
-            baseUrl: baseUrl.trim(),
-            apiKey: apiKey || undefined,
-            ...(proxy ? { proxy: proxyToSave(proxy) } : {}),
-          });
-          onDone();
-        } catch (err) {
-          setError(errorText(err));
-        }
-      }}
-    >
-      <h2 className="card-title">Add a provider</h2>
-      <div className="two">
-        <label className="field">
-          <span className="field-label">Name</span>
-          <input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="DeepSeek" required />
-        </label>
-        <label className="field">
-          <span className="field-label">Address</span>
-          <input
-            value={baseUrl}
-            onChange={(e) => setBaseUrl(e.target.value)}
-            placeholder="https://api.deepseek.com/v1"
-            required
-            spellCheck={false}
-          />
-        </label>
-      </div>
-      <label className="field">
-        <span className="field-label">Key</span>
-        <input type="password" value={apiKey} onChange={(e) => setKey(e.target.value)} placeholder="Paste a key" />
-        <span className="field-hint">Sealed with the vault key. You can replace it later, never read it back.</span>
-      </label>
-      <ProviderProxy proxy={null} draft={proxy} onDraft={setProxy} />
-      <ProxyWarning baseUrl={baseUrl} proxied={!!proxy?.kind} />
-      {error ? <p className="error-text">{error}</p> : null}
-      <div className="provider-add-end">
-        <fieldset className="segmented">
-          <legend className="sr-only">API</legend>
-          <button type="button" aria-pressed={api2 === "openai-chat"} onClick={() => setApi("openai-chat")}>
-            Chat Completions
-          </button>
-          <button type="button" aria-pressed={api2 === "openai-responses"} onClick={() => setApi("openai-responses")}>
-            Responses
-          </button>
-        </fieldset>
-        <span className="row-buttons">
-          <button type="button" onClick={onCancel}>
-            Cancel
-          </button>
-          <button type="submit" className="primary" disabled={!label.trim() || !baseUrl.trim()}>
-            Add
-          </button>
-        </span>
-      </div>
-    </form>
   );
 }
 

@@ -85,7 +85,9 @@ export function addStoredProvider(d: Pick<ConsoleDeps, "store" | "vault" | "mode
       id: row.id,
       type: row.type as ProviderType,
       label: row.label,
-      baseUrl: row.base_url ?? undefined,
+      // Its own address, said out loud: else the SDK takes the server's ANTHROPIC_BASE_URL, and
+      // the key typed here would go there.
+      baseUrl: row.base_url ?? (row.type === "anthropic" ? "https://api.anthropic.com" : undefined),
       apiKey: providerKey(d, row),
       models: row.models_json ? (JSON.parse(row.models_json) as string[]) : undefined,
       images: row.images === 1,
