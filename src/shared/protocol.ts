@@ -38,13 +38,28 @@ export interface ComputerInfo {
   agentVersion: string;
 }
 
-/** A coding agent the computer can start over ACP (Agent Client Protocol). */
+/**
+ * How a coding agent stands, as the computer really found it: "missing" (not on this computer),
+ * "new" (npx downloads it on first use), "unchecked", "checking", "ready" (it started and is
+ * signed in), "sign-in" (it started and is not) or "failed" (it does not start).
+ */
+export type AgentStatus = "missing" | "new" | "unchecked" | "checking" | "ready" | "sign-in" | "failed";
+
+/** A coding agent the computer can start over ACP (Agent Client Protocol), or could once installed. */
 export interface AcpAgentInfo {
   id: string; // "claude", "codex"
   name: string;
   /** How the computer starts it, for display ("npx -y @agentclientprotocol/claude-agent-acp@0.113.0"). */
   command: string;
+  status: AgentStatus;
+  /** With "failed": the agent's own words. */
+  detail?: string;
+  /** Not one OpenBot knows: its owner added it on that computer. */
+  added?: boolean;
 }
+
+/** Whether bots may be given this agent: it is there (a sign-in it needs is said when it is used). */
+export const agentUsable = (a: AcpAgentInfo) => a.status !== "missing";
 
 export interface BrowserCapability {
   engine: "chrome" | "msedge" | "chromium";
@@ -302,6 +317,12 @@ export interface ViewStartMessage {
   fps: number;
 }
 
+/** Look again at what this computer can do; its agents too (one not downloaded yet only when named). */
+export interface CheckMessage {
+  t: "check";
+  agent?: string;
+}
+
 export interface ViewStopMessage {
   t: "view.stop";
   id: string;
@@ -348,6 +369,7 @@ export type ServerToComputer =
   | ToolCallMessage
   | ToolCancelMessage
   | ApprovalResponseMessage
+  | CheckMessage
   | ViewStartMessage
   | ViewStopMessage
   | ViewAckMessage

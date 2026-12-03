@@ -431,6 +431,23 @@ route("PATCH", "/api/computers/:id", async (ctx) => {
   return json(listComputers(ctx.app, ctx.user.id).find((x) => x.id === c.id));
 });
 
+// Ask a computer to look again at what it can do: permissions, its browser, its coding agents.
+// Naming an agent checks that one, also when it has to be downloaded first.
+route("POST", "/api/computers/:id/checks", async (ctx) => {
+  const c = ownComputer(ctx, ctx.params.id);
+  const { agent } = await body(
+    ctx.req,
+    z.object({
+      agent: z
+        .string()
+        .regex(/^[a-z0-9-]{1,32}$/)
+        .optional(),
+    }),
+  );
+  if (!ctx.app.hub.sendTo(c.id, { t: "check", ...(agent ? { agent } : {}) })) throw new HttpError(409, "The computer is offline.");
+  return json({}, 202);
+});
+
 route("DELETE", "/api/computers/:id", (ctx) => {
   const c = ownComputer(ctx, ctx.params.id);
   ctx.app.views.computerRemoved(c.id);

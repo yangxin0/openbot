@@ -1,5 +1,6 @@
 import { type CSSProperties, type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ApprovalDTO, BotDTO, ComputerDTO, Decision, InboxDTO, MessageDTO, ThreadDTO, VaultRequestDTO } from "../../shared/api.ts";
+import { agentUsable } from "../../shared/protocol.ts";
 import { api, errorText } from "../api.ts";
 import { Icon } from "../icons.tsx";
 import { Markdown } from "../markdown.tsx";
@@ -475,7 +476,7 @@ function EmptyChat({ bot, computer }: { bot: BotDTO; computer: ComputerDTO | nul
         "the terminal",
         computer.capabilities.browser ? "a browser" : null,
         computer.capabilities.desktop?.input ? "the desktop" : null,
-        computer.capabilities.acp.length ? "coding agents" : null,
+        computer.capabilities.acp.some(agentUsable) ? "coding agents" : null,
       ].filter(Boolean)
     : [];
   return (

@@ -1,15 +1,40 @@
 // A small ACP agent for tests. Each prompt: report a tool call, ask permission
 // to write hello.txt, write it through the client, and answer. "slow" waits
-// for a cancel; "crash" exits.
+// for a cancel; "crash" exits. Its argument says how it stands: "signed-out" or "signed-in" (it
+// answers auth/status), "refuses" (it cannot say, and refuses a session), "broken" (it exits).
 
 import * as acp from "@agentclientprotocol/sdk";
 
 const sessions = new Map<string, { cwd: string; turns: number; cancel?: () => void }>();
 
+const mode = process.argv[2] ?? "";
+if (mode === "broken") {
+  console.error("cannot find the fake model");
+  process.exit(1);
+}
+const tells = mode === "signed-in" || mode === "signed-out";
+let asked = 0;
+
 const app = acp
   .agent({ name: "fake" })
-  .onRequest("initialize", async () => ({ protocolVersion: acp.PROTOCOL_VERSION, agentCapabilities: {}, authMethods: [] }))
+  .onRequest("initialize", async () => ({
+    protocolVersion: acp.PROTOCOL_VERSION,
+    agentInfo: { name: "fake-agent", version: "1.0" },
+    agentCapabilities: (tells ? { auth: { status: {} } } : {}) as never,
+    authMethods: [
+      { id: "web", name: "Web sign-in" },
+      { id: "key", name: "API key", type: "env_var" } as never,
+      { id: "term", name: "Terminal", type: "terminal", args: ["--login"] } as never,
+    ],
+  }))
+  // Like the real agents: "unknown" while it still looks.
+  .onRequest(
+    "auth/status",
+    (params: unknown) => params,
+    async () => ({ state: asked++ === 0 ? "unknown" : mode === "signed-in" ? "authenticated" : "unauthenticated" }),
+  )
   .onRequest("session/new", async ({ params }) => {
+    if (mode === "refuses") throw new acp.RequestError(-32000, "Authentication required");
     const sessionId = `s${sessions.size + 1}`;
     sessions.set(sessionId, { cwd: params.cwd, turns: 0 });
     return { sessionId };

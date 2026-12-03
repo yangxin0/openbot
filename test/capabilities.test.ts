@@ -12,7 +12,12 @@ import { sanitizeCapabilities } from "../src/server/hub.ts";
 import { BASIC_CAPABILITIES } from "../src/shared/protocol.ts";
 
 function fakeEnv(
-  over: Partial<DetectEnv> & { paths?: string[]; bins?: Record<string, string>; dirs?: Record<string, string[]> } = {},
+  over: Partial<DetectEnv> & {
+    paths?: string[];
+    bins?: Record<string, string>;
+    dirs?: Record<string, string[]>;
+    files?: Record<string, string>;
+  } = {},
 ): DetectEnv {
   const paths = new Set(over.paths ?? []);
   return {
@@ -22,6 +27,7 @@ function fakeEnv(
     which: (cmd) => over.bins?.[cmd] ?? null,
     exists: (p) => paths.has(p),
     list: (d) => over.dirs?.[d] ?? [],
+    read: (p) => over.files?.[p] ?? "",
     run: over.run ?? (async () => ({ code: 1, stdout: "" })),
   };
 }
@@ -35,14 +41,33 @@ describe("ACP agents", () => {
     expect(acpCommand("claude", null, fakeEnv())).toBeNull();
   });
 
+  test("OpenBot's own copy of an agent comes before one on PATH", () => {
+    const own = "/home/u/.openbot/agents/gemini/node_modules/.bin/gemini";
+    const env = fakeEnv({ bins: { gemini: "/usr/bin/gemini" }, paths: [own] });
+    expect(acpCommand("gemini", null, env, "/home/u/.openbot/agents")).toEqual([own, "--acp"]);
+    expect(acpCommand("gemini", null, env)).toEqual(["/usr/bin/gemini", "--acp"]);
+  });
+
   test("agents can be disabled or added in computer.json", () => {
     const env = fakeEnv({ bins: { npx: "/usr/bin/npx" } });
-    const list = detectAcp(
-      { acp: { codex: { disabled: true }, gemini: { command: ["gemini", "--experimental-acp"], name: "Gemini" } } },
-      env,
-    );
-    expect(list.map((a) => a.id)).toEqual(["claude", "gemini"]);
-    expect(list[1]).toEqual({ id: "gemini", name: "Gemini", command: "gemini --experimental-acp" });
+    const list = detectAcp({ acp: { codex: { disabled: true }, goose: { command: ["goose", "acp"], name: "Goose" } } }, env);
+    expect(list.map((a) => `${a.id} ${a.status}`)).toEqual(["claude new", "gemini missing", "opencode missing", "goose unchecked"]);
+    expect(list[3]).toEqual({ id: "goose", name: "Goose", command: "goose acp", status: "unchecked", added: true });
+  });
+
+  test("one that npx has already is there; the rest say that they come with the first use", () => {
+    const root = "/home/u/.npm/_npx/abc/node_modules/@agentclientprotocol/claude-agent-acp/package.json";
+    const env = fakeEnv({
+      bins: { npx: "/usr/bin/npx" },
+      dirs: { "/home/u/.npm/_npx": ["abc"] },
+      paths: [root],
+      files: { [root]: '{ "version": "0.113.0" }' },
+    });
+    expect(
+      detectAcp(null, env)
+        .slice(0, 2)
+        .map((a) => a.status),
+    ).toEqual(["unchecked", "new"]);
   });
 });
 
@@ -105,13 +130,20 @@ describe("server side", () => {
     expect(sanitizeCapabilities(undefined)).toEqual(BASIC_CAPABILITIES);
     const caps = sanitizeCapabilities({
       tools: ["shell", "rm -rf", 5],
-      acp: [{ id: "claude", name: "Claude", command: "npx x" }, { id: "Bad Id!" }],
+      acp: [
+        { id: "claude", name: "Claude", command: "npx x", status: "failed", detail: "no model" },
+        { id: "codex", name: "Codex", command: "codex-acp", status: "splendid" },
+        { id: "Bad Id!" },
+      ],
       browser: { engine: "netscape" },
       desktop: { driver: "macos", width: 1512, height: 982, scale: 2, screen: true, input: 1 },
     });
     expect(caps).toEqual({
       tools: ["shell"],
-      acp: [{ id: "claude", name: "Claude", command: "npx x" }],
+      acp: [
+        { id: "claude", name: "Claude", command: "npx x", status: "failed", detail: "no model" },
+        { id: "codex", name: "Codex", command: "codex-acp", status: "unchecked" },
+      ],
       browser: null,
       desktop: { driver: "macos", width: 1512, height: 982, scale: 2, screen: true, input: true },
       view: false,

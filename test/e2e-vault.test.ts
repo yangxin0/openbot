@@ -83,7 +83,12 @@ beforeAll(async () => {
     stderr: "ignore",
   });
   expect(await joined.exited).toBe(0);
-  agent = Bun.spawn(["bun", "src/computer/main.ts", "run", "--home", home], { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+  agent = Bun.spawn(["bun", "src/computer/main.ts", "run", "--home", home], {
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "pipe",
+    env: { ...process.env, OPENBOT_CHECK_AGENTS: "off" },
+  });
   for (const stream of [agent.stdout, agent.stderr]) {
     void (async () => {
       for await (const chunk of stream) agentLog += new TextDecoder().decode(chunk);

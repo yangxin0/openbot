@@ -4,6 +4,7 @@
 
 import type { ServerWebSocket } from "bun";
 import {
+  type AgentStatus,
   type ApprovalRequestMessage,
   type ApprovalResponseMessage,
   BASIC_CAPABILITIES,
@@ -288,6 +289,8 @@ export class Hub {
 const str = (v: unknown, max = 300) => (typeof v === "string" ? v.slice(0, max) : "");
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 
+const AGENT_STATUSES: AgentStatus[] = ["missing", "new", "unchecked", "checking", "ready", "sign-in", "failed"];
+
 /** Keeps only well-formed fields of what a computer reports; protocol 1 sends none. */
 export function sanitizeCapabilities(raw: unknown): ComputerCapabilities {
   if (!raw || typeof raw !== "object") return BASIC_CAPABILITIES;
@@ -298,8 +301,16 @@ export function sanitizeCapabilities(raw: unknown): ComputerCapabilities {
     acp: Array.isArray(r.acp)
       ? r.acp
           .filter((a: any) => a && typeof a.id === "string" && /^[a-z0-9-]{1,32}$/.test(a.id))
-          .slice(0, 10)
-          .map((a: any) => ({ id: a.id, name: str(a.name, 60) || a.id, command: str(a.command) }))
+          .slice(0, 20)
+          .map((a: any) => ({
+            id: a.id,
+            name: str(a.name, 60) || a.id,
+            command: str(a.command),
+            // An older agent says nothing about it.
+            status: AGENT_STATUSES.includes(a.status) ? a.status : "unchecked",
+            ...(a.status === "failed" && a.detail ? { detail: str(a.detail, 600) } : {}),
+            ...(a.added === true ? { added: true } : {}),
+          }))
       : [],
     browser:
       r.browser && ["chrome", "msedge", "chromium"].includes(r.browser.engine)

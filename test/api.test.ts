@@ -230,7 +230,7 @@ describe("computers and bots", () => {
     };
     const caps = {
       tools: ["shell", "read_file"],
-      acp: [{ id: "codex", name: "Codex", command: "codex-acp" }],
+      acp: [{ id: "codex", name: "Codex", command: "codex-acp", status: "ready" }],
       browser: null,
       desktop: null,
     };
@@ -246,7 +246,18 @@ describe("computers and bots", () => {
       const list = (await api("GET", "/api/computers")).body;
       return list.find((x: any) => x.id === computerIds[1]).capabilities.acp.length === 0 || undefined;
     });
+
+    // Its owner asks it to look again, at one agent or at everything.
+    const asked: any[] = [];
+    ws.onmessage = (e) => asked.push(JSON.parse(String(e.data)));
+    const checks = `/api/computers/${computerIds[1]}/checks`;
+    expect((await api("POST", checks, {})).status).toBe(202);
+    expect((await api("POST", checks, { agent: "codex" })).status).toBe(202);
+    expect((await api("POST", checks, { agent: "../x" })).status).toBe(400);
+    await waitFor(async () => asked.length === 2 || undefined);
+    expect(asked).toEqual([{ t: "check" }, { t: "check", agent: "codex" }]);
     ws.close();
+    await waitFor(async () => (await api("POST", checks, {})).status === 409 || undefined);
   });
 
   test("an old computer agent (protocol 1) still connects", async () => {

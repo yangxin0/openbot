@@ -134,6 +134,15 @@ developer saw it.
 
 ## Desktop app
 
+- **An app opened from Finder has none of your PATH.** It gets `/usr/bin:/bin:/usr/sbin:/sbin`,
+  so the agent inside the Mac app found no npx and reported no coding agents, on the developer's
+  own Mac, since the app exists. Every check had been made from a terminal, or with the app
+  started from one. The agent now asks a login shell (`login-path.ts`); to try something as
+  Finder starts it, run it with `env -i HOME=$HOME PATH=/usr/bin:/bin:/usr/sbin:/sbin`.
+  `Bun.which` looks in the PATH the process was started with unless given one.
+- **"It can be started" is not "it works".** A coding agent counted as available when npx was
+  there, though nobody was signed in. Agents can be asked (`auth/status` in ACP, or a session
+  that is refused) without a prompt, so it costs nothing: ask before saying "ready".
 - **A row that moves the window takes clicks from whatever lies over it.** macOS does not know
   what is on top: the Settings close button, over the chat's top row, worked only in its
   lowest 10 pixels ("sometimes I cannot close the page"). Anything that floats needs

@@ -2,17 +2,39 @@
 // which browser it can drive, and whether it has a desktop to control. The
 // result goes to the server in the hello, so bots get only tools that work.
 
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { AcpAgentInfo, BrowserCapability, ComputerCapabilities, ComputerToolName, DesktopCapability } from "../shared/protocol.ts";
 import type { ComputerConfig } from "./config.ts";
 
-/** ACP coding agents OpenBot knows how to start. */
-export const ACP_AGENTS = [
-  { id: "claude", name: "Claude", bin: "claude-agent-acp", pkg: "@agentclientprotocol/claude-agent-acp", version: "0.113.0" },
-  { id: "codex", name: "Codex", bin: "codex-acp", pkg: "@agentclientprotocol/codex-acp", version: "2.12.1" },
-] as const;
+/**
+ * ACP coding agents OpenBot knows how to start. `npx`: a small adapter that may be downloaded
+ * when a bot first uses it; the others are programs of their own and are installed first.
+ */
+export const ACP_AGENTS: {
+  id: string;
+  name: string;
+  bin: string;
+  args: string[];
+  pkg: string;
+  version: string;
+  npx?: boolean;
+}[] = [
+  // Built on the Claude Agent SDK.
+  {
+    id: "claude",
+    name: "Claude",
+    bin: "claude-agent-acp",
+    args: [],
+    pkg: "@agentclientprotocol/claude-agent-acp",
+    version: "0.113.0",
+    npx: true,
+  },
+  { id: "codex", name: "Codex", bin: "codex-acp", args: [], pkg: "@agentclientprotocol/codex-acp", version: "2.12.1", npx: true },
+  { id: "gemini", name: "Gemini", bin: "gemini", args: ["--acp"], pkg: "@google/gemini-cli", version: "0.72.0" },
+  { id: "opencode", name: "OpenCode", bin: "opencode", args: ["acp"], pkg: "opencode-ai", version: "1.19.6" },
+];
 
 export interface DetectEnv {
   platform: NodeJS.Platform;
@@ -21,6 +43,8 @@ export interface DetectEnv {
   which(cmd: string): string | null;
   exists(path: string): boolean;
   list(dir: string): string[];
+  /** A file's text; "" when it cannot be read. */
+  read(path: string): string;
   run(cmd: string[], timeoutMs?: number): Promise<{ code: number; stdout: string }>;
 }
 
@@ -29,13 +53,21 @@ export function realEnv(): DetectEnv {
     platform: process.platform,
     env: process.env,
     home: homedir(),
-    which: (cmd) => Bun.which(cmd),
+    // By itself Bun looks in the PATH this process was started with, not the one it has now.
+    which: (cmd) => Bun.which(cmd, { PATH: process.env.PATH ?? "" }),
     exists: (p) => existsSync(p),
     list: (dir) => {
       try {
         return readdirSync(dir);
       } catch {
         return [];
+      }
+    },
+    read: (path) => {
+      try {
+        return readFileSync(path, "utf8");
+      } catch {
+        return "";
       }
     },
     run: async (cmd, timeoutMs = 5000) => {
@@ -50,28 +82,56 @@ export function realEnv(): DetectEnv {
   };
 }
 
-/** How to start an ACP agent: the command in computer.json, the adapter on PATH, or npx. */
-export function acpCommand(id: string, config: Pick<ComputerConfig, "acp"> | null, env: DetectEnv): string[] | null {
+/** Where `agents install` puts an agent: a folder of its own under OpenBot's. */
+export const agentsFolder = (home: string) => join(home, "agents");
+
+/** How to start an ACP agent: the command in computer.json, OpenBot's own copy, a program on PATH, or npx. */
+export function acpCommand(
+  id: string,
+  config: Pick<ComputerConfig, "acp"> | null,
+  env: DetectEnv,
+  folder: string | null = null,
+): string[] | null {
   const configured = config?.acp?.[id]?.command;
   if (configured?.length) return configured;
   const agent = ACP_AGENTS.find((a) => a.id === id);
   if (!agent) return null;
+  if (folder) {
+    const own = join(folder, id, "node_modules", ".bin", env.platform === "win32" ? `${agent.bin}.cmd` : agent.bin);
+    if (env.exists(own)) return [own, ...agent.args];
+  }
   const bin = env.which(agent.bin);
-  if (bin) return [bin];
-  const npx = env.which("npx");
-  if (npx) return [npx, "-y", `${agent.pkg}@${agent.version}`];
+  if (bin) return [bin, ...agent.args];
+  const npx = agent.npx ? env.which("npx") : null;
+  if (npx) return [npx, "-y", `${agent.pkg}@${agent.version}`, ...agent.args];
   return null;
 }
 
-export function detectAcp(config: Pick<ComputerConfig, "acp"> | null, env: DetectEnv): AcpAgentInfo[] {
+/** Whether npx has this agent already (else starting it would download it first). */
+function npxHas(agent: (typeof ACP_AGENTS)[number], env: DetectEnv): boolean {
+  const cache = join(env.env.npm_config_cache ?? join(env.home, ".npm"), "_npx");
+  return env.list(cache).some((dir) => {
+    const file = join(cache, dir, "node_modules", agent.pkg, "package.json");
+    return env.exists(file) && env.read(file).includes(`"version": "${agent.version}"`);
+  });
+}
+
+/** The agents OpenBot knows and those added in computer.json, as far as looking (not starting) can tell. */
+export function detectAcp(config: Pick<ComputerConfig, "acp"> | null, env: DetectEnv, folder: string | null = null): AcpAgentInfo[] {
   const ids = new Set<string>([...ACP_AGENTS.map((a) => a.id), ...Object.keys(config?.acp ?? {})]);
   const out: AcpAgentInfo[] = [];
   for (const id of ids) {
     if (config?.acp?.[id]?.disabled) continue;
-    const cmd = acpCommand(id, config, env);
-    if (!cmd) continue;
+    const cmd = acpCommand(id, config, env, folder);
     const known = ACP_AGENTS.find((a) => a.id === id);
-    out.push({ id, name: config?.acp?.[id]?.name ?? known?.name ?? id, command: cmd.join(" ") });
+    const download = known?.npx && cmd?.[1] === "-y" && !npxHas(known, env);
+    out.push({
+      id,
+      name: config?.acp?.[id]?.name ?? known?.name ?? id,
+      command: cmd?.join(" ") ?? "",
+      status: cmd ? (download ? "new" : "unchecked") : "missing",
+      ...(known ? {} : { added: true }),
+    });
   }
   return out;
 }
@@ -176,7 +236,11 @@ export function linuxScreenshotTool(env: DetectEnv): string | null {
   return null;
 }
 
-export async function detectCapabilities(config: ComputerConfig | null, env: DetectEnv = realEnv()): Promise<ComputerCapabilities> {
+export async function detectCapabilities(
+  config: ComputerConfig | null,
+  env: DetectEnv = realEnv(),
+  folder: string | null = null,
+): Promise<ComputerCapabilities> {
   const desktop = await detectDesktop(env);
   const canScreenshot =
     env.platform === "darwin"
@@ -188,7 +252,7 @@ export async function detectCapabilities(config: ComputerConfig | null, env: Det
   if (canScreenshot) tools.push("screenshot");
   return {
     tools,
-    acp: detectAcp(config, env),
+    acp: detectAcp(config, env, folder),
     browser: detectBrowser(config, env),
     desktop,
     view: config?.view !== false,
@@ -201,13 +265,12 @@ export function describeCapabilities(caps: ComputerCapabilities, platform: NodeJ
   lines.push(
     `Commands and files: yes${caps.tools.includes("screenshot") ? "; screenshots: yes" : "; screenshots: no (no screen or screenshot tool)"}`,
   );
-  if (caps.acp.length) {
-    for (const a of caps.acp) lines.push(`Coding agent ${a.name}: ${a.command}`);
-    lines.push(
-      "  The agents use this computer's logins: run `claude` once to log in (or set ANTHROPIC_API_KEY), and `codex login` (or set OPENAI_API_KEY).",
-    );
+  const agents = caps.acp.filter((a) => a.status !== "missing");
+  if (agents.length) {
+    for (const a of agents) lines.push(`Coding agent ${a.name}: ${a.command}${a.status === "new" ? " (downloaded on first use)" : ""}`);
+    lines.push("  The agents use this computer's logins: openbot-computer agents sign-in <agent>");
   } else {
-    lines.push("Coding agents: none. Install Node.js (for npx), or put claude-agent-acp / codex-acp on PATH.");
+    lines.push("Coding agents: none. Install Node.js (for npx), or see openbot-computer agents.");
   }
   lines.push(
     caps.browser

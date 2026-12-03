@@ -4,10 +4,11 @@
 // writes stay inside the bot's working folder.
 
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { tmpdir } from "node:os";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import * as acp from "@agentclientprotocol/sdk";
 import type { Subprocess } from "bun";
-import type { ApprovalGroup } from "../shared/protocol.ts";
+import type { AgentStatus, ApprovalGroup } from "../shared/protocol.ts";
 import { VERSION } from "../shared/version.ts";
 import { acpCommand, type DetectEnv, realEnv } from "./capabilities.ts";
 import type { ComputerConfig } from "./config.ts";
@@ -42,8 +43,40 @@ interface Running {
   /** Hooks of the prompt in progress, used by the permission and file handlers. */
   hooks: AcpHooks | null;
   stderr: string[];
-  agentInfo: { name: string; version?: string | null } | null;
 }
+
+/** An agent's program after the handshake. */
+interface Opened {
+  proc: Subprocess<"pipe", "pipe", "pipe">;
+  conn: acp.ClientConnection;
+  init: acp.InitializeResponse;
+  stderr: string[];
+}
+
+/** One way to sign in: with `args`, the agent's program runs the sign-in itself in a terminal. */
+export interface SignInMethod {
+  id: string;
+  name: string;
+  args: string[] | null;
+}
+
+/** The agent is not signed in on this computer. */
+class SignIn extends Error {}
+
+const words = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+/** ACP's "authentication required", or an agent saying so in its own words. */
+function needsSignIn(err: unknown): boolean {
+  const code = (err as { code?: unknown } | null)?.code;
+  return (
+    code === -32000 ||
+    /auth(entication|orization)? (is )?required|not (logged|signed) in|please (log|sign) in|run \/login/i.test(words(err))
+  );
+}
+
+const signInText = (agentId: string) =>
+  `The ${agentId} agent is not signed in on this computer. Ask your user to sign in: in the app, Settings, Computers; ` +
+  `or on that computer: openbot-computer agents sign-in ${agentId}`;
 
 interface ToolCallInfo {
   title: string;
@@ -54,12 +87,16 @@ interface ToolCallInfo {
 export class AcpManager {
   private running = new Map<string, Running>();
   private sweeper: ReturnType<typeof setInterval>;
+  /** Told how an agent turned out to stand when it was used. */
+  onOutcome: ((agentId: string, status: AgentStatus, detail?: string) => void) | null = null;
 
   constructor(
     private config: Pick<ComputerConfig, "acp"> | null,
     private log: (line: string) => void = () => {},
     private env: DetectEnv = realEnv(),
     private idleMs = ACP_IDLE_MS,
+    /** Where `agents install` puts agents. */
+    private folder: string | null = null,
   ) {
     this.sweeper = setInterval(() => this.closeIdle(), 60_000);
     this.sweeper.unref?.();
@@ -86,7 +123,8 @@ export class AcpManager {
       try {
         r = await this.start(key, opts.agentId, opts.workspace);
       } catch (err) {
-        return { isError: true, text: err instanceof Error ? err.message : String(err) };
+        this.onOutcome?.(opts.agentId, err instanceof SignIn ? "sign-in" : "failed", words(err));
+        return { isError: true, text: words(err) };
       }
     }
 
@@ -105,6 +143,7 @@ export class AcpManager {
         if (msg === "exited") throw new Error(`The ${opts.agentId} agent stopped unexpectedly.${tail(r.stderr)}`);
         if (msg.kind === "stop") {
           const stop = msg.stopReason;
+          this.onOutcome?.(opts.agentId, "ready");
           return { isError: stop === "refusal", text: summarize(reply, calls, stop) };
         }
         const u = msg.update;
@@ -138,7 +177,12 @@ export class AcpManager {
         }
       }
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      const message = words(err);
+      if (needsSignIn(err)) {
+        this.onOutcome?.(opts.agentId, "sign-in");
+        this.close(key);
+        return { isError: true, text: signInText(opts.agentId) };
+      }
       // A crashed agent shows up as a closed connection or an exited process.
       const crashed = r.proc.exitCode !== null || r.proc.killed || /connection closed/i.test(message);
       const text = crashed ? `The ${opts.agentId} agent stopped unexpectedly.${tail(r.stderr)}` : message;
@@ -156,20 +200,91 @@ export class AcpManager {
   }
 
   /**
-   * Starts an agent, does the ACP handshake and opens a session, then stops it.
-   * Sends no prompt, so it costs no model tokens. For `doctor --check-agents`.
+   * Starts an agent, asks it whether it is signed in, and stops it. Sends no prompt, so it costs
+   * no model tokens.
    */
-  async check(agentId: string, workspace: string): Promise<{ ok: boolean; text: string }> {
-    const key = `check:${agentId}:${Date.now()}`;
+  async probe(agentId: string, waitMs = 60_000): Promise<{ status: AgentStatus; detail?: string; text: string }> {
+    const cmd = acpCommand(agentId, this.config, this.env, this.folder);
+    if (!cmd) return { status: "missing", text: "not on this computer" };
+    const cwd = join(this.folder ?? tmpdir(), "openbot-check");
+    let opened: Opened | null = null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`it did not answer within ${Math.round(waitMs / 1000)} seconds`)), waitMs);
+    });
+    late.catch(() => {});
     try {
-      const r = await this.start(key, agentId, workspace);
-      const info = r.agentInfo ? `${r.agentInfo.name}${r.agentInfo.version ? ` ${r.agentInfo.version}` : ""}` : "an ACP agent";
-      this.close(key);
-      return { ok: true, text: `started ${info} and opened a session` };
+      const work = (async () => {
+        opened = await this.open(agentId, cmd, cwd);
+        const name = opened.init.agentInfo ? `${opened.init.agentInfo.name} ${opened.init.agentInfo.version ?? ""}`.trim() : "an ACP agent";
+        const state = await this.signedIn(opened);
+        if (state !== "unknown") return { state, name };
+        // It cannot say: opening a session is refused when it is not signed in.
+        try {
+          await withExit(opened.conn.agent.buildSession(cwd).start(), opened.proc);
+          return { state: "authenticated", name };
+        } catch (err) {
+          if (needsSignIn(err)) return { state: "unauthenticated", name };
+          throw err;
+        }
+      })();
+      work.catch(() => {});
+      const { state, name } = await Promise.race([work, late]);
+      return state === "authenticated"
+        ? { status: "ready", text: `${name}, signed in` }
+        : { status: "sign-in", text: `${name}, not signed in` };
     } catch (err) {
-      this.close(key);
-      return { ok: false, text: err instanceof Error ? err.message : String(err) };
+      const stderr = (opened as Opened | null)?.stderr ?? [];
+      const detail = `${words(err)}${tail(stderr)}`.slice(0, 600);
+      return { status: "failed", detail, text: detail };
+    } finally {
+      clearTimeout(timer);
+      (opened as Opened | null)?.conn.close();
+      (opened as Opened | null)?.proc.kill();
     }
+  }
+
+  /** What an agent says about its own sign-in (`auth/status`), when it can say. */
+  private async signedIn(o: Opened): Promise<string> {
+    const caps = o.init.agentCapabilities as { auth?: { status?: unknown } } | undefined;
+    if (!caps?.auth?.status) return "unknown";
+    const ask = o.conn.agent.request as (method: string, params: unknown) => Promise<unknown>;
+    // The answer is "unknown" while it is still looking.
+    for (let i = 0; i < 20; i++) {
+      const r = (await withExit(ask.call(o.conn.agent, "auth/status", {}), o.proc)) as { state?: unknown } | null;
+      if (r?.state === "authenticated" || r?.state === "unauthenticated") return r.state;
+      await Bun.sleep(500);
+    }
+    return "unknown";
+  }
+
+  /** How an agent's sign-in can be started here: its own methods, for `agents sign-in`. */
+  async signInMethods(
+    agentId: string,
+  ): Promise<{ command: string[]; methods: SignInMethod[]; authenticate(id: string): Promise<void>; close(): void }> {
+    const cmd = acpCommand(agentId, this.config, this.env, this.folder);
+    if (!cmd) throw new Error(`This computer does not have the "${agentId}" agent.`);
+    const o = await this.open(agentId, cmd, this.folder ?? this.env.home);
+    const raw = (o.init.authMethods ?? []) as {
+      id: string;
+      name: string;
+      type?: string;
+      args?: string[];
+      _meta?: Record<string, unknown>;
+    }[];
+    const methods = raw
+      // A key is put into the environment, not signed in with.
+      .filter((m) => m.type !== "env_var" && !m._meta?.["api-key"])
+      .map((m) => ({ id: m.id, name: m.name, args: m.type === "terminal" ? (m.args ?? []) : null }));
+    return {
+      command: cmd,
+      methods,
+      authenticate: async (id) => void (await withExit(o.conn.agent.request("authenticate", { methodId: id }), o.proc)),
+      close: () => {
+        o.conn.close();
+        o.proc.kill();
+      },
+    };
   }
 
   closeAll() {
@@ -190,12 +305,17 @@ export class AcpManager {
     r.proc.kill();
   }
 
-  private async start(key: string, agentId: string, workspace: string): Promise<Running> {
-    const cmd = acpCommand(agentId, this.config, this.env);
-    if (!cmd) throw new Error(`This computer cannot start the "${agentId}" coding agent.`);
+  /** Starts an agent's program and does the ACP handshake; no session yet. */
+  private async open(agentId: string, cmd: string[], workspace: string, holder: { r?: Running } = {}): Promise<Opened> {
     await mkdir(workspace, { recursive: true });
     this.log(`Starting the ${agentId} coding agent: ${cmd.join(" ")}`);
-    const proc = Bun.spawn(cmd, { cwd: workspace, stdin: "pipe", stdout: "pipe", stderr: "pipe", env: process.env });
+    const proc = Bun.spawn([this.env.which(cmd[0]) ?? cmd[0], ...cmd.slice(1)], {
+      cwd: workspace,
+      stdin: "pipe",
+      stdout: "pipe",
+      stderr: "pipe",
+      env: process.env,
+    });
     const stderr: string[] = [];
     void (async () => {
       for await (const chunk of proc.stderr as ReadableStream<Uint8Array>) {
@@ -213,7 +333,6 @@ export class AcpManager {
         proc.stdin.end();
       },
     });
-    const holder: { r?: Running } = {};
     const app = acp
       .client({ name: "OpenBot" })
       .onRequest("session/request_permission", async ({ params }) => this.permission(holder.r, params))
@@ -232,52 +351,55 @@ export class AcpManager {
         return {};
       });
     const conn = app.connect(acp.ndJsonStream(input, proc.stdout as ReadableStream<Uint8Array>));
-
     try {
       const init = await withExit(
         conn.agent.request("initialize", {
           protocolVersion: acp.PROTOCOL_VERSION,
-          clientCapabilities: { fs: { readTextFile: true, writeTextFile: true }, terminal: false },
+          // It may offer sign-ins that run in a terminal: `agents sign-in` gives them one.
+          clientCapabilities: { fs: { readTextFile: true, writeTextFile: true }, terminal: false, auth: { terminal: true } } as never,
           clientInfo: { name: "OpenBot", version: VERSION },
         }),
         proc,
       );
-      let session: acp.ActiveSession;
-      try {
-        session = await withExit(conn.agent.buildSession(workspace).start(), proc);
-      } catch (err) {
-        if (init.authMethods?.length) {
-          throw new Error(
-            `The ${agentId} agent needs you to log in on this computer first (${init.authMethods.map((m) => m.name).join(", ")}). ` +
-              (agentId === "claude"
-                ? "Run `claude` once to log in, or set ANTHROPIC_API_KEY."
-                : agentId === "codex"
-                  ? "Run `codex login`, or set OPENAI_API_KEY."
-                  : ""),
-          );
-        }
-        throw err;
-      }
+      return { proc, conn, init, stderr };
+    } catch (err) {
+      conn.close();
+      proc.kill();
+      throw new Error(`${words(err)}${tail(stderr)}`);
+    }
+  }
+
+  private async start(key: string, agentId: string, workspace: string): Promise<Running> {
+    const cmd = acpCommand(agentId, this.config, this.env, this.folder);
+    if (!cmd) throw new Error(`This computer cannot start the "${agentId}" coding agent.`);
+    const holder: { r?: Running } = {};
+    let o: Opened;
+    try {
+      o = await this.open(agentId, cmd, workspace, holder);
+    } catch (err) {
+      throw new Error(`Could not start the ${agentId} coding agent: ${words(err)}`);
+    }
+    try {
+      const session = await withExit(o.conn.agent.buildSession(workspace).start(), o.proc);
       const r: Running = {
         key,
-        proc,
-        conn,
+        proc: o.proc,
+        conn: o.conn,
         session,
         workspace,
         lastUsed: Date.now(),
         busy: false,
         hooks: null,
-        stderr,
-        agentInfo: init.agentInfo ? { name: init.agentInfo.name, version: init.agentInfo.version } : null,
+        stderr: o.stderr,
       };
       holder.r = r;
       this.running.set(key, r);
       return r;
     } catch (err) {
-      conn.close();
-      proc.kill();
-      const message = err instanceof Error ? err.message : String(err);
-      throw new Error(`Could not start the ${agentId} coding agent: ${message}${tail(stderr)}`);
+      o.conn.close();
+      o.proc.kill();
+      if (needsSignIn(err)) throw new SignIn(signInText(agentId));
+      throw new Error(`Could not start the ${agentId} coding agent: ${words(err)}${tail(o.stderr)}`);
     }
   }
 

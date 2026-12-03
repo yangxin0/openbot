@@ -2,18 +2,21 @@
 // OpenBot computer agent: connects one computer to an OpenBot server so the
 // user's bots can work on it.
 
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { arch, homedir, hostname, platform, release, userInfo } from "node:os";
 import { join } from "node:path";
 import type { ComputerInfo } from "../shared/protocol.ts";
 import { VERSION } from "../shared/version.ts";
 import { AcpManager } from "./acp.ts";
+import { agentsCommand } from "./agent-commands.ts";
+import { Agents } from "./agents.ts";
 import { BrowserManager } from "./browser.ts";
-import { describeCapabilities, detectCapabilities } from "./capabilities.ts";
+import { agentsFolder, describeCapabilities, detectCapabilities, realEnv } from "./capabilities.ts";
 import { agentHome, configPath, loadComputerConfig, saveComputerConfig } from "./config.ts";
 import { Connection } from "./connection.ts";
 import { Desktop } from "./desktop.ts";
 import { driverFor } from "./drivers/index.ts";
+import { addLoginPath } from "./login-path.ts";
 
 const HELP = `OpenBot computer agent ${VERSION}
 
@@ -24,7 +27,9 @@ Usage:
   openbot-computer status           Show the saved connection settings.
   openbot-computer doctor [--check-agents]
       Show what bots can do on this computer and how to enable more. --check-agents also starts
-      each coding agent and opens a session (no prompt is sent).
+      each coding agent and asks whether it is signed in (no prompt is sent).
+  openbot-computer agents [sign-in | install | add | remove]
+      The coding agents of this computer.
   openbot-computer install-service  Start the agent at login (launchd on macOS, systemd on Linux).
   openbot-computer uninstall-service
   openbot-computer leave            Forget the saved settings on this computer.
@@ -51,6 +56,9 @@ async function main(argv: string[]) {
       return status(home);
     case "doctor":
       return doctor(home, rest.includes("--check-agents"));
+    case "agents":
+      await addLoginPath();
+      return process.exit(await agentsCommand(home, rest));
     case "install-service":
       return installService(home);
     case "uninstall-service":
@@ -110,33 +118,58 @@ async function run(home: string) {
   if (process.getuid?.() === 0) console.warn("Warning: running as root. Bots will have full control of this computer.");
 
   const log = (line: string) => console.log(`${new Date().toISOString()} ${line}`);
-  const capabilities = await detectCapabilities(config);
-  const conn = new Connection(config, computerInfo(), capabilities, log, (reason) => {
+  await addLoginPath();
+  const folder = agentsFolder(home);
+  let found = await detectCapabilities(config, realEnv(), folder);
+  const acp = new AcpManager(config, log, realEnv(), undefined, folder);
+  const capabilities = () => ({ ...found, acp: agents.list() });
+  const agents: Agents = new Agents(config, acp, folder, () => conn.updateCapabilities(capabilities()));
+  const conn = new Connection(config, computerInfo(), capabilities(), log, (reason) => {
     console.error(reason);
     process.exit(3);
   });
-  conn.acp = new AcpManager(config, log);
-  conn.browser = new BrowserManager(capabilities.browser, home, { headless: config.browser?.headless });
-  conn.desktop = new Desktop(capabilities.desktop, driverFor(capabilities.desktop, home));
+  conn.acp = acp;
+  conn.browser = new BrowserManager(found.browser, home, { headless: config.browser?.headless });
+  conn.desktop = new Desktop(found.desktop, driverFor(found.desktop, home));
+  /** Looks again: a browser may get installed, a permission granted, an agent signed in. */
+  const look = async () => {
+    const before = found;
+    found = await detectCapabilities(config, realEnv(), folder);
+    // A granted permission, a new screen size or a browser takes effect for the next action.
+    if (JSON.stringify(found.desktop) !== JSON.stringify(before.desktop)) {
+      conn.desktop = new Desktop(found.desktop, driverFor(found.desktop, home));
+    }
+    if (found.browser && !before.browser) {
+      void conn.browser?.closeAll();
+      conn.browser = new BrowserManager(found.browser, home, { headless: config.browser?.headless });
+    }
+    conn.updateCapabilities(capabilities());
+  };
+  conn.onCheck = async (agent) => {
+    await look();
+    await agents.check(agent);
+  };
   conn.start();
   log(`OpenBot computer agent ${VERSION} starting (${config.server}).`);
-  for (const line of describeCapabilities(capabilities, process.platform)) log(line);
-  // Look again now and then: a browser may get installed, a permission granted.
-  setInterval(
-    () => {
-      detectCapabilities(config)
-        .then((c) => {
-          // A granted permission or a new screen size takes effect for the next action.
-          if (JSON.stringify(c.desktop) !== JSON.stringify(capabilities.desktop)) {
-            conn.desktop = new Desktop(c.desktop, driverFor(c.desktop, home));
-            capabilities.desktop = c.desktop;
-          }
-          conn.updateCapabilities(c);
-        })
-        .catch(() => {});
-    },
-    10 * 60 * 1000,
-  ).unref();
+  for (const line of describeCapabilities(found, process.platform)) log(line);
+  setInterval(() => void look().catch(() => {}), 10 * 60 * 1000).unref();
+  // `openbot-computer agents ...` changed computer.json (or touched it after a sign-in).
+  let changed = configTime(home);
+  setInterval(() => {
+    const now = configTime(home);
+    if (now === changed) return;
+    changed = now;
+    try {
+      config.acp = loadComputerConfig(home)?.acp;
+    } catch {
+      return; // being written, or gone
+    }
+    void look()
+      .then(() => agents.check())
+      .catch(() => {});
+  }, 2000).unref();
+  // Tests turn this off: it starts the real agents of the computer they run on.
+  if (process.env.OPENBOT_CHECK_AGENTS !== "off") void agents.check().catch(() => {});
 
   const shutdown = (signal: string) => {
     log(`${signal}: stopping`);
@@ -148,6 +181,10 @@ async function run(home: string) {
   };
   process.on("SIGTERM", () => shutdown("SIGTERM"));
   process.on("SIGINT", () => shutdown("SIGINT"));
+}
+
+function configTime(home: string): number {
+  return statSync(configPath(home), { throwIfNoEntry: false })?.mtimeMs ?? 0;
 }
 
 function computerInfo(): ComputerInfo {
@@ -164,19 +201,14 @@ function computerInfo(): ComputerInfo {
 }
 
 async function doctor(home: string, checkAgents: boolean) {
+  await addLoginPath();
   const config = loadComputerConfig(home);
-  const caps = await detectCapabilities(config);
+  const caps = await detectCapabilities(config, realEnv(), agentsFolder(home));
   console.log(`OpenBot computer agent ${VERSION} on ${platform()} ${arch()}`);
   for (const line of describeCapabilities(caps, process.platform)) console.log(line);
-  if (checkAgents && caps.acp.length) {
-    console.log("\nChecking the coding agents (the first run may download them)...");
-    const manager = new AcpManager(config);
-    const workspace = join(home, "doctor-workspace");
-    for (const a of caps.acp) {
-      const r = await manager.check(a.id, workspace);
-      console.log(`${a.name}: ${r.ok ? "OK, " : "FAILED: "}${r.text}`);
-    }
-    manager.closeAll();
+  if (checkAgents) {
+    console.log("");
+    await agentsCommand(home, ["list"]);
   }
   if (!config) console.log("\nNot joined yet: openbot-computer join <server-url> <code>");
 }

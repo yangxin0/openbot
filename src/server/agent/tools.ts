@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { ComputerCapabilities, ComputerToolName } from "../../shared/protocol.ts";
+import { agentUsable, type ComputerCapabilities, type ComputerToolName } from "../../shared/protocol.ts";
 import { BROWSER_MEMBERS, BROWSER_READ_MEMBERS, COMPUTER_MEMBERS } from "../../shared/toolsets.ts";
 import type { BotRow, PermissionGroup } from "../db.ts";
 import type { ToolSpec } from "./providers/types.ts";
@@ -221,7 +221,7 @@ export const TOOLS: ToolDef[] = [
     where: "computer",
     name: "code_agent",
     permission: null, // each action the agent takes asks through its own permission requests
-    requires: (caps) => caps.acp.length > 0,
+    requires: (caps) => caps.acp.some(agentUsable),
     description:
       "Hand a coding task to a coding agent (Claude or Codex) running on your computer, in your working folder. It plans, edits files " +
       "and runs commands itself, asking the user before risky actions, and returns its final message with a list of what it did. " +

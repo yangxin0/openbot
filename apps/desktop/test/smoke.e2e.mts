@@ -88,6 +88,7 @@ async function launch(): Promise<ElectronApplication> {
     args: [...(packaged ? [] : [desktopDir]), ...(process.platform === "linux" ? ["--no-sandbox"] : [])],
     env: {
       ...process.env,
+      OPENBOT_CHECK_AGENTS: "off", // never the real agents of this computer
       OPENBOT_DESKTOP_TEST: "1",
       OPENBOT_DESKTOP_DATA: join(data, "desktop"),
       ...(packaged ? { OPENBOT_UPDATE_URL: feedUrl } : {}),

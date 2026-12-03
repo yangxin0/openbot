@@ -57,7 +57,7 @@ async function run(bot: BotDTO, text: string): Promise<{ text: string; isError: 
 
 function startAgent(name: string, code: string) {
   agents[name] = Bun.spawn(["bun", "src/computer/main.ts", "join", app.url, code, "--name", name, "--home", join(dir, `agent-${name}`)], {
-    env: { ...process.env, OPENBOT_TEST_MARKER: `marker-${name}`, SHELL: "/bin/sh" },
+    env: { ...process.env, OPENBOT_TEST_MARKER: `marker-${name}`, SHELL: "/bin/sh", OPENBOT_CHECK_AGENTS: "off" },
     stdout: "pipe",
     stderr: "pipe",
   });

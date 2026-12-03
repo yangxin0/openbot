@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ComputerDTO } from "../../shared/api.ts";
+import { agentUsable } from "../../shared/protocol.ts";
 import { api, errorText } from "../api.ts";
 import { toast, useStore } from "../store.ts";
 import { BotMark, copy, Field, Led, Modal, osLabel, timeAgo } from "../ui.tsx";
@@ -175,7 +176,7 @@ function Capabilities({ computer: c }: { computer: ComputerDTO }) {
   if (!c.platform) return null;
   const caps = c.capabilities;
   const items: { label: string; warn?: string }[] = [];
-  for (const a of caps.acp) items.push({ label: `${a.name} coding agent` });
+  for (const a of caps.acp.filter(agentUsable)) items.push({ label: `${a.name} coding agent` });
   if (caps.browser) items.push({ label: `Browser (${caps.browser.engine})` });
   if (caps.desktop) {
     const d = caps.desktop;

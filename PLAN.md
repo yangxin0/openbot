@@ -627,6 +627,22 @@ What bots' browsers learn from OpenMausBot and OpenBot-NC, in this order:
 96. [x] In the Mac app, everything that lies over a top row can be clicked: dialogs (the
     Settings close button), the details panel, the menu button and drawer of a narrow window.
 
+A computer's three parts, as its owner sees them: desktop, browser, agents (designed on the
+canvas first: "A bot's computer"):
+
+97. [x] Coding agents are found and really checked: the PATH of a terminal (the Mac app had
+    none of Homebrew or nvm, so no agents at all), "ready" only after the agent answered and
+    said it is signed in, Gemini and OpenCode, and `openbot-computer agents` to list, sign in,
+    install and add them.
+98. [ ] A switch per part of a computer: off means no bot gets it there.
+99. [ ] Every tab of a bot's browser: listed, watched without moving the bot, and used (also
+    opened and closed) while in control; the bot is told what changed.
+100. [ ] What a coding agent does: its task, steps, changed files and questions, kept on the
+    server, and a way to stop it.
+101. [ ] The computer card and the view with Desktop, Browser and Agents.
+102. [ ] Settings, Computers: the three parts of a computer, what is missing and how to fix
+    it; signing in, installing and adding agents from the app on that computer.
+
 ## Not planned yet
 
 WhatsApp, Discord and Matrix channels; native push without a relay; voice.

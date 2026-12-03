@@ -93,7 +93,11 @@ beforeAll(async () => {
   cfg.browser = { headless: true };
   cfg.acp = { claude: { disabled: true }, codex: { disabled: true } };
   writeFileSync(cfgPath, JSON.stringify(cfg));
-  agent = Bun.spawn(["bun", "src/computer/main.ts", "run", "--home", home], { stdout: "ignore", stderr: "ignore" });
+  agent = Bun.spawn(["bun", "src/computer/main.ts", "run", "--home", home], {
+    stdout: "ignore",
+    stderr: "ignore",
+    env: { ...process.env, OPENBOT_CHECK_AGENTS: "off" },
+  });
 });
 
 afterAll(async () => {

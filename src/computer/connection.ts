@@ -47,6 +47,8 @@ export class Connection {
     () => this.desktop,
     (line) => this.log(line),
   );
+  /** The server asks to look again at what this computer can do (one agent, when named). */
+  onCheck: ((agent?: string) => Promise<void>) | null = null;
   private onFatal: (reason: string) => void;
 
   constructor(
@@ -142,6 +144,9 @@ export class Connection {
         return;
       case "tool.cancel":
         this.running.get(msg.id)?.abort();
+        return;
+      case "check":
+        void this.onCheck?.(typeof msg.agent === "string" ? msg.agent : undefined).catch((err) => this.log(`check: ${err}`));
         return;
       case "view.start":
         this.views.start(msg);

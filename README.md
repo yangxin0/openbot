@@ -82,16 +82,14 @@ client.
   its plan and actions into the chat. The bot gets its final message and a list of what it did.
 - When the coding agent wants to edit a file or run a command, you get the usual approval card
   (allow once, for the task, or always), following the bot's permissions.
-- The agents use the computer's own logins: run `claude` once to log in (or set
-  `ANTHROPIC_API_KEY`), and `codex login` (or set `OPENAI_API_KEY`).
-- The computer agent starts them with `npx` at pinned versions (Node.js 22 or later), or uses
-  `claude-agent-acp` / `codex-acp` from your PATH. `openbot-computer doctor --check-agents`
-  starts each one and opens a session without sending a prompt.
-- Any other ACP agent can be added in `~/.openbot/computer.json`:
-
-  ```json
-  { "acp": { "gemini": { "name": "Gemini", "command": ["gemini", "--experimental-acp"] }, "codex": { "disabled": true } } }
-  ```
+- The agents use the computer's own logins. `openbot-computer agents` lists them and really
+  checks each one (it is started and asked whether it is signed in; no prompt is sent);
+  `openbot-computer agents sign-in claude` signs in.
+- The computer agent starts Claude and Codex with `npx` at pinned versions (Node.js 22 or
+  later), or uses `claude-agent-acp` / `codex-acp` from your PATH.
+- `openbot-computer agents install gemini` (or `opencode`) adds more, and any other agent that
+  speaks ACP can be added: `openbot-computer agents add Goose "goose acp"`. They are kept in
+  `computer.json`, where `"acp": { "codex": { "disabled": true } }` turns one off.
 
 ## Browser and computer use
 
