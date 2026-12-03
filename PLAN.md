@@ -624,6 +624,9 @@ What bots' browsers learn from OpenMausBot and OpenBot-NC, in this order:
 95. [x] Take-over details: held keys let go on leaving, control given back after 5 minutes
     without input, a masked password field, copied text comes back.
 
+96. [x] In the Mac app, everything that lies over a top row can be clicked: dialogs (the
+    Settings close button), the details panel, the menu button and drawer of a narrow window.
+
 ## Not planned yet
 
 WhatsApp, Discord and Matrix channels; native push without a relay; voice.

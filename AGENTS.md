@@ -233,7 +233,9 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   server, stopped before the app quits. On macOS the window has no title bar: the bridge says
   `titleBar: "hidden"`, the page sets `titlebar-hidden`, leaves room for the traffic lights (in
   the sidebar's top row, above the rail and the console's sections) and marks its top rows as
-  drag regions with `no-drag` on anything clickable. A new top bar or full page needs the same. Being a computer is the default; the tray and
+  drag regions with `no-drag` on anything clickable. A new top bar or full page needs the same.
+  Whatever can lie over a top row (a dialog, a panel, a menu) is `no-drag` too and comes after
+  the row in the page; `test/window-drag.test.ts` checks. Being a computer is the default; the tray and
   Settings → Computers only turn it off. Machines without a desktop use `openbot-computer` itself.
 - UI follows the design canvas exactly (the boards are the spec; LESSONS.md, Design, says how
   to render them). Before calling UI work done, put the app in a board's state at the board's

@@ -5082,6 +5082,20 @@ button.computer-chip {
   -webkit-app-region: no-drag;
 }
 
+/* macOS gives a click on a top row to the window even where something lies over the row, so
+   whatever floats over the page says that it does not move the window. It has to come after
+   the row in the page. */
+.titlebar-hidden :is(dialog, .menu, .side-panel, .phone-bar) {
+  -webkit-app-region: no-drag;
+}
+
+/* The drawer comes before the page, so the rows behind it stop moving the window instead. */
+@media (max-width: 680px) {
+  .titlebar-hidden .drawer-open .main :is(.chat-head, .page-head, .console-nav, .console-head) {
+    -webkit-app-region: none;
+  }
+}
+
 /* The live view covers the window: its top row leaves room for the traffic lights (they
    sit where "Browser | Desktop" would start) and moves the window like the others. */
 .titlebar-hidden .live-top {

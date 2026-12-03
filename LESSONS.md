@@ -134,6 +134,15 @@ developer saw it.
 
 ## Desktop app
 
+- **A row that moves the window takes clicks from whatever lies over it.** macOS does not know
+  what is on top: the Settings close button, over the chat's top row, worked only in its
+  lowest 10 pixels ("sometimes I cannot close the page"). Anything that floats needs
+  `no-drag`, and it must come after the row in the page (open dialogs always do): the last
+  area at a point wins. Playwright's clicks skip macOS, so no test noticed;
+  `test/window-drag.test.ts` now works out the areas as Electron does. To ask macOS itself,
+  load a small native addon in a scratch Electron app and call `hitTest:` on the window's
+  frame view: no pointer moves and no permission is needed (events posted from another
+  process never arrived).
 - **A bot's visible browser window takes focus.** The first plan made bots' Chrome a window
   whenever the computer had a desktop, so you could watch and take over. On macOS a new Chrome
   window comes to the front, so each time a bot started its browser (after a restart, or after

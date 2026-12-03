@@ -1,0 +1,135 @@
+// The Mac app has no title bar: the page's top rows move the window, and macOS gives a click
+// there to the window even when something lies over the row (the Settings close button once
+// worked only at its bottom edge). Playwright's clicks skip macOS, so this works out, as
+// Electron does, which points move the window: in page order, the last area there wins, and
+// open dialogs come last. Every control must be out of those areas.
+
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { type Browser, chromium, type Page } from "playwright-core";
+import { detectBrowser, realEnv } from "../src/computer/capabilities.ts";
+import { type App, startApp } from "../src/server/app.ts";
+import { loadConfig } from "../src/server/config.ts";
+import { webRoutes } from "../src/server/web.ts";
+import type { BotDTO } from "../src/shared/api.ts";
+
+const chrome = detectBrowser(null, realEnv());
+let app: App;
+let browser: Browser;
+let page: Page;
+let bot: BotDTO;
+let cookie = "";
+
+async function api(method: string, path: string, body?: unknown) {
+  const res = await fetch(app.url + path, {
+    method,
+    headers: { "content-type": "application/json", cookie },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const sc = res.headers.get("set-cookie");
+  if (sc) cookie = sc.split(";")[0];
+  const text = await res.text();
+  return text ? JSON.parse(text) : null;
+}
+
+/** The controls you see of which some point moves the window, and how many controls there are. */
+const blocked = () =>
+  page.evaluate(() => {
+    const areas: { region: string; r: DOMRect }[] = [];
+    const add = (el: Element) => {
+      const region = getComputedStyle(el).getPropertyValue("-webkit-app-region");
+      const r = el.getBoundingClientRect();
+      if ((region === "drag" || region === "no-drag") && r.width > 0) areas.push({ region, r });
+    };
+    const all = [...document.querySelectorAll("body, body *")];
+    for (const el of all) if (!el.closest("dialog[open]")) add(el);
+    for (const el of all) if (el.closest("dialog[open]")) add(el);
+    const moves = (x: number, y: number) =>
+      areas.filter(({ r }) => x >= r.left && x < r.right && y >= r.top && y < r.bottom).at(-1)?.region === "drag";
+    const bad = new Set<string>();
+    let controls = 0;
+    for (const el of document.querySelectorAll("button, a, input, select, textarea, summary")) {
+      const r = el.getBoundingClientRect();
+      let seen = false;
+      for (const fx of [0.2, 0.5, 0.8]) {
+        for (const fy of [0.15, 0.5, 0.85]) {
+          const x = r.left + r.width * fx;
+          const y = r.top + r.height * fy;
+          const top = document.elementFromPoint(x, y);
+          if (!top || !el.contains(top)) continue;
+          seen = true;
+          if (moves(x, y)) bad.add(el.getAttribute("aria-label") ?? el.textContent ?? el.className);
+        }
+      }
+      if (seen) controls++;
+    }
+    return { bad: [...bad], controls, rows: areas.filter((a) => a.region === "drag").length };
+  });
+
+async function open(width: number, height = 760) {
+  await page.setViewportSize({ width, height });
+  await page.goto("about:blank");
+  await page.goto(`${app.url}/#/bots/${bot.id}`);
+  await page.locator(".nameplate").waitFor();
+  await page.evaluate(() => document.documentElement.classList.add("titlebar-hidden"));
+  await page.addStyleTag({ content: "* { transition: none !important; animation: none !important; }" });
+}
+
+async function expectAllClickable() {
+  const found = await blocked();
+  expect(found.bad).toEqual([]);
+  expect(found.controls).toBeGreaterThan(1);
+}
+
+beforeAll(async () => {
+  if (!chrome) return;
+  app = await startApp(
+    { ...loadConfig({}), port: 0, host: "127.0.0.1", dbPath: ":memory:", mockModel: true, defaultModel: "mock/scripted" },
+    { routes: await webRoutes() },
+  );
+  await api("POST", "/api/users", { username: "owner", password: "password123" });
+  bot = await api("POST", "/api/bots", { name: "Ops" });
+  browser = await chromium.launch({ executablePath: chrome.executable, headless: true });
+  const context = await browser.newContext();
+  const [name, value] = cookie.split("=");
+  await context.addCookies([{ name, value, url: app.url }]);
+  page = await context.newPage();
+}, 60_000);
+
+afterAll(async () => {
+  if (!chrome) return;
+  await browser?.close();
+  await app.stop();
+}, 15_000);
+
+describe.skipIf(!chrome)("the Mac window without a title bar", () => {
+  for (const width of [1400, 1040, 600]) {
+    test(`every control can be clicked in a window ${width} px wide`, async () => {
+      await open(width);
+      await expectAllClickable();
+      expect((await blocked()).rows).toBeGreaterThan(0);
+
+      await page.locator(".nameplate").click();
+      await page.locator(".side-panel").waitFor();
+      await expectAllClickable();
+
+      await open(width);
+      await page.evaluate(() => {
+        location.hash = "#/settings/vault";
+      });
+      await page.getByLabel("Close settings").waitFor();
+      await expectAllClickable();
+      await page.getByRole("button", { name: "Add to the vault" }).click();
+      await page.locator("dialog.modal").waitFor();
+      await expectAllClickable();
+    }, 60_000);
+  }
+
+  test("the drawer of a narrow window can be used, and the page moves the window again after it", async () => {
+    await open(600);
+    await page.getByLabel("Open the menu").click();
+    await page.getByLabel("Search").waitFor();
+    await expectAllClickable();
+    await page.locator(".drawer-backdrop").click({ position: { x: 580, y: 400 } });
+    expect((await blocked()).rows).toBeGreaterThan(0);
+  }, 60_000);
+});

@@ -127,11 +127,6 @@ function App() {
 
   return (
     <div className={["app", drawer ? "drawer-open" : "", collapsed ? "collapsed" : ""].filter(Boolean).join(" ")}>
-      <div className="phone-bar">
-        <button type="button" className="round-icon" aria-label="Open the menu" aria-expanded={drawer} onClick={() => setDrawer(true)}>
-          <Icon name="menu" />
-        </button>
-      </div>
       <Sidebar
         route={route}
         collapsed={collapsed}
@@ -146,6 +141,12 @@ function App() {
       />
       {drawer ? <button type="button" className="drawer-backdrop" aria-label="Close the menu" onClick={() => setDrawer(false)} /> : null}
       <main className="main">{main}</main>
+      {/* After the page: what comes later wins where a top row moves the Mac window. */}
+      <div className="phone-bar">
+        <button type="button" className="round-icon" aria-label="Open the menu" aria-expanded={drawer} onClick={() => setDrawer(true)}>
+          <Icon name="menu" />
+        </button>
+      </div>
       {newBot ? <NewBot onClose={() => setNewBot(false)} /> : null}
       {inSettings ? (
         <Settings
