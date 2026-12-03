@@ -3,7 +3,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { AgentRuns, taskTitle } from "../src/server/agent-runs.ts";
 import { Store } from "../src/server/db.ts";
-import type { AgentRunDTO, ApprovalDTO, MessageDTO } from "../src/shared/api.ts";
+import type { AgentRunDTO, ApprovalDTO, BotDTO, MessageDTO } from "../src/shared/api.ts";
 import { type FakeComputer, fakeComputer, waitFor } from "./fixtures/fake-computer.ts";
 
 let f: FakeComputer;
@@ -174,6 +174,65 @@ describe("a bot's tabs", () => {
     expect((await f.api("POST", `/api/bots/${b.id}/browser`)).status).toBe(409);
     await parts({ browser: true });
   });
+});
+
+describe("allowed on a site", () => {
+  const tabs = [
+    { id: "tab-1", title: "Notes", url: "https://docs.example/notes", active: true },
+    { id: "tab-2", title: "Bank", url: "https://bank.example/pay" },
+  ];
+  const card = (botId: string) =>
+    waitFor(async () => ((await f.api("GET", "/api/approvals")).body as ApprovalDTO[]).find((a) => a.botId === botId));
+  const calls = () => f.got.filter((m) => m.t === "tool.call");
+  let b: BotDTO;
+  const ask = async (text: string) => {
+    f.got.length = 0;
+    await f.api("POST", `/api/bots/${b.id}/inbox`, { text });
+  };
+
+  test("an action is about the site of the tab it names, not of the one the bot is on", async () => {
+    b = await f.bot("Sites");
+    f.onCall = (call) => ({ text: call.tool, meta: { url: "https://docs.example/notes" } });
+    f.send({ t: "browser.tabs", botId: b.id, tabs });
+    await waitFor(() => f.app.tabs.of(b.id));
+    f.app.store.addSiteGrant(b.id, "docs.example");
+    await ask('/browse navigate {"url":"https://docs.example/notes"}');
+    await lastResult(b.id);
+
+    // Its own tab: allowed without a word, and for that site only.
+    await ask('/browse left_click {"target":{"type":"ref","ref":"ref_1"}}');
+    expect(await waitFor(() => calls()[0])).toMatchObject({ site: "docs.example" });
+    await f.app.runner.idle(b.id);
+
+    // Another tab, on another site: asked about that one.
+    await ask('/browse left_click {"tab_id":"tab-2","target":{"type":"ref","ref":"ref_1"}}');
+    expect(await card(b.id)).toMatchObject({ group: "browser", site: "bank.example" });
+    expect(calls()).toHaveLength(0);
+    await f.api("PATCH", `/api/approvals/${(await card(b.id)).id}`, { decision: "allow" });
+    expect(await waitFor(() => calls()[0])).toMatchObject({ site: "bank.example", input: { input: { tab_id: "tab-2" } } });
+    await f.app.runner.idle(b.id);
+    // Once is once.
+    expect(f.app.store.siteGrants(b.id)).toEqual(["docs.example"]);
+  }, 20_000);
+
+  test("a tab nobody knows has no site: the owner is asked", async () => {
+    await ask('/browse left_click {"tab_id":"tab-9","target":{"type":"ref","ref":"ref_1"}}');
+    expect(await card(b.id)).toMatchObject({ group: "browser", site: null });
+    await f.api("PATCH", `/api/approvals/${(await card(b.id)).id}`, { decision: "deny" });
+    await f.app.runner.idle(b.id);
+    expect(calls()).toHaveLength(0);
+  }, 20_000);
+
+  test("what is allowed everywhere, or only looks, is not tied to a site", async () => {
+    await ask('/browse screenshot {"tab_id":"tab-2"}');
+    expect((await waitFor(() => calls()[0])).site).toBeUndefined();
+    await f.app.runner.idle(b.id);
+    await f.api("PATCH", `/api/bots/${b.id}`, { permissions: { browser: "allow" } });
+    await ask('/browse left_click {"tab_id":"tab-2","target":{"type":"ref","ref":"ref_1"}}');
+    expect((await waitFor(() => calls()[0])).site).toBeUndefined();
+    await f.app.runner.idle(b.id);
+    f.onCall = (call) => ({ text: `${call.tool} done` });
+  }, 20_000);
 });
 
 describe("what a coding agent does", () => {

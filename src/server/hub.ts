@@ -225,6 +225,7 @@ export class Hub {
     input: Record<string, unknown>;
     context: ToolCallContext;
     timeoutSeconds: number;
+    site?: string;
     redact?: { value: string; label: string }[];
     onOutput?: (chunk: string) => void;
     onSteps?: (msg: AgentStepsMessage) => void;
@@ -276,6 +277,7 @@ export class Hub {
         input: opts.input,
         context: opts.context,
         timeoutSeconds: opts.timeoutSeconds,
+        ...(opts.site ? { site: opts.site } : {}),
         ...(opts.redact?.length ? { redact: opts.redact } : {}),
       });
     });

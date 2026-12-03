@@ -6,7 +6,7 @@
 
 import { z } from "zod";
 import type { ApprovalDTO, RunState } from "../../shared/api.ts";
-import { type ApprovalRequestMessage, mapBrowserState } from "../../shared/protocol.ts";
+import { type ApprovalRequestMessage, type BrowserTab, mapBrowserState } from "../../shared/protocol.ts";
 import { type Redaction, Redactor } from "../../shared/redact.ts";
 import { BROWSER_HALT_TEXT, COMPUTER_HALT_TEXT } from "../../shared/toolsets.ts";
 import { type AgentRuns, taskTitle } from "../agent-runs.ts";
@@ -132,6 +132,8 @@ export class Runner {
   vault: Vault | null = null;
   /** Live views: while the owner controls the browser or desktop, the bot's actions there wait. */
   views: { controlled(botId: string, source: "browser" | "desktop"): boolean } | null = null;
+  /** What tabs bots' browsers have open (set by the app). */
+  tabs: { of(botId: string): BrowserTab[] | null } | null = null;
   /** What bots' coding agents do (set by the app). */
   agentRuns: AgentRuns | null = null;
 
@@ -534,6 +536,7 @@ export class Runner {
     // this screen (live view) the action waits, and afterwards the bot may be on another
     // computer and its browser on another site: so wait first, then decide. A card can stay
     // open long enough for the owner to take over meanwhile; then all of it is done again.
+    let site: string | null = null;
     for (;;) {
       if (screen && this.views?.controlled(bot.id, screen)) {
         const waited = await this.waitForScreen(run, bot.id, screen);
@@ -543,7 +546,7 @@ export class Runner {
         if (!bot.computer_id) return result(errorResult(NO_COMPUTER));
         if (!this.hub.isOnline(bot.computer_id)) return result(await this.callComputer(run, bot, toolUse.id, def, input));
       }
-      const site = group === "browser" ? await this.siteNow(run, bot) : null;
+      site = group === "browser" ? await this.siteOfAction(run, bot, def, input) : null;
       // An owner who approved this very call (asked by someone else) is not asked twice.
       if (!group || ownerApproved || !needsApproval(bot, def, this.grantsOf(run, bot), site, input)) break;
       const title = group === "desktop" ? `control the desktop (${String(input.action ?? "").replace(/_/g, " ")})` : undefined;
@@ -556,15 +559,19 @@ export class Runner {
       if (!screen || !this.views?.controlled(bot.id, screen)) break;
     }
 
+    // Allowed because of its site: the computer does it only on a page of that site. The page
+    // may have moved on since, or the action may name another tab than was thought.
+    const only = site && !ownerApproved && !groupAllowed(bot, "browser", this.grantsOf(run, bot)) ? site : undefined;
+
     // Vault placeholders are filled in after approval, in a copy for the computer only.
     const refs = findPlaceholders(input);
-    if (refs.length === 0) return result(await this.callComputer(run, bot, toolUse.id, def, input));
+    if (refs.length === 0) return result(await this.callComputer(run, bot, toolUse.id, def, input, input, [], only));
     if (def.name === "code_agent") {
       return result(errorResult("Vault values cannot be given to a coding agent: it is another model and would see them."));
     }
     const filled = await this.fillVault(run, bot, toolUse.id, def.name, input, refs);
     if ("error" in filled) return result(errorResult(filled.error));
-    return result(await this.callComputer(run, bot, toolUse.id, def, input, filled.input, filled.redact));
+    return result(await this.callComputer(run, bot, toolUse.id, def, input, filled.input, filled.redact, only));
   }
 
   /**
@@ -847,6 +854,7 @@ export class Runner {
     input: Record<string, unknown>,
     sent: Record<string, unknown> = input,
     redact: Redaction[] = [],
+    site?: string,
   ): Promise<ToolResult> {
     if (def.where !== "computer" || !bot.computer_id) return errorResult(NO_COMPUTER);
     // Its owner may have turned this part of the computer off while a card was open.
@@ -865,6 +873,7 @@ export class Runner {
       tool: def.name,
       input: def.toComputer ? def.toComputer(sent) : sent,
       ...(redact.length ? { redact } : {}),
+      ...(site ? { site } : {}),
       context: { botId: bot.id, botName: bot.name, workspace: bot.workspace },
       timeoutSeconds: def.timeoutSeconds(input),
       onOutput: (chunk) => emit(redactor.push(chunk)),
@@ -918,6 +927,19 @@ export class Runner {
     if (screen !== "browser") return;
     this.browserUrls.delete(botId);
     this.movedBrowsers.add(botId);
+  }
+
+  /**
+   * The site a browser action is about: of the tab it names, or for a page's question of the tab
+   * that asks; else of the one the bot is on. A named tab whose page is not known has no site,
+   * and the action needs an approval.
+   */
+  private async siteOfAction(run: ActiveRun, bot: BotRow, def: ToolDef, input: Record<string, unknown>): Promise<string | null> {
+    const tabs = this.tabs?.of(bot.id) ?? [];
+    const asking = def.name === "browser_dialog" ? tabs.filter((t) => t.needs === "dialog") : [];
+    const named = typeof input.tab_id === "string" ? input.tab_id : asking.length && !asking.some((t) => t.active) ? asking[0].id : null;
+    if (named === null) return this.siteNow(run, bot);
+    return siteOf(tabs.find((t) => t.id === named)?.url);
   }
 
   /**

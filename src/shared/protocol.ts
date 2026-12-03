@@ -358,6 +358,8 @@ export interface ToolCallMessage {
   context: ToolCallContext;
   /** Hard limit for the whole call, in seconds. */
   timeoutSeconds: number;
+  /** A browser action allowed for this site only: on a page of any other, nothing is done. */
+  site?: string;
   /**
    * Vault values the input contains. The agent hides them (shows the label)
    * in its log, the live output and the result.

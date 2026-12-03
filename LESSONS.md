@@ -215,6 +215,11 @@ developer saw it.
 
 ## Agent loop
 
+- **Decide about what the action touches, and check it where it happens.** Clicks were allowed by
+  the site of the bot's current tab, but a click can name another tab: "always on github.com" let
+  a bot click on any site open beside it, unasked. The server now takes the site of the named
+  tab, and the computer compares the page's site with the allowed one right before acting, which
+  also covers a page that moved on while the card was open.
 - **A feature that wakes several bots per message multiplies tokens.** Group chats sent each
   message to the addressed bots; each replayed its own long thread, saw the others' replies
   and could answer them (up to 12 replies per message). The developer removed them for the

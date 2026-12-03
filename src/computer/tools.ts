@@ -15,6 +15,8 @@ export interface ToolRun {
   input: Record<string, any>;
   context: ToolCallContext;
   timeoutSeconds: number;
+  /** A browser action allowed for this site only. */
+  site?: string;
   signal: AbortSignal;
   onOutput: (chunk: string) => void;
   /** What a coding agent did so far. */
@@ -72,11 +74,12 @@ export async function runTool(run: ToolRun): Promise<ToolOutcome> {
           (run.input.input as Record<string, any>) ?? {},
           run.signal,
           workspace,
+          run.site,
         );
       }
       case "browser_dialog":
         if (!run.browser) return fail("This computer has no browser.");
-        return await run.browser.exec(run.context.botId, "dialog", run.input, run.signal, workspace);
+        return await run.browser.exec(run.context.botId, "dialog", run.input, run.signal, workspace, run.site);
       case "restart_browser":
         if (!run.browser) return fail("This computer has no browser.");
         return await run.browser.exec(run.context.botId, "restart", {}, run.signal, workspace);

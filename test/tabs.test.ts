@@ -129,6 +129,34 @@ describe.skipIf(!chrome)("a bot's tabs", () => {
     expect(text(await bm.exec("t3", "wait", { duration: 0 }))).not.toContain("Your user used your browser");
   }, 60_000);
 
+  test("what was allowed on one site is not done on another", async () => {
+    await three("t5");
+    const here = `127.0.0.1:${site.port}`;
+    const click = { target: { type: "coordinate", x: 20, y: 80 } };
+    const act = (args: object, allowed: string) => bm.exec("t5", "left_click", args, undefined, undefined, allowed);
+    const refused = await act(click, "bank.example");
+    expect(refused.isError).toBe(true);
+    expect(text(refused)).toContain(`allowed on bank.example, but tab-3 is on ${here} now`);
+    // Where the bot really is: the next decision is about that. An error holds nothing but text.
+    expect(refused.meta?.url).toBe(at("/c"));
+    expect(refused.content.map((c) => c.type)).toEqual(["text"]);
+    expect((await act({ ...click, tab_id: "tab-1" }, "bank.example")).isError).toBe(true);
+    await Bun.sleep(300);
+    expect(await bm.pageOf("t5")!.title()).toBe("/c");
+    expect(await bm.pageOf("t5", "tab-1")!.title()).toBe("/a");
+    // On its site it is done.
+    expect((await act({ ...click, tab_id: "tab-1" }, here)).isError).toBe(false);
+    expect(await bm.pageOf("t5", "tab-1")!.title()).toBe("clicked /a");
+
+    // An answer to a page is about the page that asks, not the one the bot is on.
+    void bm.pageOf("t5", "tab-2")!.goto(at("/ask"));
+    await waitFor(() => bm.dialogOf("t5", "tab-2"));
+    const answer = (allowed: string) => bm.exec("t5", "dialog", { accept: true }, undefined, undefined, allowed);
+    expect((await answer("bank.example")).isError).toBe(true);
+    expect(bm.dialogOf("t5", "tab-2")).not.toBeNull();
+    expect((await answer(here)).isError).toBe(false);
+  }, 60_000);
+
   test("closing the bot's own tab tells it so, and the last tab leaves an empty one", async () => {
     await bm.exec("t4", "navigate", { url: at("/a") });
     bm.control("t4", true);

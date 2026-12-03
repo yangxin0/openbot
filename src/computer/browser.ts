@@ -226,6 +226,8 @@ export class BrowserManager {
     args: Record<string, any>,
     signal?: AbortSignal,
     workspace = join(this.home, "files", botId.replace(/[^\w-]/g, "_")),
+    /** Allowed for this site only: on a page of any other, nothing is done. */
+    site?: string,
   ): Promise<BrowserOutcome> {
     if (!this.cap) return fail("This computer has no browser. Install Google Chrome, Microsoft Edge or Chromium.");
     if (DISABLED_MEMBERS.has(member)) return fail(`${member} is turned off on this computer.`);
@@ -246,7 +248,7 @@ export class BrowserManager {
         void before.then(done);
         return fail("Cancelled before it began.");
       }
-      return await this.turn(botId, member, args, workspace, stopped.happened);
+      return await this.turn(botId, member, args, workspace, stopped.happened, site);
     } finally {
       stopped.forget();
       void before.then(done);
@@ -259,6 +261,7 @@ export class BrowserManager {
     args: Record<string, any>,
     workspace: string,
     stopped: Promise<"stopped">,
+    site?: string,
   ): Promise<BrowserOutcome> {
     let s: Session;
     try {
@@ -277,7 +280,7 @@ export class BrowserManager {
     }
     s.lastUsed = Date.now();
     s.workspace = workspace;
-    return this.attempt(botId, s, member, args, stopped);
+    return this.attempt(botId, s, member, args, stopped, site);
   }
 
   /**
@@ -292,6 +295,7 @@ export class BrowserManager {
     member: string,
     args: Record<string, any>,
     stopped: Promise<"stopped">,
+    site?: string,
   ): Promise<BrowserOutcome> {
     const on = typeof args.tab_id === "string" ? s.tabs.get(args.tab_id) : s.active ? s.tabs.get(s.active) : undefined;
     const waiting = on && s.dialogs.get(on);
@@ -311,6 +315,17 @@ export class BrowserManager {
           `Not done: ${doubt.member} ran out of time before and may have happened. Look at the page first (read_page or screenshot).`,
         );
       }
+    }
+
+    // Last, right before acting: the page may have gone elsewhere since this was allowed.
+    const about = member === "dialog" ? this.asking(s, args.tab_id) : on;
+    if (site !== undefined && about && siteOf(about.url()) !== site) {
+      const refused = fail(
+        `Not done: this was allowed on ${site}, but ${s.ids.get(about)} is on ${siteOf(about.url()) || "another page"} now. ` +
+          "Look at the page first; if you still want to act there, try again and your user is asked about that site.",
+      );
+      // The server learns where the bot is, so that the next decision is about that.
+      return { ...refused, meta: this.meta(s) };
     }
 
     const fetched = s.downloads.count;
@@ -981,6 +996,13 @@ export class BrowserManager {
     await cdp.send("Page.enable");
   }
 
+  /** The page whose question an answer is for: the named tab, the one the bot is on, or the first that asks. */
+  private asking(s: Session, tabId?: unknown): Page | undefined {
+    if (tabId) return s.tabs.get(String(tabId));
+    const active = s.active ? s.tabs.get(s.active) : undefined;
+    return active && s.dialogs.has(active) ? active : [...s.dialogs.keys()][0];
+  }
+
   private page(s: Session, tabId?: string): Page {
     const id = tabId ?? s.active;
     const page = id ? s.tabs.get(id) : undefined;
@@ -1285,8 +1307,7 @@ export class BrowserManager {
         return { tabs: "only" };
       }
       case "dialog": {
-        const active = s.active ? s.tabs.get(s.active) : undefined;
-        const page = a.tab_id ? this.page(s, String(a.tab_id)) : active && s.dialogs.has(active) ? active : [...s.dialogs.keys()][0];
+        const page = a.tab_id ? this.page(s, String(a.tab_id)) : this.asking(s);
         const open = page && s.dialogs.get(page);
         if (!page || !open) return { isError: true, text: "No page is asking anything." };
         const accept = a.accept === true;

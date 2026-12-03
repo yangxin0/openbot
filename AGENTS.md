@@ -177,7 +177,10 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   results may add `browser_state`).
 - Permissions are per group (shell, write, browser, desktop), decided per call: browser reads
   need none and clicks are approved per site; every desktop action but `wait` needs the
-  desktop permission. Desktop actions on one computer run one at a time.
+  desktop permission. The site is that of the tab the action is about (the one it names, or for
+  an answer the tab that asks), never just the one the bot is on. What was allowed because of its
+  site carries that site (`site` on the call): the computer looks at the page right before it
+  acts and does nothing on any other. Desktop actions on one computer run one at a time.
 - Secrets: store only hashes of session tokens, computer tokens and pairing codes. Never log
   tokens, API keys or passwords.
 - Channels (`src/server/channels/`): adapters only dial out and never queue for an offline

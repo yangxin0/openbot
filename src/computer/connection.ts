@@ -199,6 +199,7 @@ export class Connection {
           input: msg.input,
           context: msg.context,
           timeoutSeconds: msg.timeoutSeconds,
+          site: typeof msg.site === "string" ? msg.site : undefined,
           signal: abort.signal,
           onOutput: (chunk) => {
             const text = redactor.push(chunk);

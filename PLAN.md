@@ -643,6 +643,9 @@ canvas first: "A bot's computer"):
 102. [x] Settings, Computers: the three parts of a computer, what is missing and how to fix
     it; signing in, installing and adding agents from the app on that computer.
 
+103. [x] Browser actions are allowed for the site they are about: of the tab they name, not of
+    the one the bot is on, and the computer checks the page again right before it acts.
+
 ## Not planned yet
 
 WhatsApp, Discord and Matrix channels; native push without a relay; voice.

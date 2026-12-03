@@ -89,6 +89,7 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
   runner.views = views;
   views.taken = (botId, source) => runner.screenTaken(botId, source);
   const tabs = new Tabs(store, events, hub);
+  runner.tabs = tabs;
   tabs.hide = (userId) => runner.hider(userId);
   tabs.changed = (botId, now, before) => views.tabsChanged(botId, now, before);
   // Without a word about its tabs (an older agent) any is believed; the computer knows better.
