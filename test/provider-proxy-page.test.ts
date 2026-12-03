@@ -178,6 +178,32 @@ describe.skipIf(!chrome)("a provider's proxy", () => {
     await form.getByText("A provider with that name is already there. Give this one another name.").waitFor();
   }, 60_000);
 
+  test("what fails elsewhere in the console is said in a pop-up, in letters you can read", async () => {
+    await page.reload();
+    const tile = card("OpenAI");
+    await tile.waitFor();
+    f.app.store.deleteProvider("openai");
+    page.once("dialog", (d) => void d.accept());
+    await tile.getByRole("button", { name: "Remove" }).click();
+    await page.locator(".toast.error", { hasText: "No such provider." }).waitFor();
+    for (const colorScheme of ["dark", "light"] as const) {
+      await page.emulateMedia({ colorScheme });
+      const [ink, paper] = await page.locator(".toast").evaluate((el) => {
+        const light = (c: string) => {
+          const [r, g, b] = (c.match(/[\d.]+/g) ?? []).map((v) => {
+            const x = Number(v) / 255;
+            return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
+          });
+          return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        };
+        const s = getComputedStyle(el);
+        return [light(s.color), light(s.backgroundColor)];
+      });
+      expect((Math.max(ink, paper) + 0.05) / (Math.min(ink, paper) + 0.05)).toBeGreaterThan(4.5);
+    }
+    await page.getByRole("button", { name: /^Add a provider: / }).click();
+  }, 30_000);
+
   test("in a narrow window nothing sticks out", async () => {
     await page.setViewportSize({ width: 390, height: 844 });
     // The form to add one is open too.

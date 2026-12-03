@@ -278,6 +278,9 @@ developer saw it.
 
 ## Web UI
 
+- **A page that returns early leaves out what comes after it.** The server console had sixteen
+  places that report an error with `toast()` and showed none of them: the pop-up is drawn at the
+  end of the app's page, and the console returns before that. Its tests only ever succeeded.
 - **A link to a `data:` address opens a blank page.** Browsers refuse to open one as a page, and
   the Mac app opens only http links, so a click on a picture in a chat showed nothing at all.
   The thumbnail looked right and nothing ever clicked it. What you can click needs a test that

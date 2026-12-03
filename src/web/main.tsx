@@ -107,8 +107,20 @@ function App() {
   const inviteMatch = /^invite\/([\w-]+)$/.exec(route);
   // A share link's preview is readable without an account; an invitation opens sign-up.
   if (user === null) return sharedMatch ? <SharedTemplate token={sharedMatch[1]} /> : <Login invite={inviteMatch?.[1]} />;
+  // What went wrong, wherever you are.
+  const popup = notice ? (
+    <div className={`toast ${notice.kind}`} role="status">
+      {notice.text}
+    </div>
+  ) : null;
   // The server console is a page of its own, without the sidebar.
-  if (route === "server" || route.startsWith("server/")) return <ServerConsole section={route.split("/")[1] ?? "overview"} />;
+  if (route === "server" || route.startsWith("server/"))
+    return (
+      <>
+        <ServerConsole section={route.split("/")[1] ?? "overview"} />
+        {popup}
+      </>
+    );
 
   let main: React.ReactNode;
   const botMatch = /^bots\/([\w-]+)(?:\/threads\/([^/]+))?$/.exec(page);
@@ -156,11 +168,7 @@ function App() {
           }}
         />
       ) : null}
-      {notice ? (
-        <div className={`toast ${notice.kind}`} role="status">
-          {notice.text}
-        </div>
-      ) : null}
+      {popup}
     </div>
   );
 }

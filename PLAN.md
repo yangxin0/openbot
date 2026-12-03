@@ -666,6 +666,9 @@ canvas first: "A bot's computer"):
 110. [x] The server console adds Anthropic, OpenAI and DeepSeek with only a key, and any other
     service with its address (Chat Completions or Responses).
 
+111. [x] The server console shows error pop-ups like the rest of the app, in letters that can be
+    read in dark mode too.
+
 ## Not planned yet
 
 WhatsApp, Discord and Matrix channels; native push without a relay; voice.
