@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import type { ProxySettings } from "./proxy.ts";
 
 export { VERSION } from "../shared/version.ts";
 
@@ -26,6 +27,8 @@ export interface ProviderConfig {
   apiKeyHeader?: string;
   /** false for models without vision: images become a short text note. */
   images?: boolean;
+  /** Go there through this proxy (set in the server console). */
+  proxy?: ProxySettings;
 }
 
 export interface Config {
@@ -180,6 +183,8 @@ export function loadProviders(env: Record<string, string | undefined>): Provider
         ...raw,
         apiKey: raw.apiKey ?? (raw.apiKeyEnv ? env[raw.apiKeyEnv] : undefined),
         env: "OPENBOT_PROVIDERS",
+        // Only the server console sets one.
+        proxy: undefined,
       };
       const at = list.findIndex((x) => x.id === p.id);
       if (at >= 0) list[at] = p;

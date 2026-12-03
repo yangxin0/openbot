@@ -2,6 +2,7 @@
 
 import type { PictureStyle } from "./pictures.ts";
 import type { AgentStep, BrowserTab, ComputerCapabilities, Part } from "./protocol.ts";
+import type { ProxyKind } from "./proxy.ts";
 
 export type Permission = "ask" | "allow";
 export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
@@ -361,6 +362,15 @@ export interface AdminComputerDTO {
 }
 
 /** A model provider: from the server's environment, or added in the console (key sealed). */
+/** The proxy a provider is reached through. Its password is never sent back. */
+export interface ProviderProxyDTO {
+  kind: ProxyKind;
+  host: string;
+  port: number;
+  username: string;
+  hasPassword: boolean;
+}
+
 export interface AdminProviderDTO {
   id: string;
   label: string;
@@ -376,6 +386,8 @@ export interface AdminProviderDTO {
   models: string[];
   /** Whether the provider itself listed these models (else an admin wrote the list). */
   listed: boolean;
+  /** Null: none (the default), it is reached directly. */
+  proxy: ProviderProxyDTO | null;
 }
 
 /** A provider tried for real: one of its models was asked to answer. */

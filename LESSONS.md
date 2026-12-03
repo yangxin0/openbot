@@ -456,6 +456,14 @@ developer saw it.
 
 ## Model API
 
+- **Bun's `proxy` option is no promise that a proxy is used.** Measured on Bun 1.4.5: with
+  `NO_PROXY` naming the service (or `*`), `fetch(url, { proxy })` connects directly without a
+  word, and SOCKS5 is refused (`UnsupportedProxyProtocol`). `fetch(url, { unix })` goes to a
+  socket of ours whatever `HTTP_PROXY` and `NO_PROXY` say, with TLS to the real name, so
+  `src/server/proxy.ts` carries the connection on from there. A rule like "never around the
+  proxy" needs a test with those variables set.
+- **`socket.once("data")` loses what comes next.** The socket goes on flowing with nobody
+  listening: a fake proxy dropped the second half of a request while it connected. Pause it first.
 - **Never show what was not checked.** The console had an Anthropic card on a server with no
   Anthropic key ("the SDK might find credentials"), labelled it "Set on the server:
   ANTHROPIC_API_KEY" from the provider's name alone, listed four models from a table in the

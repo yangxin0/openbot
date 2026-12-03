@@ -3,6 +3,7 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import type { PictureStyle } from "../shared/pictures.ts";
 import { BASIC_CAPABILITIES, type ComputerCapabilities, type ComputerInfo, type Part, withoutParts } from "../shared/protocol.ts";
+import type { ProxyKind } from "../shared/proxy.ts";
 
 export type Permission = "ask" | "allow";
 export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
@@ -832,7 +833,36 @@ export const MIGRATIONS: { version: number; sql: string }[] = [
       CREATE INDEX agent_runs_computer ON agent_runs(computer_id);
     `,
   },
+  {
+    // The proxy a model provider is reached through (no row: directly), also for providers
+    // from the environment. The password is sealed with the vault key.
+    version: 25,
+    sql: `
+      CREATE TABLE provider_proxies (
+        provider_id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL,
+        host TEXT NOT NULL,
+        port INTEGER NOT NULL,
+        username TEXT NOT NULL DEFAULT '',
+        ciphertext BLOB,
+        nonce BLOB,
+        key_id TEXT
+      );
+    `,
+  },
 ];
+
+export interface ProxyRow {
+  provider_id: string;
+  kind: ProxyKind;
+  host: string;
+  port: number;
+  username: string;
+  /** The password, sealed with the vault key (null: none). */
+  ciphertext: Uint8Array | null;
+  nonce: Uint8Array | null;
+  key_id: string | null;
+}
 
 export interface ProviderRow {
   id: string;
@@ -1773,7 +1803,29 @@ export class Store {
       .run(sealed.ciphertext, sealed.nonce, sealed.key_id, id);
   }
 
+  storedProxies(): ProxyRow[] {
+    return this.db.query("SELECT * FROM provider_proxies").all() as ProxyRow[];
+  }
+
+  storedProxy(providerId: string): ProxyRow | null {
+    return this.db.query("SELECT * FROM provider_proxies WHERE provider_id = ?").get(providerId) as ProxyRow | null;
+  }
+
+  saveProxy(row: ProxyRow) {
+    this.db
+      .query(
+        `INSERT OR REPLACE INTO provider_proxies (provider_id, kind, host, port, username, ciphertext, nonce, key_id)
+         VALUES ($provider_id, $kind, $host, $port, $username, $ciphertext, $nonce, $key_id)`,
+      )
+      .run({ ...row });
+  }
+
+  deleteProxy(providerId: string) {
+    this.db.query("DELETE FROM provider_proxies WHERE provider_id = ?").run(providerId);
+  }
+
   deleteProvider(id: string): boolean {
+    this.deleteProxy(id);
     return this.db.query("DELETE FROM providers WHERE id = ?").run(id).changes > 0;
   }
 

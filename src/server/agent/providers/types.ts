@@ -56,6 +56,8 @@ export interface ModelProvider {
    */
   listModels(): Promise<ModelOption[]>;
   turn(req: TurnRequest): Promise<TurnResult>;
+  /** It is replaced or removed: what it holds open may go. */
+  close?(): void;
 }
 
 export class ProviderError extends Error {}

@@ -5,15 +5,19 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type App, startApp } from "../src/server/app.ts";
 import { loadConfig } from "../src/server/config.ts";
+import { proxyOf } from "../src/server/console.ts";
+import type { ProxySettings } from "../src/server/proxy.ts";
 import type {
   AdminComputerDTO,
   AdminDataDTO,
   AdminModelsDTO,
+  AdminProviderDTO,
   AdminUserDTO,
   BotDTO,
   ConfigDTO,
   ServerOverviewDTO,
 } from "../src/shared/api.ts";
+import { fakeProxy } from "./fixtures/fake-proxy.ts";
 
 let app: App;
 
@@ -287,6 +291,81 @@ describe("the server console, part 2", () => {
     expect(((await ada("GET", "/api/server/models")).body as AdminModelsDTO).providers.some((p) => p.id === "fakeai")).toBe(false);
   });
 
+  test("a provider's proxy: none by default, its password sealed and never sent back, also for one set on the server", async () => {
+    const proxy = await fakeProxy("socks5");
+    proxy.wants = "ann:s3cret";
+    const card = async (id: string) =>
+      ((await ada("GET", "/api/server/models")).body as AdminModelsDTO).providers.find((p) => p.id === id) as AdminProviderDTO;
+    const tried = async (id: string) => (await ada("POST", `/api/server/providers/${id}/tests`)).body;
+    const set = (id: string, over: object | null) =>
+      ada("PATCH", `/api/server/providers/${id}`, {
+        proxy: over && { kind: "socks5", host: "127.0.0.1", port: proxy.port, username: "ann", ...over },
+      });
+    try {
+      await ada("POST", "/api/server/providers", {
+        id: "fakeai",
+        label: "Fake AI",
+        type: "openai-chat",
+        baseUrl: `http://home.example:${fake.port}/v1`,
+        apiKey: "sk-good",
+      });
+      // Directly, as every provider unless told otherwise (and nobody knows that name but the proxy).
+      for (const id of ["fakeai", "envai"]) expect((await card(id)).proxy).toBeNull();
+      expect(await card("fakeai")).toMatchObject({ status: "error", models: [] });
+
+      const saved = await set("fakeai", { password: "s3cret" });
+      expect(saved.body).toMatchObject({ status: "ok", models: ["fakeai/fake-large", "fakeai/fake-small"] });
+      expect(saved.body.proxy).toEqual({ kind: "socks5", host: "127.0.0.1", port: proxy.port, username: "ann", hasPassword: true });
+      expect(JSON.stringify((await ada("GET", "/api/server/models")).body)).not.toContain("s3cret");
+      expect(Buffer.from(app.store.storedProxy("fakeai")!.ciphertext!).toString()).not.toContain("s3cret");
+      expect(await tried("fakeai")).toMatchObject({ ok: true });
+      expect(proxy.asked.at(-1)).toEqual({ to: `name home.example:${fake.port}`, as: "ann:s3cret" });
+
+      // Other changes keep it, and the same proxy again keeps its password.
+      await ada("PATCH", "/api/server/providers/fakeai", { label: "Fake AI" });
+      expect((await set("fakeai", {})).body.proxy.hasPassword).toBe(true);
+      expect(await tried("fakeai")).toMatchObject({ ok: true });
+      // Another place never gets the password that was typed for this one.
+      expect((await set("fakeai", { host: "localhost" })).body.proxy.hasPassword).toBe(false);
+      expect(await tried("fakeai")).toMatchObject({ ok: false, error: "The proxy refused the user name or password." });
+
+      // One whose key is set on the server: only its proxy is changed here.
+      asked.length = 0;
+      const before = proxy.asked.length;
+      expect((await set("envai", { password: "s3cret" })).body.proxy).toMatchObject({ kind: "socks5", hasPassword: true });
+      expect(await tried("envai")).toMatchObject({ ok: true });
+      expect(asked).toHaveLength(1);
+      expect(proxy.asked.length).toBe(before + 1);
+      expect((await ada("PATCH", "/api/server/providers/envai", { proxy: null, label: "x" })).status).toBe(409);
+
+      // It is off: nothing goes around it.
+      proxy.stop();
+      asked.length = 0;
+      expect((await tried("envai")).error).toContain(`The proxy at 127.0.0.1:${proxy.port} `);
+      expect(asked).toEqual([]);
+      expect((await set("envai", null)).body.proxy).toBeNull();
+      expect(await tried("envai")).toMatchObject({ ok: true });
+
+      for (const bad of [
+        { host: "a b" },
+        { host: "proxy.example/x" },
+        { port: 0 },
+        { port: 70_000 },
+        { kind: "ftp" },
+        { username: "a\r\nb" },
+        { kind: "http", username: "a:b" },
+        { username: "", password: "x" },
+        { password: "x".repeat(256) },
+      ])
+        expect((await set("fakeai", bad)).status).toBe(400);
+
+      await ada("DELETE", "/api/server/providers/fakeai");
+      expect(app.store.storedProxy("fakeai")).toBeNull();
+    } finally {
+      proxy.stop();
+    }
+  });
+
   test("computers, push, data and problems; a backup; everyone signed out", async () => {
     expect(Array.isArray((await ada("GET", "/api/server/computers")).body as AdminComputerDTO[])).toBe(true);
     const push = (await ada("GET", "/api/server/push")).body;
@@ -402,15 +481,59 @@ describe("rotating the vault key from the console", () => {
       await call("POST", "/api/users", { username: "root", password: "correct horse" });
       const baseUrl = `http://127.0.0.1:${fake.port}/v1`;
       await call("POST", "/api/server/providers", { id: "fakeai", label: "Fake AI", type: "openai-chat", baseUrl, apiKey: "sk-good" });
+      const proxy = { kind: "http", host: "127.0.0.1", port: 9, username: "ann", password: "s3cret" };
+      await call("PATCH", "/api/server/providers/fakeai", { proxy });
       const before = other.store.storedProvider("fakeai")!.key_id;
       const rotated = await call("POST", "/api/server/vault-key-rotations");
       expect(rotated.status).toBe(201);
       expect(other.store.storedProvider("fakeai")!.key_id).not.toBe(before);
+      expect(proxyOf(other, "fakeai")).toEqual(proxy as ProxySettings);
+      await call("PATCH", "/api/server/providers/fakeai", { proxy: null });
       // The running server seals and opens with the new key.
       await call("PATCH", "/api/server/providers/fakeai", { label: "Fake AI 2" });
       expect((await call("POST", "/api/server/providers/fakeai/tests")).body.ok).toBe(true);
     } finally {
       await other.stop();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("a restart", () => {
+  test("a provider set on the server is asked through its proxy from the very first call", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "openbot-proxy-"));
+    const proxy = await fakeProxy("http");
+    // This one lists its models, so it is asked as the server starts.
+    const config = () => ({
+      ...loadConfig({
+        OPENBOT_DATA: dir,
+        OPENBOT_PROVIDERS: JSON.stringify([
+          { id: "envai", type: "openai-chat", label: "Env AI", baseUrl: `http://127.0.0.1:${fake.port}/v1`, apiKey: "sk-good" },
+        ]),
+      }),
+      port: 0,
+      host: "127.0.0.1",
+    });
+    try {
+      const first = await startApp(config());
+      first.store.saveProxy({
+        provider_id: "envai",
+        kind: "http",
+        host: "127.0.0.1",
+        port: proxy.port,
+        username: "",
+        ciphertext: null,
+        nonce: null,
+        key_id: null,
+      });
+      expect(proxy.asked).toEqual([]);
+      await first.stop();
+      const second = await startApp(config());
+      expect(proxy.asked.map((a) => a.to)).toEqual([`GET http://127.0.0.1:${fake.port}/v1/models`]);
+      expect(second.models.list().map((m) => m.id)).toEqual(["envai/fake-large", "envai/fake-small"]);
+      await second.stop();
+    } finally {
+      proxy.stop();
       rmSync(dir, { recursive: true, force: true });
     }
   });

@@ -456,6 +456,9 @@ OPENBOT_PROVIDERS='[
 | `models`       | Models to offer when the endpoint cannot list them at `/models`               |
 | `images`       | `false` for models without vision: screenshots become a short text note        |
 
+A provider that your server cannot reach directly can have a proxy (HTTP, HTTPS or SOCKS5), also one set
+here: the server console, Models. Without one it is reached directly.
+
 Bots use tools through function calling, so pick models that support it.
 
 With Claude models, OpenBot turns on adaptive thinking, server-side compaction, the web search

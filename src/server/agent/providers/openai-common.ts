@@ -1,4 +1,5 @@
 import type { ModelOption } from "../../../shared/api.ts";
+import type { ProxyRoute } from "../../proxy.ts";
 import { ProviderError } from "./types.ts";
 
 export interface OpenAIProviderOptions {
@@ -13,6 +14,8 @@ export interface OpenAIProviderOptions {
   apiKeyHeader?: string;
   /** false: the models take no images; they get a text note instead. */
   images?: boolean;
+  /** How it connects: through a proxy, or directly (the default). */
+  route?: ProxyRoute;
 }
 
 /** What a text-only model gets in place of an image. */
@@ -40,6 +43,7 @@ export abstract class OpenAIBase {
   private fallbackModels: string[];
   private extraHeaders: Record<string, string>;
   private apiKeyHeader: string | undefined;
+  private route: ProxyRoute | undefined;
 
   constructor(opts: OpenAIProviderOptions) {
     this.id = opts.id;
@@ -50,6 +54,15 @@ export abstract class OpenAIBase {
     this.extraHeaders = opts.headers ?? {};
     this.apiKeyHeader = opts.apiKeyHeader;
     this.images = opts.images !== false;
+    this.route = opts.route;
+  }
+
+  close() {
+    this.route?.close();
+  }
+
+  private fetch(url: string, init: RequestInit): Promise<Response> {
+    return (this.route?.fetch ?? fetch)(url, init);
   }
 
   get asksForModels(): boolean {
@@ -62,8 +75,13 @@ export abstract class OpenAIBase {
     if (configured.length) return configured;
     let res: Response;
     try {
-      res = await fetch(`${this.baseUrl}/models`, { headers: this.headers(), signal: AbortSignal.timeout(10_000) });
+      // A proxy has its time too (src/server/proxy.ts).
+      res = await this.fetch(`${this.baseUrl}/models`, {
+        headers: this.headers(),
+        signal: AbortSignal.timeout(this.route ? 25_000 : 10_000),
+      });
     } catch (err) {
+      if (err instanceof ProviderError) throw err;
       throw new ProviderError(`${this.label} could not be reached: ${err instanceof Error ? err.message : String(err)}`);
     }
     if (!res.ok) throw new ProviderError(`${this.label} answered ${res.status}${said(await res.text().catch(() => ""))}`);
@@ -81,7 +99,7 @@ export abstract class OpenAIBase {
   }
 
   protected async post(path: string, body: unknown, signal: AbortSignal): Promise<ReadableStream<Uint8Array>> {
-    const res = await fetch(`${this.baseUrl}${path}`, {
+    const res = await this.fetch(`${this.baseUrl}${path}`, {
       method: "POST",
       headers: { ...this.headers(), "content-type": "application/json", accept: "text/event-stream" },
       body: JSON.stringify(body),

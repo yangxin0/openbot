@@ -1,5 +1,6 @@
 import type { ModelOption } from "../../../shared/api.ts";
 import type { Config, ProviderConfig } from "../../config.ts";
+import { ProxyRoute } from "../../proxy.ts";
 import { AnthropicProvider } from "./anthropic.ts";
 import { MockProvider } from "./mock.ts";
 import { OpenAIChatProvider } from "./openai-chat.ts";
@@ -8,6 +9,7 @@ import { type ModelProvider, ProviderError } from "./types.ts";
 
 export function createProvider(p: ProviderConfig): ModelProvider {
   const label = p.label ?? p.id;
+  const route = p.proxy ? new ProxyRoute(p.proxy) : undefined;
   switch (p.type) {
     case "anthropic":
       return new AnthropicProvider({
@@ -18,6 +20,7 @@ export function createProvider(p: ProviderConfig): ModelProvider {
         profile: p.profile,
         baseURL: p.baseUrl,
         models: p.models,
+        route,
       });
     case "openai-responses":
     case "openai-chat": {
@@ -30,6 +33,7 @@ export function createProvider(p: ProviderConfig): ModelProvider {
         headers: p.headers,
         apiKeyHeader: p.apiKeyHeader,
         images: p.images,
+        route,
       };
       return p.type === "openai-chat" ? new OpenAIChatProvider(opts) : new OpenAIResponsesProvider(opts);
     }
@@ -50,13 +54,20 @@ export class Models {
 
   /** Adds or replaces a provider (tests use this to inject fakes). */
   add(provider: ModelProvider) {
+    this.providers.get(provider.id)?.close?.();
     this.providers.set(provider.id, provider);
   }
 
   /** Removes a provider added in the server console. */
   remove(id: string) {
+    this.providers.get(id)?.close?.();
     this.providers.delete(id);
     this.health.delete(id);
+  }
+
+  /** The server stops: what the providers hold open may go. */
+  close() {
+    for (const p of this.providers.values()) p.close?.();
   }
 
   get(id: string): ModelProvider | undefined {

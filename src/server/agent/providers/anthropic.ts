@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { ModelOption } from "../../../shared/api.ts";
+import type { ProxyRoute } from "../../proxy.ts";
 import {
   type ConversationMessage,
   type ModelProvider,
@@ -38,7 +39,13 @@ function answerOf(label: string, err: unknown): string {
     const said = (err.error as { error?: { message?: string } } | undefined)?.error?.message ?? err.message;
     return `${label} answered ${err.status} (${String(said).slice(0, 200)})`;
   }
-  return `${label} could not be reached: ${err instanceof Error ? err.message : String(err)}`;
+  return proxySaid(err)?.message ?? `${label} could not be reached: ${err instanceof Error ? err.message : String(err)}`;
+}
+
+/** What a proxy on the way said (the SDK wraps it). */
+function proxySaid(err: unknown): ProviderError | undefined {
+  for (let e = err; e instanceof Error; e = e.cause) if (e instanceof ProviderError) return e;
+  return undefined;
 }
 
 export function usesToolset(model: string, toolset: "browser" | "computer"): boolean {
@@ -56,9 +63,20 @@ export class AnthropicProvider implements ModelProvider {
   readonly label: string;
   private client: Anthropic;
   private models: string[] | undefined;
+  private route: ProxyRoute | undefined;
 
   constructor(
-    opts: { id?: string; label?: string; apiKey?: string; authToken?: string; profile?: string; baseURL?: string; models?: string[] } = {},
+    opts: {
+      id?: string;
+      label?: string;
+      apiKey?: string;
+      authToken?: string;
+      profile?: string;
+      baseURL?: string;
+      models?: string[];
+      /** How it connects: through a proxy, or directly (the default). */
+      route?: ProxyRoute;
+    } = {},
   ) {
     this.id = opts.id ?? "anthropic";
     this.label = opts.label ?? "Anthropic";
@@ -72,7 +90,12 @@ export class AnthropicProvider implements ModelProvider {
         : opts.profile
           ? { profile: opts.profile }
           : {};
-    this.client = new Anthropic({ ...credential, baseURL: opts.baseURL, maxRetries: 3 });
+    this.route = opts.route;
+    this.client = new Anthropic({ ...credential, baseURL: opts.baseURL, maxRetries: 3, fetch: opts.route?.fetch });
+  }
+
+  close() {
+    this.route?.close();
   }
 
   get asksForModels(): boolean {
@@ -84,7 +107,7 @@ export class AnthropicProvider implements ModelProvider {
     if (this.models?.length) return this.models.map((m) => ({ id: `${this.id}/${m}`, label: `${this.label} ${m}` }));
     const found: ModelOption[] = [];
     try {
-      for await (const m of this.client.models.list({}, { timeout: 15_000, maxRetries: 1 })) {
+      for await (const m of this.client.models.list({}, { timeout: this.route ? 25_000 : 15_000, maxRetries: 1 })) {
         found.push({ id: `${this.id}/${m.id}`, label: m.display_name });
       }
     } catch (err) {

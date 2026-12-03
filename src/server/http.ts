@@ -18,6 +18,7 @@ import type {
   ChannelDTO,
   ConfigDTO,
   InviteDTO,
+  ProviderProxyDTO,
   ProviderTestDTO,
   ServerOverviewDTO,
   TemplateContent,
@@ -27,6 +28,7 @@ import type {
 } from "../shared/api.ts";
 import { PICTURE_COLORS, PICTURE_MAX_BYTES, PICTURE_STYLES, PICTURE_TYPES, pictureTypeOf, shapeFits } from "../shared/pictures.ts";
 import { PARTS } from "../shared/protocol.ts";
+import { PROXY_HOST, PROXY_KINDS } from "../shared/proxy.ts";
 import { VERSION } from "../shared/version.ts";
 import type { App } from "./app.ts";
 import {
@@ -42,7 +44,7 @@ import {
   validateCredentials,
 } from "./auth.ts";
 import { ChannelError } from "./channels/manager.ts";
-import { addStoredProvider, applyPush, defaultModel, hiddenModels, sealSetting } from "./console.ts";
+import { addEnvProvider, addStoredProvider, applyPush, defaultModel, hiddenModels, sealSetting } from "./console.ts";
 import {
   type BotRow,
   type ChannelRow,
@@ -52,6 +54,7 @@ import {
   newSecret,
   type Permission,
   type ProviderRow,
+  type ProxyRow,
   type PushSubscriptionRow,
   partsOff,
   sha256,
@@ -1830,6 +1833,10 @@ route("DELETE", "/api/server/computers/:id/connection", (ctx) => {
   return noContent();
 });
 
+function proxyDTO(row: ProxyRow | null): ProviderProxyDTO | null {
+  return row && { kind: row.kind, host: row.host, port: row.port, username: row.username, hasPassword: !!row.ciphertext };
+}
+
 function modelsDTO(app: App): AdminModelsDTO {
   const stored = new Map(app.store.storedProviders().map((p) => [p.id, p]));
   const hidden = hiddenModels(app.store);
@@ -1853,6 +1860,7 @@ function modelsDTO(app: App): AdminModelsDTO {
         error: h?.error ?? null,
         models: all.filter((m) => m.id.startsWith(`${p.id}/`)).map((m) => m.id),
         listed: app.models.get(p.id)?.asksForModels === true,
+        proxy: proxyDTO(app.store.storedProxy(p.id)),
       };
     });
   return {
@@ -1882,6 +1890,20 @@ route("PATCH", "/api/server/models", async (ctx) => {
   return json(modelsDTO(ctx.app));
 });
 
+/** No line breaks or other control characters: these go into the proxy's own language. */
+const proxyWord = z
+  .string()
+  .max(255)
+  .refine((s) => Buffer.byteLength(s) <= 255 && ![...s].some((c) => c < " " || c === "\x7f"), "That cannot be a user name or password.");
+const proxyFields = z.object({
+  kind: z.enum(PROXY_KINDS),
+  host: z.string().max(253).regex(PROXY_HOST, "That is not a proxy's address."),
+  port: z.number().int().min(1).max(65535),
+  username: proxyWord.optional(),
+  /** Left out: the one it has is kept. */
+  password: proxyWord.optional(),
+});
+
 const providerFields = z.object({
   id: z
     .string()
@@ -1893,13 +1915,39 @@ const providerFields = z.object({
   apiKey: z.string().max(2000).optional(),
   models: z.array(z.string().max(200)).max(200).optional(),
   images: z.boolean().optional(),
+  /** Null: none, it is reached directly. */
+  proxy: proxyFields.nullable().optional(),
 });
+
+/** Stores a provider's proxy (its password sealed), or that it has none. */
+function saveProxy(app: App, id: string, input: z.infer<typeof proxyFields> | null) {
+  if (!input) return app.store.deleteProxy(id);
+  const username = input.username ?? "";
+  if (input.kind !== "socks5" && username.includes(":")) throw new HttpError(400, "A user name for this kind of proxy has no colon.");
+  if (!username && input.password) throw new HttpError(400, "A password needs a user name.");
+  const old = app.store.storedProxy(id);
+  // The password it has goes only to the proxy it was typed for.
+  const same = old && old.host === input.host && old.port === input.port && old.username === username ? old : null;
+  const sealed = input.password ? app.vault.seal(`proxy:${id}`, { password: input.password }) : null;
+  const kept = input.password === undefined ? same : null;
+  app.store.saveProxy({
+    provider_id: id,
+    kind: input.kind,
+    host: input.host,
+    port: input.port,
+    username,
+    ciphertext: sealed ? (sealed.ciphertext as Uint8Array) : (kept?.ciphertext ?? null),
+    nonce: sealed ? (sealed.nonce as Uint8Array) : (kept?.nonce ?? null),
+    key_id: sealed ? sealed.key_id : (kept?.key_id ?? null),
+  });
+}
 
 /** Stores a provider (its key sealed) and puts it into the running server. */
 async function saveProvider(app: App, id: string, input: Partial<z.infer<typeof providerFields>>, old: ProviderRow | null) {
   const type = input.type ?? old?.type ?? "openai-chat";
   const baseUrl = input.baseUrl !== undefined ? input.baseUrl : (old?.base_url ?? null);
   if (type !== "anthropic" && !baseUrl) throw new HttpError(400, "An OpenAI-compatible provider needs its address.");
+  if (input.proxy !== undefined) saveProxy(app, id, input.proxy);
   const sealed = input.apiKey ? app.vault.seal(`provider:${id}`, { key: input.apiKey }) : null;
   const row: Omit<ProviderRow, "created_at"> = {
     id,
@@ -1937,11 +1985,20 @@ route("POST", "/api/server/providers", async (ctx) => {
 route("PATCH", "/api/server/providers/:id", async (ctx) => {
   admin(ctx);
   const old = ctx.app.store.storedProvider(ctx.params.id);
+  const input = await body(ctx.req, providerFields.partial());
   if (!old) {
-    if (ctx.app.models.get(ctx.params.id)) throw new HttpError(409, "This provider comes from the server's environment; change it there.");
-    throw new HttpError(404, "No such provider.");
+    const env = ctx.app.config.providers.find((p) => p.id === ctx.params.id);
+    if (!env || !ctx.app.models.get(env.id)) throw new HttpError(404, "No such provider.");
+    // Its key and address are set on the server; its proxy is set here.
+    const { proxy, ...rest } = input;
+    if (proxy === undefined || Object.values(rest).some((v) => v !== undefined))
+      throw new HttpError(409, "This provider comes from the server's environment; change it there.");
+    saveProxy(ctx.app, env.id, proxy);
+    addEnvProvider(ctx.app, env);
+    await ctx.app.models.refresh();
+    return json(modelsDTO(ctx.app).providers.find((p) => p.id === env.id));
   }
-  await saveProvider(ctx.app, old.id, await body(ctx.req, providerFields.partial()), old);
+  await saveProvider(ctx.app, old.id, input, old);
   return json(modelsDTO(ctx.app).providers.find((p) => p.id === old.id));
 });
 

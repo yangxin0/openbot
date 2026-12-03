@@ -4,9 +4,10 @@
 // one stored here.
 
 import { createProvider, type Models } from "./agent/providers/index.ts";
-import type { ProviderType } from "./config.ts";
+import type { ProviderConfig, ProviderType } from "./config.ts";
 import type { ProviderRow, Store } from "./db.ts";
 import { Apns, Fcm } from "./native-push.ts";
+import type { ProxySettings } from "./proxy.ts";
 import type { Push } from "./push.ts";
 import type { Secret, Vault } from "./vault.ts";
 
@@ -50,8 +51,35 @@ export function providerKey(d: Pick<ConsoleDeps, "vault">, row: ProviderRow): st
   return d.vault.open({ id: `provider:${row.id}`, ciphertext: row.ciphertext, nonce: row.nonce, key_id: row.key_id }).key;
 }
 
+/** The proxy a provider is reached through; undefined: none, it connects directly. */
+export function proxyOf(d: Pick<ConsoleDeps, "store" | "vault">, providerId: string): ProxySettings | undefined {
+  const row = d.store.storedProxy(providerId);
+  if (!row) return undefined;
+  let password: string | undefined;
+  if (row.ciphertext && row.nonce && row.key_id) {
+    try {
+      password = d.vault.open({ id: `proxy:${providerId}`, ciphertext: row.ciphertext, nonce: row.nonce, key_id: row.key_id }).password;
+    } catch {
+      // Without its password the proxy refuses, and the provider's card says so. Never around it.
+      d.store.addProblem("Models", `The password of the proxy for ${providerId} could not be read. Type it again.`);
+    }
+  }
+  return { kind: row.kind, host: row.host, port: row.port, username: row.username || undefined, password };
+}
+
+/** Puts a provider from the environment into the running server again, with the proxy it has now. */
+export function addEnvProvider(d: Pick<ConsoleDeps, "store" | "vault" | "models">, p: ProviderConfig) {
+  d.models.add(createProvider({ ...p, proxy: proxyOf(d, p.id) }));
+}
+
+/** At startup, before any provider is asked anything: those from the environment get their proxies. */
+export function applyStoredProxies(d: Pick<ConsoleDeps, "store" | "vault" | "models">, providers: ProviderConfig[]) {
+  const proxied = new Set(d.store.storedProxies().map((p) => p.provider_id));
+  for (const p of providers) if (proxied.has(p.id)) addEnvProvider(d, p);
+}
+
 /** Puts a provider stored in the console into the running server. */
-export function addStoredProvider(d: Pick<ConsoleDeps, "vault" | "models">, row: ProviderRow) {
+export function addStoredProvider(d: Pick<ConsoleDeps, "store" | "vault" | "models">, row: ProviderRow) {
   d.models.add(
     createProvider({
       id: row.id,
@@ -61,6 +89,7 @@ export function addStoredProvider(d: Pick<ConsoleDeps, "vault" | "models">, row:
       apiKey: providerKey(d, row),
       models: row.models_json ? (JSON.parse(row.models_json) as string[]) : undefined,
       images: row.images === 1,
+      proxy: proxyOf(d, row.id),
     }),
   );
 }

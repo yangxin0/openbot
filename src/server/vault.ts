@@ -172,6 +172,12 @@ export function rotateKey(
       const sealed = vault.seal(id, vault.open({ id, ciphertext: p.ciphertext, nonce: p.nonce, key_id: p.key_id }), next);
       store.resealProvider(p.id, sealed as { ciphertext: Uint8Array; nonce: Uint8Array; key_id: string });
     }
+    for (const p of store.storedProxies()) {
+      if (!p.ciphertext || !p.nonce || !p.key_id || p.key_id === next.id) continue;
+      const id = `proxy:${p.provider_id}`;
+      const sealed = vault.seal(id, vault.open({ id, ciphertext: p.ciphertext, nonce: p.nonce, key_id: p.key_id }), next);
+      store.saveProxy({ ...p, ...(sealed as { ciphertext: Uint8Array; nonce: Uint8Array; key_id: string }) });
+    }
     for (const key of SEALED_SETTINGS) {
       const raw = store.setting(key);
       if (!raw) continue;

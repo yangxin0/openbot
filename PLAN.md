@@ -658,6 +658,9 @@ canvas first: "A bot's computer"):
 
 107. [x] The bots on the app icon are 10% bigger, on every system.
 
+108. [x] A model provider can be reached through a proxy (HTTP, HTTPS or SOCKS5; none by
+    default), also one set on the server: the connection, what is stored, the API.
+
 ## Not planned yet
 
 WhatsApp, Discord and Matrix channels; native push without a relay; voice.

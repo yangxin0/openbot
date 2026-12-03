@@ -12,7 +12,7 @@ import { type AdapterFactory, Channels } from "./channels/manager.ts";
 import { slackFactory } from "./channels/slack.ts";
 import { telegramFactory } from "./channels/telegram.ts";
 import type { Config } from "./config.ts";
-import { applyStoredSettings } from "./console.ts";
+import { applyStoredProxies, applyStoredSettings } from "./console.ts";
 import { Store, sha256 } from "./db.ts";
 import { type BrowserSocketData, Events, topicFor } from "./events.ts";
 import { handleHttp } from "./http.ts";
@@ -64,6 +64,7 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
   const events = new Events();
   const hub = new Hub(store, events);
   const models = opts.models ?? new Models(config);
+  applyStoredProxies({ store, vault, models }, config.providers);
   await models.refresh();
   const runner = new Runner(store, hub, events, models);
   const routines = new Routines(store, runner, events);
@@ -196,6 +197,7 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
     runner.stopAll();
     hub.stop();
     await server.stop(true);
+    models.close();
     store.close();
   };
   return app;
