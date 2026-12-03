@@ -200,6 +200,12 @@ test("pick a server, sign in, and use the app", async () => {
   if (process.platform === "darwin") expected.push("This Mac is a computer");
   for (const item of expected) assert.ok(tray.menu.includes(item), item);
 
+  // Windows and Linux make the tray's picture another way; it is checked everywhere.
+  assert.deepEqual(await probe(app, "otherTray"), [
+    { width: 20, height: 20 },
+    { width: 20, height: 20 },
+  ]);
+
   // Alice's bot asks for a secret: the server's live notification becomes a native one
   // (the window is hidden in tests, so it is shown).
   const alice = await signIn("alice");

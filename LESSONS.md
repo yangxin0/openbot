@@ -134,6 +134,12 @@ developer saw it.
 
 ## Desktop app
 
+- **A change only run on the Mac broke the app on Linux and Windows.** The tray's picture is made
+  another way there: read from a path, an "@2x" file says half its size and gives its whole
+  bitmap, so `createFromBitmap` threw before the window was made, and the app never opened one.
+  58 commits were pushed at once, so nothing said so for days. Code for another system needs a
+  test that runs here too (the smoke test builds that picture on every system), and CI needs a
+  push to look.
 - **An app opened from Finder has none of your PATH.** It gets `/usr/bin:/bin:/usr/sbin:/sbin`,
   so the agent inside the Mac app found no npx and reported no coding agents, on the developer's
   own Mac, since the app exists. Every check had been made from a terminal, or with the app

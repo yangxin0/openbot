@@ -646,6 +646,9 @@ canvas first: "A bot's computer"):
 103. [x] Browser actions are allowed for the site they are about: of the tab they name, not of
     the one the bot is on, and the computer checks the page again right before it acts.
 
+104. [x] The desktop app opens on Linux and Windows again (its tray's picture stopped it), and
+    the line under a view stays while a tab's picture is on its way.
+
 ## Not planned yet
 
 WhatsApp, Discord and Matrix channels; native push without a relay; voice.

@@ -540,7 +540,8 @@ export function LiveView({
               <p className="live-hint">You are in control. {bot.name} waits until you give it back.</p>
             ) : fixed ? (
               <p className="live-hint">{NO_INPUT}</p>
-            ) : live || asks ? (
+            ) : asks || (phase === "open" && state === "live") ? (
+              // Also while a tab's first picture is on its way: a line that comes and goes would move the picture.
               <p className="live-hint">
                 {source === "desktop"
                   ? "Every bot on this computer shares this desktop."

@@ -110,6 +110,9 @@ describe.skipIf(!chrome)("the view", () => {
     expect(await hint()).toBe("You are looking at another tab. Pal stays on its own.");
     expect(await page.locator(".live-address").textContent()).toContain("flights.example/search");
     await page.locator(".live-follow").click();
+    await waitFor(() => starts().at(-1).tab === undefined || starts().filter((m) => m.tab === undefined).length > 1);
+    // The line under the picture never goes away while a tab's picture is on its way.
+    expect(await page.locator(".live-hint").count()).toBe(1);
     await waitFor(async () => (await hint()) === "You are following Pal.");
     await live();
     await page.locator(".live-tab", { hasText: "Inbox" }).click();

@@ -5,7 +5,7 @@
 // open in the default browser.
 
 import { spawn } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import {
@@ -78,6 +78,8 @@ const probe = {
   answer: false,
   terminals: [] as string[][],
   waiting: () => waiting,
+  /** The tray's picture as Windows and Linux get it, on any system. */
+  otherTray: () => [glyphImage("ready", "white", true), glyphImage("off", "black", false)].map((i) => (i.isEmpty() ? null : i.getSize())),
   tray: () => ({ glyph: shownGlyph, summary, menu: trayMenu.map((i) => i.label ?? "") }),
   openLink: (link: string) => openLink(link),
   current: () => profiles.current?.url ?? null,
@@ -508,19 +510,25 @@ let trayState = { computerOn: true, working: false, still: false };
 
 /** A template image on macOS (it tints it for the bar); white or black elsewhere, with an amber dot when something waits. */
 function trayImage(glyph: TrayGlyph, dot: boolean): NativeImage {
-  const mac = process.platform === "darwin";
+  if (process.platform === "darwin") return glyphImage(glyph, "template", false);
   // Windows says whether its taskbar is dark; Linux panels mostly are.
   const black = process.platform === "win32" && !nativeTheme.shouldUseDarkColorsForSystemIntegratedUI;
-  const key = `${glyph}|${mac ? "template" : black ? "black" : "white"}|${dot && !mac}`;
+  return glyphImage(glyph, black ? "black" : "white", dot);
+}
+
+function glyphImage(glyph: TrayGlyph, colour: "template" | "black" | "white", dot: boolean): NativeImage {
+  const key = `${glyph}|${colour}|${dot}`;
   let image = trayImages.get(key);
   if (image) return image;
-  if (mac) {
+  if (colour === "template") {
     image = nativeImage.createFromPath(join(ASSETS, "tray", `${glyph}Template.png`));
     image.setTemplateImage(true);
   } else {
-    const src = nativeImage.createFromPath(join(ASSETS, "tray", `${glyph}Template@2x.png`));
+    // From its bytes: from its path, "@2x" would halve its size but not its bitmap, and
+    // making the image of them fails.
+    const src = nativeImage.createFromBuffer(readFileSync(join(ASSETS, "tray", `${glyph}Template@2x.png`)));
     const { width, height } = src.getSize();
-    let bitmap = tint(src.toBitmap(), black ? [0, 0, 0] : [255, 255, 255]);
+    let bitmap = tint(src.toBitmap(), colour === "black" ? [0, 0, 0] : [255, 255, 255]);
     if (dot) bitmap = addDot(bitmap, width, height);
     image = nativeImage.createFromBitmap(Buffer.from(bitmap), { width, height, scaleFactor: 2 });
   }
@@ -756,7 +764,12 @@ if (!app.requestSingleInstanceLock()) {
     }
     // The packaged app has its icon; a development build shows it in the Dock too.
     if (process.platform === "darwin" && !app.isPackaged && !TEST) app.dock?.setIcon(join(ASSETS, "icon-mac.png"));
-    createTray();
+    // Without its tray (a desktop that has none, say) it is still an app.
+    try {
+      createTray();
+    } catch (err) {
+      console.warn("The tray could not be made:", err);
+    }
     createWindow(!process.argv.includes(HIDDEN_FLAG));
     for (const p of profiles.list()) {
       watchSignIn(p);

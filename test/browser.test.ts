@@ -254,7 +254,8 @@ describe.skipIf(!cap)("a bot's browser says it is Chrome, the same everywhere", 
     expect(later.brands.some((b) => /headless/i.test(b))).toBe(false);
     expect(later.hintHeader).not.toMatch(/headless/i);
     expect(later.fullVersions).toBeGreaterThan(0);
-    expect(later.platformVersion).not.toBe("");
+    // Chrome on Linux leaves this one empty itself.
+    if (process.platform !== "linux") expect(later.platformVersion).not.toBe("");
     // Chrome's own values, not a script's imitation of them.
     expect(later.native).toBe(true);
   }, 60_000);
