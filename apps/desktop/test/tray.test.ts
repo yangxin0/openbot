@@ -60,7 +60,21 @@ describe("what the page sends", () => {
     expect(s.here).toEqual(["Writer", "Scout"]);
     // An older page sends no recent list: those that need you, then those at work.
     expect(s.recent.map((b) => b.id)).toEqual(["b1", "b2", "w0", "w1", "w2", "w3", "w4", "w5"]);
-    expect(parseSummary("nonsense")).toEqual({ recent: [], needs: [], working: [], here: [] });
+    expect(parseSummary("nonsense")).toEqual({ message: null, recent: [], needs: [], working: [], here: [] });
+  });
+
+  test("the bot that wrote to you is checked like the others", () => {
+    const icon = `data:image/png;base64,${"A".repeat(100)}`;
+    expect(parseSummary({ message: { id: "b1", name: "Ops", icon, needs: true } }).message).toEqual({
+      id: "b1",
+      name: "Ops",
+      what: "",
+      icon,
+      needs: false,
+    });
+    expect(parseSummary({ message: { id: "../x", name: "Bad", icon } }).message).toBeNull();
+    expect(parseSummary({ message: { id: "b1", name: "Ops", icon: "https://example.com/x.png" } }).message?.icon).toBeNull();
+    expect(parseSummary({ message: "b1" }).message).toBeNull();
   });
 
   test("the recent list keeps its order and who needs you", () => {

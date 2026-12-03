@@ -6,7 +6,19 @@ import { canWatch, firstPart } from "../computer-parts.ts";
 import { Icon } from "../icons.tsx";
 import { Markdown } from "../markdown.tsx";
 import type { Mood } from "../pictures.tsx";
-import { loadOlder, loadThread, loadThreads, MAIN, markRead, type Streaming, tkey, toast, useMood, useStore } from "../store.ts";
+import {
+  chatOpened,
+  loadOlder,
+  loadThread,
+  loadThreads,
+  MAIN,
+  markRead,
+  type Streaming,
+  tkey,
+  toast,
+  useMood,
+  useStore,
+} from "../store.ts";
 import { bubbleColors, type Item, itemsOf, type Step, shows } from "../transcript.ts";
 import { accentStyle, BotMark, Field, localId, Menu, Working } from "../ui.tsx";
 import { BotPanel } from "./BotPanel.tsx";
@@ -50,10 +62,14 @@ export function Chat({ botId, threadId = MAIN }: { botId: string; threadId?: str
   // biome-ignore lint/correctness/useExhaustiveDependencies: mark read again when a new message arrives
   useEffect(() => {
     if (threadId !== MAIN) return;
+    chatOpened(botId);
     markRead(botId);
     const seen = () => markRead(botId);
     document.addEventListener("visibilitychange", seen);
-    return () => document.removeEventListener("visibilitychange", seen);
+    return () => {
+      chatOpened(null);
+      document.removeEventListener("visibilitychange", seen);
+    };
   }, [botId, threadId, lastAt]);
   const mood = useMood(bot);
 

@@ -3,7 +3,7 @@
 // antenna light), in seven moods; or a picture the owner uploaded.
 
 import { type CSSProperties, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { ANTENNA_SHAPES, PICTURE_COLORS, type PictureStyle, SOFT_SHAPES, seedOf, shapeFor } from "../shared/pictures.ts";
+import { ANTENNA_SHAPES, luminance, PICTURE_COLORS, type PictureStyle, SOFT_SHAPES, seedOf, shapeFor } from "../shared/pictures.ts";
 import { SOFT_PATHS } from "./picture-shapes.ts";
 
 export type Mood = "idle" | "working" | "waiting" | "done" | "failed" | "asleep" | "offline";
@@ -258,23 +258,31 @@ export function BotPicture({
   );
 }
 
+/** Darker than this, a picture is hard to see on a dark menu bar (less than 2:1). */
+const DARK = 0.1;
+
 /**
  * A still picture as a standalone SVG document with its colours written in (no
- * stylesheet): the desktop app's tray menu draws it. Uploaded pictures are not
- * covered (draw the image itself).
+ * stylesheet): the desktop app's tray menu and icon draw it. Uploaded pictures
+ * are not covered (draw the image itself). On the `bar` (the icon itself) every
+ * style has the glyph's margin and a dark one a thin light edge.
  */
-export function stillPictureSvg(bot: PictureSource, size: number): string {
+export function stillPictureSvg(bot: PictureSource, size: number, bar = false): string {
   const open = (box: string) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${box}" width="${size}" height="${size}">`;
+  const edge = (d: string, width: number) =>
+    bar && luminance(bot.color) < DARK
+      ? `<path d="${d}" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="${width}" stroke-linejoin="round"/>`
+      : "";
   if (bot.pictureStyle === "antenna") {
     const body = ANTENNA_BODIES[shapeFor("antenna", bot.shape ?? "", bot.id ?? bot.name)] ?? ANTENNA_BODIES.round;
     const round = body.round ? ` stroke="${bot.color}" stroke-width="12" stroke-linejoin="round"` : "";
-    return `${open("4 4 92 92")}<path d="${body.d}" fill="${bot.color}"${round}/><rect x="30" y="39" width="13" height="23" rx="6.5" fill="#fff"/><rect x="57" y="39" width="13" height="23" rx="6.5" fill="#fff"/></svg>`;
+    return `${open(bar ? "0 0 100 100" : "4 4 92 92")}${edge(body.d, body.round ? 17 : 5)}<path d="${body.d}" fill="${bot.color}"${round}/><rect x="30" y="39" width="13" height="23" rx="6.5" fill="#fff"/><rect x="57" y="39" width="13" height="23" rx="6.5" fill="#fff"/></svg>`;
   }
   const shape = SOFT_PATHS[shapeFor("soft", bot.shape ?? "", bot.id ?? bot.name)] ?? SOFT_PATHS.circle;
   const [ew, eh] = size <= 20 ? [9.5, 19] : [7.5, 16];
   const eye = (x: number, pivot: number) =>
     `<rect x="${x}" y="${-eh / 2}" width="${ew}" height="${eh}" rx="${ew / 2}" fill="#fff" transform="rotate(-10 ${pivot} 0)"/>`;
-  return `${open("0 0 100 100")}<path d="${shape.a}" fill="${bot.color}"/><g transform="translate(${shape.fx} ${shape.fy})">${eye(-3.5 - ew, -3.5 - ew / 2)}${eye(3.5, 3.5 + ew / 2)}</g></svg>`;
+  return `${open("0 0 100 100")}${edge(shape.a, 5)}<path d="${shape.a}" fill="${bot.color}"/><g transform="translate(${shape.fx} ${shape.fy})">${eye(-3.5 - ew, -3.5 - ew / 2)}${eye(3.5, 3.5 + ew / 2)}</g></svg>`;
 }
 
 export interface PictureChoice {

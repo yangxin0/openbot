@@ -1,12 +1,13 @@
-// The desktop app's tray menu and badge (apps/desktop/src/main.ts): how many
-// things need you, your recent bots (those that need you first, their picture
-// with an amber dot), and which of your bots work on this computer. Older
-// desktop apps read the separate lists of who needs you and who works.
+// The desktop app's tray and badge (apps/desktop/src/main.ts): how many things need
+// you, the bot that wrote to you (its picture takes the icon's place), your recent
+// bots (those that need you first, their picture with an amber dot), and which of
+// your bots work on this computer. Older desktop apps read the separate lists of
+// who needs you and who works.
 
 import type { BotDTO } from "../shared/api.ts";
-import { moodOf } from "./moods.ts";
 import { stillPictureSvg } from "./pictures.tsx";
-import { getState, MAIN, moodFacts, needsYou, type State, subscribe, tkey } from "./store.ts";
+import { chatInView, getState, MAIN, moodFacts, needsYou, type State, subscribe, tkey } from "./store.ts";
+import { trayBots } from "./tray-bots.ts";
 import { doingLabel } from "./views/Chat.tsx";
 import { wantText } from "./views/Sidebar.tsx";
 
@@ -14,13 +15,15 @@ interface TrayBot {
   id: string;
   name: string;
   what: string;
-  /** A 32 px PNG (data URL) of the bot's picture, once drawn; with an amber dot when it needs you. */
+  /** A PNG (data URL) of the bot's picture, once drawn: see `Kind`. */
   icon: string | null;
   needs: boolean;
 }
 
 export interface TraySummary {
-  /** The tray menu's bots: those that need you, then those at work, then the ones used last. */
+  /** The bot with the newest message you have not read: its picture is the tray's icon. */
+  message: TrayBot | null;
+  /** The tray menu's bots: those that need you, new messages, those at work, then the ones used last. */
   recent: TrayBot[];
   needs: TrayBot[];
   working: TrayBot[];
@@ -44,32 +47,50 @@ interface Bridge {
 }
 
 const desktop = (window as unknown as { openbotDesktop?: Bridge }).openbotDesktop;
-const MAX = 8;
-const RECENT = 5;
+
+/** A picture for the menu (32 px), the same with an amber dot (it needs you), or the icon itself (40 px). */
+type Kind = "menu" | "dot" | "bar";
 
 /** Pictures drawn so far, by what they look like; null while one is being drawn or when it failed. */
 const icons = new Map<string, string | null>();
 let thisComputer: string | null = null;
 
-const iconKey = (b: BotDTO, dot: boolean) => [b.id, b.color, b.pictureStyle, b.shape, b.pictureUrl ?? "", dot].join("|");
+const iconKey = (b: BotDTO, kind: Kind) => [b.id, b.color, b.pictureStyle, b.shape, b.pictureUrl ?? "", kind].join("|");
 
-async function draw(b: BotDTO, dot: boolean): Promise<string> {
+/** Loads an image, also while the window is hidden. */
+function load(src: string): Promise<HTMLImageElement> {
   const img = new Image();
+  return new Promise((resolve, reject) => {
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error("no picture"));
+    img.src = src;
+  });
+}
+
+async function draw(b: BotDTO, kind: Kind): Promise<string> {
+  const size = kind === "bar" ? 40 : 32;
   const image = b.pictureStyle === "image" && b.pictureUrl;
-  img.src = image ? (b.pictureUrl as string) : `data:image/svg+xml;charset=utf-8,${encodeURIComponent(stillPictureSvg(b, 16))}`;
-  await img.decode();
+  const svg = () => stillPictureSvg(b, size / 2, kind === "bar");
+  const img = await load(image ? (b.pictureUrl as string) : `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg())}`);
   const canvas = document.createElement("canvas");
-  canvas.width = 32;
-  canvas.height = 32;
+  canvas.width = size;
+  canvas.height = size;
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("no canvas");
   if (image) {
+    // Cut round, in the icon with the margin the drawn pictures have; a wide or tall one loses its ends.
+    const r = kind === "bar" ? size * 0.41 : size / 2;
     ctx.beginPath();
-    ctx.arc(16, 16, 16, 0, Math.PI * 2);
+    ctx.arc(size / 2, size / 2, r, 0, Math.PI * 2);
     ctx.clip();
+    const scale = (2 * r) / Math.min(img.naturalWidth, img.naturalHeight);
+    const [w, h] = [img.naturalWidth * scale, img.naturalHeight * scale];
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(img, (size - w) / 2, (size - h) / 2, w, h);
+  } else {
+    ctx.drawImage(img, 0, 0, size, size);
   }
-  ctx.drawImage(img, 0, 0, 32, 32);
-  if (dot) {
+  if (kind === "dot") {
     // An amber dot at the top right, in a clear ring so it reads on any menu.
     ctx.globalCompositeOperation = "destination-out";
     ctx.beginPath();
@@ -84,16 +105,17 @@ async function draw(b: BotDTO, dot: boolean): Promise<string> {
   return canvas.toDataURL("image/png");
 }
 
-function icon(b: BotDTO, dot = false): string | null {
-  const key = iconKey(b, dot);
+function icon(b: BotDTO, kind: Kind): string | null {
+  const key = iconKey(b, kind);
   if (icons.has(key)) return icons.get(key) ?? null;
   icons.set(key, null);
-  draw(b, dot)
+  draw(b, kind)
     .then((url) => {
       icons.set(key, url);
       send();
     })
-    .catch(() => {});
+    // A picture that did not load is tried again a little later.
+    .catch(() => setTimeout(() => icons.delete(key), 30_000));
   return null;
 }
 
@@ -104,30 +126,21 @@ function doing(s: State, b: BotDTO): string {
 }
 
 export function summaryOf(s: State, computerId: string | null): TraySummary {
-  const facts = moodFacts(s);
-  const needs: TrayBot[] = [];
-  const working: TrayBot[] = [];
-  const rest: { bot: BotDTO; at: number }[] = [];
-  for (const b of s.bots) {
-    const mood = moodOf(b, facts);
-    if (mood === "waiting" && needs.length < MAX) {
-      const a = s.approvals.find((x) => x.botId === b.id);
-      const r = s.vaultRequests.find((x) => x.botId === b.id);
-      needs.push({ id: b.id, name: b.name, what: wantText(a, r), icon: icon(b, true), needs: true });
-    } else if (mood === "working" && working.length < MAX) {
-      working.push({ id: b.id, name: b.name, what: doing(s, b), icon: icon(b), needs: false });
-    } else {
-      rest.push({ bot: b, at: b.preview?.at ?? b.createdAt });
-    }
-  }
-  // Pictures are drawn only for the bots the menu shows.
-  const used = rest
-    .sort((x, y) => y.at - x.at)
-    .slice(0, Math.max(0, RECENT - needs.length - working.length))
-    .map(({ bot: b }): TrayBot => ({ id: b.id, name: b.name, what: "", icon: icon(b), needs: false }));
-  const recent = [...needs, ...working, ...used].slice(0, RECENT);
-  const here = computerId ? s.bots.filter((b) => b.computerId === computerId).map((b) => b.name) : [];
-  return { recent, needs, working, here };
+  const { recent, needs, working, message } = trayBots(s.bots, moodFacts(s), chatInView());
+  const item = (b: BotDTO): TrayBot => {
+    const waits = needs.includes(b);
+    const a = s.approvals.find((x) => x.botId === b.id);
+    const r = s.vaultRequests.find((x) => x.botId === b.id);
+    const what = waits ? wantText(a, r) : working.includes(b) ? doing(s, b) : "";
+    return { id: b.id, name: b.name, what, icon: icon(b, waits ? "dot" : "menu"), needs: waits };
+  };
+  return {
+    message: message && { id: message.id, name: message.name, what: "", icon: icon(message, "bar"), needs: false },
+    recent: recent.map(item),
+    needs: needs.map(item),
+    working: working.map(item),
+    here: computerId ? s.bots.filter((b) => b.computerId === computerId).map((b) => b.name) : [],
+  };
 }
 
 let lastCount = -1;

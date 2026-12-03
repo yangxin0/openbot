@@ -669,6 +669,9 @@ canvas first: "A bot's computer"):
 111. [x] The server console shows error pop-ups like the rest of the app, in letters that can be
     read in dark mode too.
 
+112. [x] The tray's icon becomes the picture, in colour, of the bot with the newest message you
+    have not read; an app started without its window does not count its open chat as read.
+
 ## Not planned yet
 
 WhatsApp, Discord and Matrix channels; native push without a relay; voice.

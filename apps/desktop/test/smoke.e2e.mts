@@ -82,17 +82,19 @@ async function api(cookie: string, method: string, path: string, body?: unknown)
   return res.json();
 }
 
+/** The app under test: its own data, no real agents, updates from the local feed. */
+const appEnv = (): Record<string, string> => ({
+  OPENBOT_CHECK_AGENTS: "off", // never the real agents of this computer
+  OPENBOT_DESKTOP_TEST: "1",
+  OPENBOT_DESKTOP_DATA: join(data, "desktop"),
+  ...(packaged ? { OPENBOT_UPDATE_URL: feedUrl } : {}),
+});
+
 async function launch(): Promise<ElectronApplication> {
   desktop = await _electron.launch({
     executablePath: packaged ?? electronPath,
     args: [...(packaged ? [] : [desktopDir]), ...(process.platform === "linux" ? ["--no-sandbox"] : [])],
-    env: {
-      ...process.env,
-      OPENBOT_CHECK_AGENTS: "off", // never the real agents of this computer
-      OPENBOT_DESKTOP_TEST: "1",
-      OPENBOT_DESKTOP_DATA: join(data, "desktop"),
-      ...(packaged ? { OPENBOT_UPDATE_URL: feedUrl } : {}),
-    } as Record<string, string>,
+    env: { ...process.env, ...appEnv() } as Record<string, string>,
     timeout: 30_000,
   });
   return desktop;
@@ -206,6 +208,21 @@ test("pick a server, sign in, and use the app", async () => {
     { width: 20, height: 20 },
   ]);
 
+  // A picture that is not an icon's size (it would cover the menu bar) leaves the glyph there.
+  const wide = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 400;
+    canvas.height = 40;
+    return canvas.toDataURL("image/png");
+  });
+  const trayNow = () => probe<{ message: string | null; summary: { message: { id: string } | null } }>(app, "tray");
+  await page.evaluate((icon) => {
+    const list = { recent: [], needs: [], working: [], here: [] };
+    (window as any).openbotDesktop.setTray({ ...list, message: { id: "b1", name: "Ops", what: "", icon, needs: false } });
+  }, wide);
+  await waitFor("the picture that is too wide", async () => (await trayNow()).summary.message);
+  assert.equal((await trayNow()).message, null);
+
   // Alice's bot asks for a secret: the server's live notification becomes a native one
   // (the window is hidden in tests, so it is shown).
   const alice = await signIn("alice");
@@ -215,6 +232,19 @@ test("pick a server, sign in, and use the app", async () => {
     const n = await probe<{ title: string; body: string; shown: boolean }[]>(app, "notifications");
     return n.length ? n : null;
   });
+  // Its chat is the open one, so what it wrote is read. Scout's is not open: its picture takes the icon's place.
+  await waitFor("the open chat", () => page.evaluate((id) => location.hash === `#/bots/${id}`, writer.id));
+  const scout = await api(alice, "POST", "/api/bots", { name: "Scout", color: "#f0383e", shape: "pebble" });
+  await api(alice, "POST", `/api/bots/${scout.id}/inbox`, { text: "hello" });
+  await waitFor("Scout's picture", async () => (await trayNow()).message === scout.id);
+  assert.deepEqual((await probe<object[]>(app, "otherTray"))[2], { width: 20, height: 20 });
+  // Read on another device, the glyph is back.
+  const [{ createdAt }] = (
+    (await api(alice, "GET", `/api/bots/${scout.id}/messages`)) as { messages: { createdAt: number }[] }
+  ).messages.slice(-1);
+  await api(alice, "PATCH", `/api/bots/${scout.id}`, { readAt: createdAt });
+  await waitFor("the glyph", async () => (await trayNow()).message === null);
+
   assert.deepEqual(notes[0], { title: "Writer asks for “deploy-key”", body: "Open OpenBot to add it to your vault.", shown: true });
 
   // openbot:// links open pages of the web app.
@@ -302,4 +332,39 @@ test("starting again opens the same server, still signed in, with the agent runn
   await waitFor("the computer offline", async () => !((await api(alice, "GET", "/api/computers")) as { online: boolean }[])[0].online);
   await app.close();
   desktop = null;
+});
+
+test("started without its window (at login), the page knows that nobody looks at it", async () => {
+  // Not with Playwright: it makes every page believe it is visible.
+  const port = await freePort();
+  const app = spawn(
+    packaged ?? electronPath,
+    [
+      ...(packaged ? [] : [desktopDir]),
+      ...(process.platform === "linux" ? ["--no-sandbox"] : []),
+      `--remote-debugging-port=${port}`,
+      "--hidden",
+    ],
+    { env: { ...process.env, ...appEnv() }, stdio: "ignore" },
+  );
+  try {
+    const target = await waitFor("the page", async () => {
+      const list = (await fetch(`http://127.0.0.1:${port}/json/list`)
+        .then((r) => r.json())
+        .catch(() => [])) as { type: string; url: string; webSocketDebuggerUrl: string }[];
+      return list.find((t) => t.type === "page" && t.url.startsWith(serverUrl));
+    });
+    const ws = new WebSocket(target.webSocketDebuggerUrl);
+    await new Promise((r) => ws.addEventListener("open", r));
+    const state = await new Promise((resolve) => {
+      ws.addEventListener("message", (e) => resolve(JSON.parse(String(e.data)).result.result.value));
+      ws.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression: "document.visibilityState" } }));
+    });
+    ws.close();
+    assert.equal(state, "hidden");
+  } finally {
+    const gone = new Promise((r) => app.once("exit", r));
+    app.kill("SIGKILL"); // no agent runs: it was switched off
+    await gone;
+  }
 });

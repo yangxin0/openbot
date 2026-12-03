@@ -189,9 +189,10 @@ Windows and Linux:
 - Native notifications for approvals, vault requests and replies while the window
   is not in front. The tray or menu bar icon is the bot shape in one colour: filled when this
   computer is on, an outline when bots cannot use it, its eyes glancing while a bot works, and
-  the number of things waiting for you beside it (a small amber dot on Windows and Linux). Its
-  menu, like Grok Bot's, lists your recent bots (those that need you first, with an amber dot),
-  each opening its chat, whether this computer is one of your computers, then Open, Settings and
+  the number of things waiting for you beside it (a small amber dot on Windows and Linux). When
+  a bot writes to you, its own picture, in colour, takes the icon's place until you have read it
+  on any device. Its menu, like Grok Bot's, lists your recent bots (those that need you first,
+  with an amber dot, then new messages), each opening its chat, whether this computer is one of your computers, then Open, Settings and
   Quit; servers, start at login and updates are in the app's menu. The Dock badge and the browser
   tab's title ("(2) Writer · OpenBot") count what waits too.
 - **Notifications go where you are.** While the app is open and you are at that computer, your

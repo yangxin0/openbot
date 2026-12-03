@@ -309,7 +309,10 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   (`shared/brand.ts`). Every icon file (web, favicon, desktop, tray, iPhone, Android adaptive
   and themed) is made by `bun scripts/app-icons.ts`; never edit the files by hand, and
   `test/brand.test.ts` fails when they are out of date. The desktop tray takes its menu from
-  the page (`src/web/desktop.ts` → `setTray`; checked by `tray.ts` in the main process).
+  the page (`src/web/desktop.ts` → `setTray`; checked by `tray.ts` in the main process). The
+  bot with the newest message you have not read (`tray-bots.ts`) puts its picture, in colour, in
+  the glyph's place until you have read it on any device (the canvas's "A bot's new message"
+  board); the number of bots that need you stays beside it.
 - The web app must work on plain HTTP (a server on a private network, reached by its IP), where
   browsers leave out secure-context APIs: no `crypto.randomUUID` or `crypto.subtle` (use
   `localId()`), the clipboard only through `copy()` (ui.tsx, with a fallback);

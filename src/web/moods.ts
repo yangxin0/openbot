@@ -23,6 +23,12 @@ export function unreadOf(bot: BotDTO): string | null {
   return n >= 9 ? "9+" : String(n);
 }
 
+/** When the newest reply you have not read came; 0 when you have read them all. */
+export function unreadAt(bot: BotDTO): number {
+  const newest = bot.recentReplies?.[0] ?? 0;
+  return newest > (bot.readAt ?? 0) ? newest : 0;
+}
+
 /**
  * Working while it runs; waiting while an approval or a secret waits for you;
  * computer offline when its computer is not connected; failed when its last run

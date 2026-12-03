@@ -134,6 +134,16 @@ developer saw it.
 
 ## Desktop app
 
+- **A window that was never shown says it is visible.** Measured on Electron 45:
+  `document.visibilityState` is "visible" with `show: false`, so an app started at login without
+  its window counted the open chat as looked at and its bot's messages as read.
+  `paintWhenInitiallyHidden: false` makes it "hidden" (`ready-to-show` then never comes).
+  Playwright makes every page visible (focus emulation), so the smoke test asks over the
+  debugging port instead. Asked to end with SIGTERM, the app run from source stays (also before
+  this change): tests end it with SIGKILL.
+- **What an effect clears was there for a moment.** The open chat's read mark is set after React
+  has drawn, so a listener that acts at once on every state change (the tray) saw its new message
+  as unread first. The store now says which chat is in view (`chatInView`).
 - **A change only run on the Mac broke the app on Linux and Windows.** The tray's picture is made
   another way there: read from a path, an "@2x" file says half its size and gives its whole
   bitmap, so `createFromBitmap` threw before the window was made, and the app never opened one.

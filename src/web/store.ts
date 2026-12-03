@@ -169,6 +169,15 @@ export async function loadSession() {
   if (s.user) await loadAll();
 }
 
+/** The bot whose chat with you is open. */
+let openChat: string | null = null;
+export function chatOpened(botId: string | null) {
+  openChat = botId;
+}
+
+/** The bot whose chat you are looking at: what it writes is read, before its mark is set. */
+export const chatInView = () => (document.visibilityState === "visible" ? openChat : null);
+
 /**
  * You are looking at a bot's chat: its replies so far are read. The server keeps the mark
  * (in its own time: the newest reply this page has), so reloads and other devices agree.

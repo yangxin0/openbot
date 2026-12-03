@@ -32,7 +32,18 @@ import {
 import { type AgentState, agentCommand, agentRequest, ComputerAgent, LINUX_TERMINALS, terminalScript } from "./agent.ts";
 import { autostartEnabled, HIDDEN_FLAG, setAutostart } from "./autostart.ts";
 import { normalizeServer, type Profile, Profiles, routeOfLink } from "./profiles.ts";
-import { addDot, EMPTY_SUMMARY, FRAME_MS, glyphOf, namesText, parseSummary, type TrayBot, type TrayGlyph, tint } from "./tray.ts";
+import {
+  addDot,
+  EMPTY_SUMMARY,
+  FRAME_MS,
+  glyphOf,
+  namesText,
+  PICTURE_SIZE,
+  parseSummary,
+  type TrayBot,
+  type TrayGlyph,
+  tint,
+} from "./tray.ts";
 import { Updates } from "./updates.ts";
 
 const SHORTCUT = "CommandOrControl+Shift+O";
@@ -79,8 +90,11 @@ const probe = {
   terminals: [] as string[][],
   waiting: () => waiting,
   /** The tray's picture as Windows and Linux get it, on any system. */
-  otherTray: () => [glyphImage("ready", "white", true), glyphImage("off", "black", false)].map((i) => (i.isEmpty() ? null : i.getSize())),
-  tray: () => ({ glyph: shownGlyph, summary, menu: trayMenu.map((i) => i.label ?? "") }),
+  otherTray: () => [
+    ...[glyphImage("ready", "white", true), glyphImage("off", "black", false)].map((i) => (i.isEmpty() ? null : i.getSize())),
+    ...(summary.message ? [pictureImage(summary.message, true)?.getSize() ?? null] : []),
+  ],
+  tray: () => ({ glyph: shownGlyph, message: shownMessage, summary, menu: trayMenu.map((i) => i.label ?? "") }),
   openLink: (link: string) => openLink(link),
   current: () => profiles.current?.url ?? null,
   setComputer: (on: boolean) => setComputer(on),
@@ -118,6 +132,9 @@ function createWindow(showNow: boolean) {
     minHeight: 520,
     title: "OpenBot",
     show: false,
+    // Started without its window, the page must know it is hidden: else the chat it opens
+    // counts as looked at, and what its bot writes as read.
+    paintWhenInitiallyHidden: showNow,
     icon: join(ASSETS, "icon.png"),
     // On macOS the page fills the whole window, as in the design: no title bar, the traffic
     // lights in the sidebar's top row (the page leaves room and makes its top rows draggable).
@@ -464,15 +481,20 @@ const macAtLeast = (major: number, minor: number) => MAC_VERSION[0] > major || (
 
 const header = (label: string): MenuItemConstructorOptions => (macAtLeast(14, 0) ? { type: "header", label } : { label, enabled: false });
 
+/** A bot's picture as the page drew it (a PNG at 2x), if it did. */
+function botImage(b: TrayBot): NativeImage | null {
+  if (!b.icon) return null;
+  const image = nativeImage.createFromBuffer(Buffer.from(b.icon.slice(b.icon.indexOf(",") + 1), "base64"), { scaleFactor: 2 });
+  return image.isEmpty() ? null : image;
+}
+
 /** A bot in the tray menu: its picture (an amber dot when it needs you) and its name; it opens its chat. */
 function botItem(b: TrayBot): MenuItemConstructorOptions {
-  const icon = b.icon
-    ? nativeImage.createFromBuffer(Buffer.from(b.icon.slice(b.icon.indexOf(",") + 1), "base64"), { scaleFactor: 2 })
-    : undefined;
+  const icon = botImage(b);
   return {
     label: b.name,
     ...(b.needs ? { toolTip: b.what ? `${b.name}: ${b.what}` : `${b.name} needs you` } : {}),
-    ...(icon && !icon.isEmpty() ? { icon } : {}),
+    ...(icon ? { icon } : {}),
     click: () => show(`bots/${b.id}`),
   };
 }
@@ -481,7 +503,7 @@ let trayMenu: MenuItemConstructorOptions[] = [];
 
 /**
  * The tray menu, after Grok Bot's: your recent bots (those that need you first, with an amber
- * dot), whether this computer is one of yours, then Open, Settings and Quit.
+ * dot, then new messages), whether this computer is one of yours, then Open, Settings and Quit.
  */
 function trayItems(): MenuItemConstructorOptions[] {
   const items: MenuItemConstructorOptions[] = [];
@@ -503,6 +525,8 @@ function trayItems(): MenuItemConstructorOptions[] {
 // The tray glyph: the bot shape in one colour, its eyes cut out (assets/tray).
 const trayImages = new Map<string, NativeImage>();
 let shownGlyph: TrayGlyph = "ready";
+/** The bot whose picture is in the glyph's place (its id), if any. */
+let shownMessage: string | null = null;
 let shownKey = "";
 let frame = 0;
 let animation: ReturnType<typeof setInterval> | null = null;
@@ -536,6 +560,18 @@ function glyphImage(glyph: TrayGlyph, colour: "template" | "black" | "white", do
   return image;
 }
 
+/** The picture of a bot that wrote to you, in its own colours; null until it is drawn, or when it is not an icon's size. */
+function pictureImage(b: TrayBot, dot: boolean): NativeImage | null {
+  const image = botImage(b);
+  if (!image) return null;
+  const bitmap = image.toBitmap({ scaleFactor: 2 });
+  const { width, height } = image.getSize();
+  if (width * 2 !== PICTURE_SIZE || height * 2 !== PICTURE_SIZE) return null;
+  if (!dot) return image;
+  const size = { width: PICTURE_SIZE, height: PICTURE_SIZE };
+  return nativeImage.createFromBitmap(Buffer.from(addDot(bitmap, size.width, size.height)), { ...size, scaleFactor: 2 });
+}
+
 function reducedMotion(): boolean {
   try {
     return systemPreferences.getAnimationSettings().prefersReducedMotion;
@@ -544,7 +580,10 @@ function reducedMotion(): boolean {
   }
 }
 
-/** Outline while bots cannot use this computer; the eyes glance while a bot works. */
+/**
+ * The picture of the bot that wrote to you, still, until you have read it. Else the glyph: an
+ * outline while bots cannot use this computer; its eyes glance while a bot works.
+ */
 function updateTray() {
   const { enabled, status } = computerState();
   trayState = {
@@ -552,7 +591,7 @@ function updateTray() {
     working: summary.working.length > 0,
     still: reducedMotion(),
   };
-  const animate = trayState.computerOn && trayState.working && !trayState.still;
+  const animate = trayState.computerOn && trayState.working && !trayState.still && !summary.message?.icon;
   if (animate && !animation) {
     animation = setInterval(() => {
       frame++;
@@ -569,11 +608,15 @@ function updateTray() {
 function paintTray() {
   if (!tray) return;
   const glyph = glyphOf(trayState, frame);
-  const key = `${glyph}|${waiting > 0}`;
+  const { message } = summary;
+  const key = `${message?.icon ?? glyph}|${waiting > 0}`;
   if (key === shownKey) return;
   shownKey = key;
+  // macOS writes the number of bots that need you beside it; the others get the dot.
+  const picture = message && pictureImage(message, waiting > 0 && process.platform !== "darwin");
   shownGlyph = glyph;
-  tray.setImage(trayImage(glyph, waiting > 0));
+  shownMessage = picture ? message.id : null;
+  tray.setImage(picture ?? trayImage(glyph, waiting > 0));
 }
 
 function createTray() {
