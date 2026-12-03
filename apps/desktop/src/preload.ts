@@ -22,6 +22,10 @@ contextBridge.exposeInMainWorld("openbotDesktop", {
   onComputer: (fn: (s: { enabled: boolean; status: string; detail: string; computerId: string | null }) => void) => {
     ipcRenderer.on("openbot:computer", (_e, s) => fn(s));
   },
+  /** Opens the system's settings for a permission OpenBot needs on this computer (macOS). */
+  openPermission: (which: "screen" | "input"): Promise<void> => ipcRenderer.invoke("openbot:permission", which),
+  /** Signs in to, installs or adds a coding agent on this computer; the app asks in a window of its own first. */
+  agent: (what: unknown): Promise<{ error?: string }> => ipcRenderer.invoke("openbot:agent", what),
   /** Whether you are at this computer; the web app passes it to the server over its live socket. */
   onPresence: (fn: (active: boolean) => void) => {
     ipcRenderer.on("openbot:presence", (_e, active: boolean) => fn(active));

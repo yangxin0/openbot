@@ -640,7 +640,7 @@ canvas first: "A bot's computer"):
 100. [x] What a coding agent does: its task, steps, changed files and questions, kept on the
     server, and a way to stop it.
 101. [x] The computer card and the view with Desktop, Browser and Agents.
-102. [ ] Settings, Computers: the three parts of a computer, what is missing and how to fix
+102. [x] Settings, Computers: the three parts of a computer, what is missing and how to fix
     it; signing in, installing and adding agents from the app on that computer.
 
 ## Not planned yet

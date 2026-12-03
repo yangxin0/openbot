@@ -267,6 +267,9 @@ developer saw it.
 
 ## Web UI
 
+- **Closing a dialog inside a dialog closed both.** React passes `close` (and `cancel`) on to the
+  components around, unlike the browser: Escape in "Add an agent" also closed Settings, and "Add
+  a computer" there had done so since it exists. Check `e.target` in a dialog's `onClose`.
 - **An answer can be older than an event that came before it.** Opening the agents' view asked
   for the list; the live socket told a step while the answer was on its way, and the answer, put
   together just before, then took the step away again until the next event. Reading again after

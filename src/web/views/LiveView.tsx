@@ -391,7 +391,7 @@ export function LiveView({
       ref={dialog}
       className="live-dialog"
       aria-label={`Watch ${bot.name}`}
-      onClose={onClose}
+      onClose={(e) => e.target === dialog.current && onClose()}
       // In control, Escape is a key for the other screen, not the way out of this view.
       onCancel={(e) => control.you && e.preventDefault()}
     >

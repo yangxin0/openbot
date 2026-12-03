@@ -164,6 +164,21 @@ export class ComputerAgent {
     this.set("off", "");
   }
 
+  /** Runs one of the agent program's commands here (`agents install gemini`), and waits for it. */
+  command(args: string[]): Promise<{ code: number; text: string }> {
+    return this.once(args);
+  }
+
+  /** The same command as words a terminal can run. */
+  commandLine(args: string[]): string[] {
+    return [...this.opts.command, ...args, "--home", this.opts.home];
+  }
+
+  /** Where the agent keeps its settings. */
+  get home(): string {
+    return this.opts.home;
+  }
+
   /** Forgets the pairing (the computer stays listed in the web app until removed there). */
   forget() {
     rmSync(join(this.opts.home, "computer.json"), { force: true });
@@ -204,3 +219,41 @@ export function agentCommand(env: NodeJS.ProcessEnv, resourcesPath: string, appP
   if (packaged) return [join(resourcesPath, exe)];
   return ["bun", join(appPath, "..", "..", "src", "computer", "main.ts")];
 }
+
+/** What the page may ask about this computer's coding agents, checked. */
+export type AgentRequest =
+  | { action: "sign-in"; id: string }
+  | { action: "install"; id: string }
+  | { action: "add"; name: string; command: string };
+
+export function agentRequest(raw: unknown): AgentRequest | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  // One line each: a name with a line break could hide what the question is about.
+  const line = (v: unknown, max: number) => {
+    const t = typeof v === "string" ? v.trim() : "";
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: that is what is refused
+    return t && t.length <= max && !/[\u0000-\u001f\u007f\u2028\u2029]/.test(t) ? t : null;
+  };
+  if (r.action === "sign-in" || r.action === "install") {
+    return typeof r.id === "string" && /^[a-z0-9][a-z0-9-]{0,31}$/.test(r.id) ? { action: r.action, id: r.id } : null;
+  }
+  if (r.action !== "add") return null;
+  const name = line(r.name, 60);
+  const command = line(r.command, 500);
+  // Words that start with a dash would be options of the agent's program.
+  return name && command && !name.startsWith("-") && !command.startsWith("-") ? { action: "add", name, command } : null;
+}
+
+/** A shell script that runs a command in a terminal window; each word as it is, whatever is in it. */
+export function terminalScript(words: string[]): string {
+  return `#!/bin/sh\nclear\nexec ${words.map((w) => `'${w.replace(/'/g, "'\\''")}'`).join(" ")}\n`;
+}
+
+/** Terminals of Linux desktops, and how each runs a command. */
+export const LINUX_TERMINALS: [string, string[]][] = [
+  ["x-terminal-emulator", ["-e"]],
+  ["gnome-terminal", ["--"]],
+  ["konsole", ["-e"]],
+  ["xterm", ["-e"]],
+];

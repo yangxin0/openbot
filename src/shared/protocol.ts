@@ -64,6 +64,8 @@ export const agentUsable = (a: AcpAgentInfo) => a.status !== "missing";
 export interface BrowserCapability {
   engine: "chrome" | "msedge" | "chromium";
   executable: string;
+  /** Its major version, when it can be read without starting it. */
+  version?: string;
 }
 
 export interface DesktopCapability {

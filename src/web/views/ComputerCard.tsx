@@ -90,16 +90,17 @@ function Parts({ bot, computer: c, onWatch }: { bot: BotDTO; computer: ComputerD
       setOpening(false);
     }
   };
+  const settings = `#/settings/computers/${c.id}`;
   const fix = () => {
     const d = c.capabilities.desktop;
     if (here && d && bridge?.openPermission) void bridge.openPermission(d.screen ? "input" : "screen");
-    else location.hash = "#/computers";
+    else location.hash = settings;
   };
   const agentClick = (s: AgentState) => {
     if (s.kind === "needs" && s.agent.status === "sign-in") {
       if (here && bridge?.agent) void bridge.agent({ action: "sign-in", id: s.agent.id });
       else setCommand(s.agent);
-    } else if (s.kind === "needs") location.hash = "#/computers";
+    } else if (s.kind === "needs") location.hash = settings;
     else onWatch("agents", { agent: s.agent.id });
   };
 
@@ -152,7 +153,7 @@ function Parts({ bot, computer: c, onWatch }: { bot: BotDTO; computer: ComputerD
               {opening ? "Opening" : "Open"}
             </button>
           ) : browser.action === "fix" ? (
-            <a className="pill" href="#/computers">
+            <a className="pill" href={settings}>
               Fix
             </a>
           ) : browser.action === "watch" ? (
@@ -190,7 +191,7 @@ function Parts({ bot, computer: c, onWatch }: { bot: BotDTO; computer: ComputerD
       ) : (
         <PartRow icon="agent" name="Agents" state={agents}>
           {agents.action === "add" ? (
-            <a className="pill" href="#/computers">
+            <a className="pill" href={settings}>
               Add
             </a>
           ) : null}

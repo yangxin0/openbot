@@ -330,7 +330,11 @@ export function sanitizeCapabilities(raw: unknown): ComputerCapabilities {
       : [],
     browser:
       r.browser && ["chrome", "msedge", "chromium"].includes(r.browser.engine)
-        ? { engine: r.browser.engine, executable: str(r.browser.executable) }
+        ? {
+            engine: r.browser.engine,
+            executable: str(r.browser.executable),
+            ...(/^\d{1,4}$/.test(String(r.browser.version ?? "")) ? { version: String(r.browser.version) } : {}),
+          }
         : null,
     desktop:
       r.desktop && ["macos", "xdotool", "windows"].includes(r.desktop.driver)

@@ -233,6 +233,32 @@ test("pick a server, sign in, and use the app", async () => {
     ((await api(alice, "GET", "/api/computers")) as { online: boolean }[]).some((c) => c.online),
   );
 
+  // Its coding agents, changed from the page: asked once more in a window the page cannot press.
+  const ask = (what: object) => page.evaluate((w) => (window as any).openbotDesktop.agent(w), what);
+  const goose = async () =>
+    (
+      (await api(alice, "GET", "/api/computers")) as { capabilities: { acp: { id: string; command: string }[] } }[]
+    )[0].capabilities.acp.find((a) => a.id === "goose");
+  const add = { action: "add", name: "Goose", command: "node goose.js acp" };
+  assert.deepEqual(await ask(add), {}); // "Cancel"
+  assert.equal(await goose(), undefined);
+  assert.deepEqual(await probe(app, "questions"), [
+    {
+      message: "Let your bots use Goose on this computer?",
+      detail: "It runs as you with this command:\n\nnode goose.js acp",
+    },
+  ]);
+  await app.evaluate(() => {
+    (globalThis as any).openbotDesktop.answer = true;
+  });
+  assert.deepEqual(await ask(add), {});
+  assert.equal((await waitFor("the added agent", goose)).command, "node goose.js acp");
+  assert.match((await ask({ ...add, name: "Nothing", command: "no-such-program-here" })).error, /no program "no-such-program-here"/);
+  assert.deepEqual(await ask({ action: "run", id: "x" }), { error: "Not allowed." });
+  assert.deepEqual(await ask({ action: "sign-in", id: "claude" }), {});
+  const [terminal] = await probe<string[][]>(app, "terminals");
+  assert.deepEqual(terminal.slice(terminal.indexOf("agents"), terminal.indexOf("agents") + 3), ["agents", "sign-in", "claude"]);
+
   await app.close();
   desktop = null;
 });
@@ -256,7 +282,10 @@ test("starting again opens the same server, still signed in, with the agent runn
   await page.evaluate(() => {
     location.hash = "#/computers";
   });
-  await page.locator(".computer-list").getByText("Online", { exact: true }).waitFor({ timeout: 15_000 });
+  await page
+    .locator(".computer-sets")
+    .getByText(/^Online/)
+    .waitFor({ timeout: 15_000 });
 
   // Switching it off stops the agent.
   await page.evaluate(() => {

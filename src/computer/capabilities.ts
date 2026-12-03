@@ -186,6 +186,14 @@ export function detectBrowser(config: Pick<ComputerConfig, "browser"> | null, en
   return null;
 }
 
+/** The browser's major version, from the app's own description on macOS (it is never started for this). */
+async function browserVersion(b: BrowserCapability, env: DetectEnv): Promise<string | undefined> {
+  if (env.platform !== "darwin" || !b.executable.includes(".app/Contents/MacOS/")) return undefined;
+  const plist = `${b.executable.slice(0, b.executable.indexOf("/MacOS/"))}/Info.plist`;
+  const r = await env.run(["plutil", "-extract", "CFBundleShortVersionString", "raw", plist]);
+  return r.code === 0 ? /^\d+/.exec(r.stdout.trim())?.[0] : undefined;
+}
+
 const MAC_PROBE = [
   'ObjC.import("AppKit");',
   'ObjC.bindFunction("CGPreflightScreenCaptureAccess", ["bool", []]);',
@@ -250,10 +258,12 @@ export async function detectCapabilities(
         : (env.env.DISPLAY || env.env.WAYLAND_DISPLAY) !== undefined && linuxScreenshotTool(env) !== null;
   const tools: ComputerToolName[] = ["shell", "read_file", "write_file", "edit_file", "list_files"];
   if (canScreenshot) tools.push("screenshot");
+  const browser = detectBrowser(config, env);
+  const version = browser ? await browserVersion(browser, env) : undefined;
   return {
     tools,
     acp: detectAcp(config, env, folder),
-    browser: detectBrowser(config, env),
+    browser: browser && version ? { ...browser, version } : browser,
     desktop,
     view: config?.view !== false,
     tabs: true,

@@ -44,7 +44,8 @@ export function Modal({ title, onClose, children, wide }: { title: string; onClo
     <dialog
       ref={ref}
       className={wide ? "modal wide" : "modal"}
-      onClose={onClose}
+      // React passes on the close of a dialog inside this one; only its own counts.
+      onClose={(e) => e.target === ref.current && onClose()}
       onClick={(e) => {
         if (e.target === ref.current) onClose();
       }}

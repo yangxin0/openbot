@@ -150,7 +150,7 @@ function App() {
       {newBot ? <NewBot onClose={() => setNewBot(false)} /> : null}
       {inSettings ? (
         <Settings
-          section={route === "computers" ? "computers" : route.split("/")[1]}
+          section={route === "computers" ? "computers" : route.slice("settings/".length) || undefined}
           onClose={() => {
             location.hash = behind.current ? `#/${behind.current}` : "#/";
           }}

@@ -2,10 +2,11 @@
 // agent's output, restarts after a crash, removal, and stopping.
 
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type AgentState, agentCommand, ComputerAgent } from "../src/agent.ts";
+import { type AgentState, agentCommand, agentRequest, ComputerAgent, terminalScript } from "../src/agent.ts";
 
 const dirs: string[] = [];
 afterAll(() => {
@@ -117,5 +118,41 @@ describe("the computer agent in the desktop app", () => {
     );
     expect(agentCommand({}, "/r", "/repo/apps/desktop", false)).toEqual(["bun", "/repo/src/computer/main.ts"]);
     expect(agentCommand({ OPENBOT_COMPUTER_COMMAND: '["node","agent.js"]' }, "/r", "/a", true)).toEqual(["node", "agent.js"]);
+  });
+});
+
+describe("what the page may ask about this computer's coding agents", () => {
+  test("only a known action with plain words", () => {
+    expect(agentRequest({ action: "install", id: "gemini" })).toEqual({ action: "install", id: "gemini" });
+    expect(agentRequest({ action: "sign-in", id: "claude", extra: 1 })).toEqual({ action: "sign-in", id: "claude" });
+    expect(agentRequest({ action: "add", name: " Goose ", command: "goose acp" })).toEqual({
+      action: "add",
+      name: "Goose",
+      command: "goose acp",
+    });
+    for (const no of [
+      null,
+      "install",
+      { action: "run", id: "x" },
+      { action: "install", id: "../x" },
+      { action: "install", id: "--home" },
+      { action: "add", name: "", command: "x" },
+      { action: "add", name: "Goose", command: "--home /tmp" },
+      { action: "add", name: "-x", command: "goose" },
+      // A line break could hide what the question is about.
+      { action: "add", name: "Goose\nis safe", command: "x" },
+      { action: "add", name: "Goose", command: "x\u2028rm -rf ~" },
+      { action: "add", name: "Goose", command: "x".repeat(501) },
+    ])
+      expect(agentRequest(no)).toBeNull();
+  });
+
+  test("a command in a terminal keeps its words, whatever is in them", () => {
+    const dir = mkdtempSync(join(tmpdir(), "openbot-term-"));
+    dirs.push(dir);
+    const script = join(dir, "run.command");
+    writeFileSync(script, terminalScript(["/bin/echo", "a b", "it's", "$HOME;x"]), { mode: 0o700 });
+    const out = spawnSync(script, { encoding: "utf8", env: { ...process.env, TERM: "dumb" } }).stdout;
+    expect(out).toContain("a b it's $HOME;x");
   });
 });

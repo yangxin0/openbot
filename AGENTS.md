@@ -26,11 +26,14 @@ src/server/      the OpenBot server (Bun)
   agent/         agent loop (runner.ts), tools, model providers,
                  calls between bots (calls.ts)
   routines.ts    cron and webhook routines
+  tabs.ts        which tabs bots' browsers have open (in memory, for their owner)
+  agent-runs.ts  tasks bots gave coding agents: steps, how they ended, stopping one
   channels/      Telegram, Slack and email adapters behind one manager (manager.ts)
   vault.ts       encryption of vault items and channel credentials
 src/computer/    the computer agent (runs on each of the user's computers)
   capabilities.ts  what this computer offers (ACP agents, browser, desktop)
   acp.ts         ACP client for coding agents; browser.ts: Playwright
+  agents.ts      how each coding agent really stands; agent-commands.ts: `agents ...`
   desktop.ts     computer use; drivers/ per OS (macOS Swift helper, xdotool, Windows C#)
 src/web/         the web UI (React, bundled by Bun)
 apps/desktop/    the desktop app (Electron, its own package.json): main.ts (window, tray,
@@ -183,6 +186,23 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   requests wait for the owner's approval (see above). Credentials are sealed with the vault
   key; email trusts a From address only with passing Authentication-Results. Tests use fake
   service servers, never the real services.
+- A computer has three parts for its owner: desktop, browser, agents, always all three, always
+  in that order (the canvas's "A bot's computer" board; `computer-parts.ts` has the words). One
+  that is missing stays in its place and says why, with one button that fixes it. The owner can
+  turn each off for all bots (`parts_off`); read what bots get with `capabilitiesOf`, which leaves
+  those out, and check it again right before a call.
+- A coding agent is "ready" only after it was started and said that it is signed in (`agents.ts`;
+  no prompt is sent). One npx would have to download is checked only when asked for by name.
+  Signing in, installing and adding an agent happen on that computer (`openbot-computer agents`,
+  or the desktop app's bridge, which asks in a native window before it adds a program); other
+  devices show the command. The agent takes the PATH of a login shell (`login-path.ts`).
+- Tabs: the computer tells every tab of each bot's browser when they change (`browser.tabs`);
+  the server keeps the newest list in memory, vault values hidden. Each tab somebody looks at is
+  a view stream of its own, and the bot stays on its own tab; control is of the whole browser,
+  one person at a time, and goes along from tab to tab. Giving it back tells the bot what changed.
+- A `code_agent` call is a task its owner can follow (`agent-runs.ts`): structured steps while it
+  runs (`agent.steps`), the last twenty kept. What the agent asks is an approval with the same
+  tool use. Stopping an agent ends its call and its questions, not the bot.
 - Live view (`views.ts` on the server, `view.ts` on the computer): frames only while an owner
   watches, over the computer's one socket; at most two unacknowledged, newest wins, slow
   viewers miss frames; the server keeps none. One viewer at a time may take over; the bot's
@@ -242,7 +262,10 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   size and compare them side by side, dark and light.
 - Live data: the web app reads lists over HTTP and follows changes over its live socket.
   Whatever reads first and subscribes second must read again once the socket is open, or the
-  events in between are lost (a connected computer showed as offline).
+  events in between are lost (a connected computer showed as offline); and what the socket told
+  since a list was asked for wins over the answer (`loadTabs`, `loadAgentRuns`).
+- A dialog inside a dialog: React's `onClose` is passed on to the ones around it, so each checks
+  that it is its own (`e.target === ref.current`).
 - The web UI takes Grok Bot's structure but never its look; its design language (header of
   `styles.css`) is neutral and soft: the bots bring the colour, only pictures and the live
   label move on their own, steps fold, only menus and dialogs float. The sidebar lists bots only

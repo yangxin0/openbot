@@ -118,16 +118,24 @@ the mouse and keyboard.
   so a Retina screen works without changes.
 - `openbot-computer doctor` shows what was found and which permissions are missing.
 
-**Watch it live.** "Watch" in a bot's chat shows its browser or its desktop as it works (only
-to the bot's owner). Press "Take control" to click and type yourself, for example for a login or
-an MFA code; the bot's browser or desktop actions wait until you give it back. Frames travel
-over the computer's existing connection only while you watch, a few per second, and the server
-keeps none. The view always shows a live picture or says why there is none (the bot's browser is
-not open yet, the page stopped responding, the connection was lost) and comes back by itself.
-Set `"view": false` in a computer's `computer.json` to turn this off.
+**The computer behind a bot.** A bot's details list the same three things of its computer: the
+**desktop**, the **browser** with every tab it has open, and the **coding agents** with how each
+really stands. Click one to watch it. Settings → Computers has a switch for each (off: no bot gets
+it there), says what is missing and, in the app on that computer, fixes it.
 
-Each computer reports what it offers (coding agents, a browser, a desktop) when it connects;
-Settings → Computers shows it, and bots get only the tools their computer supports.
+**Watch it live.** The view shows the desktop, the browser or the agents as the bot works (only
+to the bot's owner). Looking at another tab does not move the bot. Press "Take control" to click
+and type yourself, for example for a login or an MFA code; you can also open and close tabs and
+type an address. The bot's browser or desktop actions wait until you give it back, and it is told
+what you changed. A coding agent is watched like a screen: its task, its steps, the files it
+changed and what it asks; you answer there or stop it. Frames travel over the computer's existing
+connection only while you watch, a few per second, and the server keeps none. The view always
+shows a live picture or says why there is none (the bot's browser is not open yet, the page
+stopped responding, the connection was lost) and comes back by itself. Set `"view": false` in a
+computer's `computer.json` to turn this off.
+
+Each computer reports what it offers when it connects and when that changes; bots get only the
+tools their computer supports.
 
 ## Chat history on your devices
 

@@ -4,8 +4,8 @@ import { PICTURE_COLORS, SOFT_SHAPES } from "../../shared/pictures.ts";
 import { api, errorText } from "../api.ts";
 import { type PictureChoice, PicturePicker } from "../pictures.tsx";
 import { refreshBots, refreshTemplates, useStore } from "../store.ts";
+import { useThisComputer } from "../this-computer.ts";
 import { Field, Modal } from "../ui.tsx";
-import { useThisComputer } from "./Computers.tsx";
 
 const pick = <T,>(list: readonly T[]): T => list[Math.floor(Math.random() * list.length)];
 

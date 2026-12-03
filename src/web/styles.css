@@ -3294,110 +3294,78 @@ button.computer-chip {
   overflow-wrap: anywhere;
 }
 
-/* Computers (Settings → Computers). */
-.computer-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
+/* Computers (Settings → Computers): one open at a time, its three parts each in a card. */
+.computer-sets {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
-.computer {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  grid-template-areas:
-    "main remove"
-    "facts facts"
-    "caps caps"
-    "bots bots";
-  gap: 10px 18px;
-  align-items: center;
-  padding: 14px 16px;
+.computer-set {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 
-.computer + .computer {
-  border-top: 1px solid var(--line);
-}
-
-.computer-main {
-  grid-area: main;
+.computer-head {
   display: flex;
   align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
+  gap: 14px;
+  padding: 4px 2px 2px;
 }
 
-.computer-main .muted {
-  font-size: 13px;
-  flex-basis: 100%;
-  padding-left: 18px;
+.computer-head strong {
+  font-size: 16px;
 }
 
-.computer-name {
-  flex: 1;
-  min-width: 0;
-  font-weight: 600;
-  font-size: 15px;
-  border-color: transparent;
-  background: transparent;
-  padding: 3px 6px;
+.part-card .card-row {
+  min-height: 62px;
+  padding: 11px 18px;
+  gap: 14px;
 }
 
-.computer-name:hover {
-  border-color: var(--line);
+.part-card .part-row {
+  min-height: 56px;
+  padding-left: 66px;
 }
 
-.computer-facts {
-  grid-area: facts;
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-  margin: 0;
-  font-size: 13px;
+.part-card .part-row .row-hint {
+  overflow-wrap: anywhere;
 }
 
-.computer-facts dt {
-  color: var(--ink-2);
-  font-size: 12px;
+.part-who {
+  max-width: 55%;
+  text-align: right;
 }
 
-.computer-facts dd {
-  margin: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.computer-caps {
-  grid-area: caps;
+.computer-foot {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.cap {
-  font-size: 12.5px;
-  padding: 1px 8px;
-  border-radius: 6px;
-  background: var(--canvas);
-  border: 1px solid var(--line);
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 2px 0;
+  font-size: 13px;
   color: var(--ink-2);
 }
 
-.cap.warn {
-  background: var(--amber-tint);
-  color: var(--amber);
+.pill.danger {
+  color: var(--red);
 }
 
-.computer-bots {
-  grid-area: bots;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  align-items: center;
-}
+@media (max-width: 680px) {
+  .part-card .part-row {
+    padding-left: 18px;
+  }
 
-.computer > .danger-outline {
-  grid-area: remove;
+  .computer-line .part-note {
+    max-width: 76px;
+    text-align: right;
+  }
+
+  .computer-foot {
+    flex-direction: column;
+    align-items: flex-start;
+  }
 }
 
 .pair-code {

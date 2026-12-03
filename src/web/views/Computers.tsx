@@ -1,19 +1,24 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ComputerDTO } from "../../shared/api.ts";
-import { agentUsable } from "../../shared/protocol.ts";
 import { api, errorText } from "../api.ts";
 import { toast, useStore } from "../store.ts";
-import { BotMark, copy, Field, Led, Modal, osLabel, timeAgo } from "../ui.tsx";
+import { bridge, useThisComputer } from "../this-computer.ts";
+import { copy, Field, Led, Modal } from "../ui.tsx";
+import { ComputerDetails, ComputerLine } from "./ComputerSettings.tsx";
 
 /**
  * Your computers, in Settings. Like Grok Bot, the rest of the app shows a
  * computer only behind the bot that works on it (its chat header and
  * settings); here you rename, remove and add them.
  */
-export function ComputersPanel() {
+export function ComputersPanel({ open: wanted }: { open?: string }) {
   const computers = useStore((s) => s.computers);
   const bots = useStore((s) => s.bots);
   const [pairing, setPairing] = useState(false);
+  const here = useThisComputer()?.computerId;
+  /** The open one; with one computer it always is, with more it is asked for, or the one you are at. */
+  const [picked, setPicked] = useState<string | null | undefined>(undefined);
+  const open = computers.length === 1 ? computers[0].id : picked === undefined ? (wanted ?? here ?? null) : picked;
 
   return (
     <div id="computers">
@@ -33,39 +38,26 @@ export function ComputersPanel() {
           <p className="card-empty">No computers yet. Until you add one, bots can chat but not run commands.</p>
         </div>
       ) : (
-        <ul className="card computer-list">
-          {computers.map((c) => (
-            <ComputerRow key={c.id} computer={c} bots={bots.filter((b) => b.computerId === c.id)} />
-          ))}
-        </ul>
+        <div className="computer-sets">
+          {computers.map((c) => {
+            const its = bots.filter((b) => b.computerId === c.id);
+            return c.id === open ? (
+              <ComputerDetails
+                key={c.id}
+                computer={c}
+                bots={its}
+                asked={c.id === wanted}
+                onClose={computers.length > 1 ? () => setPicked(null) : undefined}
+              />
+            ) : (
+              <ComputerLine key={c.id} computer={c} bots={its} onOpen={() => setPicked(c.id)} />
+            );
+          })}
+        </div>
       )}
       {pairing ? <PairDialog onClose={() => setPairing(false)} /> : null}
     </div>
   );
-}
-
-interface DesktopState {
-  enabled: boolean;
-  status: string;
-  detail: string;
-}
-interface DesktopComputer {
-  computer(): Promise<DesktopState>;
-  setComputer(on: boolean): Promise<void>;
-  onComputer(fn: (s: DesktopState) => void): void;
-}
-/** The desktop app's bridge, when OpenBot runs inside it. */
-const desktop = (window as unknown as { openbotDesktop?: Partial<DesktopComputer> }).openbotDesktop;
-
-/** In the desktop app: the state of the computer the app runs on (null elsewhere). */
-export function useThisComputer(): DesktopState | null {
-  const [state, setState] = useState<DesktopState | null>(null);
-  useEffect(() => {
-    if (!desktop?.computer || !desktop.onComputer) return;
-    void desktop.computer().then(setState);
-    desktop.onComputer(setState);
-  }, []);
-  return state;
 }
 
 const STATUS: Record<string, string> = {
@@ -79,10 +71,10 @@ const STATUS: Record<string, string> = {
 function ThisComputer() {
   const state = useThisComputer();
   const [busy, setBusy] = useState(false);
-  if (!desktop?.setComputer || !state) return null;
+  if (!bridge?.setComputer || !state) return null;
   const toggle = async () => {
     setBusy(true);
-    await desktop.setComputer?.(!state.enabled).catch((err) => toast(errorText(err)));
+    await bridge?.setComputer?.(!state.enabled).catch((err) => toast(errorText(err)));
     setBusy(false);
   };
   const line =
@@ -106,96 +98,6 @@ function ThisComputer() {
       <button type="button" className={state.enabled ? "" : "primary"} disabled={busy} onClick={toggle}>
         {state.enabled ? "Stop letting bots use it" : "Let bots use this computer"}
       </button>
-    </div>
-  );
-}
-
-function ComputerRow({ computer: c, bots }: { computer: ComputerDTO; bots: { id: string; name: string; color: string; shape: string }[] }) {
-  const [name, setName] = useState(c.name);
-  useEffect(() => setName(c.name), [c.name]);
-
-  const rename = () => {
-    if (!name.trim() || name === c.name) return;
-    api.patch(`/api/computers/${c.id}`, { name }).catch((err) => toast(errorText(err)));
-  };
-  const remove = async () => {
-    const note = bots.length ? ` ${bots.length} bot(s) bound to it will have no computer.` : "";
-    if (!confirm(`Remove ${c.name}? Its agent is disconnected and must join again to come back.${note}`)) return;
-    await api.del(`/api/computers/${c.id}`).catch((err) => toast(errorText(err)));
-  };
-
-  return (
-    <li className="computer">
-      <div className="computer-main">
-        <Led on={c.online} />
-        <input
-          className="computer-name"
-          aria-label="Computer name"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          onBlur={rename}
-        />
-        <span className="muted">{c.online ? "Online" : `Offline, last seen ${timeAgo(c.lastSeen)}`}</span>
-      </div>
-      <dl className="computer-facts">
-        <div>
-          <dt>System</dt>
-          <dd>{c.platform ? `${osLabel(c)} ${c.release ?? ""}` : "Not connected yet"}</dd>
-        </div>
-        <div>
-          <dt>Host</dt>
-          <dd>{c.hostname ? `${c.username ?? ""}@${c.hostname}` : "-"}</dd>
-        </div>
-        <div>
-          <dt>Agent</dt>
-          <dd>{c.agentVersion ?? "-"}</dd>
-        </div>
-      </dl>
-      <Capabilities computer={c} />
-      <div className="computer-bots">
-        {bots.length ? (
-          bots.map((b) => (
-            <a key={b.id} href={`#/bots/${b.id}`} className="chip">
-              <BotMark bot={b} size={16} />
-              {b.name}
-            </a>
-          ))
-        ) : (
-          <span className="muted">No bots bound</span>
-        )}
-      </div>
-      <button type="button" className="danger-outline small" onClick={remove}>
-        Remove
-      </button>
-    </li>
-  );
-}
-
-/** What bots can do on this computer, as the computer reported it. */
-function Capabilities({ computer: c }: { computer: ComputerDTO }) {
-  if (!c.platform) return null;
-  const caps = c.capabilities;
-  const items: { label: string; warn?: string }[] = [];
-  for (const a of caps.acp.filter(agentUsable)) items.push({ label: `${a.name} coding agent` });
-  if (caps.browser) items.push({ label: `Browser (${caps.browser.engine})` });
-  if (caps.desktop) {
-    const d = caps.desktop;
-    const missing = [!d.screen && "screen recording", !d.input && "mouse and keyboard"].filter(Boolean).join(" and ");
-    items.push({ label: `Desktop ${d.width}×${d.height}`, warn: missing ? `Allow ${missing} for the agent on this computer.` : undefined });
-  }
-  if (!caps.tools.includes("screenshot")) items.push({ label: "No screenshots" });
-  return (
-    <div className="computer-caps">
-      {items.length ? (
-        items.map((i) => (
-          <span key={i.label} className={i.warn ? "cap warn" : "cap"} title={i.warn}>
-            {i.label}
-            {i.warn ? " (needs permission)" : ""}
-          </span>
-        ))
-      ) : (
-        <span className="muted">Commands and files only</span>
-      )}
     </div>
   );
 }

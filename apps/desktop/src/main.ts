@@ -4,11 +4,15 @@
 // login and openbot:// links. The page only ever shows the chosen server; other links
 // open in the default browser.
 
+import { spawn } from "node:child_process";
+import { writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import {
   app,
   BrowserWindow,
+  desktopCapturer,
+  dialog,
   globalShortcut,
   type IpcMainEvent,
   type IpcMainInvokeEvent,
@@ -25,7 +29,7 @@ import {
   systemPreferences,
   Tray,
 } from "electron";
-import { type AgentState, agentCommand, ComputerAgent } from "./agent.ts";
+import { type AgentState, agentCommand, agentRequest, ComputerAgent, LINUX_TERMINALS, terminalScript } from "./agent.ts";
 import { autostartEnabled, HIDDEN_FLAG, setAutostart } from "./autostart.ts";
 import { normalizeServer, type Profile, Profiles, routeOfLink } from "./profiles.ts";
 import { addDot, EMPTY_SUMMARY, FRAME_MS, glyphOf, namesText, parseSummary, type TrayBot, type TrayGlyph, tint } from "./tray.ts";
@@ -69,6 +73,10 @@ const probe = {
   notifications: [] as { title: string; body: string; shown: boolean }[],
   external: [] as string[],
   waitingReports: 0,
+  /** What the app asked before adding a program, and what the test answers. */
+  questions: [] as { message: string; detail: string }[],
+  answer: false,
+  terminals: [] as string[][],
   waiting: () => waiting,
   tray: () => ({ glyph: shownGlyph, summary, menu: trayMenu.map((i) => i.label ?? "") }),
   openLink: (link: string) => openLink(link),
@@ -614,6 +622,76 @@ ipcMain.handle("openbot:computer", (e) => (fromServer(e) ? computerState() : nul
 ipcMain.handle("openbot:set-computer", async (e, on: unknown) => {
   if (fromServer(e) && typeof on === "boolean") await setComputer(on);
 });
+
+/** The system's settings for a permission; asking for it first puts OpenBot on the list there. */
+ipcMain.handle("openbot:permission", async (e, which: unknown) => {
+  if (!fromServer(e) || process.platform !== "darwin" || (which !== "screen" && which !== "input")) return;
+  const pane = which === "screen" ? "Privacy_ScreenCapture" : "Privacy_Accessibility";
+  if (TEST) return void probe.external.push(pane);
+  if (which === "screen") await desktopCapturer.getSources({ types: ["screen"], thumbnailSize: { width: 1, height: 1 } }).catch(() => []);
+  else systemPreferences.isTrustedAccessibilityClient(true);
+  await shell.openExternal(`x-apple.systempreferences:com.apple.preference.security?${pane}`);
+});
+
+/**
+ * This computer's coding agents, changed from the page: only for someone at this computer, so
+ * what adds a program is asked once more in a window the page cannot press.
+ */
+ipcMain.handle("openbot:agent", async (e, raw: unknown) => {
+  const p = profiles.current;
+  const what = agentRequest(raw);
+  if (!fromServer(e) || !p || !what) return { error: "Not allowed." };
+  const agent = agentFor(p);
+  if (!agent.joined) return { error: "This computer is not connected to the server yet." };
+  if (what.action === "sign-in") return openTerminal(agent, ["agents", "sign-in", what.id]);
+  const question =
+    what.action === "install"
+      ? { message: `Install ${what.id} on this computer?`, detail: "npm downloads it. Your bots can then give it coding tasks, as you." }
+      : { message: `Let your bots use ${what.name} on this computer?`, detail: `It runs as you with this command:\n\n${what.command}` };
+  if (!(await confirmed(question))) return {};
+  const args = what.action === "install" ? ["agents", "install", what.id] : ["agents", "add", what.name, what.command];
+  const r = await agent.command(args);
+  return r.code === 0 ? {} : { error: r.text.trim().split("\n").pop() || "That did not work." };
+});
+
+async function confirmed(question: { message: string; detail: string }): Promise<boolean> {
+  if (TEST) {
+    probe.questions.push(question);
+    return probe.answer;
+  }
+  const options = { type: "question" as const, ...question, buttons: ["Allow", "Cancel"], defaultId: 1, cancelId: 1 };
+  const r = win ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options);
+  return r.response === 0;
+}
+
+/** Runs one of the agent's commands in a terminal window, for a sign-in someone has to go through. */
+async function openTerminal(agent: ComputerAgent, args: string[]): Promise<{ error?: string }> {
+  const words = agent.commandLine(args);
+  if (TEST) {
+    probe.terminals.push(words);
+    return {};
+  }
+  const cannot = { error: `Run this in a terminal: ${words.join(" ")}` };
+  if (process.platform === "win32") {
+    spawn("cmd.exe", ["/c", "start", "", ...words], { detached: true, stdio: "ignore" }).unref();
+    return {};
+  }
+  const script = join(agent.home, "sign-in.command");
+  writeFileSync(script, terminalScript(words), { mode: 0o700 });
+  if (process.platform === "darwin") return (await shell.openPath(script)) ? cannot : {};
+  for (const [terminal, flags] of LINUX_TERMINALS) {
+    const started = await new Promise<boolean>((resolve) => {
+      const child = spawn(terminal, [...flags, script], { detached: true, stdio: "ignore" });
+      child.once("error", () => resolve(false));
+      child.once("spawn", () => {
+        child.unref();
+        resolve(true);
+      });
+    });
+    if (started) return {};
+  }
+  return cannot;
+}
 
 ipcMain.handle("openbot:servers", (e) => (fromPicker(e) ? profiles.list().map((p) => ({ url: p.url, name: p.name })) : []));
 

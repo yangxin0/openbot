@@ -27,7 +27,9 @@ export function applyTheme(theme = localStorage.getItem("openbot.theme") ?? "sys
  * left and each section's settings in cards. `section` comes from the route
  * (#/settings/computers; #/computers opens the computers).
  */
-export function Settings({ section = "general", onClose }: { section?: string; onClose: () => void }) {
+export function Settings({ section: route = "general", onClose }: { section?: string; onClose: () => void }) {
+  /** "computers/<id>" opens that computer. */
+  const [section, detail] = route.split("/");
   const user = useStore((s) => s.user);
   const ref = useRef<HTMLDialogElement>(null);
   const content = useRef<HTMLDivElement>(null);
@@ -46,7 +48,8 @@ export function Settings({ section = "general", onClose }: { section?: string; o
       ref={ref}
       className="settings-dialog"
       aria-label="Settings"
-      onClose={onClose}
+      // React passes on the close of a dialog inside this one; only its own counts.
+      onClose={(e) => e.target === ref.current && onClose()}
       onClick={(e) => {
         if (e.target === ref.current) onClose();
       }}
@@ -70,7 +73,7 @@ export function Settings({ section = "general", onClose }: { section?: string; o
         </button>
         <h2 className="settings-title">{current.label}</h2>
         {current.id === "general" ? <General /> : null}
-        {current.id === "computers" ? <ComputersPanel /> : null}
+        {current.id === "computers" ? <ComputersPanel key={detail} open={detail} /> : null}
         {current.id === "notifications" ? <Notifications /> : null}
         {current.id === "devices" ? <Devices /> : null}
         {current.id === "vault" ? <VaultPage /> : null}

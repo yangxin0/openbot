@@ -206,3 +206,70 @@ describe.skipIf(!chrome)("the view", () => {
     await page.getByText("Agents are turned off on mac-mini.").waitFor();
   }, 30_000);
 });
+
+describe.skipIf(!chrome)("Settings, Computers", () => {
+  const set = () => page.locator(".computer-set");
+  const row = (text: string) => set().locator(".part-row", { hasText: text });
+
+  test("each part has a switch; what is off shows nothing more", async () => {
+    await page.locator(".live-top button[title=Close]").click();
+    f.got.length = 0;
+    f.send({
+      t: "capabilities",
+      capabilities: {
+        ...f.caps,
+        tabs: true,
+        browser: { ...f.caps.browser, version: "158" },
+        desktop: { ...f.caps.desktop, driver: "macos", screen: false },
+        acp: [
+          { id: "claude", name: "Claude", command: "x", status: "sign-in" },
+          { id: "codex", name: "Codex", command: "x", status: "failed", detail: "Error: no such file" },
+          { id: "gemini", name: "Gemini", command: "", status: "missing" },
+          { id: "goose", name: "Goose", command: "goose acp", status: "new", added: true },
+        ],
+      },
+    });
+    await page.goto(`${f.app.url}/#/settings/computers/${f.computerId}`);
+    await set().waitFor();
+    // Coming to look makes the computer look again.
+    await waitFor(() => f.got.some((m) => m.t === "check" && m.agent === undefined));
+    expect(await set().locator(".part-row").allTextContents()).toEqual([
+      "Mouse and keyboardAllowed",
+      "ScreenIt needs ImageMagick there (import and convert)",
+    ]);
+    for (const name of ["Browser", "Agents"]) await set().getByRole("switch", { name }).click();
+    await row("Google Chrome 158").waitFor();
+    await row("Goose").waitFor();
+    expect(await row("Google Chrome 158").textContent()).toContain("Pal 3 tabs");
+    expect(await set().locator(".part-card").last().locator(".part-row").allTextContents()).toEqual([
+      "ClaudeClaude Agent SDK. Not signed inSign in",
+      "CodexError: no such fileCheck",
+      "GeminiNot installedInstall",
+      "GooseNot used yet: it downloads when first usedCheck",
+      "Any other agent that speaks ACPAdd an agent",
+    ]);
+    await row("Goose").getByRole("button", { name: "Check" }).click();
+    await waitFor(() => f.got.some((m) => m.t === "check" && m.agent === "goose"));
+  }, 30_000);
+
+  test("away from that computer, a sign-in shows the command; closing it leaves Settings open", async () => {
+    await row("Claude").getByRole("button", { name: "Sign in" }).click();
+    await page.getByText("openbot-computer agents sign-in claude").waitFor();
+    await page.keyboard.press("Escape");
+    await page.getByText("openbot-computer agents sign-in claude").waitFor({ state: "detached" });
+    expect(await page.locator(".settings-dialog").count()).toBe(1);
+    await row("Any other agent").getByRole("button", { name: "Add an agent" }).click();
+    await page.getByText('openbot-computer agents add Goose "goose acp"').waitFor();
+    await page.locator(".modal").getByRole("button", { name: "Done" }).click();
+    await page.locator(".modal").waitFor({ state: "detached" });
+    expect(await page.locator(".settings-dialog").count()).toBe(1);
+  }, 30_000);
+
+  test("Rename", async () => {
+    await set().getByRole("button", { name: "Rename" }).click();
+    await page.getByLabel("Computer name").fill("studio");
+    await page.keyboard.press("Enter");
+    await set().getByText("studio", { exact: true }).waitFor();
+    expect((await f.api("GET", "/api/computers")).body[0].name).toBe("studio");
+  }, 30_000);
+});
