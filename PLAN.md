@@ -649,6 +649,10 @@ canvas first: "A bot's computer"):
 104. [x] The desktop app opens on Linux and Windows again (its tray's picture stopped it), and
     the line under a view stays while a tab's picture is on its way.
 
+105. [x] A picture in a chat opens over the chat (it was a blank page, because browsers open no
+    `data:` address as a page): all of it first, full size on a click, the others of its message,
+    saving it.
+
 ## Not planned yet
 
 WhatsApp, Discord and Matrix channels; native push without a relay; voice.

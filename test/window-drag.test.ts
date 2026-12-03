@@ -124,6 +124,26 @@ describe.skipIf(!chrome)("the Mac window without a title bar", () => {
     }, 60_000);
   }
 
+  test("a picture's buttons can be clicked, and the row beside them moves the window", async () => {
+    const png = await page.evaluate(() => {
+      const c = document.createElement("canvas");
+      c.width = 300;
+      c.height = 200;
+      return c.toDataURL("image/png").split(",")[1];
+    });
+    const image = { mediaType: "image/png", data: png };
+    await api("POST", `/api/bots/${bot.id}/inbox`, { text: "look", images: [image, image] });
+    for (const width of [1400, 600]) {
+      await open(width);
+      await page.locator(".user-pictures button").first().click();
+      await page.locator(".picture-count").waitFor();
+      await expectAllClickable();
+      // Room for the traffic lights, which the caption leaves free.
+      const left = (await page.locator(".picture-caption").boundingBox())?.x ?? 0;
+      expect(left).toBeGreaterThan(80);
+    }
+  }, 60_000);
+
   test("the drawer of a narrow window can be used, and the page moves the window again after it", async () => {
     await open(600);
     await page.getByLabel("Open the menu").click();

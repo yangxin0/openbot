@@ -26,7 +26,7 @@ export interface FakeComputer {
   /** Everything the server sent the computer. */
   got: any[];
   /** How a tool call ends; undefined leaves it running. */
-  onCall: (call: ToolCallMessage) => { text: string; isError?: boolean; meta?: { url?: string } } | undefined;
+  onCall: (call: ToolCallMessage) => { text: string; picture?: string; isError?: boolean; meta?: { url?: string } } | undefined;
   api(method: string, path: string, body?: unknown): Promise<{ status: number; body: any }>;
   bot(name: string, over?: object): Promise<BotDTO>;
   send(msg: object): void;
@@ -93,7 +93,10 @@ export async function fakeComputer(opts: StartOptions = {}): Promise<FakeCompute
         f.got.push(m);
         if (m.t !== "tool.call") return;
         const r = f.onCall(m);
-        if (r) f.send({ t: "tool.result", id: m.id, isError: r.isError ?? false, content: [{ type: "text", text: r.text }], meta: r.meta });
+        if (!r) return;
+        const content: object[] = [{ type: "text", text: r.text }];
+        if (r.picture) content.push({ type: "image", mediaType: "image/png", data: r.picture });
+        f.send({ t: "tool.result", id: m.id, isError: r.isError ?? false, content, meta: r.meta });
       };
       await new Promise((r) => {
         ws.onopen = r;

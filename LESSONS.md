@@ -278,6 +278,16 @@ developer saw it.
 
 ## Web UI
 
+- **A link to a `data:` address opens a blank page.** Browsers refuse to open one as a page, and
+  the Mac app opens only http links, so a click on a picture in a chat showed nothing at all.
+  The thumbnail looked right and nothing ever clicked it. What you can click needs a test that
+  clicks it; pictures open in `PictureView.tsx`, and long ones are saved through a blob.
+- **Taking an open dialog out of the page loses the keyboard's place.** Only the dialog's own
+  `close()` gives the focus back to what opened it; a close button that just unmounts the
+  component leaves it on the page. Close it, and unmount in `onClose`.
+- **Playwright measures what is not to be seen.** `boundingBox` gives the size of an element with
+  `visibility: hidden`: a test took the place of a picture before it was shown, clicked there and
+  hit nothing, one run in two. Ask `isVisible()` first. A rounded corner is not clickable either.
 - **Closing a dialog inside a dialog closed both.** React passes `close` (and `cancel`) on to the
   components around, unlike the browser: Escape in "Add an agent" also closed Settings, and "Add
   a computer" there had done so since it exists. Check `e.target` in a dialog's `onClose`.

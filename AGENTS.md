@@ -287,6 +287,10 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   (the canvas's "Pointing at a bot" board). Your bubbles and the composer's Send button take
   the bot's colour, deepened for contrast (`transcript.ts`, which also folds steps and makes
   markers and cards).
+- A picture in a chat (sent, about to be sent, or in a step) opens over the chat
+  (`PictureView.tsx`, the canvas's "Opening a picture" board), never as a link: browsers open no
+  `data:` address as a page. The chat holds which one is open, because a step's row goes away
+  when the steps fold.
 - The composer sends pictures as `images` with inbox input (at most four, made at most 1568 px
   on the long side in the browser; checked by their first bytes) and text files inside the
   text; the runner turns pictures into image blocks. Files come from +, from dropping them

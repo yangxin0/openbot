@@ -13,6 +13,7 @@ import { BotPanel } from "./BotPanel.tsx";
 import { describeCron, patchBot } from "./BotSettings.tsx";
 import type { Watch } from "./ComputerCard.tsx";
 import { LiveView } from "./LiveView.tsx";
+import { type Pictures, PictureView } from "./PictureView.tsx";
 
 const MIDRUN_PREFIX = "[The user sent this while you were working]\n";
 
@@ -32,6 +33,8 @@ export function Chat({ botId, threadId = MAIN }: { botId: string; threadId?: str
   const runs = useStore((s) => s.agentRuns[bot?.computerId ?? ""]);
   /** The live view is open; `take`: opened from a hand-over, with the mouse and keyboard yours. */
   const [watching, setWatching] = useState<{ part: Part; tab?: string; agent?: string; take?: ApprovalDTO } | null>(null);
+  /** The pictures being looked at. Kept here, because a step's row goes away when the steps fold. */
+  const [pictures, setPictures] = useState<Pictures | null>(null);
   // Like Grok Bot, the bot's details open from its name; wide windows remember the choice.
   const [panel, setPanel] = useState(
     () => window.matchMedia("(min-width: 1100px)").matches && localStorage.getItem("openbot.panel") === "open",
@@ -123,6 +126,7 @@ export function Chat({ botId, threadId = MAIN }: { botId: string; threadId?: str
         {watching ? (
           <LiveView bot={bot} computer={computer} start={watching} take={watching.take} onClose={() => setWatching(null)} />
         ) : null}
+        {pictures ? <PictureView pictures={pictures} onClose={() => setPictures(null)} /> : null}
         {threads && threads.length > 1 ? <ThreadTabs bot={bot} threads={threads} current={threadId} /> : null}
         <Transcript
           bot={bot}
@@ -135,9 +139,10 @@ export function Chat({ botId, threadId = MAIN }: { botId: string; threadId?: str
           computer={computer}
           onChooseComputer={() => showPanel(true)}
           onTakeOver={watchable ? (take) => setWatching({ part: "browser", take }) : undefined}
+          onPictures={setPictures}
         />
         <OfflineNote />
-        {threadId === MAIN ? <Composer bot={bot} inbox={inbox} /> : <ThreadNote title={thread?.title} />}
+        {threadId === MAIN ? <Composer bot={bot} inbox={inbox} onPictures={setPictures} /> : <ThreadNote title={thread?.title} />}
       </section>
       {panel ? <BotPanel bot={bot} onClose={() => showPanel(false)} onWatch={watch} /> : null}
     </div>
@@ -315,6 +320,12 @@ export function timeLabel(ms: number): string {
   return `${d.toLocaleDateString([], { month: "short", day: "numeric", ...(sameYear ? {} : { year: "numeric" }) })}, ${time}`;
 }
 
+/** The day in a saved file's name: "2026-12-03". */
+function fileDay(ms: number): string {
+  const d = new Date(ms);
+  return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((x) => String(x).padStart(2, "0")).join("-");
+}
+
 const seconds = (ms: number) => {
   const s = Math.max(1, Math.round(ms / 1000));
   return s < 60 ? `${s}s` : s < 3600 ? `${Math.round(s / 60)} min` : `${Math.round(s / 3600)} h`;
@@ -332,6 +343,7 @@ function Transcript(props: {
   onChooseComputer: () => void;
   /** Opens the bot's screen in your control (undefined: it cannot be seen now). */
   onTakeOver?: (approval: ApprovalDTO) => void;
+  onPictures: (p: Pictures) => void;
 }) {
   const { bot, messages, streaming, approvals } = props;
   const toolOutput = useStore((s) => s.toolOutput);
@@ -372,7 +384,16 @@ function Transcript(props: {
     [...messages].reverse().find((m) => m.role === "user" && shows(m))?.createdAt ?? messages.at(-1)?.createdAt ?? Date.now();
   const empty = messages.length === 0 && !running;
   const pending = (s: Step) => approvalFor.get(s.block.id) ?? vaultRequests.find((r) => r.toolUseId === s.block.id);
-  const ctx = { bot, results, toolOutput, approvalFor, vaultRequests, computer: props.computer, takeOver: props.onTakeOver };
+  const ctx: StepContext = {
+    bot,
+    results,
+    toolOutput,
+    approvalFor,
+    vaultRequests,
+    computer: props.computer,
+    takeOver: props.onTakeOver,
+    showPictures: props.onPictures,
+  };
 
   return (
     <div
@@ -407,10 +428,22 @@ function Transcript(props: {
             case "user":
               return it.images ? (
                 <div key={it.key} className="user-pictures">
-                  {it.images.map((src, n) => (
-                    <a key={`${it.key}-${n}`} href={src} target="_blank" rel="noreferrer">
+                  {it.images.map((src, n, srcs) => (
+                    <button
+                      key={`${it.key}-${n}`}
+                      type="button"
+                      className="picture-button"
+                      onClick={() =>
+                        props.onPictures({
+                          srcs,
+                          first: n,
+                          caption: `You sent this, ${timeLabel(it.at)}`,
+                          file: `picture-${fileDay(it.at)}`,
+                        })
+                      }
+                    >
                       <img src={src} alt={`You sent this (${n + 1})`} />
-                    </a>
+                    </button>
                   ))}
                 </div>
               ) : (
@@ -516,6 +549,7 @@ interface StepContext {
   vaultRequests: VaultRequestDTO[];
   computer: ComputerDTO | null;
   takeOver?: (approval: ApprovalDTO) => void;
+  showPictures: (p: Pictures) => void;
 }
 
 /** Finished steps fold into one line: "4 steps in 26s". */
@@ -619,7 +653,7 @@ function StepRow({ step, ctx }: { step: Step; ctx: StepContext }) {
         .map((c) => c.text)
         .join("\n")
     : (ctx.toolOutput[b.id] ?? "");
-  const images = content.filter((c) => c.type === "image");
+  const pictures = content.filter((c) => c.type === "image").map((c) => `data:${c.source?.media_type};base64,${c.source?.data}`);
   const icon = isUpload(b, b.input)
     ? "upload"
     : b.toolset_name === "browser"
@@ -640,11 +674,25 @@ function StepRow({ step, ctx }: { step: Step; ctx: StepContext }) {
             <span className="step-status">Waiting</span>
           ) : null}
         </summary>
-        {output || images.length ? (
+        {output || pictures.length ? (
           <div className="step-body">
             {output ? <pre className="output">{output}</pre> : null}
-            {images.map((img, i) => (
-              <img key={i} className="tool-image" alt="Step output" src={`data:${img.source?.media_type};base64,${img.source?.data}`} />
+            {pictures.map((src, i) => (
+              <button
+                key={i}
+                type="button"
+                className="picture-button"
+                onClick={() =>
+                  ctx.showPictures({
+                    srcs: pictures,
+                    first: i,
+                    caption: `${ctx.bot.name}: ${title}`,
+                    file: `screenshot-${fileDay(step.at)}`,
+                  })
+                }
+              >
+                <img className="tool-image" alt="Step output" src={src} />
+              </button>
             ))}
           </div>
         ) : null}
@@ -1280,7 +1328,7 @@ const NO_DICTATION = IN_DESKTOP_APP
   ? "Use your computer's dictation here: on a Mac, press the microphone key or Fn twice."
   : "This browser cannot take dictation. Chrome, Edge and Safari can.";
 
-function Composer({ bot, inbox }: { bot: BotDTO; inbox: InboxDTO[] }) {
+function Composer({ bot, inbox, onPictures }: { bot: BotDTO; inbox: InboxDTO[]; onPictures: (p: Pictures) => void }) {
   const [text, setText] = useState("");
   const [files, setFiles] = useState<Attachment[]>([]);
   const [sending, setSending] = useState(false);
@@ -1449,7 +1497,25 @@ function Composer({ bot, inbox }: { bot: BotDTO; inbox: InboxDTO[] }) {
           <ul className="attachments" aria-label="Added to this message">
             {files.map((f) => (
               <li key={f.id} className={f.image ? "attachment picture" : "attachment"}>
-                {f.image ? <img src={f.image.url} alt={f.name} /> : <Icon name="file" size={16} />}
+                {f.image ? (
+                  <button
+                    type="button"
+                    className="picture-button"
+                    onClick={() => {
+                      const shown = files.filter((x) => x.image);
+                      onPictures({
+                        srcs: shown.map((x) => x.image?.url ?? ""),
+                        first: shown.indexOf(f),
+                        caption: "Not sent yet",
+                        file: `picture-${fileDay(Date.now())}`,
+                      });
+                    }}
+                  >
+                    <img src={f.image.url} alt={f.name} />
+                  </button>
+                ) : (
+                  <Icon name="file" size={16} />
+                )}
                 {f.image ? null : <span className="attachment-name">{f.name}</span>}
                 <button
                   type="button"

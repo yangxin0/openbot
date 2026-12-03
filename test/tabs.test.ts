@@ -55,7 +55,9 @@ describe.skipIf(!chrome)("a bot's tabs", () => {
       await bm.exec(bot, "new_tab", {});
       await bm.exec(bot, "navigate", { url: at(path) });
     }
-    await waitFor(() => titles(bot)?.join() === "/a,/b,/c *");
+    await waitFor(() => titles(bot)?.join() === "/a,/b,/c *").catch(() => {
+      throw new Error(`Told instead: ${JSON.stringify(told.get(bot))}`);
+    });
   }
 
   test("they are told as they change, and that the browser closed", async () => {
