@@ -5533,7 +5533,57 @@ button.computer-chip {
   flex: 1 1 220px;
 }
 
-/* A provider set on the server: its test, and what the test said beside it. */
+.provider-fields.proxy .field {
+  flex: 1 1 130px;
+}
+
+.provider-fields.proxy .field.wide {
+  flex: 2 1 220px;
+}
+
+/* A provider's proxy: one line until it is changed. */
+.provider-proxy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  min-height: 36px;
+  font-size: 14px;
+}
+
+.provider-proxy-label {
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+.provider-proxy-value {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.provider-proxy > button {
+  min-height: 30px;
+  padding: 0 12px;
+  font-size: 13px;
+}
+
+.provider-add-end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.provider-warning {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--amber);
+}
+
+/* A provider's buttons, and what its test said beside them. */
 .provider-test {
   display: flex;
   flex-wrap: wrap;

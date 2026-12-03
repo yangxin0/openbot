@@ -661,6 +661,8 @@ canvas first: "A bot's computer"):
 108. [x] A model provider can be reached through a proxy (HTTP, HTTPS or SOCKS5; none by
     default), also one set on the server: the connection, what is stored, the API.
 
+109. [x] The server console: a provider's proxy on its card and when adding one.
+
 ## Not planned yet
 
 WhatsApp, Discord and Matrix channels; native push without a relay; voice.

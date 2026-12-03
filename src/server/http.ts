@@ -2018,8 +2018,9 @@ route("POST", "/api/server/providers/:id/tests", async (ctx) => {
   const provider = ctx.app.models.get(ctx.params.id);
   if (!provider) throw new HttpError(404, "No such provider.");
   const started = Date.now();
-  const done = (result: Omit<ProviderTestDTO, "ms">) =>
-    created({ ...result, ms: Date.now() - started } satisfies ProviderTestDTO, `/api/server/providers/${provider.id}`);
+  const proxied = !!ctx.app.store.storedProxy(provider.id);
+  const done = (result: Omit<ProviderTestDTO, "ms" | "proxied">) =>
+    created({ ...result, proxied, ms: Date.now() - started } satisfies ProviderTestDTO, `/api/server/providers/${provider.id}`);
   try {
     const offered = await provider.listModels();
     if (offered.length === 0) throw new Error(`${provider.label} lists no models: check its address and key.`);

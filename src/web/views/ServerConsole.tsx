@@ -14,6 +14,7 @@ import { api, errorText } from "../api.ts";
 import { Icon } from "../icons.tsx";
 import { toast, useStore } from "../store.ts";
 import { AppMark, BotMark, copy, Menu, Modal, timeAgo, UserMark } from "../ui.tsx";
+import { ProviderProxy, type ProxyDraft, ProxyWarning, proxyToSave } from "./ProviderProxy.tsx";
 
 /** The console's sections; each item names its section in the hash route (#/server/<id>). */
 export const CONSOLE_SECTIONS: { id: string; label: string; icon: string }[] = [
@@ -783,6 +784,9 @@ function ProviderCard({
 }) {
   const [key, setKey] = useState("");
   const [baseUrl, setBaseUrl] = useState(p.baseUrl ?? "");
+  const [proxy, setProxy] = useState<ProxyDraft | null>(null);
+  /** Why it could not be saved. */
+  const [problem, setProblem] = useState("");
   const [testing, setTesting] = useState(false);
   const [result, setResult] = useState<string | null>(null);
   const test = () => {
@@ -792,21 +796,28 @@ function ProviderCard({
       .post<ProviderTestDTO>(`/api/server/providers/${p.id}/tests`)
       .then((r) => {
         // What went wrong is the provider's own answer, on the card once it is loaded again.
-        setResult(r.ok ? `Working: ${r.model} answered in ${(r.ms / 1000).toFixed(1)} s.` : null);
+        setResult(r.ok ? `Working: ${r.model} answered in ${(r.ms / 1000).toFixed(1)} s${r.proxied ? " through the proxy" : ""}.` : null);
         onChange();
       })
       .catch((err) => setResult(errorText(err)))
       .finally(() => setTesting(false));
   };
-  const save = () =>
-    api
-      .patch(`/api/server/providers/${p.id}`, { ...(key ? { apiKey: key } : {}), ...(baseUrl !== (p.baseUrl ?? "") ? { baseUrl } : {}) })
-      .then(() => {
-        setKey("");
-        return test();
-      })
-      .catch((err) => toast(errorText(err)));
-  const changed = !!key || baseUrl !== (p.baseUrl ?? "");
+  const save = async () => {
+    setProblem("");
+    try {
+      await api.patch(`/api/server/providers/${p.id}`, {
+        ...(key ? { apiKey: key } : {}),
+        ...(baseUrl !== (p.baseUrl ?? "") ? { baseUrl } : {}),
+        ...(proxy ? { proxy: proxyToSave(proxy) } : {}),
+      });
+      setKey("");
+      setProxy(null);
+      await test();
+    } catch (err) {
+      setProblem(errorText(err));
+    }
+  };
+  const changed = !!key || baseUrl !== (p.baseUrl ?? "") || !!proxy;
   const models = offered(p, labels);
   return (
     <section className={p.status === "error" ? "card padded provider-card failing" : "card padded provider-card"} aria-label={p.label}>
@@ -829,7 +840,7 @@ function ProviderCard({
       ) : null}
       {p.status === "error" ? (
         <p className="error-text">
-          {p.models.length ? "" : "No models: "}
+          {p.models.length || !p.error?.startsWith(p.label) ? "" : "No models: "}
           {p.error}
           {p.error?.endsWith(".") ? "" : "."}
         </p>
@@ -851,38 +862,43 @@ function ProviderCard({
               placeholder={p.hasKey ? "Kept; type to replace" : "Paste a key"}
             />
           </label>
-          <span className="row-buttons">
-            <button type="button" className={changed && !testing ? "primary" : ""} disabled={testing} onClick={changed ? save : test}>
-              {testing ? "Testing…" : changed ? "Save and test" : "Test"}
-            </button>
-            <button
-              type="button"
-              className="ghost"
-              onClick={() =>
-                confirm(`Remove ${p.label}? Bots on its models stop working until moved to another model.`) &&
-                api
-                  .del(`/api/server/providers/${p.id}`)
-                  .then(onChange)
-                  .catch((err) => toast(errorText(err)))
-              }
-            >
-              Remove
-            </button>
-          </span>
         </div>
       ) : null}
-      {p.source === "console" ? (
-        result ? (
-          <p className="muted small-text">{result}</p>
-        ) : null
-      ) : (
-        <div className="provider-test">
-          <button type="button" disabled={testing} onClick={test}>
-            {testing ? "Testing…" : "Test"}
+      <ProviderProxy proxy={p.proxy} draft={proxy} onDraft={setProxy} />
+      <ProxyWarning baseUrl={p.baseUrl} proxied={proxy ? proxy.kind !== null : !!p.proxy} />
+      {problem ? <p className="error-text">{problem}</p> : null}
+      <div className="provider-test">
+        <button type="button" className={changed && !testing ? "primary" : ""} disabled={testing} onClick={changed ? save : test}>
+          {testing ? "Testing…" : changed ? "Save and test" : "Test"}
+        </button>
+        {proxy ? (
+          <button
+            type="button"
+            className="ghost"
+            onClick={() => {
+              setProxy(null);
+              setProblem("");
+            }}
+          >
+            Cancel
           </button>
-          {result ? <span className="muted small-text">{result}</span> : null}
-        </div>
-      )}
+        ) : p.source === "console" ? (
+          <button
+            type="button"
+            className="ghost"
+            onClick={() =>
+              confirm(`Remove ${p.label}? Bots on its models stop working until moved to another model.`) &&
+              api
+                .del(`/api/server/providers/${p.id}`)
+                .then(onChange)
+                .catch((err) => toast(errorText(err)))
+            }
+          >
+            Remove
+          </button>
+        ) : null}
+        {result && !proxy ? <span className="muted small-text">{result}</span> : null}
+      </div>
     </section>
   );
 }
@@ -892,17 +908,26 @@ function AddProvider({ onDone, onCancel }: { onDone: () => void; onCancel: () =>
   const [baseUrl, setBaseUrl] = useState("");
   const [apiKey, setKey] = useState("");
   const [api2, setApi] = useState<"openai-chat" | "openai-responses">("openai-chat");
+  const [proxy, setProxy] = useState<ProxyDraft | null>(null);
   const [error, setError] = useState("");
   return (
     <form
       className="card padded stack"
       aria-label="Add a provider"
-      onSubmit={(e) => {
+      onSubmit={async (e) => {
         e.preventDefault();
-        api
-          .post("/api/server/providers", { label: label.trim(), type: api2, baseUrl: baseUrl.trim(), apiKey: apiKey || undefined })
-          .then(onDone)
-          .catch((err) => setError(errorText(err)));
+        try {
+          await api.post("/api/server/providers", {
+            label: label.trim(),
+            type: api2,
+            baseUrl: baseUrl.trim(),
+            apiKey: apiKey || undefined,
+            ...(proxy ? { proxy: proxyToSave(proxy) } : {}),
+          });
+          onDone();
+        } catch (err) {
+          setError(errorText(err));
+        }
       }}
     >
       <h2 className="card-title">Add a provider</h2>
@@ -927,23 +952,27 @@ function AddProvider({ onDone, onCancel }: { onDone: () => void; onCancel: () =>
         <input type="password" value={apiKey} onChange={(e) => setKey(e.target.value)} placeholder="Paste a key" />
         <span className="field-hint">Sealed with the vault key. You can replace it later, never read it back.</span>
       </label>
-      <fieldset className="segmented">
-        <legend className="sr-only">API</legend>
-        <button type="button" aria-pressed={api2 === "openai-chat"} onClick={() => setApi("openai-chat")}>
-          Chat Completions
-        </button>
-        <button type="button" aria-pressed={api2 === "openai-responses"} onClick={() => setApi("openai-responses")}>
-          Responses
-        </button>
-      </fieldset>
+      <ProviderProxy proxy={null} draft={proxy} onDraft={setProxy} />
+      <ProxyWarning baseUrl={baseUrl} proxied={!!proxy?.kind} />
       {error ? <p className="error-text">{error}</p> : null}
-      <div className="row-buttons end">
-        <button type="button" onClick={onCancel}>
-          Cancel
-        </button>
-        <button type="submit" className="primary" disabled={!label.trim() || !baseUrl.trim()}>
-          Add
-        </button>
+      <div className="provider-add-end">
+        <fieldset className="segmented">
+          <legend className="sr-only">API</legend>
+          <button type="button" aria-pressed={api2 === "openai-chat"} onClick={() => setApi("openai-chat")}>
+            Chat Completions
+          </button>
+          <button type="button" aria-pressed={api2 === "openai-responses"} onClick={() => setApi("openai-responses")}>
+            Responses
+          </button>
+        </fieldset>
+        <span className="row-buttons">
+          <button type="button" onClick={onCancel}>
+            Cancel
+          </button>
+          <button type="submit" className="primary" disabled={!label.trim() || !baseUrl.trim()}>
+            Add
+          </button>
+        </span>
       </div>
     </form>
   );

@@ -395,6 +395,8 @@ export interface ProviderTestDTO {
   ok: boolean;
   /** The model that answered (its label), or null when none could be asked. */
   model: string | null;
+  /** Whether it went through the provider's proxy. */
+  proxied: boolean;
   ms: number;
   error: string | null;
 }
