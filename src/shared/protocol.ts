@@ -87,6 +87,22 @@ export interface ComputerCapabilities {
   view?: boolean;
 }
 
+/** The three things a computer gives its bots; its owner can turn each off. */
+export const PARTS = ["desktop", "browser", "agents"] as const;
+export type Part = (typeof PARTS)[number];
+
+/** What bots get of a computer once its owner turned parts of it off. */
+export function withoutParts(caps: ComputerCapabilities, off: readonly Part[]): ComputerCapabilities {
+  if (off.length === 0) return caps;
+  return {
+    ...caps,
+    // Without the desktop no bot sees the screen, however it asks.
+    ...(off.includes("desktop") ? { desktop: null, tools: caps.tools.filter((t) => t !== "screenshot") } : {}),
+    ...(off.includes("browser") ? { browser: null } : {}),
+    ...(off.includes("agents") ? { acp: [] } : {}),
+  };
+}
+
 /** What a computer that speaks protocol 1 can do. */
 export const BASIC_CAPABILITIES: ComputerCapabilities = {
   tools: ["shell", "read_file", "write_file", "edit_file", "list_files", "screenshot"],

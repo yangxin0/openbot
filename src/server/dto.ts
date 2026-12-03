@@ -14,8 +14,19 @@ import type {
 } from "../shared/api.ts";
 import { type PictureStyle, shapeFor } from "../shared/pictures.ts";
 import { previewText } from "../shared/preview.ts";
-import { BASIC_CAPABILITIES } from "../shared/protocol.ts";
-import type { ApprovalRow, BotRow, ComputerRow, InboxRow, MemoryRow, MessageRow, TemplateRow, UserRow, VaultRequestRow } from "./db.ts";
+import {
+  type ApprovalRow,
+  type BotRow,
+  type ComputerRow,
+  capabilitiesOfRow,
+  type InboxRow,
+  type MemoryRow,
+  type MessageRow,
+  partsOff,
+  type TemplateRow,
+  type UserRow,
+  type VaultRequestRow,
+} from "./db.ts";
 
 const parse = (json: string | null) => (json ? JSON.parse(json) : null);
 
@@ -121,7 +132,8 @@ export const computerDTO = (c: ComputerRow, online: boolean, lastSeen: number | 
   username: c.username,
   homedir: c.homedir,
   agentVersion: c.agent_version,
-  capabilities: c.capabilities_json ? JSON.parse(c.capabilities_json) : BASIC_CAPABILITIES,
+  capabilities: capabilitiesOfRow(c),
+  off: partsOff(c),
   createdAt: c.created_at,
   botIds,
 });

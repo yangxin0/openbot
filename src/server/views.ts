@@ -16,6 +16,7 @@ import type { ServerWebSocket } from "bun";
 import type {
   FocusField,
   PageDialog,
+  Part,
   ViewCopiedMessage,
   ViewEndMessage,
   ViewFocusMessage,
@@ -237,6 +238,13 @@ export class Views {
   computerRemoved(computerId: string) {
     for (const s of [...this.streams.values()]) {
       if (s.computerId === computerId) this.endStream(s, "This computer was removed from OpenBot.", false);
+    }
+  }
+
+  /** Its owner turned a part of a computer off: whoever watches it stops. */
+  partOff(computerId: string, part: Part) {
+    for (const s of [...this.streams.values()]) {
+      if (s.computerId === computerId && s.source === part) this.endStream(s, `The ${part} of this computer was turned off.`, false);
     }
   }
 

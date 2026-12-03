@@ -634,7 +634,7 @@ canvas first: "A bot's computer"):
     none of Homebrew or nvm, so no agents at all), "ready" only after the agent answered and
     said it is signed in, Gemini and OpenCode, and `openbot-computer agents` to list, sign in,
     install and add them.
-98. [ ] A switch per part of a computer: off means no bot gets it there.
+98. [x] A switch per part of a computer: off means no bot gets it there.
 99. [ ] Every tab of a bot's browser: listed, watched without moving the bot, and used (also
     opened and closed) while in control; the bot is told what changed.
 100. [ ] What a coding agent does: its task, steps, changed files and questions, kept on the

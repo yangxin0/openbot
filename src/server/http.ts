@@ -26,6 +26,7 @@ import type {
   VaultUseDTO,
 } from "../shared/api.ts";
 import { PICTURE_COLORS, PICTURE_MAX_BYTES, PICTURE_STYLES, PICTURE_TYPES, pictureTypeOf, shapeFits } from "../shared/pictures.ts";
+import { PARTS } from "../shared/protocol.ts";
 import { VERSION } from "../shared/version.ts";
 import type { App } from "./app.ts";
 import {
@@ -52,6 +53,7 @@ import {
   type Permission,
   type ProviderRow,
   type PushSubscriptionRow,
+  partsOff,
   sha256,
   type TemplateRow,
   type TemplateShareRow,
@@ -425,8 +427,21 @@ route("GET", "/api/computers/:id", (ctx) => {
 
 route("PATCH", "/api/computers/:id", async (ctx) => {
   const c = ownComputer(ctx, ctx.params.id);
-  const { name } = await body(ctx.req, z.object({ name: z.string().trim().min(1).max(64) }));
-  ctx.app.store.renameComputer(c.id, name);
+  const { name, parts } = await body(
+    ctx.req,
+    z.object({
+      name: z.string().trim().min(1).max(64).optional(),
+      // Turn parts of it off or on again for every bot.
+      parts: z.object({ desktop: z.boolean().optional(), browser: z.boolean().optional(), agents: z.boolean().optional() }).optional(),
+    }),
+  );
+  if (name) ctx.app.store.renameComputer(c.id, name);
+  if (parts) {
+    const before = partsOff(c);
+    const off = PARTS.filter((p) => (parts[p] === undefined ? before.includes(p) : !parts[p]));
+    ctx.app.store.setPartsOff(c.id, off);
+    for (const part of off) if (!before.includes(part)) ctx.app.views.partOff(c.id, part);
+  }
   ctx.app.events.toUser(ctx.user.id, { type: "computers.changed" });
   return json(listComputers(ctx.app, ctx.user.id).find((x) => x.id === c.id));
 });

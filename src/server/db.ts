@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import type { PictureStyle } from "../shared/pictures.ts";
-import { BASIC_CAPABILITIES, type ComputerCapabilities, type ComputerInfo } from "../shared/protocol.ts";
+import { BASIC_CAPABILITIES, type ComputerCapabilities, type ComputerInfo, type Part, withoutParts } from "../shared/protocol.ts";
 
 export type Permission = "ask" | "allow";
 export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
@@ -41,9 +41,18 @@ export interface ComputerRow {
   shell: string | null;
   agent_version: string | null;
   capabilities_json: string | null;
+  /** The parts its owner turned off, as JSON. */
+  parts_off: string;
   created_at: number;
   last_seen_at: number | null;
 }
+
+/** The parts of a computer its owner turned off. */
+export const partsOff = (c: Pick<ComputerRow, "parts_off">): Part[] => JSON.parse(c.parts_off) as Part[];
+
+/** What bots get of a computer: what it reports, without the parts that are off. */
+export const capabilitiesOfRow = (c: Pick<ComputerRow, "parts_off" | "capabilities_json">): ComputerCapabilities =>
+  withoutParts(c.capabilities_json ? (JSON.parse(c.capabilities_json) as ComputerCapabilities) : BASIC_CAPABILITIES, partsOff(c));
 
 export interface BotRow {
   id: string;
@@ -793,6 +802,11 @@ export const MIGRATIONS: { version: number; sql: string }[] = [
       UPDATE bots SET read_at = CAST(strftime('%s', 'now') AS INTEGER) * 1000;
     `,
   },
+  {
+    // The parts of a computer its owner turned off (a JSON list: desktop, browser, agents).
+    version: 23,
+    sql: "ALTER TABLE computers ADD COLUMN parts_off TEXT NOT NULL DEFAULT '[]';",
+  },
 ];
 
 export interface ProviderRow {
@@ -1113,12 +1127,14 @@ export class Store {
     this.db.query("UPDATE computers SET capabilities_json = ? WHERE id = ?").run(JSON.stringify(capabilities), id);
   }
 
-  /** What the computer last said it can do (protocol 1 computers: the basic tools). */
+  /** What bots get of this computer: what it last said (protocol 1: the basic tools), without the parts that are off. */
   capabilitiesOf(computerId: string): ComputerCapabilities {
-    const row = this.db.query("SELECT capabilities_json FROM computers WHERE id = ?").get(computerId) as {
-      capabilities_json: string | null;
-    } | null;
-    return row?.capabilities_json ? (JSON.parse(row.capabilities_json) as ComputerCapabilities) : BASIC_CAPABILITIES;
+    const row = this.computer(computerId);
+    return row ? capabilitiesOfRow(row) : BASIC_CAPABILITIES;
+  }
+
+  setPartsOff(id: string, off: Part[]) {
+    this.db.query("UPDATE computers SET parts_off = ? WHERE id = ?").run(JSON.stringify(off), id);
   }
 
   touchComputer(id: string, at: number) {

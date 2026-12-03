@@ -491,7 +491,7 @@ export class Runner {
     if (!def) return result(errorResult(`Unknown tool "${toolUse.name}".`));
     const current = this.store.bot(run.botId);
     if (current && !this.toolsOf(current).includes(def)) {
-      return result(errorResult(`Your current computer cannot run ${def.name}. Its capabilities may have changed.`));
+      return result(errorResult(cannotRun(def)));
     }
     const parsed = def.schema.safeParse(raw);
     // Toolset inputs come checked by the API; our schema is only a guide for them.
@@ -838,6 +838,8 @@ export class Runner {
     redact: Redaction[] = [],
   ): Promise<ToolResult> {
     if (def.where !== "computer" || !bot.computer_id) return errorResult(NO_COMPUTER);
+    // Its owner may have turned this part of the computer off while a card was open.
+    if (!this.toolsOf(bot).includes(def)) return errorResult(cannotRun(def));
     // The computer hides the values of this call; the server hides every value
     // in the owner's vault, so a value that comes back some other way (a file
     // read back, a page that shows it) is caught too.
@@ -1037,6 +1039,9 @@ export class Runner {
 }
 
 /** The tool-result text for an approval that did not allow the action, or null when it did. */
+const cannotRun = (def: ToolDef) =>
+  `Your current computer cannot run ${def.name}. Its capabilities may have changed, or your user turned this off.`;
+
 function refusal(outcome: Outcome): string | null {
   if (outcome === "deny") return "The user denied this action. Do not try it again; ask the user what to do instead.";
   if (outcome === "expired") return "Nobody approved this action in time, so it did not run.";

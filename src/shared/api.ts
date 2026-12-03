@@ -1,7 +1,7 @@
 // Shapes the server sends to the web UI (REST responses and live events).
 
 import type { PictureStyle } from "./pictures.ts";
-import type { ComputerCapabilities } from "./protocol.ts";
+import type { ComputerCapabilities, Part } from "./protocol.ts";
 
 export type Permission = "ask" | "allow";
 export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
@@ -25,7 +25,10 @@ export interface ComputerDTO {
   username: string | null;
   homedir: string | null;
   agentVersion: string | null;
+  /** What its bots get: without the parts that are off. */
   capabilities: ComputerCapabilities;
+  /** The parts its owner turned off. */
+  off: Part[];
   createdAt: number;
   botIds: string[];
 }
