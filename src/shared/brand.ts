@@ -27,10 +27,17 @@ export const FACE = { x: 53, y: 48 };
 
 /** The three bots of the big icon: where each sits on the 100x100 tile, its shape, face and colour. */
 export const CREW: { transform: string; tx: number; ty: number; k: number; d: string; face: { x: number; y: number }; color: string }[] = [
-  { transform: "translate(10 22) scale(.42)", tx: 10, ty: 22, k: 0.42, d: CIRCLE, face: { x: 53, y: 47 }, color: "#f2399b" },
-  { transform: "translate(48 20) scale(.42)", tx: 48, ty: 20, k: 0.42, d: SQUIRCLE, face: { x: 54, y: 47 }, color: "#f59e0b" },
-  { transform: "translate(26 36) scale(.5)", tx: 26, ty: 36, k: 0.5, d: DROP, face: { x: 53, y: 48 }, color: "#8b5cf6" },
+  { transform: "translate(6 18.84) scale(.462)", tx: 6, ty: 18.84, k: 0.462, d: CIRCLE, face: { x: 53, y: 47 }, color: "#f2399b" },
+  { transform: "translate(47.8 16.64) scale(.462)", tx: 47.8, ty: 16.64, k: 0.462, d: SQUIRCLE, face: { x: 54, y: 47 }, color: "#f59e0b" },
+  { transform: "translate(23.6 34.24) scale(.55)", tx: 23.6, ty: 34.24, k: 0.55, d: DROP, face: { x: 53, y: 48 }, color: "#8b5cf6" },
 ];
+
+/** A crew bot's place on Android's 108-unit canvas: as on the round icon, scaled 0.8 into the safe circle. */
+export function androidPlace(c: (typeof CREW)[number]): string {
+  const f = (n: number) => Number(n.toFixed(4));
+  const at = (t: number) => f(25.2 + 0.576 * t);
+  return `android:translateX="${at(c.tx)}" android:translateY="${at(c.ty)}" android:scaleX="${f(0.576 * c.k)}" android:scaleY="${f(0.576 * c.k)}"`;
+}
 
 /** Eye sizes: the app icon's, bigger at 32 px, biggest for the favicon and the tray. */
 export const EYES = {

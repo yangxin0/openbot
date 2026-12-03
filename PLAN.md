@@ -656,6 +656,8 @@ canvas first: "A bot's computer"):
 106. [x] A tap right after a swipe between pictures counts, also in Chrome on Android, Windows
     and Linux.
 
+107. [x] The bots on the app icon are 10% bigger, on every system.
+
 ## Not planned yet
 
 WhatsApp, Discord and Matrix channels; native push without a relay; voice.

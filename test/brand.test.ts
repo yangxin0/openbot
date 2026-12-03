@@ -4,7 +4,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { DROP, eyePaths, iconSvg, TRAY_GLYPHS } from "../src/shared/brand.ts";
+import { androidPlace, CREW, DROP, eyePaths, iconSvg, TRAY_GLYPHS } from "../src/shared/brand.ts";
 import { pageTitle } from "../src/web/title.ts";
 
 const root = join(import.meta.dir, "..");
@@ -17,6 +17,7 @@ describe("the app icon", () => {
     expect(read("src/server/assets/icons/icon.svg")).toBe(`${iconSvg("tile", 512)}\n`);
     const res = "apps/android/app/src/main/res";
     expect(read(`${res}/drawable/ic_launcher_foreground.xml`)).toContain(eyePaths("normal"));
+    for (const c of CREW) expect(read(`${res}/drawable/ic_launcher_foreground.xml`)).toContain(androidPlace(c));
     expect(read(`${res}/drawable/ic_launcher_monochrome.xml`)).toContain(`${DROP}${eyePaths("normal")}`);
     expect(read(`${res}/mipmap-anydpi-v26/ic_launcher.xml`)).toContain("@drawable/ic_launcher_monochrome");
     // The desktop app's server picker shows the same icon.
