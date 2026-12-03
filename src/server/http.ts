@@ -441,9 +441,21 @@ route("PATCH", "/api/computers/:id", async (ctx) => {
     const off = PARTS.filter((p) => (parts[p] === undefined ? before.includes(p) : !parts[p]));
     ctx.app.store.setPartsOff(c.id, off);
     for (const part of off) if (!before.includes(part)) ctx.app.views.partOff(c.id, part);
+    if (off.includes("agents")) ctx.app.agentRuns.stopComputer(c.id);
   }
   ctx.app.events.toUser(ctx.user.id, { type: "computers.changed" });
   return json(listComputers(ctx.app, ctx.user.id).find((x) => x.id === c.id));
+});
+
+// What coding agents do on a computer: the newest task of each bot with each agent.
+route("GET", "/api/computers/:id/agent-runs", (ctx) => json(ctx.app.agentRuns.of(ownComputer(ctx, ctx.params.id).id)));
+
+// Deleting a task that runs stops the agent.
+route("DELETE", "/api/agent-runs/:id/work", (ctx) => {
+  const run = ctx.app.store.agentRun(ctx.params.id);
+  if (!run || ctx.app.store.bot(run.bot_id)?.user_id !== ctx.user.id) throw new HttpError(404, "No such task.");
+  if (!ctx.app.agentRuns.stop(run.id)) throw new HttpError(409, "The agent is not working on it any more.");
+  return noContent();
 });
 
 // Ask a computer to look again at what it can do: permissions, its browser, its coding agents.

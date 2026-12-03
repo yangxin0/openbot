@@ -3,6 +3,8 @@ import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type AcpHooks, AcpManager, groupOf, inside } from "../src/computer/acp.ts";
+import { lineChanges } from "../src/computer/agent-steps.ts";
+import type { AgentStep } from "../src/shared/protocol.ts";
 
 let dir: string;
 let manager: AcpManager;
@@ -43,6 +45,34 @@ describe("ACP client", () => {
     expect(asked).toEqual([{ group: "write", title: "Write hello.txt", detail: '{\n "path": "hello.txt"\n}' }]);
     expect(output.join("")).toContain("▸ Write hello.txt");
     expect(readFileSync(join(ws, "hello.txt"), "utf8")).toBe("hello from turn 1");
+  });
+
+  test("what it did is told as steps, with the files it changed", async () => {
+    const ws = join(dir, "steps");
+    const told: { steps: AgentStep[]; reply: string }[] = [];
+    const { h } = hooks({ allow: true });
+    await manager.prompt({
+      botId: "b7",
+      agentId: "fake",
+      workspace: ws,
+      prompt: "diff",
+      hooks: { ...h, onSteps: (steps, reply) => told.push({ steps, reply }) },
+    });
+    expect(told.at(-1)).toEqual({
+      steps: [
+        // Written through us: its changes are counted here.
+        { id: "t1", title: "Write hello.txt", kind: "edit", status: "done", files: [{ path: "hello.txt", added: 1, removed: 0 }] },
+        {
+          id: "t2",
+          title: "Edit login.ts",
+          kind: "edit",
+          status: "done",
+          path: "src/login.ts",
+          files: [{ path: "src/login.ts", added: 2, removed: 1 }],
+        },
+      ],
+      reply: "Turn 1: diff. Wrote hello.txt (yes).",
+    });
   });
 
   test("follow-ups continue the session; new_session starts over", async () => {
@@ -122,6 +152,16 @@ describe("ACP client", () => {
 });
 
 describe("helpers", () => {
+  test("the lines a change added and removed", () => {
+    expect(lineChanges(null, "a\nb\n")).toEqual({ added: 2, removed: 0 });
+    expect(lineChanges("a\nb\nc\n", "")).toEqual({ added: 0, removed: 3 });
+    expect(lineChanges("a\nb\nc", "a\nb\nc")).toEqual({ added: 0, removed: 0 });
+    expect(lineChanges("1\n2\n3\n4\n5", "1\nx\n3\ny\n5")).toEqual({ added: 2, removed: 2 });
+    expect(lineChanges("a\nb", "b\na\nb")).toEqual({ added: 1, removed: 0 });
+    const long = Array.from({ length: 4000 }, (_, i) => `l${i}`).join("\n");
+    expect(lineChanges(long, long.replace(/l/g, "m"))).toEqual({ added: 4000, removed: 4000 });
+  });
+
   test("ACP tool kinds map to OpenBot permissions", () => {
     expect(["edit", "delete", "move"].map(groupOf)).toEqual(["write", "write", "write"]);
     expect(["read", "search", "think", "fetch"].map(groupOf)).toEqual(["read", "read", "read", "read"]);

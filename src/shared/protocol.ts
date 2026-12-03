@@ -77,6 +77,18 @@ export interface DesktopCapability {
   input: boolean;
 }
 
+/** One action of a coding agent in a task. `kind` is ACP's: read, edit, execute, search, fetch, ... */
+export interface AgentStep {
+  id: string;
+  title: string;
+  kind: string;
+  status: "running" | "done" | "failed";
+  /** The file it is about, in the working folder. */
+  path?: string;
+  /** The files it changed, with the lines added and removed. */
+  files?: { path: string; added: number; removed: number }[];
+}
+
 /** What a computer can do, sent in the hello and whenever it changes. */
 export interface ComputerCapabilities {
   tools: ComputerToolName[];
@@ -241,6 +253,15 @@ export interface ApprovalResponseMessage {
   scope: "once" | "run" | "always";
 }
 
+/** What the coding agent of a running tool call did so far, and what it said. */
+export interface AgentStepsMessage {
+  t: "agent.steps";
+  /** The tool call. */
+  id: string;
+  steps: AgentStep[];
+  reply: string;
+}
+
 /** The tabs of a bot's browser, sent when they change; null when the browser is not open. */
 export interface BrowserTabsMessage {
   t: "browser.tabs";
@@ -307,6 +328,7 @@ export type ComputerToServer =
   | ToolOutputMessage
   | ToolResultMessage
   | ApprovalRequestMessage
+  | AgentStepsMessage
   | BrowserTabsMessage
   | ViewFrameMessage
   | ViewEndMessage

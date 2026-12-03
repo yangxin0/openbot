@@ -9,6 +9,7 @@ import type { ApprovalDTO, RunState } from "../../shared/api.ts";
 import { type ApprovalRequestMessage, mapBrowserState } from "../../shared/protocol.ts";
 import { type Redaction, Redactor } from "../../shared/redact.ts";
 import { BROWSER_HALT_TEXT, COMPUTER_HALT_TEXT } from "../../shared/toolsets.ts";
+import { type AgentRuns, taskTitle } from "../agent-runs.ts";
 import { type BotRow, type InboxRow, MAIN_THREAD, type MessageRole, type Store, type VaultItemRow } from "../db.ts";
 import { approvalDTO, inboxDTO, messageDTO, vaultRequestDTO } from "../dto.ts";
 import type { Events } from "../events.ts";
@@ -131,6 +132,8 @@ export class Runner {
   vault: Vault | null = null;
   /** Live views: while the owner controls the browser or desktop, the bot's actions there wait. */
   views: { controlled(botId: string, source: "browser" | "desktop"): boolean } | null = null;
+  /** What bots' coding agents do (set by the app). */
+  agentRuns: AgentRuns | null = null;
 
   constructor(
     private store: Store,
@@ -807,6 +810,7 @@ export class Runner {
     botId: string,
     toolUseId: string,
     req: ApprovalRequestMessage,
+    signal?: AbortSignal,
   ): Promise<{ allow: boolean; scope: "once" | "run" | "always" }> {
     const bot = this.store.bot(botId);
     if (!bot) return { allow: false, scope: "once" };
@@ -823,6 +827,7 @@ export class Runner {
       {
         title: req.title,
         site,
+        signal,
       },
     );
     if (refusal(outcome)) return { allow: false, scope: "once" };
@@ -853,6 +858,8 @@ export class Runner {
     const emit = (chunk: string) => {
       if (chunk) this.events.toUser(bot.user_id, { type: "tool.output", botId: bot.id, threadId: run.threadId, toolUseId, chunk });
     };
+    const task = def.name === "code_agent" ? this.beginTask(run, bot, toolUseId, input) : null;
+    const signal = task ? AbortSignal.any([run.abort.signal, task.signal]) : run.abort.signal;
     const raw = await this.hub.call({
       computerId: bot.computer_id,
       tool: def.name,
@@ -861,15 +868,48 @@ export class Runner {
       context: { botId: bot.id, botName: bot.name, workspace: bot.workspace },
       timeoutSeconds: def.timeoutSeconds(input),
       onOutput: (chunk) => emit(redactor.push(chunk)),
-      onApproval: (req) => this.computerApproval(run, bot.id, toolUseId, req),
-      signal: run.abort.signal,
+      onSteps: (msg) => task && this.agentRuns?.heard(task.id, msg, (t) => redactor.text(t)),
+      onApproval: (req) => this.computerApproval(run, bot.id, toolUseId, req, signal),
+      signal,
     });
     emit(redactor.flush());
-    const result = redactor.active ? redactResult(redactor, raw) : raw;
+    const hidden = redactor.active ? redactResult(redactor, raw) : raw;
+    const result = task ? this.endTask(run, task.id, hidden) : hidden;
     if (result.meta?.url) {
       this.browserUrls.set(bot.id, result.meta.url);
       this.movedBrowsers.delete(bot.id);
     }
+    return result;
+  }
+
+  /** A bot gives a coding agent a task: its owner can follow it, and stop it. */
+  private beginTask(run: ActiveRun, bot: BotRow, toolUseId: string, input: Record<string, unknown>) {
+    if (!this.agentRuns || !bot.computer_id) return null;
+    const agent = String(input.agent);
+    const task = String(input.prompt);
+    return this.agentRuns.begin(bot.user_id, {
+      bot_id: bot.id,
+      computer_id: bot.computer_id,
+      agent,
+      agent_name: this.store.capabilitiesOf(bot.computer_id).acp.find((a) => a.id === agent)?.name ?? agent,
+      thread_id: run.threadId,
+      tool_use_id: toolUseId,
+      title: taskTitle(input.title, task),
+      task,
+      folder: bot.workspace,
+    });
+  }
+
+  private endTask(run: ActiveRun, id: string, result: ToolResult): ToolResult {
+    const said = result.content.map((c) => (c.type === "text" ? c.text : "")).join("\n");
+    if (this.agentRuns?.stopped(id)) {
+      this.agentRuns.end(id, "stopped", "Stopped by you.");
+      return errorResult(
+        "Your user stopped the coding agent. What it had done until then stays. Do not give it the same task again unless they ask.",
+      );
+    }
+    if (run.abort.signal.aborted) this.agentRuns?.end(id, "stopped", "Stopped with the bot.");
+    else this.agentRuns?.end(id, result.isError ? "failed" : "done", said);
     return result;
   }
 
@@ -912,7 +952,7 @@ export class Runner {
     tool: string,
     input: Record<string, unknown>,
     group: PermissionGroup,
-    extra: { title?: string; site?: string | null } = {},
+    extra: { title?: string; site?: string | null; signal?: AbortSignal } = {},
   ): Promise<Outcome> {
     const ttl = run.automated ? APPROVAL_TTL_AUTOMATED_MS : APPROVAL_TTL_CHAT_MS;
     const row = this.store.createApproval({
@@ -935,6 +975,7 @@ export class Runner {
         if (!run.approvals.delete(row.id)) return;
         clearTimeout(timer);
         run.abort.signal.removeEventListener("abort", onAbort);
+        extra.signal?.removeEventListener("abort", onAbort);
         const status = refusal(outcome) === null ? "approved" : outcome === "expired" ? "expired" : "denied";
         this.applyGrant(run, bot, group, outcome, extra.site ?? null);
         this.store.resolveApproval(row.id, status);
@@ -947,6 +988,8 @@ export class Runner {
       const timer = setTimeout(() => finish("expired"), ttl);
       run.approvals.set(row.id, finish);
       run.abort.signal.addEventListener("abort", onAbort, { once: true });
+      extra.signal?.addEventListener("abort", onAbort, { once: true });
+      if (extra.signal?.aborted) onAbort();
     });
   }
 

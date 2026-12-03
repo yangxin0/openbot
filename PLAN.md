@@ -637,7 +637,7 @@ canvas first: "A bot's computer"):
 98. [x] A switch per part of a computer: off means no bot gets it there.
 99. [x] Every tab of a bot's browser: listed, watched without moving the bot, and used (also
     opened and closed) while in control; the bot is told what changed.
-100. [ ] What a coding agent does: its task, steps, changed files and questions, kept on the
+100. [x] What a coding agent does: its task, steps, changed files and questions, kept on the
     server, and a way to stop it.
 101. [ ] The computer card and the view with Desktop, Browser and Agents.
 102. [ ] Settings, Computers: the three parts of a computer, what is missing and how to fix

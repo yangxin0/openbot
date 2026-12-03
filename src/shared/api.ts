@@ -1,7 +1,7 @@
 // Shapes the server sends to the web UI (REST responses and live events).
 
 import type { PictureStyle } from "./pictures.ts";
-import type { BrowserTab, ComputerCapabilities, Part } from "./protocol.ts";
+import type { AgentStep, BrowserTab, ComputerCapabilities, Part } from "./protocol.ts";
 
 export type Permission = "ask" | "allow";
 export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
@@ -264,6 +264,31 @@ export interface ApprovalDTO {
   expiresAt: number;
 }
 
+/**
+ * A task a bot gave a coding agent on its computer. What the agent asks of its owner is an
+ * approval with the same toolUseId.
+ */
+export interface AgentRunDTO {
+  id: string;
+  botId: string;
+  computerId: string;
+  /** The agent's id ("codex"), and its name. */
+  agent: string;
+  agentName: string;
+  threadId: string;
+  toolUseId: string;
+  /** A few words on the task, and the task itself. */
+  title: string;
+  task: string;
+  folder: string;
+  status: "working" | "done" | "failed" | "stopped";
+  steps: AgentStep[];
+  /** Its final message, or why it failed. */
+  reply: string;
+  startedAt: number;
+  endedAt: number | null;
+}
+
 /** An account as the server console shows it to an admin (never their chats). */
 export interface AdminUserDTO {
   id: string;
@@ -437,6 +462,8 @@ export type ServerEvent =
   | { type: "computers.changed" }
   /** The tabs of a bot's browser changed (null: it is not open). */
   | { type: "browser.tabs"; botId: string; tabs: BrowserTab[] | null }
+  /** A coding agent's task began, went on or ended. */
+  | { type: "agent.run"; run: AgentRunDTO }
   | { type: "bots.changed" }
   | { type: "bot.state"; botId: string; state: RunState; threadId: string | null }
   | { type: "message"; botId: string; message: MessageDTO }

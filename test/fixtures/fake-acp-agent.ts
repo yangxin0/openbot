@@ -84,6 +84,24 @@ const app = acp
       sessionId,
       update: { sessionUpdate: "tool_call_update", toolCallId: "t1", status: allowed ? "completed" : "failed" },
     });
+    if (text.includes("diff")) {
+      await client.notify("session/update", {
+        sessionId,
+        update: {
+          sessionUpdate: "tool_call",
+          toolCallId: "t2",
+          title: "Edit login.ts",
+          kind: "edit",
+          status: "completed",
+          locations: [{ path: `${s.cwd}/src/login.ts` }],
+          content: [{ type: "diff", path: `${s.cwd}/src/login.ts`, oldText: "a\nb\nc\n", newText: "a\nB\nc\nd\n" }],
+        },
+      });
+      await client.notify("session/update", {
+        sessionId,
+        update: { sessionUpdate: "tool_call", toolCallId: "t3", title: "Thinking", kind: "think", status: "completed" },
+      });
+    }
     await say(allowed ? `Wrote hello.txt (${chosen}).` : `Not allowed (${chosen}).`);
     return { stopReason: "end_turn" };
   })

@@ -4,6 +4,7 @@ import type { Server, ServerWebSocket } from "bun";
 import { Calls } from "./agent/calls.ts";
 import { Models } from "./agent/providers/index.ts";
 import { Runner } from "./agent/runner.ts";
+import { AgentRuns } from "./agent-runs.ts";
 import { bearerToken, readCookie, SESSION_COOKIE, sameOrigin, sessionUser } from "./auth.ts";
 import { emailFactory } from "./channels/email.ts";
 import { fakeFactory } from "./channels/fake.ts";
@@ -40,6 +41,7 @@ export interface App {
   push: Push;
   views: Views;
   tabs: Tabs;
+  agentRuns: AgentRuns;
   server: Server<SocketData>;
   /** Base URL the server listens on, for example http://127.0.0.1:8080. */
   url: string;
@@ -91,6 +93,8 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
   tabs.changed = (botId, now, before) => views.tabsChanged(botId, now, before);
   // Without a word about its tabs (an older agent) any is believed; the computer knows better.
   views.isTab = (botId, tab) => tabs.of(botId)?.some((t) => t.id === tab) ?? true;
+  const agentRuns = new AgentRuns(store, events);
+  runner.agentRuns = agentRuns;
   const notifier = new Notifier(store, events, push, { holdMs: opts.notifyHoldMs });
   await applyStoredSettings({ store, vault, models, push, config });
 
@@ -108,6 +112,7 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
     push,
     views,
     tabs,
+    agentRuns,
   } as App;
 
   const server = Bun.serve<SocketData>({

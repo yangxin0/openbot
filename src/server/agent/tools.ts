@@ -223,13 +223,14 @@ export const TOOLS: ToolDef[] = [
     permission: null, // each action the agent takes asks through its own permission requests
     requires: (caps) => caps.acp.some(agentUsable),
     description:
-      "Hand a coding task to a coding agent (Claude or Codex) running on your computer, in your working folder. It plans, edits files " +
+      "Hand a coding task to a coding agent (Claude, Codex or another) running on your computer, in your working folder. It plans, edits files " +
       "and runs commands itself, asking the user before risky actions, and returns its final message with a list of what it did. " +
       "Use it for real programming work: features, fixes, refactors, tests. Follow-ups continue the same session unless new_session is true. " +
       "The agents your computer offers are listed in the context block.",
     schema: z.object({
       agent: z.string().min(1).describe('The coding agent\'s id, for example "claude" or "codex".'),
       prompt: z.string().min(1).max(50_000).describe("The task, with everything the agent needs to know."),
+      title: z.string().max(60).optional().describe('The task in a few words, shown to the user: "Fix the login test".'),
       new_session: z.boolean().optional().describe("Start over without the agent's earlier context."),
     }),
     timeoutSeconds: () => 3600,

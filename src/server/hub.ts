@@ -5,6 +5,7 @@
 import type { ServerWebSocket } from "bun";
 import {
   type AgentStatus,
+  type AgentStepsMessage,
   type ApprovalRequestMessage,
   type ApprovalResponseMessage,
   BASIC_CAPABILITIES,
@@ -47,6 +48,7 @@ interface PendingCall {
   computerId: string;
   resolve: (r: ToolResult) => void;
   onOutput?: (chunk: string) => void;
+  onSteps?: (msg: AgentStepsMessage) => void;
   onApproval?: ApprovalHandler;
   timer: ReturnType<typeof setTimeout>;
 }
@@ -128,6 +130,11 @@ export class Hub {
       case "tool.output": {
         const p = this.pending.get(msg.id);
         if (p && p.computerId === ws.data.computerId) p.onOutput?.(String(msg.chunk));
+        return;
+      }
+      case "agent.steps": {
+        const p = this.pending.get(msg.id);
+        if (p && p.computerId === ws.data.computerId) p.onSteps?.(msg);
         return;
       }
       case "tool.result": {
@@ -220,6 +227,7 @@ export class Hub {
     timeoutSeconds: number;
     redact?: { value: string; label: string }[];
     onOutput?: (chunk: string) => void;
+    onSteps?: (msg: AgentStepsMessage) => void;
     onApproval?: ApprovalHandler;
     signal?: AbortSignal;
   }): Promise<ToolResult> {
@@ -251,7 +259,8 @@ export class Hub {
         },
         (opts.timeoutSeconds + 15) * 1000,
       );
-      this.pending.set(id, { computerId: opts.computerId, resolve, onOutput: opts.onOutput, onApproval: opts.onApproval, timer });
+      const { computerId, onOutput, onSteps, onApproval } = opts;
+      this.pending.set(id, { computerId, resolve, onOutput, onSteps, onApproval, timer });
       opts.signal?.addEventListener(
         "abort",
         () => {

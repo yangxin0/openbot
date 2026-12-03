@@ -5,7 +5,7 @@ import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
-import type { ApprovalGroup, ComputerToolName, ToolCallContext, ToolResultContent } from "../shared/protocol.ts";
+import type { AgentStep, ApprovalGroup, ComputerToolName, ToolCallContext, ToolResultContent } from "../shared/protocol.ts";
 import type { AcpManager } from "./acp.ts";
 import type { BrowserManager } from "./browser.ts";
 import type { Desktop } from "./desktop.ts";
@@ -17,6 +17,8 @@ export interface ToolRun {
   timeoutSeconds: number;
   signal: AbortSignal;
   onOutput: (chunk: string) => void;
+  /** What a coding agent did so far. */
+  onSteps?: (steps: AgentStep[], reply: string) => void;
   /** Ask the user, through the server, to allow something a tool wants to do. */
   requestApproval?: (req: {
     group: ApprovalGroup;
@@ -92,6 +94,7 @@ export async function runTool(run: ToolRun): Promise<ToolOutcome> {
           newSession: Boolean(run.input.new_session),
           hooks: {
             onOutput: run.onOutput,
+            onSteps: run.onSteps,
             requestApproval: run.requestApproval ?? (async () => ({ allow: false, scope: "once" as const })),
             signal: run.signal,
           },

@@ -204,6 +204,11 @@ export class Connection {
             const text = redactor.push(chunk);
             if (text) this.send({ t: "tool.output", id: msg.id, chunk: text });
           },
+          onSteps: (steps, reply) => {
+            const hide = (t: string) => redactor.text(t);
+            const clean = steps.map((st) => ({ ...st, title: hide(st.title) }));
+            this.send({ t: "agent.steps", id: msg.id, steps: clean, reply: hide(reply) });
+          },
           requestApproval: (req) => this.requestApproval(msg.id, req, abort.signal),
           acp: this.acp,
           browser: this.browser,

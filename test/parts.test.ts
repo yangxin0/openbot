@@ -1,7 +1,9 @@
 // The three parts of a computer (desktop, browser, agents) and the switch its owner has for each.
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import type { ApprovalDTO, MessageDTO } from "../src/shared/api.ts";
+import { AgentRuns, taskTitle } from "../src/server/agent-runs.ts";
+import { Store } from "../src/server/db.ts";
+import type { AgentRunDTO, ApprovalDTO, MessageDTO } from "../src/shared/api.ts";
 import { type FakeComputer, fakeComputer, waitFor } from "./fixtures/fake-computer.ts";
 
 let f: FakeComputer;
@@ -171,6 +173,136 @@ describe("a bot's tabs", () => {
     await parts({ browser: false });
     expect((await f.api("POST", `/api/bots/${b.id}/browser`)).status).toBe(409);
     await parts({ browser: true });
+  });
+});
+
+describe("what a coding agent does", () => {
+  const runs = async () => (await f.api("GET", `/api/computers/${f.computerId}/agent-runs`)).body as AgentRunDTO[];
+  const call = () => waitFor(() => f.got.find((m) => m.t === "tool.call" && m.tool === "code_agent"));
+  const begin = async (name: string) => {
+    const b = await f.bot(name);
+    f.got.length = 0;
+    f.onCall = () => undefined;
+    await f.api("POST", `/api/bots/${b.id}/inbox`, { text: "/code codex The login test fails. Find out why." });
+    return { b, c: await call() };
+  };
+  const step = { id: "1", title: "bun test", kind: "execute", status: "running" };
+
+  test("its owner follows the task to its end", async () => {
+    const { b, c } = await begin("Follow");
+    expect((await runs())[0]).toMatchObject({
+      botId: b.id,
+      agent: "codex",
+      agentName: "Codex",
+      title: "The login test fails. Find out why.",
+      task: "The login test fails. Find out why.",
+      folder: b.workspace,
+      status: "working",
+      steps: [],
+      endedAt: null,
+    });
+    f.send({
+      t: "agent.steps",
+      id: c.id,
+      reply: "Looking.",
+      steps: [
+        { ...step, status: "done" },
+        { id: "2", title: "Edit", kind: "edit", status: "done", files: [{ path: "src/login.ts", added: 12, removed: -4 }] },
+        { ...step, id: "3", status: "magic" },
+        { nonsense: true },
+      ],
+    });
+    const seen = await waitFor(async () => (await runs()).find((r) => r.botId === b.id && r.steps.length > 0));
+    expect(seen.steps).toEqual([
+      { id: "1", title: "bun test", kind: "execute", status: "done" },
+      { id: "2", title: "Edit", kind: "edit", status: "done", files: [{ path: "src/login.ts", added: 12, removed: 0 }] },
+      { id: "3", title: "bun test", kind: "execute", status: "running" },
+    ]);
+    f.send({ t: "agent.steps", id: c.id, reply: "Fixed.", steps: [{ ...step, status: "done" }] });
+    f.send({ t: "tool.result", id: c.id, isError: false, content: [{ type: "text", text: "Fixed.\n\nActions: ..." }] });
+    await waitFor(async () => (await runs())[0].status === "done");
+    expect((await runs())[0]).toMatchObject({ status: "done", reply: "Fixed.", steps: [{ id: "1", status: "done" }] });
+    const told = f.events.flatMap((e) => (e.type === "agent.run" && e.run.botId === b.id ? [e.run.status] : []));
+    expect(told.at(0)).toBe("working");
+    expect(told.at(-1)).toBe("done");
+    // Only the newest task of a bot with an agent is listed.
+    expect((await runs()).filter((r) => r.botId === b.id)).toHaveLength(1);
+  });
+
+  test("a task is called by its name, else by its first line", () => {
+    expect(taskTitle("Fix the login test", "Long story")).toBe("Fix the login test");
+    expect(taskTitle(undefined, "The test fails.\nFind out why.")).toBe("The test fails.");
+    expect(taskTitle("", "x".repeat(80))).toBe(`${"x".repeat(59)}…`);
+  });
+
+  test("stopping it: the agent is told, its question closes, the bot hears why", async () => {
+    const { b, c } = await begin("Stop");
+    f.send({ t: "approval.request", id: "apr1", callId: c.id, group: "shell", title: "git push" });
+    const card = await waitFor(async () => ((await f.api("GET", "/api/approvals")).body as ApprovalDTO[]).find((a) => a.botId === b.id));
+    const run = (await runs())[0];
+    // The question belongs to the task.
+    expect(card).toMatchObject({ title: "git push", toolUseId: run.toolUseId });
+    f.send({ t: "agent.steps", id: c.id, reply: "", steps: [step] });
+    await waitFor(async () => (await runs())[0].steps.length);
+    expect((await f.api("DELETE", `/api/agent-runs/${run.id}/work`)).status).toBe(204);
+    await waitFor(() => f.got.some((m) => m.t === "tool.cancel" && m.id === c.id));
+    expect((await f.api("GET", "/api/approvals")).body.some((a: ApprovalDTO) => a.botId === b.id)).toBe(false);
+    const result = await lastResult(b.id);
+    expect(result.content[0].text).toContain("Your user stopped the coding agent");
+    expect((await runs())[0]).toMatchObject({ status: "stopped", reply: "Stopped by you.", steps: [{ status: "failed" }] });
+    expect((await f.api("DELETE", `/api/agent-runs/${run.id}/work`)).status).toBe(409);
+    expect((await f.api("DELETE", "/api/agent-runs/nope/work")).status).toBe(404);
+  });
+
+  test("turning agents off stops them, and a failure says why", async () => {
+    const off = await begin("AgentsOff");
+    await parts({ agents: false });
+    await waitFor(() => f.got.some((m) => m.t === "tool.cancel" && m.id === off.c.id));
+    await waitFor(async () => (await runs())[0].status === "stopped");
+    await parts({ agents: true });
+
+    const bad = await begin("Fails");
+    f.send({ t: "tool.result", id: bad.c.id, isError: true, content: [{ type: "text", text: "The codex agent stopped unexpectedly." }] });
+    await waitFor(async () => (await runs())[0].status === "failed");
+    expect((await runs())[0].reply).toBe("The codex agent stopped unexpectedly.");
+
+    const lost = await begin("Lost");
+    await f.disconnect();
+    await waitFor(async () => (await runs()).find((r) => r.botId === lost.b.id)?.status === "failed");
+    await f.connect();
+    f.onCall = (c) => ({ text: `${c.tool} done` });
+  });
+
+  test("a server that starts again knows that nothing is running any more", () => {
+    const store = new Store(":memory:");
+    const user = store.createUser("u", "x", true);
+    const computer = store.createComputer(user.id, "c", "t");
+    const b = store.createBot({
+      user_id: user.id,
+      computer_id: computer.id,
+      name: "B",
+      color: "#000",
+      instructions: "",
+      model: "m",
+      effort: "high",
+      workspace: "~",
+      perm_shell: "ask",
+      perm_write: "ask",
+    });
+    const row = store.createAgentRun({
+      bot_id: b.id,
+      computer_id: computer.id,
+      agent: "codex",
+      agent_name: "Codex",
+      thread_id: "main",
+      tool_use_id: "t",
+      title: "x",
+      task: "x",
+      folder: "~/x",
+    });
+    new AgentRuns(store, f.app.events);
+    expect(store.agentRun(row.id)).toMatchObject({ status: "failed", reply: "The server stopped while it worked." });
+    store.close();
   });
 });
 

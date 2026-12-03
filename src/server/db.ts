@@ -807,6 +807,31 @@ export const MIGRATIONS: { version: number; sql: string }[] = [
     version: 23,
     sql: "ALTER TABLE computers ADD COLUMN parts_off TEXT NOT NULL DEFAULT '[]';",
   },
+  {
+    // Tasks bots gave to coding agents, for their owner to see.
+    version: 24,
+    sql: `
+      CREATE TABLE agent_runs (
+        id TEXT PRIMARY KEY,
+        bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+        computer_id TEXT NOT NULL REFERENCES computers(id) ON DELETE CASCADE,
+        agent TEXT NOT NULL,
+        agent_name TEXT NOT NULL,
+        thread_id TEXT NOT NULL,
+        tool_use_id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        task TEXT NOT NULL,
+        folder TEXT NOT NULL,
+        status TEXT NOT NULL,
+        steps_json TEXT NOT NULL DEFAULT '[]',
+        reply TEXT NOT NULL DEFAULT '',
+        started_at INTEGER NOT NULL,
+        ended_at INTEGER
+      );
+      CREATE INDEX agent_runs_bot ON agent_runs(bot_id, agent, started_at);
+      CREATE INDEX agent_runs_computer ON agent_runs(computer_id);
+    `,
+  },
 ];
 
 export interface ProviderRow {
@@ -821,6 +846,24 @@ export interface ProviderRow {
   nonce: Uint8Array | null;
   key_id: string | null;
   created_at: number;
+}
+
+export interface AgentRunRow {
+  id: string;
+  bot_id: string;
+  computer_id: string;
+  agent: string;
+  agent_name: string;
+  thread_id: string;
+  tool_use_id: string;
+  title: string;
+  task: string;
+  folder: string;
+  status: "working" | "done" | "failed" | "stopped";
+  steps_json: string;
+  reply: string;
+  started_at: number;
+  ended_at: number | null;
 }
 
 export interface BotCallRow {
@@ -1925,6 +1968,64 @@ export class Store {
   }
 
   // ---------- calls between bots ----------
+
+  createAgentRun(
+    fields: Pick<
+      AgentRunRow,
+      "bot_id" | "computer_id" | "agent" | "agent_name" | "thread_id" | "tool_use_id" | "title" | "task" | "folder"
+    >,
+  ): AgentRunRow {
+    const row: AgentRunRow = {
+      ...fields,
+      id: newId("arun", 12),
+      status: "working",
+      steps_json: "[]",
+      reply: "",
+      started_at: now(),
+      ended_at: null,
+    };
+    this.db
+      .query(
+        `INSERT INTO agent_runs (id, bot_id, computer_id, agent, agent_name, thread_id, tool_use_id, title, task, folder, status, started_at)
+         VALUES ($id, $bot_id, $computer_id, $agent, $agent_name, $thread_id, $tool_use_id, $title, $task, $folder, 'working', $started_at)`,
+      )
+      .run({ ...fields, id: row.id, started_at: row.started_at });
+    // Enough to look back at; the conversation itself keeps everything.
+    this.db
+      .query(
+        `DELETE FROM agent_runs WHERE bot_id = $bot AND agent = $agent AND id NOT IN
+         (SELECT id FROM agent_runs WHERE bot_id = $bot AND agent = $agent ORDER BY started_at DESC, rowid DESC LIMIT 20)`,
+      )
+      .run({ bot: fields.bot_id, agent: fields.agent });
+    return row;
+  }
+
+  endAgentRun(id: string, status: AgentRunRow["status"], steps: string, reply: string) {
+    this.db
+      .query("UPDATE agent_runs SET status = ?, steps_json = ?, reply = ?, ended_at = ? WHERE id = ?")
+      .run(status, steps, reply, now(), id);
+  }
+
+  /** The server started: what was running then is not any more. */
+  endLostAgentRuns(reply: string) {
+    this.db.query("UPDATE agent_runs SET status = 'failed', reply = ?, ended_at = ? WHERE status = 'working'").run(reply, now());
+  }
+
+  agentRun(id: string): AgentRunRow | null {
+    return this.db.query("SELECT * FROM agent_runs WHERE id = ?").get(id) as AgentRunRow | null;
+  }
+
+  /** The newest task of each bot with each agent on a computer, newest first. */
+  latestAgentRuns(computerId: string): AgentRunRow[] {
+    return this.db
+      .query(
+        `SELECT r.* FROM agent_runs r WHERE r.computer_id = $c AND r.rowid =
+         (SELECT n.rowid FROM agent_runs n WHERE n.computer_id = $c AND n.bot_id = r.bot_id AND n.agent = r.agent
+          ORDER BY n.started_at DESC, n.rowid DESC LIMIT 1)
+         ORDER BY r.started_at DESC, r.rowid DESC`,
+      )
+      .all({ c: computerId }) as AgentRunRow[];
+  }
 
   createCall(fields: Omit<BotCallRow, "id" | "created_at" | "finished_at" | "reply" | "error" | "status">): BotCallRow {
     const row: BotCallRow = {

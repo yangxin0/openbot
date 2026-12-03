@@ -8,8 +8,9 @@ import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import * as acp from "@agentclientprotocol/sdk";
 import type { Subprocess } from "bun";
-import type { AgentStatus, ApprovalGroup } from "../shared/protocol.ts";
+import type { AgentStatus, AgentStep, ApprovalGroup } from "../shared/protocol.ts";
 import { VERSION } from "../shared/version.ts";
+import { Steps } from "./agent-steps.ts";
 import { acpCommand, type DetectEnv, realEnv } from "./capabilities.ts";
 import type { ComputerConfig } from "./config.ts";
 
@@ -18,6 +19,8 @@ export const ACP_IDLE_MS = 30 * 60 * 1000;
 export interface AcpHooks {
   /** Live progress for the tool card. */
   onOutput(text: string): void;
+  /** What it did so far, each action with the files it changed, and what it said. */
+  onSteps?(steps: AgentStep[], reply: string): void;
   /** Ask the user through the server. */
   requestApproval(req: {
     group: ApprovalGroup;
@@ -42,6 +45,7 @@ interface Running {
   busy: boolean;
   /** Hooks of the prompt in progress, used by the permission and file handlers. */
   hooks: AcpHooks | null;
+  steps: Steps | null;
   stderr: string[];
 }
 
@@ -130,6 +134,8 @@ export class AcpManager {
 
     r.busy = true;
     r.hooks = opts.hooks;
+    const steps = new Steps(opts.workspace, (all, said) => opts.hooks.onSteps?.(all, said));
+    r.steps = steps;
     r.lastUsed = Date.now();
     const calls = new Map<string, ToolCallInfo>();
     let reply = "";
@@ -151,14 +157,17 @@ export class AcpManager {
           case "agent_message_chunk":
             if (u.content.type === "text") {
               reply += u.content.text;
+              steps.say(u.content.text);
               opts.hooks.onOutput(u.content.text);
             }
             break;
           case "tool_call":
+            steps.call(u);
             calls.set(u.toolCallId, { title: u.title, kind: u.kind ?? "other", status: u.status ?? "pending" });
             opts.hooks.onOutput(`\n▸ ${u.title}\n`);
             break;
           case "tool_call_update": {
+            steps.call(u);
             const c = calls.get(u.toolCallId);
             if (c) {
               if (u.title) c.title = u.title;
@@ -190,10 +199,12 @@ export class AcpManager {
       return { isError: true, text };
     } finally {
       opts.hooks.signal.removeEventListener("abort", onAbort);
+      steps.end();
       const still = this.running.get(key);
       if (still) {
         still.busy = false;
         still.hooks = null;
+        still.steps = null;
         still.lastUsed = Date.now();
       }
     }
@@ -347,7 +358,9 @@ export class AcpManager {
       .onRequest("fs/write_text_file", async ({ params }) => {
         const path = inside(workspace, params.path);
         await mkdir(dirname(path), { recursive: true });
+        const before = holder.r?.steps ? await readFile(path, "utf8").catch(() => null) : null;
         await writeFile(path, params.content);
+        holder.r?.steps?.wrote(path, before, params.content);
         return {};
       });
     const conn = app.connect(acp.ndJsonStream(input, proc.stdout as ReadableStream<Uint8Array>));
@@ -390,6 +403,7 @@ export class AcpManager {
         lastUsed: Date.now(),
         busy: false,
         hooks: null,
+        steps: null,
         stderr: o.stderr,
       };
       holder.r = r;
