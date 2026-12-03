@@ -38,7 +38,7 @@ export class Connection {
   private approvals = new Map<string, (r: { allow: boolean; scope: "once" | "run" | "always" }) => void>();
   private approvalSeq = 0;
   acp: AcpManager | undefined;
-  browser: BrowserManager | undefined;
+  private browserNow: BrowserManager | undefined;
   desktop: Desktop | undefined;
   /** Live views of the browser or desktop, while the server asks for them. */
   readonly views = new ViewManager(
@@ -59,6 +59,17 @@ export class Connection {
     onFatal: (reason: string) => void,
   ) {
     this.onFatal = onFatal;
+  }
+
+  get browser(): BrowserManager | undefined {
+    return this.browserNow;
+  }
+
+  /** The browsers of this computer's bots; the server hears which tabs they have open. */
+  set browser(b: BrowserManager | undefined) {
+    if (this.browserNow) this.browserNow.onTabs = null;
+    this.browserNow = b;
+    if (b) b.onTabs = (botId, tabs) => this.send({ t: "browser.tabs", botId, tabs });
   }
 
   /** Tells the server when what this computer can do has changed. */
@@ -109,8 +120,9 @@ export class Connection {
     };
 
     ws.onclose = (ev) => {
-      // Nobody can watch without the server.
+      // Nobody can watch without the server, or be in control.
       this.views.stopAll();
+      for (const b of this.browser?.allTabs() ?? []) this.browser?.control(b.botId, false);
       if (this.ws !== ws) return;
       this.clearHeartbeat();
       // Running tools keep going only while their result can be delivered.
@@ -139,6 +151,8 @@ export class Connection {
       case "welcome":
         this.attempt = 0;
         this.log(`Connected to ${this.config.server} as "${msg.name}".`);
+        // The server knows nothing of the browsers that are open (it, or the connection, is new).
+        for (const b of this.browser?.allTabs() ?? []) this.send({ t: "browser.tabs", botId: b.botId, tabs: b.tabs });
         return;
       case "pong":
         return;
@@ -159,6 +173,12 @@ export class Connection {
         return;
       case "view.refresh":
         this.views.refresh(msg.id);
+        return;
+      case "view.tab":
+        void this.views.tab(msg);
+        return;
+      case "browser.control":
+        this.browser?.control(msg.botId, msg.on === true);
         return;
       case "view.input":
         void this.views.input(msg.id, msg.input);

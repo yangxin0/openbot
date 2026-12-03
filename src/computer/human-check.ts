@@ -49,3 +49,17 @@ export async function humanChecks(page: Page): Promise<HumanCheck[]> {
   if (work.length) await Promise.race([Promise.all(work), new Promise((r) => setTimeout(r, 1000))]);
   return [...found];
 }
+
+/** Whether a page still waits for a person: it shows a check whose answer is not there yet. */
+export async function waitsForPerson(page: Page): Promise<boolean> {
+  if ((await humanChecks(page)).length === 0) return false;
+  // A check that was done stays on the page, with its answer in a hidden field.
+  const done = page
+    .evaluate(() =>
+      [...document.querySelectorAll("[name=g-recaptcha-response],[name=h-captcha-response],[name=cf-turnstile-response]")].some(
+        (field) => (field as HTMLInputElement).value !== "",
+      ),
+    )
+    .catch(() => false);
+  return !(await Promise.race([done, new Promise<false>((r) => setTimeout(() => r(false), 1000))]));
+}

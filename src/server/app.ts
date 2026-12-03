@@ -20,6 +20,7 @@ import { Apns, Fcm } from "./native-push.ts";
 import { Notifier } from "./notifier.ts";
 import { loadVapid, Push } from "./push.ts";
 import { Routines } from "./routines.ts";
+import { TAB_ID, Tabs } from "./tabs.ts";
 import { loadVaultKeys, Vault } from "./vault.ts";
 import { type ViewerSocketData, Views } from "./views.ts";
 
@@ -38,6 +39,7 @@ export interface App {
   channels: Channels;
   push: Push;
   views: Views;
+  tabs: Tabs;
   server: Server<SocketData>;
   /** Base URL the server listens on, for example http://127.0.0.1:8080. */
   url: string;
@@ -84,6 +86,11 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
   const views = new Views(store, hub);
   runner.views = views;
   views.taken = (botId, source) => runner.screenTaken(botId, source);
+  const tabs = new Tabs(store, events, hub);
+  tabs.hide = (userId) => runner.hider(userId);
+  tabs.changed = (botId, now, before) => views.tabsChanged(botId, now, before);
+  // Without a word about its tabs (an older agent) any is believed; the computer knows better.
+  views.isTab = (botId, tab) => tabs.of(botId)?.some((t) => t.id === tab) ?? true;
   const notifier = new Notifier(store, events, push, { holdMs: opts.notifyHoldMs });
   await applyStoredSettings({ store, vault, models, push, config });
 
@@ -100,6 +107,7 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
     channels,
     push,
     views,
+    tabs,
   } as App;
 
   const server = Bun.serve<SocketData>({
@@ -136,7 +144,9 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
         if (!bot || bot.user_id !== user.id) return new Response("No such bot", { status: 404 });
         const source = url.searchParams.get("source") === "desktop" ? "desktop" : "browser";
         const session = sha256(readCookie(req, SESSION_COOKIE) ?? "");
-        if (srv.upgrade(req, { data: { kind: "viewer", userId: user.id, session, botId: bot.id, source } })) return undefined;
+        const wanted = url.searchParams.get("tab");
+        const tab = source === "browser" && wanted && TAB_ID.test(wanted) ? wanted : null;
+        if (srv.upgrade(req, { data: { kind: "viewer", userId: user.id, session, botId: bot.id, source, tab } })) return undefined;
         return new Response("WebSocket upgrade expected", { status: 426 });
       }
 

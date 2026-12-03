@@ -85,6 +85,21 @@ export interface ComputerCapabilities {
   desktop: DesktopCapability | null;
   /** The agent can stream its browser or desktop to the bot's owner (live view). */
   view?: boolean;
+  /** The agent tells which tabs its bots' browsers have open. */
+  tabs?: boolean;
+}
+
+/**
+ * A tab of a bot's browser, for its owner. `active`: the bot is on it. `needs`: it needs a person
+ * ("dialog": the page asks something; "check": it wants to know that you are human; "stopped":
+ * the page crashed or does not answer).
+ */
+export interface BrowserTab {
+  id: string;
+  title: string;
+  url: string;
+  active?: boolean;
+  needs?: "dialog" | "check" | "stopped";
 }
 
 /** The three things a computer gives its bots; its owner can turn each off. */
@@ -226,6 +241,13 @@ export interface ApprovalResponseMessage {
   scope: "once" | "run" | "always";
 }
 
+/** The tabs of a bot's browser, sent when they change; null when the browser is not open. */
+export interface BrowserTabsMessage {
+  t: "browser.tabs";
+  botId: string;
+  tabs: BrowserTab[] | null;
+}
+
 /** One frame of a live view. */
 export interface ViewFrameMessage {
   t: "view.frame";
@@ -285,6 +307,7 @@ export type ComputerToServer =
   | ToolOutputMessage
   | ToolResultMessage
   | ApprovalRequestMessage
+  | BrowserTabsMessage
   | ViewFrameMessage
   | ViewEndMessage
   | ViewStateMessage
@@ -329,6 +352,8 @@ export interface ViewStartMessage {
   id: string;
   botId: string;
   source: "browser" | "desktop";
+  /** Show this tab of the browser, wherever the bot is; without it the view follows the bot. */
+  tab?: string;
   maxWidth: number;
   fps: number;
 }
@@ -342,6 +367,24 @@ export interface CheckMessage {
 export interface ViewStopMessage {
   t: "view.stop";
   id: string;
+}
+
+/** The owner took a bot's browser, or gave it back: the bot is told what changed meanwhile. */
+export interface BrowserControlMessage {
+  t: "browser.control";
+  botId: string;
+  on: boolean;
+}
+
+/** The owner, in control, opens a tab, closes one, or sends the one they look at to an address. */
+export interface ViewTabMessage {
+  t: "view.tab";
+  id: string;
+  action: "new" | "close" | "go";
+  /** The tab to close. */
+  tab?: string;
+  /** Where to go. */
+  url?: string;
 }
 
 /** The server passed frame `seq` on; the computer keeps at most two frames unacknowledged. */
@@ -390,6 +433,8 @@ export type ServerToComputer =
   | ViewStopMessage
   | ViewAckMessage
   | ViewRefreshMessage
+  | ViewTabMessage
+  | BrowserControlMessage
   | ViewInputMessage;
 
 export function parseJson<T>(raw: string | Buffer | ArrayBuffer | Uint8Array): T | null {

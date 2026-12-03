@@ -240,7 +240,7 @@ describe("computers and bots", () => {
       const c = list.find((x: any) => x.id === computerIds[1]);
       return c?.online && c.capabilities.acp.length ? c : undefined;
     });
-    expect(server.capabilities).toEqual({ ...caps, view: false });
+    expect(server.capabilities).toEqual({ ...caps, view: false, tabs: false });
     ws.send(JSON.stringify({ t: "capabilities", capabilities: { ...caps, acp: [] } }));
     await waitFor(async () => {
       const list = (await api("GET", "/api/computers")).body;

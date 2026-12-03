@@ -256,6 +256,7 @@ export async function detectCapabilities(
     browser: detectBrowser(config, env),
     desktop,
     view: config?.view !== false,
+    tabs: true,
   };
 }
 

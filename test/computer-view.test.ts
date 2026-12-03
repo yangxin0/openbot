@@ -396,7 +396,7 @@ describe("browser view, with a fake tab", () => {
         },
       },
     };
-    return { calls, typed, page, bm: { activePage: () => page, dialogOf: () => null } as unknown as BrowserManager };
+    return { calls, typed, page, bm: { pageOf: () => page, dialogOf: () => null } as unknown as BrowserManager };
   }
 
   test("a screencast that could not start is started again", async () => {
@@ -431,7 +431,7 @@ describe("browser view, with a fake tab", () => {
         sent.push(m);
         if (m.t === "view.frame") views.ack(m.id, m.seq);
       },
-      () => ({ activePage: () => active, dialogOf: () => null }) as unknown as BrowserManager,
+      () => ({ pageOf: () => active, dialogOf: () => null }) as unknown as BrowserManager,
       () => undefined,
     );
     views.start({ t: "view.start", id: "t1", botId: "b", source: "browser", maxWidth: 1280, fps: 4 });

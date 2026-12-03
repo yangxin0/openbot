@@ -16,9 +16,16 @@ import { readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import { chmod, mkdir, stat } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { type BrowserContext, type CDPSession, chromium, type Dialog, type Download, type Frame, type Page } from "playwright-core";
-import type { BrowserCapability, BrowserStateBlock, BrowserStateChange, PageDialog, ToolResultContent } from "../shared/protocol.ts";
+import type {
+  BrowserCapability,
+  BrowserStateBlock,
+  BrowserStateChange,
+  BrowserTab,
+  PageDialog,
+  ToolResultContent,
+} from "../shared/protocol.ts";
 import { freePath, MAX_DOWNLOAD_BYTES, MAX_DOWNLOADS, MAX_DOWNLOADS_AT_ONCE, reportedUrl, safeName, uploadPaths } from "./browser-files.ts";
-import { humanChecks } from "./human-check.ts";
+import { checkOf, humanChecks, waitsForPerson } from "./human-check.ts";
 import { endPasskeyPrompts } from "./passkeys.ts";
 
 export const VIEWPORT = { width: 1280, height: 800 };
@@ -31,6 +38,14 @@ const DIALOG_GRACE_MS = 300;
 /** How long a page may take to say its title. */
 const TITLE_MS = 1000;
 const MAX_DIALOG_TEXT = 2000;
+/** Changes of tabs that come together are told together. */
+const TABS_MS = 150;
+/** How often a check that a person is there is looked at again (it may have been done). */
+const CHECK_AGAIN_MS = 3000;
+/** How often Chrome is asked for its tabs' titles. */
+const TITLES_MS = 1000;
+const MAX_TAB_TITLE = 200;
+const MAX_TAB_URL = 2000;
 /** A download that ends this soon after the action that began it is reported with it. */
 const DOWNLOAD_GRACE_MS = 1500;
 // Chrome refuses to start sandboxed only as root.
@@ -90,6 +105,7 @@ export interface BrowserOutcome {
 }
 
 interface Session {
+  botId: string;
   context: BrowserContext;
   /** The bot's profile folder, and the browser process that holds it (null if unknown). */
   profile: string;
@@ -109,7 +125,17 @@ interface Session {
   /** Pages the bot is leaving itself: their "leave this page?" is answered by that. */
   leaving: Set<Page>;
   /** Pages where an action was given up: whether it happened is not known. */
-  uncertain: Map<Page, { member: string; acted: boolean }>;
+  uncertain: Map<Page, { member: string; acted: boolean; late: boolean }>;
+  /** Pages that crashed, and those that wait for a person to show they are one. */
+  crashed: Set<Page>;
+  checks: Set<Page>;
+  /** While the owner has this browser: the tabs as they were, to tell the bot what changed. */
+  held: Map<string, { title: string; url: string; active: boolean }> | null;
+  tabsTimer: ReturnType<typeof setTimeout> | null;
+  tabsTold: string;
+  /** Each tab's own DevTools session, and its name in Chrome. */
+  cdp: Map<Page, CDPSession>;
+  targets: Map<Page, string>;
   /** What the bot hears with its next result. */
   notes: string[];
   titles: WeakMap<Page, string>;
@@ -181,6 +207,8 @@ export class BrowserManager {
   /** The calls of each bot, one after another. */
   private turns = new Map<string, Promise<void>>();
   private sweeper: ReturnType<typeof setInterval>;
+  /** Told when the tabs of a bot's browser change (null: the browser is not open). */
+  onTabs: ((botId: string, tabs: BrowserTab[] | null) => void) | null = null;
 
   /** headless: false opens a visible window for each bot (computer config `browser.headless`). */
   constructor(
@@ -323,7 +351,7 @@ export class BrowserManager {
       if (piece === "dialog") piece = { text: `${member} made the page ask something.` };
       if (piece === "late" || piece === "stopped") {
         const acted = !READS.has(member) && member !== "wait";
-        if (on && !on.isClosed()) s.uncertain.set(on, { member, acted });
+        if (on && !on.isClosed()) s.uncertain.set(on, { member, acted, late: piece === "late" });
         const why =
           piece === "stopped" ? "was cancelled" : `did not finish within ${Math.round(ms / 100) / 10} seconds${acted ? "" : ", twice"}`;
         return fail(
@@ -342,6 +370,7 @@ export class BrowserManager {
       return await this.finish(s, piece);
     } finally {
       s.onDialog.delete(heard);
+      this.tabsChanged(botId, s);
     }
   }
 
@@ -419,31 +448,137 @@ export class BrowserManager {
     if (site) info.site = site;
     s.dialogs.set(page, { dialog, info, told: false });
     for (const tell of s.onDialog) tell();
+    this.tabsChanged(s.botId, s);
   }
 
-  /** What the tab a bot looks at asks now (live view), or null. */
-  dialogOf(botId: string): PageDialog | null {
-    const page = this.activePage(botId);
+  /** What a tab (the one the bot is on, unless named) asks now, or null (live view). */
+  dialogOf(botId: string, tab?: string): PageDialog | null {
+    const page = this.pageOf(botId, tab);
     return (page && this.sessions.get(botId)?.dialogs.get(page)?.info) ?? null;
   }
 
   /** The owner, in control, answers what the page asks; the bot hears of it. */
-  async answerDialog(botId: string, accept: boolean, text?: string) {
+  async answerDialog(botId: string, accept: boolean, text?: string, tab?: string) {
     const s = this.sessions.get(botId);
-    const page = this.activePage(botId);
+    const page = this.pageOf(botId, tab);
     const open = page ? s?.dialogs.get(page) : undefined;
     if (!s || !page || !open) return;
     s.dialogs.delete(page);
+    this.tabsChanged(botId, s);
     await (accept ? open.dialog.accept(open.info.type === "prompt" ? (text ?? "") : undefined) : open.dialog.dismiss());
     s.notes.push(`Your user answered what the page asked (${JSON.stringify(open.info.message)}): ${accept ? "OK" : "Cancel"}.`);
   }
 
   /** The tab a bot looks at now, or null when its browser is not open (live view). */
   activePage(botId: string): Page | null {
+    return this.pageOf(botId);
+  }
+
+  /** A tab by its id (the one the bot is on, unless named), or null when it is not open. */
+  pageOf(botId: string, tab?: string): Page | null {
     const s = this.sessions.get(botId);
-    const page = s?.active ? s.tabs.get(s.active) : undefined;
+    const id = tab ?? s?.active;
+    const page = id ? s?.tabs.get(id) : undefined;
     if (s) s.lastUsed = Date.now(); // someone watching keeps it open
     return page ?? null;
+  }
+
+  /** Every open browser's tabs, for an owner (a server that has just connected knows none). */
+  allTabs(): { botId: string; tabs: BrowserTab[] }[] {
+    return [...this.sessions].map(([botId, s]) => ({ botId, tabs: this.tabList(s) }));
+  }
+
+  private tabList(s: Session): BrowserTab[] {
+    return [...s.tabs].map(([id, page]) => {
+      const late = s.uncertain.get(page)?.late;
+      const needs = s.dialogs.has(page) ? "dialog" : s.crashed.has(page) || late ? "stopped" : s.checks.has(page) ? "check" : null;
+      return {
+        id,
+        title: clean(s.titles.get(page) ?? "").slice(0, MAX_TAB_TITLE),
+        url: clean(page.url()).slice(0, MAX_TAB_URL),
+        ...(id === s.active ? { active: true } : {}),
+        ...(needs ? { needs } : {}),
+      };
+    });
+  }
+
+  private tabsChanged(botId: string, s: Session) {
+    if (!this.onTabs) return;
+    s.tabsTimer ??= setTimeout(() => {
+      s.tabsTimer = null;
+      if (this.sessions.get(botId) !== s) return;
+      const tabs = this.tabList(s);
+      const told = JSON.stringify(tabs);
+      if (told === s.tabsTold) return;
+      s.tabsTold = told;
+      this.onTabs?.(botId, tabs);
+    }, TABS_MS);
+  }
+
+  /** A check that a person is there showed on a page, or may have been done. */
+  private async lookForCheck(s: Session, page: Page) {
+    if (page.isClosed() || s.dialogs.has(page)) return;
+    const waits = await waitsForPerson(page);
+    const before = s.checks.has(page);
+    if (waits) s.checks.add(page);
+    else s.checks.delete(page);
+    if (waits !== before) this.tabsChanged(s.botId, s);
+    // It may be done any time: looked at again until it is.
+    if (waits) setTimeout(() => void this.lookForCheck(s, page).catch(() => {}), CHECK_AGAIN_MS).unref?.();
+  }
+
+  // ---------- the owner's hands on it (live view, in control) ----------
+
+  /** The owner took a bot's browser or gave it back; giving it back tells the bot what changed. */
+  control(botId: string, on: boolean) {
+    const s = this.sessions.get(botId);
+    if (!s) return;
+    if (on) {
+      s.held ??= new Map(this.tabList(s).map((t) => [t.id, { title: t.title, url: t.url, active: t.active === true }]));
+      return;
+    }
+    const before = s.held;
+    s.held = null;
+    if (!before) return;
+    const now = this.tabList(s);
+    const changes: string[] = [];
+    for (const t of now) {
+      const old = before.get(t.id);
+      if (!old) changes.push(`they opened ${t.id} (${t.url})`);
+      else if (old.url !== t.url) changes.push(`${t.id} now shows ${t.url}`);
+    }
+    let lost = false;
+    for (const [id, old] of before) {
+      if (now.some((t) => t.id === id)) continue;
+      changes.push(`they closed ${id} (${old.title || old.url})`);
+      lost ||= old.active;
+    }
+    if (lost) changes.push(`the tab you were on is gone, you are on ${s.active ?? "none"} now`);
+    if (changes.length) s.notes.push(`Your user used your browser: ${changes.join("; ")}.`);
+  }
+
+  /** The owner's tab actions; only while in control (the server checks). */
+  async ownerTab(botId: string, action: "new" | "close" | "go", o: { tab?: string; url?: string }) {
+    const s = this.sessions.get(botId);
+    if (!s) return;
+    if (action === "new") {
+      this.register(s, await s.context.newPage(), false);
+    } else if (action === "close") {
+      const page = o.tab ? s.tabs.get(o.tab) : undefined;
+      if (!page) return;
+      // A browser without a tab ends; the bot keeps an empty one.
+      if (s.tabs.size === 1) this.register(s, await s.context.newPage(), false);
+      await page.close();
+    } else {
+      const page = this.pageOf(botId, o.tab);
+      if (!page) return;
+      s.leaving.add(page);
+      await page
+        .goto(checkUrl(o.url ?? ""), { waitUntil: "commit", timeout: 30_000 })
+        .catch(() => {}) // what went wrong is on the page
+        .finally(() => s.leaving.delete(page));
+    }
+    this.tabsChanged(botId, s);
   }
 
   /** Closes every browser; one that does not close within 3 seconds is left to exit with the agent. */
@@ -525,6 +660,7 @@ export class BrowserManager {
       // Learned (in a tab of this very browser) before the bot's tabs are counted.
       const identity = headless ? await this.identityOf(context, known).catch(() => null) : null;
       const s: Session = {
+        botId,
         context,
         profile,
         pid: holderOf(profile),
@@ -538,6 +674,13 @@ export class BrowserManager {
         onDialog: new Set(),
         leaving: new Set(),
         uncertain: new Map(),
+        crashed: new Set(),
+        checks: new Set(),
+        held: null,
+        tabsTimer: null,
+        tabsTold: "",
+        cdp: new Map(),
+        targets: new Map(),
         notes: [],
         titles: new WeakMap(),
         ready: new WeakMap(),
@@ -555,12 +698,20 @@ export class BrowserManager {
       context.on("page", (page) => this.register(s, page, true));
       context.on("close", () => {
         if (this.sessions.get(botId) === s) this.sessions.delete(botId);
+        // Not when another browser of this bot took its place.
+        if (!this.sessions.has(botId)) this.onTabs?.(botId, null);
       });
       if (identity) await this.present(context, identity);
       if (s.tabs.size === 0) this.register(s, await context.newPage(), false);
       if (headless) await this.listsInPage(context);
       await Promise.all([...s.tabs.values()].map((page) => s.ready.get(page)));
       this.sessions.set(botId, s);
+      this.tabsChanged(botId, s);
+      const titles = setInterval(() => {
+        if (this.onTabs) void this.readTitles(s).catch(() => {});
+      }, TITLES_MS);
+      titles.unref?.();
+      context.on("close", () => clearInterval(titles));
       return s;
     })().finally(() => this.starting.delete(botId));
     this.starting.set(botId, p);
@@ -702,6 +853,15 @@ export class BrowserManager {
     s.ids.set(page, id);
     if (opened) s.opened.push(id);
     if (!s.active) s.active = id;
+    const changed = () => this.tabsChanged(s.botId, s);
+    changed();
+    page.on("framenavigated", (frame) => {
+      if (frame === page.mainFrame()) {
+        s.crashed.delete(page);
+        s.checks.delete(page);
+        changed();
+      } else if (checkOf(frame.url())) setTimeout(() => void this.lookForCheck(s, page).catch(() => {}), 1000).unref?.();
+    });
     // A dialog ends with the page that asked; nothing says so, but a page that answers has none.
     page.on("framenavigated", (frame) => {
       const open = frame === page.mainFrame() ? s.dialogs.get(page) : undefined;
@@ -713,7 +873,11 @@ export class BrowserManager {
         s.notes.push(`What the page asked (${JSON.stringify(open.info.message)}) ended unanswered: the page changed.`);
       });
     });
-    page.on("crash", () => s.dialogs.delete(page));
+    page.on("crash", () => {
+      s.dialogs.delete(page);
+      s.crashed.add(page);
+      changed();
+    });
     page.on("download", (download) => void this.downloaded(s, page, download));
     s.ready.set(
       page,
@@ -726,9 +890,14 @@ export class BrowserManager {
     page.on("close", () => {
       s.dialogs.delete(page);
       s.uncertain.delete(page);
+      s.crashed.delete(page);
+      s.checks.delete(page);
+      s.cdp.delete(page);
+      s.targets.delete(page);
       s.tabs.delete(id);
       s.ids.delete(page);
       if (s.active === id) s.active = [...s.tabs.keys()].at(-1) ?? null;
+      changed();
     });
   }
 
@@ -772,7 +941,29 @@ export class BrowserManager {
     const cdp = await s.context.newCDPSession(page);
     // With a window, Chrome can show its sheet.
     if (s.headless) await endPasskeyPrompts(cdp).catch(() => {});
+    s.cdp.set(page, cdp);
+    s.targets.set(page, (await cdp.send("Target.getTargetInfo")).targetInfo.targetId);
     await this.watchSizes(s, page, cdp);
+  }
+
+  /**
+   * The tabs' titles as Chrome itself has them: also of a page that is stuck or asks something.
+   * Asked for, because its event for changes leaves some out.
+   */
+  private async readTitles(s: Session) {
+    const [cdp] = s.cdp.values();
+    if (!cdp) return;
+    const { targetInfos } = await cdp.send("Target.getTargets");
+    let news = false;
+    for (const [page, id] of s.targets) {
+      const raw = targetInfos.find((t) => t.targetId === id)?.title;
+      // Chrome calls a page without a title by its address.
+      const title = raw && !namedByAddress(raw, page.url()) ? raw : "";
+      if (raw === undefined || (s.titles.get(page) ?? "") === title) continue;
+      s.titles.set(page, title);
+      news = true;
+    }
+    if (news) this.tabsChanged(s.botId, s);
   }
 
   /** Ends a download that grows (or says it will grow) over the limit. */
@@ -1137,6 +1328,12 @@ function dialogText(d: PageDialog): string {
   if (d.type === "beforeunload") return "The page asks whether to leave it (changes may not be saved).";
   const value = d.value ? ` (filled in: ${JSON.stringify(d.value)})` : "";
   return `${d.type === "alert" ? "An" : "A"} ${d.type} dialog is open: ${JSON.stringify(d.message)}${value}.`;
+}
+
+/** Whether a title is only the page's address, as Chrome writes it. */
+function namedByAddress(title: string, url: string): boolean {
+  const bare = (s: string) => s.replace(/^https?:\/\//, "").replace(/\/$/, "");
+  return bare(title) === bare(url);
 }
 
 /** "shop.example" for "https://shop.example/x". */

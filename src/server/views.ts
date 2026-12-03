@@ -14,6 +14,7 @@
 
 import type { ServerWebSocket } from "bun";
 import type {
+  BrowserTab,
   FocusField,
   PageDialog,
   Part,
@@ -24,8 +25,9 @@ import type {
   ViewState,
   ViewStateMessage,
 } from "../shared/protocol.ts";
-import { newId, type Store } from "./db.ts";
+import { newId, partsOff, type Store } from "./db.ts";
 import type { Hub } from "./hub.ts";
+import { TAB_ID } from "./tabs.ts";
 
 export type ViewSource = "browser" | "desktop";
 
@@ -36,6 +38,8 @@ export interface ViewerSocketData {
   session: string;
   botId: string;
   source: ViewSource;
+  /** The tab of the browser they look at; null: wherever the bot is. */
+  tab: string | null;
 }
 
 /** A viewer with more than this waiting to be sent misses frames. */
@@ -58,9 +62,10 @@ const STATES: ViewState[] = ["live", "no-browser", "not-responding", "dialog"];
 const DIALOGS: PageDialog["type"][] = ["alert", "confirm", "prompt", "beforeunload"];
 
 /**
- * A bot has its own browser, so a browser stream belongs to one bot. A computer has one
- * desktop for all its bots, so its desktop stream is shared by whoever watches any of them:
- * one capture, and one person in control.
+ * A bot has its own browser, so a browser stream belongs to one bot; each tab somebody looks at
+ * (and "wherever the bot is") is a stream of its own. A computer has one desktop for all its
+ * bots, so its desktop stream is shared by whoever watches any of them. Control is of the whole
+ * screen: one person in control of a bot's browser, whichever tab they look at, or of a desktop.
  */
 interface Stream {
   id: string;
@@ -68,6 +73,7 @@ interface Stream {
   botId: string;
   computerId: string;
   source: ViewSource;
+  tab: string | null;
   viewers: Set<ServerWebSocket<ViewerSocketData>>;
   /** The viewer who took over the mouse and keyboard; the bot waits meanwhile. */
   controller: ServerWebSocket<ViewerSocketData> | null;
@@ -114,29 +120,39 @@ export class Views {
     };
     if (!bot?.computer_id) return end("This bot has no computer.");
     if (!this.hub.isOnline(bot.computer_id)) return end("The computer is offline.", true);
+    const row = this.store.computer(bot.computer_id);
+    if (row && partsOff(row).includes(source)) return end(`The ${source} of this computer is turned off.`);
     const caps = this.store.capabilitiesOf(bot.computer_id);
     if (!caps.view) return end("This computer does not offer the live view (turned off, or an older agent).");
     if (source === "browser" && !caps.browser) return end("This computer has no browser.");
     if (source === "desktop" && !caps.desktop?.screen) return end("This computer does not let OpenBot see its screen.");
+    // A tab that closed meanwhile: the view follows the bot.
+    if (ws.data.tab && !this.isTab(botId, ws.data.tab)) ws.data.tab = null;
+    this.join(ws, bot.computer_id);
+  }
 
-    const running = [...this.streams.values()].find(
-      (s) => s.source === source && s.computerId === bot.computer_id && (source === "desktop" || s.botId === botId),
-    );
+  /** Puts a viewer on the stream of what they look at, starting it when nobody else looks at it. */
+  private join(ws: ServerWebSocket<ViewerSocketData>, computerId: string): Stream {
+    const { botId, source, tab } = ws.data;
+    const started = JSON.stringify({ type: "started", source, tab });
+    const held = this.screen(source, computerId, botId).some((s) => s.controller !== null && s.controller !== ws);
+    const running = this.screen(source, computerId, botId).find((s) => s.tab === tab);
     if (running) {
       // Joining a view that runs: say where it stands, and ask for the picture again
       // (the computer sends one only when it changes).
       running.viewers.add(ws);
-      ws.send(JSON.stringify({ type: "started", source }));
+      ws.send(started);
       if (running.state !== "live") ws.send(stateOf(running));
-      if (running.controller) ws.send(JSON.stringify({ type: "control", you: false, held: true }));
+      if (held) ws.send(JSON.stringify({ type: "control", you: false, held: true }));
       this.hub.sendTo(running.computerId, { t: "view.refresh", id: running.id });
-      return;
+      return running;
     }
     const stream: Stream = {
       id: newId("view"),
       botId,
-      computerId: bot.computer_id,
+      computerId,
       source,
+      tab,
       viewers: new Set([ws]),
       controller: null,
       held: null,
@@ -153,20 +169,70 @@ export class Views {
     this.streams.set(stream.id, stream);
     stream.silence = setTimeout(() => this.endStream(stream, "The computer is not answering.", true), this.times.silenceMs);
     stream.silence.unref?.();
-    this.hub.sendTo(bot.computer_id, { t: "view.start", id: stream.id, botId, source, maxWidth: 1280, fps: 2 });
-    ws.send(JSON.stringify({ type: "started", source }));
+    this.hub.sendTo(computerId, { t: "view.start", id: stream.id, botId, source, ...(tab ? { tab } : {}), maxWidth: 1280, fps: 2 });
+    ws.send(started);
+    if (held) ws.send(JSON.stringify({ type: "control", you: false, held: true }));
+    return stream;
+  }
+
+  /** The streams of one screen: a bot's browser (a stream per tab), or a computer's desktop. */
+  private screen(source: ViewSource, computerId: string, botId: string): Stream[] {
+    return [...this.streams.values()].filter(
+      (s) => s.source === source && s.computerId === computerId && (source === "desktop" || s.botId === botId),
+    );
+  }
+
+  private streamOf(ws: ServerWebSocket<ViewerSocketData>): Stream | undefined {
+    return [...this.streams.values()].find((s) => s.viewers.has(ws));
+  }
+
+  /** A viewer looks at another tab (null: wherever the bot is); the bot stays where it is. */
+  private look(ws: ServerWebSocket<ViewerSocketData>, tab: string | null) {
+    const s = this.streamOf(ws);
+    if (s?.source !== "browser" || s.tab === tab) return;
+    // In control, the tab they look at is the one they use: control goes along.
+    const mine = s.controller === ws;
+    if (mine) this.release(s);
+    this.leave(s, ws);
+    ws.data.tab = tab;
+    const next = this.join(ws, s.computerId);
+    if (!mine) return;
+    next.controller = ws;
+    this.used(next);
+    ws.send(JSON.stringify({ type: "control", you: true, held: true }));
+    ws.send(JSON.stringify({ type: "focus", field: next.field }));
+    this.hub.sendTo(next.computerId, { t: "view.refresh", id: next.id });
+  }
+
+  /** A bot's tabs changed: nobody is left looking at one that closed, and a new one opened by whoever is in control is theirs. */
+  tabsChanged(botId: string, tabs: BrowserTab[] | null, before: BrowserTab[] | null) {
+    for (const s of [...this.streams.values()]) {
+      if (s.source !== "browser" || s.botId !== botId || s.tab === null || tabs?.some((t) => t.id === s.tab)) continue;
+      for (const v of [...s.viewers]) this.look(v, null);
+    }
+    const fresh = tabs && before ? tabs.filter((t) => !before.some((b) => b.id === t.id)).at(-1) : undefined;
+    const controller = [...this.streams.values()].find((s) => s.source === "browser" && s.botId === botId && s.controller)?.controller;
+    if (fresh && controller) this.look(controller, fresh.id);
+  }
+
+  /** Whether a bot's browser has this tab (set by the app; without it any is believed). */
+  isTab: (botId: string, tab: string) => boolean = () => true;
+
+  private leave(s: Stream, ws: ServerWebSocket<ViewerSocketData>) {
+    s.viewers.delete(ws);
+    s.behind.delete(ws);
+    if (s.viewers.size > 0) return;
+    // The last viewer left: the computer stops capturing.
+    this.forget(s);
+    this.hub.sendTo(s.computerId, { t: "view.stop", id: s.id });
   }
 
   close(ws: ServerWebSocket<ViewerSocketData>) {
-    for (const s of this.streams.values()) {
-      if (!s.viewers.delete(ws)) continue;
-      s.behind.delete(ws);
+    for (const s of [...this.streams.values()]) {
+      if (!s.viewers.has(ws)) continue;
       // Leaving gives control back.
       if (s.controller === ws) this.setController(s, null);
-      if (s.viewers.size > 0) continue;
-      // The last viewer left: the computer stops capturing.
-      this.forget(s);
-      this.hub.sendTo(s.computerId, { t: "view.stop", id: s.id });
+      this.leave(s, ws);
     }
   }
 
@@ -276,7 +342,7 @@ export class Views {
    * control (clicks, scrolling, typing, keys in the frame's coordinates).
    */
   message(ws: ServerWebSocket<ViewerSocketData>, raw: string | Buffer) {
-    const s = [...this.streams.values()].find((x) => x.viewers.has(ws));
+    const s = this.streamOf(ws);
     let msg: any;
     try {
       msg = JSON.parse(String(raw));
@@ -287,8 +353,23 @@ export class Views {
     if (msg.type === "control") {
       // Control of a desktop that takes no input would only make the bots wait.
       const can = s.source === "browser" || this.store.capabilitiesOf(s.computerId).desktop?.input === true;
-      if (msg.take === true && can && (!s.controller || s.controller === ws)) this.setController(s, ws);
+      const free = this.screen(s.source, s.computerId, s.botId).every((x) => !x.controller || x.controller === ws);
+      if (msg.take === true && can && free) this.setController(s, ws);
       else if (msg.take === false && s.controller === ws) this.setController(s, null);
+      return;
+    }
+    if (msg.type === "tab") {
+      const tab = typeof msg.tab === "string" && TAB_ID.test(msg.tab) ? msg.tab : null;
+      if (tab === null || this.isTab(s.botId, tab)) this.look(ws, tab);
+      return;
+    }
+    if (s.source === "browser" && s.controller === ws && typeof msg.type === "string" && msg.type.startsWith("tab.")) {
+      this.used(s);
+      const to = (action: "new" | "close" | "go", more: object = {}) =>
+        this.hub.sendTo(s.computerId, { t: "view.tab", id: s.id, action, ...more });
+      if (msg.type === "tab.new") to("new");
+      else if (msg.type === "tab.close" && typeof msg.tab === "string" && TAB_ID.test(msg.tab)) to("close", { tab: msg.tab });
+      else if (msg.type === "tab.go" && typeof msg.url === "string" && msg.url.length <= 2000) to("go", { url: msg.url });
       return;
     }
     if (msg.type !== "input" || s.controller !== ws) return;
@@ -339,20 +420,33 @@ export class Views {
     s.idle.unref?.();
   }
 
-  private setController(s: Stream, ws: ServerWebSocket<ViewerSocketData> | null) {
-    // Whoever had control may have left in the middle of a drag: the button is let go, or
-    // the bot would go on with a mouse that is still pressed.
+  /**
+   * Whoever had control may have left in the middle of a drag: the button is let go, or the
+   * bot would go on with a mouse that is still pressed.
+   */
+  private release(s: Stream) {
     if (s.held) this.hub.sendTo(s.computerId, { t: "view.input", id: s.id, input: { kind: "up", ...s.held } });
     s.held = null;
+    s.controller = null;
+    if (s.idle) clearTimeout(s.idle);
+    s.idle = null;
+  }
+
+  private setController(s: Stream, ws: ServerWebSocket<ViewerSocketData> | null) {
+    const before = s.controller;
+    this.release(s);
     s.controller = ws;
-    if (ws) this.used(s);
-    else if (s.idle) clearTimeout(s.idle);
     if (ws) {
+      this.used(s);
       ws.send(JSON.stringify({ type: "focus", field: s.field }));
       // The computer looks at what the keyboard goes to while someone acts, and when asked.
       this.hub.sendTo(s.computerId, { t: "view.refresh", id: s.id });
     }
-    for (const v of s.viewers) v.send(JSON.stringify({ type: "control", you: v === ws, held: ws !== null }));
+    for (const x of this.screen(s.source, s.computerId, s.botId))
+      for (const v of x.viewers) v.send(JSON.stringify({ type: "control", you: v === ws, held: ws !== null }));
+    // The computer tells the bot what its owner changed in its browser.
+    if (s.source === "browser" && Boolean(ws) !== Boolean(before))
+      this.hub.sendTo(s.computerId, { t: "browser.control", botId: s.botId, on: ws !== null });
     if (ws) this.taken?.(s.botId, s.source);
   }
 
@@ -401,7 +495,7 @@ export class Views {
 
   private endStream(s: Stream, reason: string, again: boolean) {
     if (!this.streams.has(s.id)) return;
-    s.controller = null;
+    if (s.controller) this.setController(s, null);
     this.forget(s);
     for (const v of s.viewers) {
       v.send(JSON.stringify({ type: "end", reason, again }));

@@ -326,6 +326,11 @@ developer saw it.
 
 ## Libraries
 
+- **Chrome's `Target.targetInfoChanged` leaves title changes out** (measured on Chrome 158, on a
+  page's DevTools session): one tab's new title was told, another's was not, its own neither.
+  `Target.getTargets` is always right, answered by the browser in about 2 ms also while a page
+  is stuck; ask it once a second. Screencasts, clicks and typing all work in background tabs
+  of a headless Chrome, several at once, with no need to bring a tab to the front.
 - **A passkey prompt waits for ever in headless Chrome**, and one virtual authenticator is not
   enough (measured on Chrome 158): the usual "internal" one ends what it could answer, but a
   request limited to a security key or to a phone still waits. One each for `internal`, `usb`

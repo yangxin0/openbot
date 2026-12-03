@@ -168,7 +168,7 @@ describe.skipIf(!hasBrowser)("browser end to end", () => {
     const first = watch();
     await waitFor("the reason there is no picture", async () => first.got.find((m) => m.type === "state"));
     expect(first.got.slice(0, 2)).toEqual([
-      { type: "started", source: "browser" },
+      { type: "started", source: "browser", tab: null },
       { type: "state", state: "no-browser" },
     ]);
 

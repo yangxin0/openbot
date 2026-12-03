@@ -1,7 +1,7 @@
 // Shapes the server sends to the web UI (REST responses and live events).
 
 import type { PictureStyle } from "./pictures.ts";
-import type { ComputerCapabilities, Part } from "./protocol.ts";
+import type { BrowserTab, ComputerCapabilities, Part } from "./protocol.ts";
 
 export type Permission = "ask" | "allow";
 export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
@@ -435,6 +435,8 @@ export interface ConfigDTO {
 export type ServerEvent =
   | { type: "computer.status"; computerId: string; online: boolean; lastSeen: number | null }
   | { type: "computers.changed" }
+  /** The tabs of a bot's browser changed (null: it is not open). */
+  | { type: "browser.tabs"; botId: string; tabs: BrowserTab[] | null }
   | { type: "bots.changed" }
   | { type: "bot.state"; botId: string; state: RunState; threadId: string | null }
   | { type: "message"; botId: string; message: MessageDTO }

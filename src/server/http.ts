@@ -682,6 +682,7 @@ route("PATCH", "/api/bots/:id", async (ctx) => {
   // Someone watching follows the bot to its new computer (the page opens the view again).
   if (input.computerId !== undefined && input.computerId !== bot.computer_id) {
     ctx.app.views.botChanged(bot.id, "The bot moved to another computer.", true);
+    ctx.app.tabs.botMoved(bot.id, ctx.user.id);
   }
   return json(fullBot(ctx.app, ctx.app.store.bot(bot.id)!));
 });
@@ -898,6 +899,25 @@ route("DELETE", "/api/bots/:id/run", (ctx) => {
   const bot = ownBot(ctx);
   if (!ctx.app.runner.stop(bot.id)) throw new HttpError(404, "The bot is not running.");
   return noContent();
+});
+
+// The bot's browser: which tabs it has open (null: it is not open). Opening it changes nothing on any site.
+route("GET", "/api/bots/:id/browser", (ctx) => json({ tabs: ctx.app.tabs.of(ownBot(ctx).id) }));
+
+route("POST", "/api/bots/:id/browser", async (ctx) => {
+  const bot = ownBot(ctx);
+  if (!bot.computer_id) throw new HttpError(409, "This bot has no computer.");
+  if (!ctx.app.hub.isOnline(bot.computer_id)) throw new HttpError(409, "The computer is offline.");
+  if (!ctx.app.store.capabilitiesOf(bot.computer_id).browser) throw new HttpError(409, "This computer has no browser for bots.");
+  const r = await ctx.app.hub.call({
+    computerId: bot.computer_id,
+    tool: "browser",
+    input: { member: "list_tabs", input: {} },
+    context: { botId: bot.id, botName: bot.name, workspace: bot.workspace },
+    timeoutSeconds: 60,
+  });
+  if (r.isError) throw new HttpError(502, r.content.map((c) => (c.type === "text" ? c.text : "")).join(" ") || "The browser did not open.");
+  return created({ tabs: ctx.app.tabs.of(bot.id) }, `/api/bots/${bot.id}/browser`);
 });
 
 // Sites where a bot's browser actions are always allowed.

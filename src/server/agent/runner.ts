@@ -664,6 +664,12 @@ export class Runner {
     }
   }
 
+  /** Hides every value of a user's vault in a text. */
+  hider(userId: string): (text: string) => string {
+    const redactor = new Redactor(this.allVaultValues(userId));
+    return redactor.active ? (text) => redactor.text(text) : (text) => text;
+  }
+
   /** Every secret value in a user's vault, with its placeholder as the label. */
   private allVaultValues(userId: string): Redaction[] {
     if (!this.vault) return [];

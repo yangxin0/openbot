@@ -182,7 +182,7 @@ describe("live view", () => {
     const b = await viewer();
     await waitFor(() => b.got.find((m) => m.type === "state"));
     expect(b.got).toEqual([
-      { type: "started", source: "browser" },
+      { type: "started", source: "browser", tab: null },
       { type: "state", state: "not-responding" },
     ]);
     a.ws.close();
@@ -522,7 +522,8 @@ describe("the relay alone", () => {
     expect(r.views.controlled(r.botId, "browser")).toBe(false);
     expect(a.got.slice(-2)).toEqual([{ type: "idle" }, { type: "control", you: false, held: false }]);
     // What was held down is let go.
-    expect(r.sent.at(-1)).toMatchObject({ t: "view.input", input: { kind: "up" } });
+    expect(r.sent.at(-2)).toMatchObject({ t: "view.input", input: { kind: "up" } });
+    expect(r.sent.at(-1)).toMatchObject({ t: "browser.control", on: false });
   });
 
   test("what the controller types into, and what they copied, are theirs alone", () => {

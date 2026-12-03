@@ -11,7 +11,15 @@
 // every two seconds to tell a page that is stuck from one that is still.
 
 import type { CDPSession, Page } from "playwright-core";
-import type { ComputerToServer, FocusField, PageDialog, ViewInputMessage, ViewStartMessage, ViewState } from "../shared/protocol.ts";
+import type {
+  ComputerToServer,
+  FocusField,
+  PageDialog,
+  ViewInputMessage,
+  ViewStartMessage,
+  ViewState,
+  ViewTabMessage,
+} from "../shared/protocol.ts";
 import { type BrowserManager, VIEWPORT } from "./browser.ts";
 import type { Desktop } from "./desktop.ts";
 import { focusedField, selectedText } from "./focus.ts";
@@ -165,6 +173,17 @@ export class ViewManager {
     if (st?.last) this.offer(st, st.last);
   }
 
+  /** The owner, in control, opens or closes a tab, or sends the one they look at somewhere. */
+  async tab(msg: ViewTabMessage) {
+    const st = this.streams.get(msg.id);
+    if (st?.msg.source !== "browser") return;
+    st.actedAt = Date.now();
+    const tab = msg.action === "close" ? msg.tab : st.msg.tab;
+    await this.browser()
+      ?.ownerTab(st.msg.botId, msg.action, { tab, url: msg.url })
+      .catch((err) => this.log(`live view tab: ${text(err)}`));
+  }
+
   stopAll() {
     for (const id of [...this.streams.keys()]) this.stop(id);
   }
@@ -183,7 +202,7 @@ export class ViewManager {
       // Not in turn: what the owner did before may be waiting for this very answer.
       if (st.state !== "dialog") return Promise.resolve();
       st.actedAt = Date.now();
-      const answer = this.browser()?.answerDialog(st.msg.botId, input.accept, input.text) ?? Promise.resolve();
+      const answer = this.browser()?.answerDialog(st.msg.botId, input.accept, input.text, st.msg.tab) ?? Promise.resolve();
       return answer.catch((err) => this.log(`live view input: ${text(err)}`));
     }
     if (!st || (st.state !== null && st.state !== "live")) return Promise.resolve();
@@ -221,7 +240,7 @@ export class ViewManager {
     else if (input.kind === "up") st.down = null;
     else if (input.kind === "move" && st.down) st.down = { ...st.down, x: input.x, y: input.y };
     if (st.msg.source === "desktop") return void (await this.desktop()?.control(input));
-    const page = this.browser()?.activePage(st.msg.botId);
+    const page = this.browser()?.pageOf(st.msg.botId, st.msg.tab);
     if (!page) return;
     if (input.kind === "click") {
       await page.mouse.click(input.x, input.y, { button: input.button ?? "left", clickCount: input.count ?? 1 });
@@ -348,21 +367,22 @@ export class ViewManager {
       busy = true;
       try {
         // Also keeps the bot's browser from closing as idle while someone watches.
-        const now = bm.activePage(st.msg.botId);
+        const now = bm.pageOf(st.msg.botId, st.msg.tab);
         if (!now) {
-          // Not open yet, or closed: the view waits for it.
+          // Not open yet, or closed: the view waits for it. (Of a tab that closed the server
+          // hears too, and moves whoever looked at it back to the bot's.)
           detach();
           st.last = null;
           st.waiting = null;
           return this.say(st, "no-browser");
         }
         // The page asks something and stands still: no picture, no answer, until it is answered.
-        const dialog = bm.dialogOf(st.msg.botId);
+        const dialog = bm.dialogOf(st.msg.botId, st.msg.tab);
         if (dialog) {
           if (open) asked = Date.now(); // a question asked before is answered only after it
           return this.say(st, "dialog", dialog);
         }
-        // Follow the bot to whatever tab it switches to.
+        // Without a tab of its own the view follows the bot to whatever tab it switches to.
         if (now !== page) {
           try {
             await attach(now);
