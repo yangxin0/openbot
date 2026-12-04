@@ -330,7 +330,8 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   fetched from the server with nothing missing before it (`?after=<id>`, oldest first;
   `src/web/sync.ts`), and drops saved messages older than the page's `oldestId` (a cleared chat).
   Messages that arrive live never move `upTo`: one that came while the chat was catching up
-  would hide what it missed (`test/chat-sync.test.ts`). A copy without `upTo` is replaced.
+  would hide what it missed (`test/chat-sync.test.ts`). A copy without `upTo` (an older
+  version's) still shows at once, and the newest page replaces it when it comes.
   "You're offline" follows the live socket alone: a request lost on the way never sets it. The last bot and chat lists are saved too, so the app starts at once and works
   offline. Signing out, or a different user signing in, deletes the copy. Message lists stay
   append-only for this to hold; a change that edits messages needs a way to tell apps.
@@ -383,4 +384,10 @@ The API is RESTful. Keep it that way when you add endpoints:
   or a test that reproduces it and fails. Never write a fix from a guess, however small or
   likely; the test that showed the cause must pass afterwards.
 - After a deploy or a restart, look at what people see (open the app, a real chat) on every device
-  that changed; processes, sockets and health answers are not enough.
+  that changed; processes, sockets and health answers are not enough. Never quit, restart or
+  reload the developer's running app without asking.
+- Never add a feature on your own. A fix restores what was designed and nothing else; a label, a
+  state, a message or a rule that people can see or that changes how the product behaves is
+  proposed on the canvas and built only when the developer says so.
+- A second bug in the same part means its design is in question: review the part and propose one
+  design (reading how others solved it) before another patch.

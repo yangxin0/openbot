@@ -681,6 +681,8 @@ canvas first: "A bot's computer"):
     say how far they are complete, and older copies are replaced once.
 116. [x] "You're offline" shows only while the live socket is down: one request lost on a lossy link
     no longer leaves it on screen while messages keep arriving.
+117. [x] A chat copy saved by an older version shows at once instead of "Loading…", and the newest
+    page replaces it (filling any hole) when the server answers.
 
 ## Not planned yet
 

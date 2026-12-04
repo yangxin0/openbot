@@ -5,6 +5,29 @@ something new. Newest first.
 
 ## How to work
 
+- **Never add a feature on your own.** "You cannot create a feature by yourself." The sidebar's
+  "Connecting" and "Offline" label, the chat's "You're offline. Showing saved messages." and its
+  "Loading…" went into the app on 30 Nov and were never on the canvas. The developer met
+  "Connecting" for the first time on a slow link, lying over the sidebar's top row, and asked "why
+  do you add 'connecting' for me?". The same day I changed when the offline note shows and what a
+  chat shows while it loads, and called both bug fixes; the developer: "I am asking you to fix
+  bugs instead of change my design and features!". A fix restores what was designed and nothing
+  else. Whatever people can see or that changes how the product behaves (a label, a state, a
+  message, a rule) is proposed on the canvas and built only when the developer says so.
+- **Three bugs in one part mean the part was never designed: stop patching and review it.** The
+  missing messages, the stuck offline note and the endless "Loading…" all came from how chats are
+  kept in step between the server and the apps, which had grown one fix at a time. Each patch was
+  tested and each made the next problem; the developer asked for a review of the whole message
+  protocol instead. When a second bug shows up in the same part, look at the part's design, read
+  how others solved it, and propose one design before another patch.
+- **A fix can be right in its test and wrong for the person.** The fix for missing messages threw
+  away chat copies saved before it, so every chat waited for the server's newest page: about 3 MB
+  (screenshots are inside the messages), over a link that carried 8 KB a second. Each chat took
+  about five minutes; the developer saw "The app is always loading." Before a change ships, ask
+  what it costs on the slowest link the developer has, in bytes and seconds, and measure it.
+- **Never restart the developer's app while they use it.** To look at what they saw, I quit their
+  running app and started it with a debugging port, twice, in the middle of their work; it came
+  back slowly and showing "Connecting". Ask first, or ask them to look.
 - **Never change code before the root cause is found and shown.** A chat on the developer's
   MacBook missed five messages that the server had and that the same chat on their second Mac
   showed. I read the sync code, took the first explanation that fitted, and started writing a fix;
@@ -316,6 +339,13 @@ developer saw it.
 
 ## Web UI
 
+- **A repair that threw the saved copy away made people wait for the network.** To mend chats
+  that already had a hole, copies saved before the sync fix were ignored, so a chat showed
+  "Loading…" until the server's newest page came; over the slow relay that page (full of
+  screenshots) took long, and the developer asked why they had to wait with the history on their
+  Mac. On a slow link the copy is the whole point: an old copy now shows at once and the newest page
+  replaces it when it comes (`test/chat-sync.test.ts` holds the server back to show it). Try
+  every change that touches the copy with a slow server.
 - **One lost request left "You're offline" on screen.** Any request that did not reach the server
   set the note, and only the live socket opening again cleared it, so on a lossy link it stayed
   up while messages kept arriving live. It now follows the live socket alone

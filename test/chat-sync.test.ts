@@ -167,4 +167,65 @@ describe.skipIf(!chrome)("a chat that lost its live socket", () => {
       await browser.close();
     }
   }, 60_000);
+
+  test("a copy saved by an older version shows at once, while the server answers slowly", async () => {
+    const bot = await newBot("Kept");
+    await bot.say("k0");
+    await bot.say("k1");
+
+    const browser = await chromium.launch({ executablePath: chrome!.executable, headless: true });
+    try {
+      const { page } = await openApp(browser);
+      const transcript = page.locator(".transcript");
+      await page.goto(`${app.url}/#/bots/${bot.id}`);
+      await transcript.getByText("Echo: k1").waitFor();
+      await page.waitForTimeout(800); // the copy is written a moment after the messages arrive
+
+      // The copy as an older version saved it: without `upTo`, and with a hole ("Echo: k0").
+      const kept = await page.evaluate(async (id) => {
+        const db = await new Promise<IDBDatabase>((resolve, reject) => {
+          const r = indexedDB.open("openbot-history", 1);
+          r.onsuccess = () => resolve(r.result);
+          r.onerror = () => reject(r.error);
+        });
+        const ask = <T>(req: IDBRequest<T>) =>
+          new Promise<T>((resolve, reject) => {
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => reject(req.error);
+          });
+        const keys = await ask(db.transaction("lists").objectStore("lists").getAllKeys());
+        const key = keys.find((k) => String(k).endsWith(`|bot|${id}|main`));
+        if (key === undefined) return 0;
+        const saved = await ask(db.transaction("lists").objectStore("lists").get(key));
+        delete saved.upTo;
+        saved.messages = saved.messages.filter((m: { content: unknown }) => !JSON.stringify(m.content).includes("Echo: k0"));
+        await ask(db.transaction("lists", "readwrite").objectStore("lists").put(saved, key));
+        return saved.messages.length as number;
+      }, bot.id);
+      expect(kept).toBeGreaterThan(0);
+
+      // The server answers slowly, as over a relay; the saved messages show meanwhile.
+      let answer = () => {};
+      const answered = new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      await page.route(`**/api/bots/${bot.id}/messages*`, async (route) => {
+        await answered;
+        await route.continue();
+      });
+      await page.reload();
+      await transcript.getByText("Echo: k1").waitFor({ timeout: 5000 });
+      expect(await page.getByText("Loading…").count()).toBe(0);
+
+      expect(await transcript.getByText("Echo: k0").count()).toBe(0);
+
+      // Once the server answers, the chat has all it has: the hole is filled.
+      await bot.say("k2");
+      answer();
+      await transcript.getByText("Echo: k2").waitFor();
+      await transcript.getByText("Echo: k0").waitFor();
+    } finally {
+      await browser.close();
+    }
+  }, 60_000);
 });

@@ -317,9 +317,10 @@ export async function loadThread(botId: string, threadId: string) {
   const key = threadKey(botId, threadId);
   if (!state.messages[k] && key) {
     const saved = await history.get<SavedList<MessageDTO>>(key);
-    // A copy that does not say how far it is complete may have holes: the newest page replaces it.
-    if (saved && typeof saved.upTo === "number" && !state.messages[k]) {
-      upTo.set(k, saved.upTo);
+    if (saved && !state.messages[k]) {
+      // A copy that does not say how far it is complete (an older version saved it) may have
+      // holes: it still shows at once, and the newest page replaces it when it comes.
+      if (typeof saved.upTo === "number") upTo.set(k, saved.upTo);
       setState((s) => ({ messages: { ...s.messages, [k]: saved.messages }, hasMore: { ...s.hasMore, [k]: saved.hasMore } }));
     }
   }
