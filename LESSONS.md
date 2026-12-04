@@ -428,6 +428,14 @@ developer saw it.
 
 ## Bun
 
+- **The compiled agent ran only on the computer that built it.** Playwright reads its
+  package.json and browsers.json from `__dirname` when it loads, and Bun's bundler writes
+  `__dirname` as the folder on the machine that built it, so anywhere else the agent stopped at
+  once ("Cannot find module '/Users/…/node_modules/playwright-core/package.json'"). The desktop
+  app on a second Mac never became a computer. Every check ran the agent where it was built (CI
+  too), and the only computer so far was the developer's MacBook. The build now gives Playwright
+  both files (`scripts/build-computer.ts`), and CI runs the agent with `node_modules` moved away.
+  Try what you ship somewhere the sources are not.
 - **Before working around a runtime bug, look for its fix in newer releases.** The pipe bug
   below was fixed in Bun 1.4.0 (oven-sh/bun#33828, "don't double-close extra stdio fds",
   July 2026), months before it broke browser use here, because the repository still pinned

@@ -66,7 +66,12 @@ jobs:
           bun-version-file: .bun-version
       - run: bun install --frozen-lockfile
       - run: bun scripts/build-computer.ts linux-x64
-      - run: ./dist/openbot-computer-linux-x64 --version
+      # As on any other computer: nothing of this checkout but the agent itself.
+      - name: Run the agent away from the checkout
+        run: |
+          cp dist/openbot-computer-linux-x64 "$RUNNER_TEMP/openbot-computer"
+          mv node_modules "$RUNNER_TEMP/node_modules-away"
+          cd "$RUNNER_TEMP" && ./openbot-computer --version
 
   docker:
     name: Build the Docker image

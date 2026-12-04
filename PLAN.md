@@ -674,6 +674,8 @@ canvas first: "A bot's computer"):
 113. [x] Pick one of your bots as the menu bar icon in Settings, General (desktop app only): it is
     drawn in one colour like the drop, so a picture in colour still means a new message. The
     choice is saved on the server (migration 26) and follows you to every computer.
+114. [x] The computer agent runs on computers other than the one that built it: Playwright gets its
+    package.json and browsers.json at build time, and CI runs the agent away from the checkout.
 
 ## Not planned yet
 

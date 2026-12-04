@@ -7,11 +7,13 @@
 // files at /download and its /install.sh script fetches them.
 
 import { mkdirSync } from "node:fs";
+import type { BunPlugin } from "bun";
 import { VERSION } from "../src/shared/version.ts";
 
-const ALL = ["linux-x64", "linux-arm64", "darwin-x64", "darwin-arm64", "windows-x64"];
+const ALL = ["linux-x64", "linux-arm64", "darwin-x64", "darwin-arm64", "windows-x64"] as const;
+type Target = (typeof ALL)[number];
 const wanted = process.argv.slice(2);
-const targets = wanted.length ? wanted : ALL;
+const targets = (wanted.length ? wanted : ALL) as Target[];
 for (const t of targets) {
   if (!ALL.includes(t)) {
     console.error(`Unknown target "${t}". Known: ${ALL.join(", ")}`);
@@ -19,23 +21,49 @@ for (const t of targets) {
   }
 }
 
+/**
+ * Playwright reads its own package.json and browsers.json from `__dirname` when it loads,
+ * and the bundler writes `__dirname` as the folder on the machine that built the agent:
+ * the agent then stopped at once on every other computer. It gets both files at build
+ * time instead. (Its other uses of that folder are for its own CLI, browser downloads,
+ * WebKit and stack traces, none of which the agent uses.)
+ */
+const PLAYWRIGHT_FILES = ["package.json", "browsers.json"];
+const playwrightFiles: BunPlugin = {
+  name: "playwright-files",
+  setup(build) {
+    build.onLoad({ filter: /playwright-core[\\/]lib[\\/]coreBundle\.js$/ }, async ({ path }) => {
+      let code = await Bun.file(path).text();
+      for (const file of PLAYWRIGHT_FILES) {
+        const read = new RegExp(`require\\(import_path\\d+\\.default\\.join\\(packageRoot, "${file.replace(".", "\\.")}"\\)\\)`);
+        if (!read.test(code))
+          throw new Error(`Playwright reads its ${file} another way now: see playwrightFiles in scripts/build-computer.ts.`);
+        code = code.replace(read, `require("../${file}")`);
+      }
+      return { contents: code, loader: "js" };
+    });
+  },
+};
+
 mkdirSync("dist", { recursive: true });
 for (const target of targets) {
   const outfile = `dist/openbot-computer-${target}${target.startsWith("windows") ? ".exe" : ""}`;
-  const cmd = [
-    "bun",
-    "build",
-    "src/computer/main.ts",
-    "--compile",
-    `--target=bun-${target}`,
-    "--minify",
-    // The agent's environment reaches every bot command; never pick up a
-    // .env or bunfig.toml from whatever folder it was started in.
-    "--no-compile-autoload-dotenv",
-    "--no-compile-autoload-bunfig",
-    `--outfile=${outfile}`,
-  ];
   console.log(`Building ${outfile} (${VERSION})`);
-  const code = await Bun.spawn(cmd, { stdout: "inherit", stderr: "inherit" }).exited;
-  if (code !== 0) process.exit(code);
+  const result = await Bun.build({
+    entrypoints: ["src/computer/main.ts"],
+    compile: {
+      target: `bun-${target}`,
+      outfile,
+      // The agent's environment reaches every bot command; never pick up a
+      // .env or bunfig.toml from whatever folder it was started in.
+      autoloadDotenv: false,
+      autoloadBunfig: false,
+    },
+    minify: true,
+    plugins: [playwrightFiles],
+  });
+  if (!result.success) {
+    for (const log of result.logs) console.error(log);
+    process.exit(1);
+  }
 }
