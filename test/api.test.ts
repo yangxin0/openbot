@@ -547,6 +547,30 @@ describe("bot pictures", () => {
     expect((await api("POST", "/api/bots", { name: "Bad", pictureStyle: "antenna", shape: "cloud" })).status).toBe(400);
   });
 
+  test("you choose a bot as the menu bar icon; deleting it brings the drop back", async () => {
+    const bot = (await api("POST", "/api/bots", { name: "Icon" })).body as BotDTO;
+    expect((await api("GET", "/api/users/me")).body.trayBot).toBeNull();
+    const seen: ServerEvent[] = [];
+    const off = app.events.listen((_u, e) => seen.push(e));
+    const res = await api("PATCH", "/api/users/me", { trayBot: bot.id });
+    expect(res.status).toBe(200);
+    expect(res.body.trayBot).toBe(bot.id);
+    // Your other devices hear of it.
+    expect(seen).toContainEqual({ type: "user.changed", user: res.body });
+    off();
+    expect((await api("GET", "/api/session")).body.user.trayBot).toBe(bot.id);
+
+    expect((await api("PATCH", "/api/users/me", { trayBot: "bot_nobody" })).status).toBe(404);
+    expect((await api("PATCH", "/api/users/me", {})).status).toBe(400);
+    const photo = (await api("POST", "/api/bots", { name: "Photo icon" })).body as BotDTO;
+    expect((await put(photo.id, PNG, "image/png")).status).toBe(204);
+    expect((await api("PATCH", "/api/users/me", { trayBot: photo.id })).status).toBe(400);
+
+    expect((await api("DELETE", `/api/bots/${bot.id}`)).status).toBe(204);
+    expect((await api("GET", "/api/users/me")).body.trayBot).toBeNull();
+    expect((await api("PATCH", "/api/users/me", { trayBot: null })).body.trayBot).toBeNull();
+  });
+
   test("an uploaded picture is checked, served to its owner and removed again", async () => {
     const bot = (await api("POST", "/api/bots", { name: "Photo" })).body as BotDTO;
     expect((await put(bot.id, "hello", "text/plain")).status).toBe(415);

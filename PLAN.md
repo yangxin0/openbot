@@ -671,6 +671,9 @@ canvas first: "A bot's computer"):
 
 112. [x] The tray's icon becomes the picture, in colour, of the bot with the newest message you
     have not read; an app started without its window does not count its open chat as read.
+113. [x] Pick one of your bots as the menu bar icon in Settings, General (desktop app only): it is
+    drawn in one colour like the drop, so a picture in colour still means a new message. The
+    choice is saved on the server (migration 26) and follows you to every computer.
 
 ## Not planned yet
 

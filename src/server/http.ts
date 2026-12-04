@@ -358,13 +358,29 @@ route(
 
 route("GET", "/api/users/me", (ctx) => json(userDTO(ctx.user)));
 
+/** A new password (with the current one), or the bot for the menu bar icon (null: the drop). */
 route("PATCH", "/api/users/me", async (ctx) => {
-  const { currentPassword, password } = await body(ctx.req, z.object({ currentPassword: z.string(), password: z.string() }));
-  if (!(await checkPassword(ctx.app.store, ctx.user.username, currentPassword))) throw new HttpError(403, "The current password is wrong.");
-  const problem = validateCredentials(ctx.user.username, password);
-  if (problem) throw new HttpError(400, problem);
-  ctx.app.store.setPassword(ctx.user.id, await hashPassword(password));
-  return json(userDTO(ctx.user));
+  const { currentPassword, password, trayBot } = await body(
+    ctx.req,
+    z.object({ currentPassword: z.string().optional(), password: z.string().optional(), trayBot: z.string().nullable().optional() }),
+  );
+  if (password === undefined && trayBot === undefined) throw new HttpError(400, "Nothing to change.");
+  if (password !== undefined) {
+    if (!(await checkPassword(ctx.app.store, ctx.user.username, currentPassword ?? "")))
+      throw new HttpError(403, "The current password is wrong.");
+    const problem = validateCredentials(ctx.user.username, password);
+    if (problem) throw new HttpError(400, problem);
+  }
+  if (trayBot) {
+    const bot = ctx.app.store.bot(trayBot);
+    if (!bot || bot.user_id !== ctx.user.id) throw new HttpError(404, "No such bot.");
+    if (bot.picture_style === "image") throw new HttpError(400, "A bot with an uploaded picture can't be drawn in one colour.");
+  }
+  if (password !== undefined) ctx.app.store.setPassword(ctx.user.id, await hashPassword(password));
+  if (trayBot !== undefined) ctx.app.store.setTrayBot(ctx.user.id, trayBot);
+  const user = userDTO(ctx.app.store.userById(ctx.user.id) ?? ctx.user);
+  if (trayBot !== undefined) ctx.app.events.toUser(ctx.user.id, { type: "user.changed", user });
+  return json(user);
 });
 
 route("GET", "/api/config", (ctx) => {

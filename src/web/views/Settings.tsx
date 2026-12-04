@@ -1,8 +1,11 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
-import type { PushDeviceDTO, SessionDTO } from "../../shared/api.ts";
+import type { BotDTO, PushDeviceDTO, SessionDTO, UserDTO } from "../../shared/api.ts";
+import { iconSvg, trayGlyphSvg } from "../../shared/brand.ts";
 import { api, errorText } from "../api.ts";
 import { Icon } from "../icons.tsx";
+import { botGlyphSvg, stillPictureSvg } from "../pictures.tsx";
 import { disconnectLive, forgetDevice, setState, toast, useStore } from "../store.ts";
+import { iconBot, iconChoices } from "../tray-bots.ts";
 import { Field, timeAgo, UserMark } from "../ui.tsx";
 import { ComputersPanel } from "./Computers.tsx";
 import { VaultPage } from "./Vault.tsx";
@@ -181,9 +184,91 @@ function General() {
         </label>
       </div>
 
+      <MenuBarIcon />
       <InstallApp />
       <PhoneApp />
     </>
+  );
+}
+
+/** The desktop app's bridge, when this page runs in it: it says which system it is on. */
+const desktopApp = (window as unknown as { openbotDesktop?: { platform?: string } }).openbotDesktop;
+const svgUrl = (svg: string) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+
+/**
+ * The menu bar (tray) icon: the drop or one of your bots, drawn in one colour (the canvas's
+ * "Menu bar icon: one of your bots" board). Saved on the server, so it follows you; only
+ * the desktop app has one.
+ */
+function MenuBarIcon() {
+  const user = useStore((s) => s.user);
+  const bots = useStore((s) => s.bots);
+  if (!desktopApp || !user) return null;
+  const mac = desktopApp.platform === "darwin";
+  const name = mac ? "Menu bar icon" : "Tray icon";
+  const chosen = iconBot(bots, user.trayBot);
+  const glyph = svgUrl(chosen ? botGlyphSvg(chosen, "ready", 20) : trayGlyphSvg("ready", 20));
+
+  const choose = async (trayBot: string | null) => {
+    setState({ user: { ...user, trayBot } });
+    try {
+      setState({ user: await api.patch<UserDTO>("/api/users/me", { trayBot }) });
+    } catch (err) {
+      setState({ user });
+      toast(errorText(err));
+    }
+  };
+  const choice = (id: string | null, label: string, picture: string, bot?: BotDTO) => (
+    <button
+      key={id ?? "drop"}
+      type="button"
+      className="tray-choice"
+      aria-pressed={(chosen?.id ?? null) === id}
+      title={bot ? `Show ${bot.name} as the icon` : "Show the usual icon"}
+      onClick={() => void choose(id)}
+    >
+      <span className="tray-choice-face">
+        <img src={picture} width={36} height={36} alt="" />
+      </span>
+      {label}
+    </button>
+  );
+
+  return (
+    <>
+      <h3 className="card-head">{name}</h3>
+      <div className="card">
+        <div className="card-row tray-choices">
+          {choice(null, "OpenBot", svgUrl(iconSvg("favicon", 36)))}
+          {iconChoices(bots).map((b) => choice(b.id, b.name, svgUrl(stillPictureSvg(b, 36)), b))}
+        </div>
+        <div className="card-row stack">
+          <MenuBarPreview glyph={glyph} theme="light" />
+          <MenuBarPreview glyph={glyph} theme="dark" />
+          <span className="row-hint">How it looks on a light and a dark {mac ? "menu bar" : "taskbar"}.</span>
+        </div>
+      </div>
+    </>
+  );
+}
+
+/** A strip of a menu bar with the icon in it, black on a light bar and white on a dark one, as the system tints it. */
+function MenuBarPreview({ glyph, theme }: { glyph: string; theme: "light" | "dark" }) {
+  return (
+    <div className={`menu-bar-preview ${theme}`} aria-hidden="true">
+      <img className="menu-bar-glyph" src={glyph} width={20} height={20} alt="" />
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
+        <path d="M3 9.5C8 4.8 16 4.8 21 9.5" />
+        <path d="M6.6 13.4C9.7 10.6 14.3 10.6 17.4 13.4" />
+        <circle cx="12" cy="17.6" r="1.4" fill="currentColor" stroke="none" />
+      </svg>
+      <svg viewBox="0 0 28 14" width="26" height="13">
+        <rect x="1" y="1" width="22" height="12" rx="3.6" fill="none" stroke="currentColor" strokeOpacity=".5" />
+        <rect x="3" y="3" width="14" height="8" rx="2" fill="currentColor" />
+        <path d="M25 5v4c1-.3 1.6-1 1.6-2S26 5.3 25 5Z" fill="currentColor" fillOpacity=".5" />
+      </svg>
+      <span>Tue 9:41</span>
+    </div>
   );
 }
 

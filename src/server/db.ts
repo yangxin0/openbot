@@ -16,6 +16,8 @@ export interface UserRow {
   /** 1: an admin turned the account off; it cannot sign in and its routines do not run. */
   disabled: number;
   timezone: string | null;
+  /** The bot shown as the desktop app's menu bar icon (null: the drop). */
+  tray_bot_id: string | null;
   created_at: number;
 }
 
@@ -850,6 +852,11 @@ export const MIGRATIONS: { version: number; sql: string }[] = [
       );
     `,
   },
+  {
+    // The bot you chose as the desktop app's menu bar icon; the drop when none.
+    version: 26,
+    sql: `ALTER TABLE users ADD COLUMN tray_bot_id TEXT REFERENCES bots(id) ON DELETE SET NULL;`,
+  },
 ];
 
 export interface ProxyRow {
@@ -974,6 +981,7 @@ export class Store {
       is_admin: isAdmin ? 1 : 0,
       disabled: 0,
       timezone: null,
+      tray_bot_id: null,
       created_at: now(),
     };
     this.db
@@ -994,6 +1002,10 @@ export class Store {
 
   setUserTimezone(userId: string, timezone: string) {
     this.db.query("UPDATE users SET timezone = ? WHERE id = ? AND (timezone IS NULL OR timezone != ?)").run(timezone, userId, timezone);
+  }
+
+  setTrayBot(userId: string, botId: string | null) {
+    this.db.query("UPDATE users SET tray_bot_id = ? WHERE id = ?").run(botId, userId);
   }
 
   setPassword(userId: string, passwordHash: string) {

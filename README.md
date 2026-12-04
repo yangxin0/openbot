@@ -187,8 +187,9 @@ Windows and Linux:
 - Pick your server once (or several: each keeps its own sign-in), then sign in as in the
   browser. The window shows only your server; other links open in your browser.
 - Native notifications for approvals, vault requests and replies while the window
-  is not in front. The tray or menu bar icon is the bot shape in one colour: filled when this
-  computer is on, an outline when bots cannot use it, its eyes glancing while a bot works, and
+  is not in front. The tray or menu bar icon is the bot shape in one colour, or one of your
+  own bots if you pick it in Settings → General (bots with an uploaded photo can't be picked):
+  filled when this computer is on, an outline when bots cannot use it, its eyes glancing while a bot works, and
   the number of things waiting for you beside it (a small amber dot on Windows and Linux). When
   a bot writes to you, its own picture, in colour, takes the icon's place until you have read it
   on any device. Its menu, like Grok Bot's, lists your recent bots (those that need you first,

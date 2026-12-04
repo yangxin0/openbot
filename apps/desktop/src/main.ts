@@ -94,7 +94,7 @@ const probe = {
     ...[glyphImage("ready", "white", true), glyphImage("off", "black", false)].map((i) => (i.isEmpty() ? null : i.getSize())),
     ...(summary.message ? [pictureImage(summary.message, true)?.getSize() ?? null] : []),
   ],
-  tray: () => ({ glyph: shownGlyph, message: shownMessage, summary, menu: trayMenu.map((i) => i.label ?? "") }),
+  tray: () => ({ glyph: shownGlyph, bot: shownBot, message: shownMessage, summary, menu: trayMenu.map((i) => i.label ?? "") }),
   openLink: (link: string) => openLink(link),
   current: () => profiles.current?.url ?? null,
   setComputer: (on: boolean) => setComputer(on),
@@ -522,9 +522,12 @@ function trayItems(): MenuItemConstructorOptions[] {
   return items;
 }
 
-// The tray glyph: the bot shape in one colour, its eyes cut out (assets/tray).
+// The tray glyph: the bot shape in one colour, its eyes cut out (assets/tray), or the bot
+// you chose as the icon, drawn the same way by the page (`summary.glyph`).
 const trayImages = new Map<string, NativeImage>();
 let shownGlyph: TrayGlyph = "ready";
+/** Whether the glyph shown is your chosen bot's, not the drop. */
+let shownBot = false;
 /** The bot whose picture is in the glyph's place (its id), if any. */
 let shownMessage: string | null = null;
 let shownKey = "";
@@ -540,17 +543,30 @@ function trayImage(glyph: TrayGlyph, dot: boolean): NativeImage {
   return glyphImage(glyph, black ? "black" : "white", dot);
 }
 
+/** The chosen bot's glyph at 2x (40 px), if the page drew it at that size. */
+function botGlyph(glyph: TrayGlyph): Buffer | null {
+  const url = summary.glyph?.[glyph];
+  if (!url) return null;
+  const bytes = Buffer.from(url.slice(url.indexOf(",") + 1), "base64");
+  const { width, height } = nativeImage.createFromBuffer(bytes).getSize();
+  return width === PICTURE_SIZE && height === PICTURE_SIZE ? bytes : null;
+}
+
 function glyphImage(glyph: TrayGlyph, colour: "template" | "black" | "white", dot: boolean): NativeImage {
-  const key = `${glyph}|${colour}|${dot}`;
+  const key = `${glyph}|${colour}|${dot}|${summary.glyph ? "bot" : "drop"}`;
   let image = trayImages.get(key);
   if (image) return image;
-  if (colour === "template") {
+  const bot = botGlyph(glyph);
+  if (bot && colour === "template") {
+    image = nativeImage.createFromBuffer(bot, { scaleFactor: 2 });
+    image.setTemplateImage(true);
+  } else if (colour === "template") {
     image = nativeImage.createFromPath(join(ASSETS, "tray", `${glyph}Template.png`));
     image.setTemplateImage(true);
   } else {
     // From its bytes: from its path, "@2x" would halve its size but not its bitmap, and
     // making the image of them fails.
-    const src = nativeImage.createFromBuffer(readFileSync(join(ASSETS, "tray", `${glyph}Template@2x.png`)));
+    const src = nativeImage.createFromBuffer(bot ?? readFileSync(join(ASSETS, "tray", `${glyph}Template@2x.png`)));
     const { width, height } = src.getSize();
     let bitmap = tint(src.toBitmap(), colour === "black" ? [0, 0, 0] : [255, 255, 255]);
     if (dot) bitmap = addDot(bitmap, width, height);
@@ -609,13 +625,14 @@ function paintTray() {
   if (!tray) return;
   const glyph = glyphOf(trayState, frame);
   const { message } = summary;
-  const key = `${message?.icon ?? glyph}|${waiting > 0}`;
+  const key = `${message?.icon ?? `${glyph}|${summary.glyph?.[glyph] ?? ""}`}|${waiting > 0}`;
   if (key === shownKey) return;
   shownKey = key;
   // macOS writes the number of bots that need you beside it; the others get the dot.
   const picture = message && pictureImage(message, waiting > 0 && process.platform !== "darwin");
   shownGlyph = glyph;
   shownMessage = picture ? message.id : null;
+  shownBot = !picture && !!botGlyph(glyph);
   tray.setImage(picture ?? trayImage(glyph, waiting > 0));
 }
 
@@ -664,7 +681,10 @@ ipcMain.on("openbot:waiting", (e, count: unknown) => {
 
 ipcMain.on("openbot:tray", (e, raw: unknown) => {
   if (!fromServer(e)) return;
+  const before = summary.glyph?.ready;
   summary = parseSummary(raw);
+  // Another bot (or another look of it) as the icon: the old glyphs go.
+  if (summary.glyph?.ready !== before) trayImages.clear();
   refreshMenus();
 });
 

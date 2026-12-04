@@ -251,6 +251,18 @@ test("pick a server, sign in, and use the app", async () => {
   await app.evaluate((_electron, link) => (globalThis as any).openbotDesktop.openLink(link), "openbot://settings");
   await page.getByRole("heading", { name: "Settings" }).waitFor();
 
+  // Settings, General: Scout as the icon, drawn by the page in one colour; then the drop again.
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await settings.getByRole("button", { name: "Scout", exact: true }).click();
+  await waitFor("Scout as the icon", async () => (await probe<{ bot: boolean }>(app, "tray")).bot);
+  assert.equal(((await api(alice, "GET", "/api/users/me")) as { trayBot: string }).trayBot, scout.id);
+  assert.deepEqual((await probe<object[]>(app, "otherTray")).slice(0, 2), [
+    { width: 20, height: 20 },
+    { width: 20, height: 20 },
+  ]);
+  await settings.getByRole("button", { name: "OpenBot", exact: true }).click();
+  await waitFor("the drop again", async () => !(await probe<{ bot: boolean }>(app, "tray")).bot);
+
   // Other sites open in the browser, not in the app.
   await page.evaluate(() => window.open("https://example.com/docs"));
   await page.evaluate(() => {

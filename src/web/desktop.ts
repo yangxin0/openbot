@@ -1,13 +1,15 @@
 // The desktop app's tray and badge (apps/desktop/src/main.ts): how many things need
-// you, the bot that wrote to you (its picture takes the icon's place), your recent
+// you, the bot you chose as the icon (drawn in one colour), the bot that wrote to
+// you (its picture takes the icon's place), your recent
 // bots (those that need you first, their picture with an amber dot), and which of
 // your bots work on this computer. Older desktop apps read the separate lists of
 // who needs you and who works.
 
 import type { BotDTO } from "../shared/api.ts";
-import { stillPictureSvg } from "./pictures.tsx";
+import { TRAY_GLYPHS, type TrayGlyph } from "../shared/brand.ts";
+import { botGlyphSvg, stillPictureSvg } from "./pictures.tsx";
 import { chatInView, getState, MAIN, moodFacts, needsYou, type State, subscribe, tkey } from "./store.ts";
-import { trayBots } from "./tray-bots.ts";
+import { iconBot, trayBots } from "./tray-bots.ts";
 import { doingLabel } from "./views/Chat.tsx";
 import { wantText } from "./views/Sidebar.tsx";
 
@@ -21,6 +23,8 @@ interface TrayBot {
 }
 
 export interface TraySummary {
+  /** The bot you chose as the icon, in black on clear (PNGs, 40 px), one per glyph; null: the drop. */
+  glyph: Record<TrayGlyph, string> | null;
   /** The bot with the newest message you have not read: its picture is the tray's icon. */
   message: TrayBot | null;
   /** The tray menu's bots: those that need you, new messages, those at work, then the ones used last. */
@@ -48,8 +52,11 @@ interface Bridge {
 
 const desktop = (window as unknown as { openbotDesktop?: Bridge }).openbotDesktop;
 
-/** A picture for the menu (32 px), the same with an amber dot (it needs you), or the icon itself (40 px). */
-type Kind = "menu" | "dot" | "bar";
+/**
+ * A picture for the menu (32 px), the same with an amber dot (it needs you), the icon
+ * itself (40 px), or the bot in one colour as the icon, in one of its glyphs (40 px).
+ */
+type Kind = "menu" | "dot" | "bar" | TrayGlyph;
 
 /** Pictures drawn so far, by what they look like; null while one is being drawn or when it failed. */
 const icons = new Map<string, string | null>();
@@ -67,10 +74,12 @@ function load(src: string): Promise<HTMLImageElement> {
   });
 }
 
+const isGlyph = (kind: Kind): kind is TrayGlyph => (TRAY_GLYPHS as string[]).includes(kind);
+
 async function draw(b: BotDTO, kind: Kind): Promise<string> {
-  const size = kind === "bar" ? 40 : 32;
-  const image = b.pictureStyle === "image" && b.pictureUrl;
-  const svg = () => stillPictureSvg(b, size / 2, kind === "bar");
+  const size = kind === "menu" || kind === "dot" ? 32 : 40;
+  const image = !isGlyph(kind) && b.pictureStyle === "image" && b.pictureUrl;
+  const svg = () => (isGlyph(kind) ? botGlyphSvg(b, kind, size) : stillPictureSvg(b, size / 2, kind === "bar"));
   const img = await load(image ? (b.pictureUrl as string) : `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg())}`);
   const canvas = document.createElement("canvas");
   canvas.width = size;
@@ -125,6 +134,13 @@ function doing(s: State, b: BotDTO): string {
   return doingLabel(s.messages[k], s.streaming[k]);
 }
 
+/** The chosen bot's glyphs, once all of them are drawn. */
+function glyphsOf(b: BotDTO | null): Record<TrayGlyph, string> | null {
+  if (!b) return null;
+  const drawn = TRAY_GLYPHS.map((g) => [g, icon(b, g)] as const);
+  return drawn.every(([, url]) => url) ? (Object.fromEntries(drawn) as Record<TrayGlyph, string>) : null;
+}
+
 export function summaryOf(s: State, computerId: string | null): TraySummary {
   const { recent, needs, working, message } = trayBots(s.bots, moodFacts(s), chatInView());
   const item = (b: BotDTO): TrayBot => {
@@ -135,6 +151,7 @@ export function summaryOf(s: State, computerId: string | null): TraySummary {
     return { id: b.id, name: b.name, what, icon: icon(b, waits ? "dot" : "menu"), needs: waits };
   };
   return {
+    glyph: glyphsOf(iconBot(s.bots, s.user?.trayBot)),
     message: message && { id: message.id, name: message.name, what: "", icon: icon(message, "bar"), needs: false },
     recent: recent.map(item),
     needs: needs.map(item),

@@ -12,6 +12,8 @@ export interface UserDTO {
   id: string;
   username: string;
   isAdmin: boolean;
+  /** The bot shown as the desktop app's menu bar icon; null for the drop. */
+  trayBot: string | null;
 }
 
 export interface ComputerDTO {
@@ -495,6 +497,8 @@ export type ServerEvent =
   | { type: "channels.changed"; botId: string }
   /** You read a bot's chat (on any device). */
   | { type: "bot.read"; botId: string; readAt: number }
+  /** Your account changed on another device (the menu bar icon). */
+  | { type: "user.changed"; user: UserDTO }
   | { type: "error"; botId: string; message: string }
   /** What a push notification would say; the desktop app shows it natively (browsers ignore it). */
   | { type: "notification"; kind: string; title: string; body: string; url: string; tag: string };

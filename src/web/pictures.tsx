@@ -3,6 +3,7 @@
 // antenna light), in seven moods; or a picture the owner uploaded.
 
 import { type CSSProperties, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import type { TrayGlyph } from "../shared/brand.ts";
 import { ANTENNA_SHAPES, luminance, PICTURE_COLORS, type PictureStyle, SOFT_SHAPES, seedOf, shapeFor } from "../shared/pictures.ts";
 import { SOFT_PATHS } from "./picture-shapes.ts";
 
@@ -283,6 +284,40 @@ export function stillPictureSvg(bot: PictureSource, size: number, bar = false): 
   const eye = (x: number, pivot: number) =>
     `<rect x="${x}" y="${-eh / 2}" width="${ew}" height="${eh}" rx="${ew / 2}" fill="#fff" transform="rotate(-10 ${pivot} 0)"/>`;
   return `${open("0 0 100 100")}${edge(shape.a, 5)}<path d="${shape.a}" fill="${bot.color}"/><g transform="translate(${shape.fx} ${shape.fy})">${eye(-3.5 - ew, -3.5 - ew / 2)}${eye(3.5, 3.5 + ew / 2)}</g></svg>`;
+}
+
+/**
+ * A bot as the menu bar icon, in black on clear like the drop's glyph (shared/brand.ts):
+ * its shape with the eyes cut out, its outline with filled eyes when `glyph` is "off", and
+ * the eyes moved sideways for the working glance ("look-3" to "look3"). macOS tints it for
+ * the bar; Windows and Linux make it white or black.
+ */
+export function botGlyphSvg(bot: PictureSource, glyph: TrayGlyph, size: number): string {
+  const open = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="${size}" height="${size}">`;
+  const dx = glyph === "ready" || glyph === "off" ? 0 : Number(glyph.slice(4));
+  let body: string;
+  let round = false;
+  let eyes: (fill: string) => string;
+  if (bot.pictureStyle === "antenna") {
+    const b = ANTENNA_BODIES[shapeFor("antenna", bot.shape ?? "", bot.id ?? bot.name)] ?? ANTENNA_BODIES.round;
+    body = b.d;
+    round = !!b.round;
+    eyes = (fill) =>
+      `<rect x="${30 + dx}" y="39" width="13" height="23" rx="6.5" fill="${fill}"/><rect x="${57 + dx}" y="39" width="13" height="23" rx="6.5" fill="${fill}"/>`;
+  } else {
+    const shape = SOFT_PATHS[shapeFor("soft", bot.shape ?? "", bot.id ?? bot.name)] ?? SOFT_PATHS.circle;
+    body = shape.a;
+    const [ew, eh] = [9.5, 19];
+    const eye = (x: number, pivot: number, fill: string) =>
+      `<rect x="${x}" y="${-eh / 2}" width="${ew}" height="${eh}" rx="${ew / 2}" fill="${fill}" transform="rotate(-10 ${pivot} 0)"/>`;
+    eyes = (fill) =>
+      `<g transform="translate(${shape.fx + dx} ${shape.fy})">${eye(-3.5 - ew, -3.5 - ew / 2, fill)}${eye(3.5, 3.5 + ew / 2, fill)}</g>`;
+  }
+  if (glyph === "off") {
+    return `${open}<path d="${body}" fill="none" stroke="#000" stroke-width="7" stroke-linejoin="round"/>${eyes("#000")}</svg>`;
+  }
+  const edge = round ? ' stroke="#000" stroke-width="12" stroke-linejoin="round"' : "";
+  return `${open}<defs><mask id="m"><rect width="100" height="100" fill="#fff"/>${eyes("#000")}</mask></defs><path d="${body}" fill="#000"${edge} mask="url(#m)"/></svg>`;
 }
 
 export interface PictureChoice {

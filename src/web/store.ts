@@ -437,7 +437,7 @@ function connectLive() {
     // Events may have been missed while disconnected, or (the first time) between loading the
     // lists and this socket opening: a computer that connected just then still shows offline.
     if (reconnect) void resync();
-    else void Promise.all([refreshComputers(), refreshBots(), ...reloadParts()]).catch(() => {});
+    else void Promise.all([refreshUser(), refreshComputers(), refreshBots(), ...reloadParts()]).catch(() => {});
   };
   ws.onmessage = (ev) => apply(JSON.parse(String(ev.data)) as ServerEvent);
   ws.onclose = () => {
@@ -459,8 +459,14 @@ export function disconnectLive() {
 /** What is shown of computers' parts, asked again. */
 const reloadParts = () => [...Object.keys(state.tabs).map(loadTabs), ...Object.keys(state.agentRuns).map(loadAgentRuns)];
 
+/** Your account as the server has it now (another device may have changed it). */
+async function refreshUser() {
+  const user = await api.get<UserDTO>("/api/users/me");
+  if (state.user?.id === user.id) setState({ user });
+}
+
 async function resync() {
-  await loadAll().catch(() => {});
+  await Promise.all([loadAll(), refreshUser()]).catch(() => {});
   void Promise.all(reloadParts()).catch(() => {});
   for (const k of Object.keys(state.messages)) {
     const [botId, threadId] = k.split("|");
@@ -524,6 +530,9 @@ function apply(e: ServerEvent) {
       return;
     case "bot.read":
       setReadAt(e.botId, e.readAt);
+      return;
+    case "user.changed":
+      if (state.user?.id === e.user.id) setState({ user: e.user });
       return;
     case "bots.changed":
       void refreshBots();

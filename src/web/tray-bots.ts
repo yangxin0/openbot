@@ -1,6 +1,7 @@
-// Which bots the desktop app's tray shows: in its menu, and the one whose picture
-// takes the icon's place (the canvas's "A bot's new message" board). Pure, so tests
-// can import it; desktop.ts draws the pictures and sends them.
+// Which bots the desktop app's tray shows: in its menu, the one whose picture
+// takes the icon's place (the canvas's "A bot's new message" board), and the one you
+// chose as the icon itself. Pure, so tests can import it; desktop.ts draws the
+// pictures and sends them.
 
 import type { BotDTO } from "../shared/api.ts";
 import { type MoodFacts, moodOf, unreadAt } from "./moods.ts";
@@ -36,4 +37,14 @@ export function trayBots(bots: BotDTO[], facts: MoodFacts, inView: string | null
   // The bot in the icon is always in the menu, however many need you.
   if (message && !recent.includes(message)) recent.push(message);
   return { recent, needs, working, message };
+}
+
+/** The bots you can choose as the icon: all but those with an uploaded picture (a photo can't be drawn in one colour). */
+export function iconChoices(bots: BotDTO[]): BotDTO[] {
+  return bots.filter((b) => b.pictureStyle !== "image");
+}
+
+/** The bot you chose as the icon (the canvas's "Menu bar icon: one of your bots" board), or null for the drop. */
+export function iconBot(bots: BotDTO[], chosen: string | null | undefined): BotDTO | null {
+  return iconChoices(bots).find((b) => b.id === chosen) ?? null;
 }

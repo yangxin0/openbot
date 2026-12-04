@@ -2,11 +2,13 @@
 // shape in one colour with its eyes cut out (assets/tray, made by
 // scripts/app-icons.ts): macOS tints the template images itself; Windows and
 // Linux get it white or black for the taskbar, with an amber dot when something
-// needs you. A bot's new message puts its picture, in colour, in the glyph's place.
+// needs you. The bot you chose as the icon replaces the drop, drawn the same way by
+// the page. A bot's new message puts its picture, in colour, in the glyph's place.
 // No Electron here, so it can be tested with bun.
 
 /** Glyph files: ready (filled), off (an outline: bots cannot use this computer), and the eyes' glance. */
 export type TrayGlyph = "ready" | "off" | "look-3" | "look-2" | "look2" | "look3";
+export const TRAY_GLYPHS: TrayGlyph[] = ["ready", "off", "look-3", "look-2", "look2", "look3"];
 
 /** A working bot: the eyes glance side to side, one frame every FRAME_MS. */
 export const LOOK_FRAMES: TrayGlyph[] = ["ready", "look2", "look3", "look2", "ready", "look-2", "look-3", "look-2"];
@@ -74,6 +76,8 @@ export interface TrayBot {
 }
 
 export interface TraySummary {
+  /** The bot you chose as the icon: a PNG per glyph, in black on clear; null for the drop. */
+  glyph: Record<TrayGlyph, string> | null;
   /** The bot with the newest message you have not read; its picture is the icon. */
   message: TrayBot | null;
   /** The menu's bots: those that need you first, then new messages, then the rest. */
@@ -83,12 +87,13 @@ export interface TraySummary {
   here: string[];
 }
 
-export const EMPTY_SUMMARY: TraySummary = { message: null, recent: [], needs: [], working: [], here: [] };
+export const EMPTY_SUMMARY: TraySummary = { glyph: null, message: null, recent: [], needs: [], working: [], here: [] };
 /** A picture in the icon's place has exactly the glyph's size, in pixels (20 points at 2x). */
 export const PICTURE_SIZE = 40;
 const ICON_PREFIX = "data:image/png;base64,";
 const MAX_ICON = 24_000;
 
+const png = (v: unknown) => (typeof v === "string" && v.startsWith(ICON_PREFIX) && v.length <= MAX_ICON ? v : null);
 const str = (v: unknown, n: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, n) : "");
 
 function bot(v: unknown, needs?: boolean): TrayBot | null {
@@ -97,11 +102,23 @@ function bot(v: unknown, needs?: boolean): TrayBot | null {
   const id = str(o.id, 64);
   const name = str(o.name, 60);
   if (!/^[\w-]+$/.test(id) || !name) return null;
-  const icon = typeof o.icon === "string" && o.icon.startsWith(ICON_PREFIX) && o.icon.length <= MAX_ICON ? o.icon : null;
-  return { id, name, what: str(o.what, 80), icon, needs: needs ?? o.needs === true };
+  return { id, name, what: str(o.what, 80), icon: png(o.icon), needs: needs ?? o.needs === true };
 }
 
-/** What the page sent, checked: at most 8 bots in each list, short plain text, small PNG pictures. */
+/** The chosen bot's glyphs: all of them, or none (then the drop shows). */
+function glyphs(v: unknown): Record<TrayGlyph, string> | null {
+  if (!v || typeof v !== "object") return null;
+  const o = v as Record<string, unknown>;
+  const out = {} as Record<TrayGlyph, string>;
+  for (const g of TRAY_GLYPHS) {
+    const p = png(o[g]);
+    if (!p) return null;
+    out[g] = p;
+  }
+  return out;
+}
+
+/** What the page sent, checked: at most 8 bots in each list, short plain text, small PNG pictures, all six glyphs or none. */
 export function parseSummary(raw: unknown): TraySummary {
   if (!raw || typeof raw !== "object") return EMPTY_SUMMARY;
   const o = raw as Record<string, unknown>;
@@ -124,7 +141,7 @@ export function parseSummary(raw: unknown): TraySummary {
   const recent = Array.isArray(o.recent)
     ? list(o.recent)
     : [...needs, ...working.filter((w) => !needs.some((n) => n.id === w.id))].slice(0, 8);
-  return { message: bot(o.message, false), recent, needs, working, here };
+  return { glyph: glyphs(o.glyph), message: bot(o.message, false), recent, needs, working, here };
 }
 
 /** "Writer", "Writer and Scout", "Writer, Scout and 2 more". */

@@ -30,7 +30,12 @@ import {
 
 const parse = (json: string | null) => (json ? JSON.parse(json) : null);
 
-export const userDTO = (u: UserRow): UserDTO => ({ id: u.id, username: u.username, isAdmin: u.is_admin === 1 });
+export const userDTO = (u: UserRow): UserDTO => ({
+  id: u.id,
+  username: u.username,
+  isAdmin: u.is_admin === 1,
+  trayBot: u.tray_bot_id,
+});
 
 /** The newest message with words in it (rows newest first). */
 export function botPreview(rows: MessageRow[]): PreviewDTO | null {

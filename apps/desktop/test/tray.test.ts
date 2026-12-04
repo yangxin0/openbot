@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { addDot, glyphOf, LOOK_FRAMES, namesText, parseSummary, tint } from "../src/tray.ts";
+import { addDot, glyphOf, LOOK_FRAMES, namesText, parseSummary, TRAY_GLYPHS, type TrayGlyph, tint } from "../src/tray.ts";
 
 describe("the tray glyph", () => {
   test("off beats working; working glances unless motion is unwelcome", () => {
@@ -60,7 +60,7 @@ describe("what the page sends", () => {
     expect(s.here).toEqual(["Writer", "Scout"]);
     // An older page sends no recent list: those that need you, then those at work.
     expect(s.recent.map((b) => b.id)).toEqual(["b1", "b2", "w0", "w1", "w2", "w3", "w4", "w5"]);
-    expect(parseSummary("nonsense")).toEqual({ message: null, recent: [], needs: [], working: [], here: [] });
+    expect(parseSummary("nonsense")).toEqual({ glyph: null, message: null, recent: [], needs: [], working: [], here: [] });
   });
 
   test("the bot that wrote to you is checked like the others", () => {
@@ -75,6 +75,17 @@ describe("what the page sends", () => {
     expect(parseSummary({ message: { id: "../x", name: "Bad", icon } }).message).toBeNull();
     expect(parseSummary({ message: { id: "b1", name: "Ops", icon: "https://example.com/x.png" } }).message?.icon).toBeNull();
     expect(parseSummary({ message: "b1" }).message).toBeNull();
+  });
+
+  test("the bot you chose as the icon comes with all six glyphs, or the drop shows", () => {
+    const png = `data:image/png;base64,${"A".repeat(100)}`;
+    const all = Object.fromEntries(TRAY_GLYPHS.map((g) => [g, png]));
+    expect(parseSummary({ glyph: all }).glyph).toEqual(all as Record<TrayGlyph, string>);
+    const { look3: _, ...missing } = all;
+    expect(parseSummary({ glyph: missing }).glyph).toBeNull();
+    expect(parseSummary({ glyph: { ...all, off: "data:image/svg+xml,<svg/>" } }).glyph).toBeNull();
+    expect(parseSummary({ glyph: { ...all, ready: `data:image/png;base64,${"A".repeat(30_000)}` } }).glyph).toBeNull();
+    expect(parseSummary({ glyph: "ready" }).glyph).toBeNull();
   });
 
   test("the recent list keeps its order and who needs you", () => {

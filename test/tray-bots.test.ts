@@ -1,11 +1,12 @@
-// Which bots the desktop app's tray shows, and the picture that takes its icon's place.
+// Which bots the desktop app's tray shows, the picture that takes its icon's place, and
+// the bot you chose as the icon.
 
 import { describe, expect, test } from "bun:test";
 import type { ApprovalDTO, BotDTO } from "../src/shared/api.ts";
 import { PICTURE_COLORS } from "../src/shared/pictures.ts";
 import type { MoodFacts } from "../src/web/moods.ts";
-import { stillPictureSvg } from "../src/web/pictures.tsx";
-import { trayBots } from "../src/web/tray-bots.ts";
+import { botGlyphSvg, stillPictureSvg } from "../src/web/pictures.tsx";
+import { iconBot, iconChoices, trayBots } from "../src/web/tray-bots.ts";
 
 const NOW = Date.UTC(2026, 11, 3, 12);
 const bot = (id: string, over: Partial<BotDTO> = {}): BotDTO =>
@@ -95,5 +96,30 @@ describe("a picture in the bar", () => {
 
   test("every style has the same margin there", () => {
     for (const style of ["soft", "antenna"] as const) expect(drawn("#f0383e", style, true)).toContain('viewBox="0 0 100 100"');
+  });
+});
+
+describe("a bot you chose as the icon", () => {
+  test("it must be one of your bots, without an uploaded picture; else the drop", () => {
+    const list = [bot("a"), bot("b", { pictureStyle: "image", pictureUrl: "/api/bots/b/picture" }), bot("c")];
+    expect(ids(iconChoices(list))).toEqual(["a", "c"]);
+    expect(iconBot(list, "c")?.id).toBe("c");
+    expect(iconBot(list, "b")).toBeNull();
+    expect(iconBot(list, "gone")).toBeNull();
+    expect(iconBot(list, null)).toBeNull();
+  });
+
+  test("it is black on clear, with its eyes cut out, glancing, or as an outline", () => {
+    for (const style of ["soft", "antenna"] as const) {
+      const b = { id: "x", name: "x", color: "#f0383e", pictureStyle: style };
+      const ready = botGlyphSvg(b, "ready", 40);
+      expect(ready).toContain('mask="url(#m)"');
+      expect(ready).not.toContain("#f0383e");
+      expect(botGlyphSvg(b, "look3", 40)).not.toBe(ready);
+      expect(botGlyphSvg(b, "look3", 40)).not.toBe(botGlyphSvg(b, "look-3", 40));
+      const off = botGlyphSvg(b, "off", 40);
+      expect(off).toContain('fill="none" stroke="#000"');
+      expect(off).not.toContain("mask");
+    }
   });
 });

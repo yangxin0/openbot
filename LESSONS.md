@@ -260,6 +260,9 @@ developer saw it.
 
 ## Tests
 
+- **`startApp` serves no web pages unless it is given `webRoutes()`.** A script that started a
+  server to screenshot a page got "Not found" for every page. Pass
+  `{ routes: await webRoutes() }` as the second argument, as `test/window-drag.test.ts` does.
 - **"Cannot reproduce" in a short run says nothing about a process that runs for hours.** The
   browser outage (see Bun) passed every quick check: from source, with the packaged agent,
   with a copy of the bot's profile. It needed a minute of work first. Reproduce in the
