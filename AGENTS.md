@@ -375,4 +375,9 @@ The API is RESTful. Keep it that way when you add endpoints:
   the commits of every push and pull request. To check before each commit:
   `git config core.hooksPath .githooks`.
 - Record anything that surprised you or cost time in `LESSONS.md`, so the next agent does not
-  repeat it.
+  repeat it, in the same commit as the change.
+- Find the root cause before you change any code, and show it: the failing state itself, a log,
+  or a test that reproduces it and fails. Never write a fix from a guess, however small or
+  likely; the test that showed the cause must pass afterwards.
+- After a deploy or a restart, look at what people see (open the app, a real chat) on every device
+  that changed; processes, sockets and health answers are not enough.

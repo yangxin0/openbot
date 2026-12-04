@@ -3,6 +3,27 @@
 Things that cost time or caused bugs. Read before working here; add to it when you learn
 something new. Newest first.
 
+## How to work
+
+- **Never change code before the root cause is found and shown.** A chat on the developer's
+  MacBook missed five messages that the server had and that the same chat on their second Mac
+  showed. I read the sync code, took the first explanation that fitted, and started writing a fix;
+  the developer stopped it: "you can never edit the code unless find the root cause". A cause
+  read from the code is a guess until something shows it: the failing state itself, a log, or a
+  test that reproduces it and fails. Show it first, then change the code, and the same test must
+  then pass.
+- **"Deployed" is not "it works": look at what the person sees.** After the menu bar change I
+  reported the server, both Macs and GitHub as done, having checked processes, sockets and health
+  answers. The developer's window was blank, then showed a chat that had stopped updating, with a
+  step spinning for ever and a Stop button that seemed dead. After a deploy or a restart, open the
+  app and look at a real chat, on every device that changed.
+- **When devices disagree, read the server's own records first.** The server's messages and
+  approvals showed at once that Stop had worked and which messages one device lacked; guessing
+  from screenshots had pointed at the network and at Stop.
+- **Write the lessons in the commit that earned them, and all of them.** The developer had to ask
+  for these. Before every commit, ask: what surprised me, what did I get wrong, what did the
+  developer have to correct?
+
 ## Design
 
 - **Screenshots never show the scrollbars people see.** Headless Chrome on macOS draws overlay
@@ -260,6 +281,10 @@ developer saw it.
 
 ## Tests
 
+- **Run the full check alone.** Run next to the desktop smoke test and screenshot scripts (Chrome
+  and Electron each), `bun run check` took 48 minutes and failed four tests; alone it took under
+  three minutes and passed. Its output was cut to the last lines, so the failures had to be found
+  again file by file: save the whole output to a file.
 - **`startApp` serves no web pages unless it is given `webRoutes()`.** A script that started a
   server to screenshot a page got "Not found" for every page. Pass
   `{ routes: await webRoutes() }` as the second argument, as `test/window-drag.test.ts` does.
@@ -291,6 +316,14 @@ developer saw it.
 
 ## Web UI
 
+- **The app was never tried on a slow link.** Tailscale lost its direct path and relayed the
+  developer's MacBook through a faraway relay, about 570 ms per round trip; the second Mac was
+  relayed too. A 2 KB page then took 9 s and the window stayed blank meanwhile, the live socket
+  dropped, Stop showed nothing while its request was on the way (the server had stopped the bot),
+  "You're offline" stayed on screen while live messages still arrived, and a chat kept a hole
+  where messages had been missed. Every test runs on localhost. Try the app on a slow, lossy link
+  (a throttled network) before calling it stable; whatever waits on the network must show that it
+  waits, and say when it gave up.
 - **A page that returns early leaves out what comes after it.** The server console had sixteen
   places that report an error with `toast()` and showed none of them: the pop-up is drawn at the
   end of the app's page, and the console returns before that. Its tests only ever succeeded.
