@@ -81,8 +81,10 @@ export interface SavedList<T> {
   messages: T[];
   /** Older messages exist on the server. */
   hasMore: boolean;
+  /** The newest message fetched from the server with nothing missing before it (sync.ts). */
+  upTo?: number;
 }
 
-export function savedList<T>(messages: T[], hasMore: boolean): SavedList<T> {
-  return messages.length > KEEP ? { messages: messages.slice(-KEEP), hasMore: true } : { messages, hasMore };
+export function savedList<T>(messages: T[], hasMore: boolean, upTo?: number): SavedList<T> {
+  return messages.length > KEEP ? { messages: messages.slice(-KEEP), hasMore: true, upTo } : { messages, hasMore, upTo };
 }

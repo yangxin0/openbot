@@ -316,6 +316,13 @@ developer saw it.
 
 ## Web UI
 
+- **A live message made a chat skip the messages it had missed.** A chat caught up by asking for
+  everything after its newest message, and a message that arrived live counted as that. On a slow
+  link the live socket came back, "Stopped." arrived live, and only then did the catch-up ask:
+  for messages after "Stopped.", so the five before it never came, and the saved copy kept the
+  hole. A chat now catches up from `upTo`, the newest message it fetched from the server
+  (`src/web/sync.ts`). The cause was shown by a test that cuts the socket and holds the page's
+  lists back (`test/chat-sync.test.ts`) before anything was changed; it failed on the old code.
 - **The app was never tried on a slow link.** Tailscale lost its direct path and relayed the
   developer's MacBook through a faraway relay, about 570 ms per round trip; the second Mac was
   relayed too. A 2 KB page then took 9 s and the window stayed blank meanwhile, the live socket

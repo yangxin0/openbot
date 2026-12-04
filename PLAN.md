@@ -676,6 +676,9 @@ canvas first: "A bot's computer"):
     choice is saved on the server (migration 26) and follows you to every computer.
 114. [x] The computer agent runs on computers other than the one that built it: Playwright gets its
     package.json and browsers.json at build time, and CI runs the agent away from the checkout.
+115. [x] A chat never skips messages it missed while its live socket was away: it catches up from
+    the newest message it fetched from the server, not from one that arrived live; saved copies
+    say how far they are complete, and older copies are replaced once.
 
 ## Not planned yet
 

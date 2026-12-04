@@ -25,6 +25,7 @@ import { api } from "./api.ts";
 import { cancelSaves, history, type SavedList, savedList, saveSoon } from "./history.ts";
 import { type MoodFacts, moodOf } from "./moods.ts";
 import type { Mood } from "./pictures.tsx";
+import { applySynced, catchUp, mergeById, PAGE } from "./sync.ts";
 
 export const MAIN = "main";
 
@@ -200,6 +201,7 @@ function setReadAt(botId: string, at: number) {
 /** Deletes everything this device saved (signing out). */
 export async function forgetDevice() {
   setState({ messages: {}, hasMore: {}, bots: [], computers: [], approvals: [], tabs: {}, agentRuns: {} });
+  upTo.clear();
   // After emptying the lists: that change schedules writes, which are dropped here.
   cancelSaves();
   await history.clear();
@@ -245,77 +247,18 @@ async function pruneHistory() {
 
 // ---------- history: saved on this device, brought up to date from the server ----------
 
-const PAGE = 150;
-const CATCH_UP = 500;
-/** Further behind than this, the newest page replaces the saved copy. */
-const MAX_CATCH_UP = 2000;
-
 const threadKey = (botId: string, threadId: string) => (state.user ? `${state.user.id}|bot|${botId}|${threadId}` : null);
 
-function mergeById<T extends { id: number }>(a: T[], b: T[]): T[] {
-  if (!b.length) return a;
-  const seen = new Set(a.map((m) => m.id));
-  return [...a, ...b.filter((m) => !seen.has(m.id))].sort((x, y) => x.id - y.id);
-}
-
-interface Synced<T> {
-  /** A fresh newest page (nothing was saved, or the copy was too far behind). */
-  replace?: T[];
-  /** Messages newer than the copy's last one. */
-  fresh: T[];
-  oldestId: number | null;
-  hasMore: boolean;
-}
-
-/**
- * Brings a list up to date: without a copy, the newest page; with one, only
- * the messages after its last one, a page at a time.
- */
-async function catchUp<T extends { id: number }>(
-  have: T[] | undefined,
-  get: (query: string) => Promise<MessagePage<T>>,
-): Promise<Synced<T>> {
-  if (!have?.length) {
-    const p = await get(`limit=${PAGE}`);
-    return { replace: p.messages, fresh: [], oldestId: p.oldestId, hasMore: p.hasMore };
-  }
-  let after = have[have.length - 1].id;
-  const fresh: T[] = [];
-  for (;;) {
-    const p = await get(`after=${after}&limit=${CATCH_UP}`);
-    fresh.push(...p.messages);
-    if (!p.hasMore || !p.messages.length) return { fresh, oldestId: p.oldestId, hasMore: false };
-    if (fresh.length >= MAX_CATCH_UP) {
-      const newest = await get(`limit=${PAGE}`);
-      return { replace: newest.messages, fresh: [], oldestId: newest.oldestId, hasMore: newest.hasMore };
-    }
-    after = p.messages[p.messages.length - 1].id;
-  }
-}
-
-/** Merges a catch-up into the list now shown (live messages may have arrived meanwhile). */
-function applySynced<T extends { id: number }>(cur: T[] | undefined, r: Synced<T>): { list: T[]; more: boolean } {
-  if (r.replace) {
-    const last = r.replace.at(-1)?.id ?? 0;
-    return {
-      list: mergeById(
-        r.replace,
-        (cur ?? []).filter((m) => m.id > last),
-      ),
-      more: r.hasMore,
-    };
-  }
-  // Saved messages older than the server's oldest were cleared there.
-  const kept = r.oldestId === null ? [] : (cur ?? []).filter((m) => m.id >= (r.oldestId as number));
-  const list = mergeById(kept, r.fresh);
-  return { list, more: list.length > 0 && r.oldestId !== null && list[0].id > r.oldestId };
-}
+/** How far each chat (by tkey) is complete: the newest message fetched with nothing missing before it. */
+const upTo = new Map<string, number>();
 
 function saveThread(botId: string, threadId: string) {
   const key = threadKey(botId, threadId);
   const k = tkey(botId, threadId);
   if (key)
-    saveSoon(key, () => (threadKey(botId, threadId) === key ? savedList(state.messages[k] ?? [], state.hasMore[k] ?? false) : undefined));
+    saveSoon(key, () =>
+      threadKey(botId, threadId) === key ? savedList(state.messages[k] ?? [], state.hasMore[k] ?? false, upTo.get(k)) : undefined,
+    );
 }
 
 /** Offline with a saved copy shown: not an error worth a notice. */
@@ -369,15 +312,19 @@ export async function loadThread(botId: string, threadId: string) {
   const key = threadKey(botId, threadId);
   if (!state.messages[k] && key) {
     const saved = await history.get<SavedList<MessageDTO>>(key);
-    if (saved && !state.messages[k])
+    // A copy that does not say how far it is complete may have holes: the newest page replaces it.
+    if (saved && typeof saved.upTo === "number" && !state.messages[k]) {
+      upTo.set(k, saved.upTo);
       setState((s) => ({ messages: { ...s.messages, [k]: saved.messages }, hasMore: { ...s.hasMore, [k]: saved.hasMore } }));
+    }
   }
   const path = threadPath(botId, threadId);
   try {
     const [r, inbox] = await Promise.all([
-      catchUp(state.messages[k], (q) => api.get<MessagePage<MessageDTO>>(`${path}?${q}`)),
+      catchUp(state.messages[k], upTo.get(k), (q) => api.get<MessagePage<MessageDTO>>(`${path}?${q}`)),
       api.get<InboxDTO[]>(`/api/bots/${botId}/inbox`),
     ]);
+    upTo.set(k, r.upTo);
     setState((s) => {
       const { list, more } = applySynced(s.messages[k], r);
       return { messages: { ...s.messages, [k]: list }, hasMore: { ...s.hasMore, [k]: more }, inbox: { ...s.inbox, [botId]: inbox } };

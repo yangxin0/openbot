@@ -326,9 +326,11 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   mark never goes back, and `bot.read` tells your other devices. Unread counts and the "done"
   mood compare server times only, never the device's clock.
 - Chat history is kept on the device (`src/web/history.ts`, IndexedDB, keys start with the user
-  id): a chat shows the saved copy, then asks only for messages after its last one
-  (`?after=<id>`, oldest first) and drops saved messages older than the page's `oldestId` (a
-  cleared chat). The last bot and chat lists are saved too, so the app starts at once and works
+  id): a chat shows the saved copy, then asks only for messages after `upTo`, the newest one it
+  fetched from the server with nothing missing before it (`?after=<id>`, oldest first;
+  `src/web/sync.ts`), and drops saved messages older than the page's `oldestId` (a cleared chat).
+  Messages that arrive live never move `upTo`: one that came while the chat was catching up
+  would hide what it missed (`test/chat-sync.test.ts`). A copy without `upTo` is replaced. The last bot and chat lists are saved too, so the app starts at once and works
   offline. Signing out, or a different user signing in, deletes the copy. Message lists stay
   append-only for this to hold; a change that edits messages needs a way to tell apps.
 - Notifications go where you are: a desktop app reports `{ type: "presence", active }` on its
