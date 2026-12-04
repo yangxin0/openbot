@@ -261,10 +261,15 @@ function saveThread(botId: string, threadId: string) {
     );
 }
 
-/** Offline with a saved copy shown: not an error worth a notice. */
+/**
+ * A request that did not reach the server, with a saved copy shown: not an error worth a
+ * notice. It says "offline" only while the live socket is down too: one request lost on a
+ * lossy link left the note up while messages kept arriving (test/chat-sync.test.ts); the
+ * socket's own close and open set and clear it.
+ */
 function offlineOk(err: unknown, shown: unknown[] | undefined) {
   if (unreachable(err) && shown) {
-    setState({ offline: true });
+    if (!state.live) setState({ offline: true });
     return;
   }
   throw err;

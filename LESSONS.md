@@ -316,6 +316,12 @@ developer saw it.
 
 ## Web UI
 
+- **One lost request left "You're offline" on screen.** Any request that did not reach the server
+  set the note, and only the live socket opening again cleared it, so on a lossy link it stayed
+  up while messages kept arriving live. It now follows the live socket alone
+  (`test/chat-sync.test.ts`). And my first test for it waited for the note to appear first: it
+  had written the bug down as a step, so the fix failed it. A test for a fix asserts what people
+  should see, and is checked to fail on the old code and pass on the new.
 - **A live message made a chat skip the messages it had missed.** A chat caught up by asking for
   everything after its newest message, and a message that arrived live counted as that. On a slow
   link the live socket came back, "Stopped." arrived live, and only then did the catch-up ask:

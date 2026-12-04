@@ -330,7 +330,8 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   fetched from the server with nothing missing before it (`?after=<id>`, oldest first;
   `src/web/sync.ts`), and drops saved messages older than the page's `oldestId` (a cleared chat).
   Messages that arrive live never move `upTo`: one that came while the chat was catching up
-  would hide what it missed (`test/chat-sync.test.ts`). A copy without `upTo` is replaced. The last bot and chat lists are saved too, so the app starts at once and works
+  would hide what it missed (`test/chat-sync.test.ts`). A copy without `upTo` is replaced.
+  "You're offline" follows the live socket alone: a request lost on the way never sets it. The last bot and chat lists are saved too, so the app starts at once and works
   offline. Signing out, or a different user signing in, deletes the copy. Message lists stay
   append-only for this to hold; a change that edits messages needs a way to tell apps.
 - Notifications go where you are: a desktop app reports `{ type: "presence", active }` on its

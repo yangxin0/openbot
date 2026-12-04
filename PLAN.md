@@ -679,6 +679,8 @@ canvas first: "A bot's computer"):
 115. [x] A chat never skips messages it missed while its live socket was away: it catches up from
     the newest message it fetched from the server, not from one that arrived live; saved copies
     say how far they are complete, and older copies are replaced once.
+116. [x] "You're offline" shows only while the live socket is down: one request lost on a lossy link
+    no longer leaves it on screen while messages keep arriving.
 
 ## Not planned yet
 
