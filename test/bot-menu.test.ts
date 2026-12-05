@@ -41,11 +41,12 @@ const call = (method: string, path: string, body?: unknown) =>
     body: body === undefined ? undefined : JSON.stringify(body),
   }).then((r) => (r.status === 204 ? null : r.json()));
 
-/** A bot that has said one thing. */
+/** A bot that has said one thing, which you have read. */
 async function newBot(name: string): Promise<BotDTO> {
   const bot = (await call("POST", "/api/bots", { name })) as BotDTO;
   await call("POST", `/api/bots/${bot.id}/inbox`, { text: `/say ${name} is here.` });
   await app.runner.idle(bot.id);
+  await call("PATCH", `/api/bots/${bot.id}`, { readAt: Date.now() });
   return bot;
 }
 
@@ -74,7 +75,7 @@ describe.skipIf(!chrome)("a right-click on a bot", () => {
       const at = { x: Math.round(box.x + 120), y: Math.round(box.y + 30) };
       await page.mouse.click(at.x, at.y, { button: "right" });
       await menu(page).waitFor();
-      expect(await entries(page)).toEqual(["Rename", "Bot settings", "Copy ID", "Clear chat…", "Delete bot…"]);
+      expect(await entries(page)).toEqual(["Pin", "Mark as unread", "Rename", "Bot settings", "Copy ID", "Clear chat…", "Delete bot…"]);
       expect(await menu(page).getAttribute("aria-label")).toBe("What you can do with Ops");
 
       // At the pointer (once it has finished coming in).
@@ -136,6 +137,10 @@ describe.skipIf(!chrome)("a right-click on a bot", () => {
       expect(m.y).toBeGreaterThanOrEqual(0);
       expect(m.y + m.height).toBeLessThanOrEqual(320);
       expect(m.x + m.width).toBeLessThanOrEqual(1040);
+      // A window lower than the menu: its last entry is reached by scrolling the menu.
+      await menu(page).getByRole("menuitem", { name: "Delete bot…" }).scrollIntoViewIfNeeded();
+      const last = (await menu(page).getByRole("menuitem", { name: "Delete bot…" }).boundingBox())!;
+      expect(last.y + last.height).toBeLessThanOrEqual(320);
     } finally {
       await ctx.close();
     }
@@ -272,7 +277,7 @@ describe.skipIf(!chrome)("a right-click on a bot", () => {
         .or(page.locator('.rail-item[title="Rail"]'));
       await picture.first().click({ button: "right" });
       await menu(page).waitFor();
-      expect(await entries(page)).toEqual(["Rename", "Bot settings", "Copy ID", "Clear chat…", "Delete bot…"]);
+      expect((await entries(page)).slice(0, 3)).toEqual(["Pin", "Mark as unread", "Rename"]);
       // Rename needs the list: the sidebar opens with the field in it.
       await menu(page).getByRole("menuitem", { name: "Rename" }).click();
       await page.getByRole("textbox", { name: "Name of Rail" }).waitFor();

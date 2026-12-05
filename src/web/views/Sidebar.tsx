@@ -4,7 +4,7 @@ import { api, errorText } from "../api.ts";
 import { Icon } from "../icons.tsx";
 import { moodOf, unreadOf } from "../moods.ts";
 import type { Mood } from "../pictures.tsx";
-import { MAIN, tkey, toast, useStore } from "../store.ts";
+import { keepBot, MAIN, tkey, toast, useStore } from "../store.ts";
 import { BotMark, ContextMenu, copy, Menu, UserMark, Working } from "../ui.tsx";
 import { clearChat, deleteBot } from "./BotSettings.tsx";
 import { doingLabel } from "./Chat.tsx";
@@ -82,7 +82,12 @@ export function Sidebar({
   const matching = q ? bots.filter((b) => b.name.toLowerCase().includes(q)) : bots;
   const needBots = matching.filter((b) => mood(b) === "waiting");
   const shownBots = matching.filter((b) => mood(b) !== "waiting");
+  // Pinned bots stand first, in the order they have in the list.
+  const pinnedBots = shownBots.filter((b) => b.pinned);
+  const otherBots = shownBots.filter((b) => !b.pinned);
   const activeBot = (id: string) => route === `bots/${id}` || route.startsWith(`bots/${id}/`);
+
+  const botRow = (b: BotDTO) => <BotRow key={b.id} bot={b} mood={mood(b)} unread={unreadOf(b)} active={activeBot(b.id)} {...rowMenu(b)} />;
 
   /** What a bot's row needs for its menu and for typing over its name. */
   const rowMenu = (b: BotDTO) => ({
@@ -106,6 +111,13 @@ export function Sidebar({
   const botMenu =
     menu && menuBot ? (
       <ContextMenu at={menu} label={`What you can do with ${menuBot.name}`} onClose={closeMenu}>
+        <button type="button" role="menuitem" onClick={() => keepBot(menuBot.id, { pinned: !menuBot.pinned })}>
+          <Icon name="pin" size={18} /> {menuBot.pinned ? "Unpin" : "Pin"}
+        </button>
+        <button type="button" role="menuitem" onClick={() => keepBot(menuBot.id, { unread: !isUnread(menuBot) })}>
+          <Icon name="unread" size={18} /> {isUnread(menuBot) ? "Mark as read" : "Mark as unread"}
+        </button>
+        <div className="menu-sep" />
         <button
           type="button"
           role="menuitem"
@@ -154,12 +166,15 @@ export function Sidebar({
         aria-current={activeBot(b.id) ? "page" : undefined}
       >
         <BotMark bot={b} size={40} mood={mood(b)} decorative />
-        {mood(b) === "waiting" ? <span className="dot attention" /> : unreadOf(b) ? <span className="dot unread" /> : null}
+        {mood(b) === "waiting" ? <span className="dot attention" /> : isUnread(b) ? <span className="dot unread" /> : null}
       </a>
     );
-    const groups = [bots.filter((b) => mood(b) === "waiting").map(railBot), bots.filter((b) => mood(b) !== "waiting").map(railBot)].filter(
-      (g) => g.length,
-    );
+    // In the list's order: those that need you, then (under a line) the pinned ones and the rest.
+    const others = bots.filter((b) => mood(b) !== "waiting");
+    const groups = [
+      bots.filter((b) => mood(b) === "waiting").map(railBot),
+      [...others.filter((b) => b.pinned), ...others.filter((b) => !b.pinned)].map(railBot),
+    ].filter((g) => g.length);
     return (
       <nav className="sidebar rail" aria-label="Bots">
         <div className="rail-list">
@@ -257,18 +272,23 @@ export function Sidebar({
           </section>
         ) : null}
 
-        <section>
-          <h2 className="nav-head">Bots</h2>
-          {shownBots.length ? (
-            <ul className="nav-list">
-              {shownBots.map((b) => (
-                <BotRow key={b.id} bot={b} mood={mood(b)} unread={unreadOf(b)} active={activeBot(b.id)} {...rowMenu(b)} />
-              ))}
-            </ul>
-          ) : needBots.length ? null : (
-            <p className="nav-empty">{q ? "No bot by that name." : "Create a bot and tell it what to do."}</p>
-          )}
-        </section>
+        {pinnedBots.length ? (
+          <section>
+            <h2 className="nav-head">Pinned</h2>
+            <ul className="nav-list">{pinnedBots.map(botRow)}</ul>
+          </section>
+        ) : null}
+
+        {otherBots.length || !(needBots.length || pinnedBots.length) ? (
+          <section>
+            <h2 className="nav-head">Bots</h2>
+            {otherBots.length ? (
+              <ul className="nav-list">{otherBots.map(botRow)}</ul>
+            ) : (
+              <p className="nav-empty">{q ? "No bot by that name." : "Create a bot and tell it what to do."}</p>
+            )}
+          </section>
+        ) : null}
       </div>
 
       <div className="sidebar-foot">
@@ -287,6 +307,9 @@ export function Sidebar({
     </nav>
   );
 }
+
+/** It has replies you have not read, or you marked it as unread. */
+const isUnread = (b: BotDTO) => b.markedUnread || unreadOf(b) !== null;
 
 /** What asks a question in a window of its own waits until the menu it came from is gone. */
 const afterClosing = (act: () => unknown) => setTimeout(act, 30);
@@ -422,6 +445,8 @@ function BotSide({ bot: b, mood, unread, chip }: { bot: BotDTO; mood: Mood; unre
         <span className="badge unread" role="img" aria-label={`${unread} unread`}>
           {unread}
         </span>
+      ) : b.markedUnread ? (
+        <span className="badge unread mark" role="img" aria-label="Marked as unread" />
       ) : b.preview ? (
         <span className="nav-time">{shortTime(b.preview.at)}</span>
       ) : null}

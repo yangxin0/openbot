@@ -426,7 +426,15 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   sidebar cannot be selected. Rename types over the name in the list: Enter keeps it, Escape or
   a click elsewhere leaves it as it was, and the Enter that ends a word of an input method is
   not Enter for the name. What deletes asks first, in the words the bot's settings use, once the
-  menu has closed.
+  menu has closed. A menu taller than the window scrolls.
+- What you keep about a bot in your list lives on the server, never on the device, and shows at
+  once (`keepBot` in store.ts; a "no" puts it back and says so): pinned (`bots.pinned_at`; a
+  "Pinned" group under "Needs you", in the list's order) and marked as unread
+  (`bots.unread_mark`; a dot where the number of new replies would be). The mark goes when the
+  chat is opened or its read mark is set, on any device; marking the chat you are in keeps the
+  dot until you come back to it. "Mark as read" also reads what the bot said so far. Only the
+  bot's row tells: the picture's mood, the menu bar icon and notifications stay about new
+  messages.
 - A chat has no online or offline (the canvas's board of that name). Nothing on screen is a
   label, light, dot, mode or dimming for the app's connection or for a bot's computer: not in
   the sidebar, not in a chat's top row (the computer's name says where the bot works, not how

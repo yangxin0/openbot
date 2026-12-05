@@ -59,6 +59,10 @@ export interface BotDTO {
   recentReplies: number[];
   /** Up to when you have read its chat with you (server time; null: never). Newer replies are unread. */
   readAt: number | null;
+  /** You pinned it: it stands under "Pinned" in your list, on every device. */
+  pinned: boolean;
+  /** You marked it as unread: it shows a dot until you open its chat. */
+  markedUnread: boolean;
   instructions: string;
   model: string;
   effort: Effort;

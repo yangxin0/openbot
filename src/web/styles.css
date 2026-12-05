@@ -1048,6 +1048,13 @@ a.card-row.action:hover {
   background: var(--cobalt-fill);
   color: #fff;
 }
+/* Marked as unread by hand: a dot, where the number of new replies would be. */
+.badge.mark {
+  min-width: 10px;
+  width: 10px;
+  height: 10px;
+  padding: 0;
+}
 
 .wait-chip {
   flex: none;
@@ -1648,6 +1655,10 @@ a.card-row.action:hover {
 .menu.context {
   position: fixed;
   z-index: 60;
+  /* A window lower than the menu still shows all of it: it scrolls. */
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  scrollbar-width: none;
 }
 
 .sidebar-top {

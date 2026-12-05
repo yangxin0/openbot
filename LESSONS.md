@@ -49,6 +49,11 @@ something new. Newest first.
 
 ## Design
 
+- **"Kept inside the window" needs an answer for a window smaller than the thing.** A bot's menu
+  moved up when it did not fit under the pointer. Two more entries made it taller than the low
+  window of its own test, and its end hung out again; the full menu of the board is 478 px. The
+  test from the step before said so. A thing that floats and is kept inside gets a most it may
+  be, and scrolls past that.
 - **What is in a screenshot of the developer's app is theirs, not the product's.** Their Grok Bot
   sidebar had sections they had named. I wrote two of those names onto a board as "Grok Bot's
   Work and Private", as if they came with the app, and took them out before publishing. Names,
@@ -353,6 +358,10 @@ developer saw it.
   test browser does not do by itself is asked directly: the computed style, and selecting the row
   on purpose. The same run showed a line of mine that was not needed (menus already never move
   the window): it was removed.
+- **A shell helper of mine did not run the tests it named.** `bun test $tests` in zsh passes
+  "file -t name" as one word (the lesson about zsh further down), so three of eight deliberate
+  breaks "passed" with no test run at all. The summary line was empty, which I nearly read as
+  "nothing failed". A run counts only when it says how many tests passed.
 - **A test that passes alone can fail in its file.** The slow-link test expected the request
   `before=171`: true when it ran alone, wrong after the tests before it had written messages
   (their numbers go on across bots). The full check said so, three minutes later. A new test is

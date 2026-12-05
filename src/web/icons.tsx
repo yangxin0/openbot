@@ -179,6 +179,13 @@ const PATHS: Record<string, ReactNode> = {
     </>
   ),
   pencil: <path d="M4 20h4L19 9l-4-4L4 16z" />,
+  pin: <path d="M9 4h6l-1 6 3 3H7l3-3zM12 13v7" />,
+  unread: (
+    <>
+      <path d="M13.5 5H4v15l5-4h11v-5.5" />
+      <circle cx="19" cy="6" r="2.3" />
+    </>
+  ),
   copy: (
     <>
       <rect x="8.5" y="8.5" width="11" height="11" rx="2" />

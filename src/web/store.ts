@@ -289,6 +289,36 @@ export function markRead(botId: string) {
   void api.patch(`/api/bots/${botId}`, { readAt: at }).catch(() => {});
 }
 
+/**
+ * What you keep about a bot in your list (pinned, marked as unread; the canvas's "Right-click
+ * on a bot" board). It shows at once; the server is told, and keeps it for every device. If
+ * that fails it is put back, and said unless nobody asked (`quiet`).
+ */
+export async function keepBot(botId: string, patch: { pinned?: boolean; unread?: boolean }, quiet = false) {
+  const before = state.bots.find((b) => b.id === botId);
+  if (!before) return;
+  const shown: Partial<BotDTO> = {};
+  if (patch.pinned !== undefined) shown.pinned = patch.pinned;
+  if (patch.unread !== undefined) shown.markedUnread = patch.unread;
+  // "Mark as read" reads what the bot said so far.
+  if (patch.unread === false)
+    shown.readAt = Math.max(before.readAt ?? 0, before.recentReplies[0] ?? 0, before.preview?.at ?? 0) || before.readAt;
+  const put = (values: Partial<BotDTO>) => setState((s) => ({ bots: s.bots.map((b) => (b.id === botId ? { ...b, ...values } : b)) }));
+  put(shown);
+  try {
+    await api.patch(`/api/bots/${botId}`, patch);
+  } catch (err) {
+    put(Object.fromEntries(Object.keys(shown).map((key) => [key, before[key as keyof BotDTO]])));
+    if (!quiet) toast(errorText(err));
+  }
+}
+
+/** A chat was opened: a mark you set by hand ("Mark as unread") goes, on every device. */
+export function unmarkOpened(botId: string) {
+  const bot = state.bots.find((b) => b.id === botId);
+  if (bot?.markedUnread && document.visibilityState === "visible") void keepBot(botId, { unread: false }, true);
+}
+
 /** A later read mark for a bot (marks never go back). */
 function setReadAt(botId: string, at: number) {
   setState((s) => ({ bots: s.bots.map((b) => (b.id === botId && at > (b.readAt ?? 0) ? { ...b, readAt: at } : b)) }));

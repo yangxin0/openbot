@@ -506,7 +506,7 @@ The web app uses a RESTful JSON API; you can script against it with a session co
 | `/api/users`, `/api/users/me`              | POST (sign up); GET, PATCH (password) |
 | `/api/computers`, `/api/computers/:id`     | GET, POST (enroll with a pairing code); GET, PATCH, DELETE |
 | `/api/pairing-codes`                       | POST                    |
-| `/api/bots`, `/api/bots/:id`               | GET, POST (optionally from a template); GET, PATCH (also `readAt`: what you have read), DELETE |
+| `/api/bots`, `/api/bots/:id`               | GET, POST (optionally from a template); GET, PATCH (also `readAt`: what you have read; `pinned`; `unread`: marked as unread, or read), DELETE |
 | `/api/bots/:id/messages`                   | GET, DELETE (clear chat) |
 | `/api/bots/:id/messages/:id/pictures/:n`   | GET (a picture of a message; messages only say where their pictures are) |
 | `/api/bots/:id/messages/:id/files/:n`      | GET (a text file of a message, as plain text; messages only say that it is there) |

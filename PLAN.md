@@ -710,7 +710,7 @@ a bot" boards, chosen 5 Dec 2026):
     fill the window fills itself, one grey line after a second, and never a failure.
 127. [x] A right-click on a bot opens a menu where you clicked: Rename (in the list), Bot
     settings, Copy ID, Clear chat, Delete bot. Nothing in the list gets selected.
-128. [ ] Pin and Mark as unread, kept on the server: a Pinned group, and a dot until you open
+128. [x] Pin and Mark as unread, kept on the server: a Pinned group, and a dot until you open
     the chat.
 129. [ ] Sections and hidden bots: Move to, New section, a section's own menu, dragging a bot
     onto a section, and Hidden bots folded at the end of the list.

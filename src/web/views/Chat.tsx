@@ -29,6 +29,7 @@ import {
   stopBot,
   tkey,
   toast,
+  unmarkOpened,
   useMood,
   useStore,
   wasOnItsWay,
@@ -89,6 +90,12 @@ export function Chat({ botId, threadId = MAIN }: { botId: string; threadId?: str
       document.removeEventListener("visibilitychange", seen);
     };
   }, [botId, threadId, lastAt]);
+  // Opening a chat takes away a mark you set by hand ("Mark as unread"). Marking the chat you
+  // are in changes nothing here: its dot stays until you come back to it.
+  const known = !!bot;
+  useEffect(() => {
+    if (threadId === MAIN && known) unmarkOpened(botId);
+  }, [botId, threadId, known]);
   const mood = useMood(bot);
 
   const approvals = useMemo(

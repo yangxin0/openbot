@@ -657,16 +657,34 @@ route("GET", "/api/bots/:id", (ctx) => {
 });
 
 // `readAt`: you read the bot's chat up to this time (the newest reply you saw, in server time).
-const botPatch = botFields.partial().extend({ readAt: z.number().int().nonnegative().optional() });
+const botPatch = botFields.partial().extend({
+  readAt: z.number().int().nonnegative().optional(),
+  /** Pinned to the top of your list. */
+  pinned: z.boolean().optional(),
+  /** true: marked as unread until its chat is opened. false: read, with all it said so far. */
+  unread: z.boolean().optional(),
+});
 
 route("PATCH", "/api/bots/:id", async (ctx) => {
   const bot = ownBot(ctx);
-  const { readAt, ...input } = await body(ctx.req, botPatch);
-  if (readAt !== undefined) {
+  const { readAt, pinned, unread, ...input } = await body(ctx.req, botPatch);
+  // What you keep about a bot in your list. Read, by looking at its chat or by saying so: a
+  // mark set by hand goes.
+  const marks: { pinned_at?: number | null; unread_mark?: number } = {};
+  if (pinned !== undefined && pinned !== (bot.pinned_at !== null)) marks.pinned_at = pinned ? Date.now() : null;
+  if (unread === true && !bot.unread_mark) marks.unread_mark = 1;
+  if ((unread === false || readAt !== undefined) && bot.unread_mark) marks.unread_mark = 0;
+  const marked = Object.keys(marks).length > 0;
+  if (marked) ctx.app.store.updateBot(bot.id, marks);
+  const read = unread === false ? Date.now() : readAt;
+  if (read !== undefined) {
     // Never ahead of the server's clock and never back; every device of yours hears of it.
-    const at = Math.min(readAt, Date.now());
+    const at = Math.min(read, Date.now());
     if (ctx.app.store.markBotRead(bot.id, at)) ctx.app.events.toUser(ctx.user.id, { type: "bot.read", botId: bot.id, readAt: at });
-    if (Object.values(input).every((v) => v === undefined)) return json(fullBot(ctx.app, ctx.app.store.bot(bot.id)!));
+  }
+  if (Object.values(input).every((v) => v === undefined)) {
+    if (marked) botChanged(ctx.app, ctx.app.store.bot(bot.id)!, []);
+    return json(fullBot(ctx.app, ctx.app.store.bot(bot.id)!));
   }
   if (input.pictureStyle === "image") {
     if (!ctx.app.store.botPicture(bot.id)) throw new HttpError(400, "Upload a picture first.");

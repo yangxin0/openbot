@@ -89,6 +89,8 @@ export const botDTO = (
   preview,
   recentReplies: status.recentReplies ?? [],
   readAt: b.read_at,
+  pinned: b.pinned_at !== null,
+  markedUnread: b.unread_mark === 1,
   instructions: b.instructions,
   model: b.model,
   effort: b.effort,

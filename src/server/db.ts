@@ -80,6 +80,10 @@ export interface BotRow {
   template_name: string | null;
   /** When the owner last read the bot's chat, in server time (newest reply seen); null: never. */
   read_at: number | null;
+  /** When its owner pinned it to the top of their list; null: not pinned. */
+  pinned_at: number | null;
+  /** 1: its owner marked it as unread, until they open its chat. */
+  unread_mark: number;
   created_at: number;
   updated_at: number;
 }
@@ -870,6 +874,15 @@ export const MIGRATIONS: { version: number; sql: string }[] = [
       ) WITHOUT ROWID;
     `,
   },
+  {
+    // What a bot's menu in the list keeps for its owner, on every device: pinned to the top,
+    // and marked as unread until its chat is opened.
+    version: 28,
+    sql: `
+      ALTER TABLE bots ADD COLUMN pinned_at INTEGER;
+      ALTER TABLE bots ADD COLUMN unread_mark INTEGER NOT NULL DEFAULT 0;
+    `,
+  },
 ];
 
 export interface ProxyRow {
@@ -1262,6 +1275,8 @@ export class Store {
       | "shape"
       | "picture_style"
       | "read_at"
+      | "pinned_at"
+      | "unread_mark"
     > &
       Partial<Pick<BotRow, "perm_browser" | "perm_desktop" | "template_id" | "template_name" | "shape" | "picture_style">>,
   ): BotRow {
@@ -1273,6 +1288,8 @@ export class Store {
       template_id: null,
       template_name: null,
       read_at: null,
+      pinned_at: null,
+      unread_mark: 0,
       ...fields,
       id: newId("bot"),
       created_at: now(),

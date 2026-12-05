@@ -531,6 +531,44 @@ describe("pictures in chat input, and unread replies", () => {
     expect((await api("PATCH", `/api/bots/${bot.id}`, { readAt: -1 })).status).toBe(400);
     off();
   });
+
+  test("a bot can be pinned, and marked as unread until its chat is opened", async () => {
+    const bot = (await api("POST", "/api/bots", { name: "Marked" })).body as BotDTO;
+    expect(bot.pinned).toBe(false);
+    expect(bot.markedUnread).toBe(false);
+    const seen: any[] = [];
+    const off = app.events.listen((_u, e) => seen.push(e));
+    const told = () =>
+      seen.filter((e) => e.type === "bot" && e.bot.id === bot.id).map((e) => ({ pinned: e.bot.pinned, markedUnread: e.bot.markedUnread }));
+
+    // Pinning tells your devices how the bot is now; saying the same again tells nothing.
+    expect((await api("PATCH", `/api/bots/${bot.id}`, { pinned: true })).body.pinned).toBe(true);
+    expect(told()).toEqual([{ pinned: true, markedUnread: false }]);
+    await api("PATCH", `/api/bots/${bot.id}`, { pinned: true });
+    expect(told().length).toBe(1);
+    expect(((await api("GET", "/api/bots")).body as BotDTO[]).find((b) => b.id === bot.id)?.pinned).toBe(true);
+    expect((await api("PATCH", `/api/bots/${bot.id}`, { pinned: false })).body.pinned).toBe(false);
+    expect(told().at(-1)).toEqual({ pinned: false, markedUnread: false });
+
+    // Marked as unread; reading the chat (its read mark is set, by any device) takes the mark away.
+    expect((await api("PATCH", `/api/bots/${bot.id}`, { unread: true })).body.markedUnread).toBe(true);
+    expect(told().at(-1)).toEqual({ pinned: false, markedUnread: true });
+    const before = told().length;
+    expect((await api("PATCH", `/api/bots/${bot.id}`, { readAt: 1 })).body.markedUnread).toBe(false);
+    expect(told().length).toBe(before + 1);
+
+    // "Mark as read" also reads what the bot said so far.
+    await api("PATCH", `/api/bots/${bot.id}`, { unread: true });
+    const start = Date.now();
+    const read = (await api("PATCH", `/api/bots/${bot.id}`, { unread: false })).body as BotDTO;
+    expect(read.markedUnread).toBe(false);
+    expect(read.readAt).toBeGreaterThanOrEqual(start);
+    expect(seen.some((e) => e.type === "bot.read" && e.botId === bot.id && e.readAt >= start)).toBe(true);
+
+    expect((await api("PATCH", `/api/bots/${bot.id}`, { pinned: "yes" })).status).toBe(400);
+    expect((await api("PATCH", `/api/bots/${bot.id}`, { unread: 1 })).status).toBe(400);
+    off();
+  });
 });
 
 describe("bot pictures", () => {
