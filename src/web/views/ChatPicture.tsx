@@ -21,22 +21,33 @@ function usePassed(since: number | null, ms: number): boolean {
 /**
  * What a picture's place shows while the picture is not there (the canvas's "A picture that
  * is still loading" board): nothing for a second, then a word and a thin line that grows;
- * or that it could not load, with one way out.
+ * or that it could not load, with one way out. An opened file's place says the same of a
+ * file ("A file in a message").
  */
-export function PictureWait({ picture, state }: { picture: ChatPicture; state: PictureState }) {
-  const sizes = useStore((s) => s.pictureSizes);
+export function PictureWait({
+  picture,
+  state,
+  what = "picture",
+}: {
+  picture: ChatPicture;
+  state: PictureState;
+  what?: "picture" | "file";
+}) {
+  const sizes = useStore((s) => s.pictureSizes) && what === "picture";
   const late = usePassed(state.status === "loading" ? state.since : null, QUIET_MS);
+  const icon = what === "file" ? "file" : "image";
   if (state.status === "failed")
     return (
       <span className="picture-wait failed" role="status">
-        <Icon name="image" size={18} />
-        <span>Couldn't load the picture.</span>
+        <Icon name={icon} size={18} />
+        <span>Couldn't load the {what}.</span>
         <button
           type="button"
           className="small"
           onClick={(e) => {
             e.stopPropagation();
-            retryPicture(picture);
+            // A file was opened by hand, so it does not wait its turn behind pictures.
+            retryPicture(picture, what === "file");
           }}
         >
           Try again
@@ -46,8 +57,8 @@ export function PictureWait({ picture, state }: { picture: ChatPicture; state: P
   if (state.status !== "loading" || !late) return <span className="picture-wait" />;
   return (
     <span className="picture-wait" role="status">
-      <Icon name="image" size={18} />
-      <span>Loading picture…</span>
+      <Icon name={icon} size={18} />
+      <span>Loading {what}…</span>
       {sizes ? <span className="picture-wait-size">{sizeText(state.got, picture.bytes)}</span> : null}
       <span className="picture-wait-line" style={{ width: `${Math.min(100, (100 * state.got) / Math.max(1, picture.bytes))}%` }} />
     </span>

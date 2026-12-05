@@ -239,6 +239,8 @@ export interface InboxDTO {
   text: string;
   /** How many pictures came with it. */
   pictures: number;
+  /** How many text files came with it. */
+  files: number;
   meta: Record<string, unknown> | null;
   createdAt: number;
 }

@@ -2,6 +2,7 @@
 // OpenAI-compatible servers speak: OpenAI, xAI Grok, Ollama, OpenRouter, vLLM.
 // The conversation is stored in Anthropic format and translated every turn.
 
+import { fileAsText, isStoredFile } from "../../../shared/message-files.ts";
 import { compactionText, NO_IMAGE_NOTE, OpenAIBase, parseArguments, toolResultImages, toolResultText } from "./openai-common.ts";
 import { isOpenAIReasoningModel, openAIEffort, sseData } from "./sse.ts";
 import {
@@ -125,6 +126,9 @@ export function toChatMessages(messages: ConversationMessage[], opts: { images?:
             ? { type: "image_url", image_url: { url: `data:${b.source.media_type};base64,${b.source.data}` } }
             : { type: "text", text: NO_IMAGE_NOTE },
         );
+      } else if (isStoredFile(b)) {
+        // A text file somebody added: this API takes no documents, so it gets the file in words.
+        parts.push({ type: "text", text: fileAsText(b) });
       }
     }
     // Tool messages cannot carry images, so screenshots follow as a user message.

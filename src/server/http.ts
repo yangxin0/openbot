@@ -26,6 +26,7 @@ import type {
   VaultItemDTO,
   VaultUseDTO,
 } from "../shared/api.ts";
+import { fileBlocks, MAX_FILE_BYTES, MAX_FILES, textBytes } from "../shared/message-files.ts";
 import { imageBlocks } from "../shared/message-pictures.ts";
 import { PICTURE_COLORS, PICTURE_MAX_BYTES, PICTURE_STYLES, PICTURE_TYPES, pictureTypeOf, shapeFits } from "../shared/pictures.ts";
 import { PARTS } from "../shared/protocol.ts";
@@ -136,11 +137,13 @@ function route(method: string, path: string, handler: Handler, opts: { auth?: bo
 const COMPRESS_FROM = 1024;
 
 /**
- * An answer as it goes out: JSON is compressed (a page of messages in words shrinks to about a
- * fifth, which is seconds on a slow link). Pictures and files are compressed already.
+ * An answer as it goes out: JSON and plain text (a file of a message) are compressed: a page
+ * of messages in words shrinks to about a fifth, which is seconds on a slow link. Pictures and
+ * the app's own files are compressed already.
  */
 async function compressed(req: Request, res: Response): Promise<Response> {
-  if (res.headers.has("content-encoding") || !(res.headers.get("content-type") ?? "").startsWith("application/json")) return res;
+  const type = res.headers.get("content-type") ?? "";
+  if (res.headers.has("content-encoding") || !(type.startsWith("application/json") || type.startsWith("text/plain"))) return res;
   const body = new Uint8Array(await res.arrayBuffer());
   const headers = new Headers(res.headers);
   headers.set("vary", "accept-encoding");
@@ -859,6 +862,24 @@ route("GET", "/api/bots/:id/messages/:messageId/pictures/:n", (ctx) => {
   });
 });
 
+// A text file of a message, which messages only point to: sent as text nobody runs, to its owner.
+route("GET", "/api/bots/:id/messages/:messageId/files/:n", (ctx) => {
+  const bot = ownBot(ctx);
+  const id = Number(ctx.params.messageId);
+  const n = Number(ctx.params.n);
+  const row = Number.isSafeInteger(id) && Number.isSafeInteger(n) && n >= 0 ? ctx.app.store.message(id) : null;
+  const file = row && row.bot_id === bot.id ? fileBlocks(JSON.parse(row.content_json))[n] : null;
+  if (!file) throw new HttpError(404, "No such file.");
+  return new Response(String(file.source.data), {
+    headers: {
+      "content-type": "text/plain; charset=utf-8",
+      "cache-control": "private, no-store",
+      "x-content-type-options": "nosniff",
+      "content-security-policy": "default-src 'none'; sandbox",
+    },
+  });
+});
+
 // Clear the conversation.
 route("DELETE", "/api/bots/:id/messages", (ctx) => {
   const bot = ownBot(ctx);
@@ -928,11 +949,16 @@ const INBOX_IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"] as const;
 
 route("POST", "/api/bots/:id/inbox", async (ctx) => {
   const bot = ownBot(ctx);
-  const { text, timezone, images } = await body(
+  const { text, timezone, images, files } = await body(
     ctx.req,
     z.object({
       text: z.string().trim().max(100_000),
       timezone: z.string().max(64).optional(),
+      // Text files, whole: the model reads them. Their size is checked below, in bytes and in words for people.
+      files: z
+        .array(z.object({ name: z.string().trim().min(1).max(255), text: z.string() }))
+        .max(MAX_FILES)
+        .optional(),
       images: z
         .array(
           z.object({
@@ -947,7 +973,10 @@ route("POST", "/api/bots/:id/inbox", async (ctx) => {
         .optional(),
     }),
   );
-  if (!text && !images?.length) throw new HttpError(400, "Write something or add a picture.");
+  if (!text && !images?.length && !files?.length) throw new HttpError(400, "Write something or add a picture.");
+  for (const file of files ?? []) {
+    if (textBytes(file.text) > MAX_FILE_BYTES) throw new HttpError(400, `${file.name} is too big to add (200 KB at most).`);
+  }
   for (const img of images ?? []) {
     if (pictureTypeOf(new Uint8Array(Buffer.from(img.data.slice(0, 64), "base64"))) !== img.mediaType)
       throw new HttpError(400, "A picture is not the kind it says it is.");
@@ -961,7 +990,12 @@ route("POST", "/api/bots/:id/inbox", async (ctx) => {
       tz = undefined;
     }
   }
-  const row = ctx.app.runner.submit(bot, text, { source: "chat", timezone: tz, ...(images?.length ? { images } : {}) });
+  const row = ctx.app.runner.submit(bot, text, {
+    source: "chat",
+    timezone: tz,
+    ...(images?.length ? { images } : {}),
+    ...(files?.length ? { files } : {}),
+  });
   return json(inboxDTO(row), 202, { location: `/api/bots/${bot.id}/inbox/${row.id}` });
 });
 

@@ -123,6 +123,17 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   history (`history.ts`, `chat-pictures.ts`), where it goes with its messages and on signing
   out. Whatever else is heavy and shown in a chat goes the same way: a link in the message, the
   thing at its own address.
+- Text files never travel inside messages either (the canvas's "A file in a message" board). A
+  stored message holds each file whole, as a `document` block with a plain text source and the
+  file's name as its title (`shared/message-files.ts`), because the model reads it: Anthropic's
+  models get the block as it is, the other providers get the name and the text in words. What
+  goes to the apps says only that it is there (`source: { type: "url", url, bytes }` and the
+  title), and `GET /api/bots/:id/messages/:id/files/:n` sends it to its owner as plain text. A
+  chat shows a card with the name and the size, never the text; the file is fetched when it is
+  opened (at once, not behind pictures), shown over the chat in the picture's view
+  (`FileView.tsx`) and kept with the pictures. A file sent before this is text in its bubble
+  and stays so: stored messages are never rewritten. What a waiting or stored message remembers
+  of its input (`meta`) never holds what its blocks hold (`inputsOf` in runner.ts).
 - What the server sends is made smaller on the way. The app's own files are built once at
   startup (`web.ts`; in development Bun serves them itself, with hot reload) and sent with gzip;
   they are named by what is in them and kept by the browser for good, and only the page is asked
@@ -316,8 +327,10 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   `data:` address as a page. The chat holds which one is open, because a step's row goes away
   when the steps fold.
 - The composer sends pictures as `images` with inbox input (at most four, made at most 1568 px
-  on the long side in the browser; checked by their first bytes) and text files inside the
-  text; the runner turns pictures into image blocks. Files come from +, from dropping them
+  on the long side in the browser; checked by their first bytes) and text files as `files`
+  (name and text, 200 KB each at most, counted in bytes; never inside the words, which have
+  their own limit of 100,000 characters); the runner turns pictures into image blocks and files
+  into document blocks. Files come from +, from dropping them
   anywhere over the chat (the composer shows where they land) or from pasting; a file dropped
   elsewhere is ignored, never opened by the page. Commands and file writes take an optional
   `purpose`, the line under an approval card's title.

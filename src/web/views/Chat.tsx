@@ -1,5 +1,6 @@
 import { type CSSProperties, type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ApprovalDTO, BotDTO, ComputerDTO, Decision, InboxDTO, MessageDTO, ThreadDTO, VaultRequestDTO } from "../../shared/api.ts";
+import { MAX_FILE_BYTES } from "../../shared/message-files.ts";
 import { agentUsable, type Part } from "../../shared/protocol.ts";
 import { api, errorText } from "../api.ts";
 import { canWatch, firstPart } from "../computer-parts.ts";
@@ -8,6 +9,7 @@ import { Markdown } from "../markdown.tsx";
 import type { Mood } from "../pictures.tsx";
 import {
   chatOpened,
+  fileOf,
   loadOlder,
   loadThread,
   loadThreads,
@@ -26,6 +28,7 @@ import { BotPanel } from "./BotPanel.tsx";
 import { describeCron, patchBot } from "./BotSettings.tsx";
 import { ChatPictureView } from "./ChatPicture.tsx";
 import type { Watch } from "./ComputerCard.tsx";
+import { FileCardText, FileView, type OpenFile } from "./FileView.tsx";
 import { LiveView } from "./LiveView.tsx";
 import { type Pictures, PictureView } from "./PictureView.tsx";
 
@@ -49,6 +52,8 @@ export function Chat({ botId, threadId = MAIN }: { botId: string; threadId?: str
   const [watching, setWatching] = useState<{ part: Part; tab?: string; agent?: string; take?: ApprovalDTO } | null>(null);
   /** The pictures being looked at. Kept here, because a step's row goes away when the steps fold. */
   const [pictures, setPictures] = useState<Pictures | null>(null);
+  /** The file being looked at. */
+  const [file, setFile] = useState<OpenFile | null>(null);
   // Like Grok Bot, the bot's details open from its name; wide windows remember the choice.
   const [panel, setPanel] = useState(
     () => window.matchMedia("(min-width: 1100px)").matches && localStorage.getItem("openbot.panel") === "open",
@@ -145,6 +150,7 @@ export function Chat({ botId, threadId = MAIN }: { botId: string; threadId?: str
           <LiveView bot={bot} computer={computer} start={watching} take={watching.take} onClose={() => setWatching(null)} />
         ) : null}
         {pictures ? <PictureView pictures={pictures} onClose={() => setPictures(null)} /> : null}
+        {file ? <FileView open={file} onClose={() => setFile(null)} /> : null}
         {threads && threads.length > 1 ? <ThreadTabs bot={bot} threads={threads} current={threadId} /> : null}
         <Transcript
           bot={bot}
@@ -158,6 +164,7 @@ export function Chat({ botId, threadId = MAIN }: { botId: string; threadId?: str
           onChooseComputer={() => showPanel(true)}
           onTakeOver={watchable ? (take) => setWatching({ part: "browser", take }) : undefined}
           onPictures={setPictures}
+          onFile={setFile}
         />
         <OfflineNote />
         {threadId === MAIN ? <Composer bot={bot} inbox={inbox} onPictures={setPictures} /> : <ThreadNote title={thread?.title} />}
@@ -362,6 +369,7 @@ function Transcript(props: {
   /** Opens the bot's screen in your control (undefined: it cannot be seen now). */
   onTakeOver?: (approval: ApprovalDTO) => void;
   onPictures: (p: Pictures) => void;
+  onFile: (f: OpenFile) => void;
 }) {
   const { bot, messages, streaming, approvals } = props;
   const toolOutput = useStore((s) => s.toolOutput);
@@ -445,6 +453,27 @@ function Transcript(props: {
                 </p>
               );
             case "user":
+              if (it.files)
+                return (
+                  <div key={it.key} className="user-files">
+                    {it.files.map((f) => (
+                      <button
+                        key={f.url}
+                        type="button"
+                        className="file-card"
+                        onClick={() =>
+                          props.onFile({
+                            file: fileOf(bot.id, props.threadId, f),
+                            name: f.name,
+                            caption: `You sent this, ${timeLabel(it.at)}`,
+                          })
+                        }
+                      >
+                        <FileCardText name={f.name} bytes={f.bytes} />
+                      </button>
+                    ))}
+                  </div>
+                );
               return it.pictures ? (
                 <div key={it.key} className="user-pictures">
                   {it.pictures.map((link, n, links) => (
@@ -1280,6 +1309,14 @@ export function ApprovalBar({ approval }: { approval: ApprovalDTO }) {
 
 // ---------- composer ----------
 
+/** What a waiting message without words came with: "a picture", "2 files", "a picture and a file". */
+function waitingWith(item: InboxDTO): string {
+  const some = (n: number, one: string, many: string) => (n === 1 ? one : `${n} ${many}`);
+  return [item.pictures ? some(item.pictures, "a picture", "pictures") : "", item.files ? some(item.files, "a file", "files") : ""]
+    .filter(Boolean)
+    .join(" and ");
+}
+
 /** A pill that grows with the text; Stop while the bot works; your waiting messages underneath. */
 /** Something added to a message: a picture (made at most 1568 px on the long side) or a text file. */
 interface Attachment {
@@ -1287,10 +1324,11 @@ interface Attachment {
   name: string;
   image?: { mediaType: "image/jpeg" | "image/png"; data: string; url: string };
   text?: string;
+  /** A text file's size, as its card says it. */
+  bytes?: number;
 }
 
 const MAX_IMAGE_SIDE = 1568;
-const MAX_TEXT_FILE = 200_000;
 const TEXT_FILE =
   /\.(txt|md|csv|tsv|json|jsonl|log|ya?ml|toml|xml|html?|css|js|mjs|ts|tsx|jsx|py|rb|go|rs|java|kt|swift|c|h|cpp|sh|sql|ini|env\.example)$/i;
 
@@ -1322,8 +1360,8 @@ async function attachmentOf(file: File): Promise<Attachment> {
     return { id, name: file.name || "Picture", image: { mediaType, data: url.slice(url.indexOf(",") + 1), url } };
   }
   if (file.type.startsWith("text/") || file.type === "application/json" || TEXT_FILE.test(file.name)) {
-    if (file.size > MAX_TEXT_FILE) throw new Error(`${file.name} is too big to add (200 KB at most).`);
-    return { id, name: file.name, text: await file.text() };
+    if (file.size > MAX_FILE_BYTES) throw new Error(`${file.name} is too big to add (200 KB at most).`);
+    return { id, name: file.name, text: await file.text(), bytes: file.size };
   }
   throw new Error(`${file.name}: only pictures and text files can be added.`);
 }
@@ -1412,15 +1450,16 @@ function Composer({ bot, inbox, onPictures }: { bot: BotDTO; inbox: InboxDTO[]; 
   async function send(override?: string) {
     const value = (override ?? text).trim();
     if ((!value && !files.length) || sending) return;
-    const docs = files.filter((f) => f.text !== undefined);
+    // Text files go beside the words, never inside them: a message says only that they are there.
+    const docs = files.flatMap((f) => (f.text !== undefined ? [{ name: f.name, text: f.text }] : []));
     const images = files.flatMap((f) => (f.image ? [{ mediaType: f.image.mediaType, data: f.image.data }] : []));
-    const full = [value, ...docs.map((d) => `${d.name}:\n\`\`\`\n${d.text}\n\`\`\``)].filter(Boolean).join("\n\n");
     setSending(true);
     try {
       await api.post(`/api/bots/${bot.id}/inbox`, {
-        text: full,
+        text: value,
         timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         ...(images.length ? { images } : {}),
+        ...(docs.length ? { files: docs } : {}),
       });
       setText("");
       setFiles([]);
@@ -1516,7 +1555,7 @@ function Composer({ bot, inbox, onPictures }: { bot: BotDTO; inbox: InboxDTO[]; 
         {files.length ? (
           <ul className="attachments" aria-label="Added to this message">
             {files.map((f) => (
-              <li key={f.id} className={f.image ? "attachment picture" : "attachment"}>
+              <li key={f.id} className={f.image ? "attachment picture" : "attachment file file-card"}>
                 {f.image ? (
                   <button
                     type="button"
@@ -1534,9 +1573,8 @@ function Composer({ bot, inbox, onPictures }: { bot: BotDTO; inbox: InboxDTO[]; 
                     <img src={f.image.url} alt={f.name} />
                   </button>
                 ) : (
-                  <Icon name="file" size={16} />
+                  <FileCardText name={f.name} bytes={f.bytes ?? 0} />
                 )}
-                {f.image ? null : <span className="attachment-name">{f.name}</span>}
                 <button
                   type="button"
                   className="attachment-remove"
@@ -1630,9 +1668,7 @@ function Composer({ bot, inbox, onPictures }: { bot: BotDTO; inbox: InboxDTO[]; 
           {inbox.map((item) => (
             <li key={item.id}>
               <Icon name="clock" size={15} />
-              <span className="waiting-text">
-                Waiting to send: {item.text || (item.pictures === 1 ? "a picture" : `${item.pictures} pictures`)}
-              </span>
+              <span className="waiting-text">Waiting to send: {item.text || waitingWith(item)}</span>
               <button
                 type="button"
                 className="round-icon small"

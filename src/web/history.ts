@@ -4,8 +4,9 @@
 // profile). Everything here is a copy: the server keeps the conversations, and
 // signing out deletes the copy.
 //
-// Two stores: the lists (a chat's messages, the last bot list), and the pictures of
-// messages that were looked at, which messages only point to (shared/message-pictures.ts).
+// Two stores: the lists (a chat's messages, the last bot list), and the pictures and files of
+// messages that were looked at, which messages only point to (shared/message-pictures.ts,
+// shared/message-files.ts).
 
 const DB_NAME = "openbot-history";
 const STORE = "lists";
@@ -67,11 +68,12 @@ export interface SavedPicture {
 const padded = (id: number) => String(id).padStart(15, "0");
 
 /**
- * Pictures of messages, kept once they were looked at. A key is the chat's list key, the
- * message and which of its pictures, so a chat's pictures are deleted with its messages.
+ * Pictures and files of messages, kept once they were looked at. A key is the chat's list key,
+ * the message and which of its pictures (a number) or files ("f" and a number), so they are
+ * deleted with their messages.
  */
 export const savedPictures = {
-  key: (list: string, messageId: number, n: number) => `${list}|${padded(messageId)}|${n}`,
+  key: (list: string, messageId: number, n: number | string) => `${list}|${padded(messageId)}|${n}`,
   get: (key: string) => run<SavedPicture>("readonly", (s) => s.get(key) as IDBRequest<SavedPicture>, PICTURES),
   put: (key: string, value: SavedPicture) => run("readwrite", (s) => s.put(value, key), PICTURES),
   /** Deletes a chat's pictures of messages before `messageId` (all of them without one). */

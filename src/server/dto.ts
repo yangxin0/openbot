@@ -12,6 +12,7 @@ import type {
   UserDTO,
   VaultRequestDTO,
 } from "../shared/api.ts";
+import { linkFiles, messageFileUrl } from "../shared/message-files.ts";
 import { linkPictures, messagePictureUrl } from "../shared/message-pictures.ts";
 import { type PictureStyle, shapeFor } from "../shared/pictures.ts";
 import { previewText } from "../shared/preview.ts";
@@ -149,19 +150,24 @@ export const messageDTO = (m: MessageRow): MessageDTO => ({
   id: m.id,
   threadId: m.thread_id,
   role: m.role,
-  content: linkPictures(JSON.parse(m.content_json), (n) => messagePictureUrl(m.bot_id, m.id, n)) as any[],
+  // Pictures and files stay on the server: the message says where each one is.
+  content: linkFiles(
+    linkPictures(JSON.parse(m.content_json), (n) => messagePictureUrl(m.bot_id, m.id, n)),
+    (n) => messageFileUrl(m.bot_id, m.id, n),
+  ) as any[],
   meta: parse(m.meta_json),
   createdAt: m.created_at,
 });
 
 export const inboxDTO = (i: InboxRow): InboxDTO => {
-  // Pictures stay on the server; the app only shows how many there are.
-  const { images, ...meta } = (parse(i.meta_json) ?? {}) as Record<string, unknown>;
+  // Pictures and files stay on the server; the app only shows how many there are.
+  const { images, files, ...meta } = (parse(i.meta_json) ?? {}) as Record<string, unknown>;
   return {
     id: i.id,
     threadId: i.thread_id,
     text: i.text,
     pictures: Array.isArray(images) ? images.length : 0,
+    files: Array.isArray(files) ? files.length : 0,
     meta,
     createdAt: i.created_at,
   };

@@ -144,6 +144,18 @@ describe.skipIf(!chrome)("the Mac window without a title bar", () => {
     }
   }, 60_000);
 
+  test("an opened file's buttons can be clicked, and its name leaves room for the traffic lights", async () => {
+    await api("POST", `/api/bots/${bot.id}/inbox`, { text: "read this", files: [{ name: "notes.md", text: "# Notes\n" }] });
+    for (const width of [1400, 600]) {
+      await open(width);
+      await page.locator(".user-files .file-card").first().click();
+      await page.locator(".file-dialog .file-sheet").waitFor();
+      await expectAllClickable();
+      const left = (await page.locator(".file-dialog .picture-caption").boundingBox())?.x ?? 0;
+      expect(left).toBeGreaterThan(80);
+    }
+  }, 60_000);
+
   test("the drawer of a narrow window can be used, and the page moves the window again after it", async () => {
     await open(600);
     await page.getByLabel("Open the menu").click();

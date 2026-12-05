@@ -2171,6 +2171,73 @@ button.computer-chip {
   max-width: min(88%, 520px);
 }
 
+/* A file of a message: its name and its size, never its text (the canvas's "A file in a
+   message" board). The same card in the composer and, sent, under your words. */
+.user-files {
+  align-self: flex-end;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  max-width: min(88%, 520px);
+}
+
+.file-card {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 56px;
+  min-height: 0;
+  max-width: min(100%, 320px);
+  padding: 0 14px 0 12px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--sunk);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 400;
+  text-align: left;
+}
+
+button.file-card:hover:not(:disabled) {
+  background: var(--selected);
+}
+
+.file-card > svg {
+  flex: none;
+  color: var(--ink-2);
+}
+
+.file-card-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+/* A long name gives way in the middle: its start is cut, its end (the kind of file) stays. */
+.file-name {
+  display: flex;
+  min-width: 0;
+  font-weight: 500;
+  white-space: pre;
+}
+
+.file-name-start {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.file-name-end {
+  flex: none;
+}
+
+.file-size {
+  font-size: 12px;
+  color: var(--ink-2);
+}
+
 /* A picture that opens in the picture view. */
 .picture-button {
   min-height: 0;
@@ -2928,8 +2995,10 @@ button.computer-chip {
   font-size: 13px;
 }
 
-.attachment:not(.picture) {
-  padding-right: 30px;
+/* A text file: the file's card (.file-card), with room for the button that removes it. */
+.attachment.file {
+  gap: 10px;
+  padding: 0 30px 0 12px;
 }
 
 .attachment.picture {
@@ -2953,13 +3022,6 @@ button.computer-chip {
   width: 100%;
   height: 100%;
   object-fit: cover;
-}
-
-.attachment-name {
-  max-width: 180px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .attachment-remove {
@@ -5955,8 +6017,62 @@ button.computer-chip {
   background: none;
 }
 
+/* A text file opened from the chat, in the picture's view: a sheet of plain text in the
+   colours of the app, which scrolls when the file is long (the canvas's "A file in a message"
+   board). */
+.file-dialog .picture-top {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+
+.file-dialog .picture-caption b {
+  margin-right: 10px;
+  font-weight: 500;
+  color: #e2e7ef;
+}
+
+.file-area {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  justify-content: center;
+  padding: 0 24px 24px;
+}
+
+.file-sheet,
+.file-wait {
+  width: 100%;
+  max-width: 760px;
+  box-sizing: border-box;
+  border-radius: 8px;
+}
+
+.file-sheet {
+  margin: 0;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  background: var(--term);
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 1.6;
+  letter-spacing: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow-y: auto;
+  scrollbar-width: none;
+  user-select: text;
+}
+
+.file-sheet:focus-visible {
+  outline-offset: -2px;
+}
+
 /* A phone has room for the arrows and the buttons only. */
 @media (max-width: 680px) {
+  .file-area {
+    padding: 0 10px 10px;
+  }
+
   .picture-top {
     padding-inline: 10px;
   }

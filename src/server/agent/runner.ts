@@ -6,6 +6,7 @@
 
 import { z } from "zod";
 import type { ApprovalDTO, RunState } from "../../shared/api.ts";
+import { fileBlock, type SentFile } from "../../shared/message-files.ts";
 import { type ApprovalRequestMessage, type BrowserTab, mapBrowserState } from "../../shared/protocol.ts";
 import { type Redaction, Redactor } from "../../shared/redact.ts";
 import { BROWSER_HALT_TEXT, COMPUTER_HALT_TEXT } from "../../shared/toolsets.ts";
@@ -53,6 +54,14 @@ function imageBlocks(metas: InputMeta[]): unknown[] {
       : [],
   );
 }
+
+/** Text files sent with input become documents the model reads whole. */
+function fileBlocksOf(metas: InputMeta[]): unknown[] {
+  return metas.flatMap((m) => (Array.isArray(m.files) ? (m.files as SentFile[]).map(fileBlock) : []));
+}
+
+/** What a stored message remembers of its inputs: all but what its blocks hold already (pictures, files). */
+const inputsOf = (metas: InputMeta[]) => metas.map(({ images: _images, files: _files, ...m }) => m);
 
 export interface InputMeta {
   source: InputSource;
@@ -421,9 +430,10 @@ export class Runner {
       { type: "text", text: note },
       ...items.filter((i) => i.text).map((i) => ({ type: "text", text: i.text })),
       ...imageBlocks(metas),
+      ...fileBlocksOf(metas),
     ];
     this.store.deleteInbox(items.map((i) => i.id));
-    this.addMessage(bot, threadId, "user", blocks, { inputs: metas.map(({ images: _images, ...m }) => m) });
+    this.addMessage(bot, threadId, "user", blocks, { inputs: inputsOf(metas) });
     this.emitInbox(bot);
     return true;
   }
@@ -440,11 +450,12 @@ export class Runner {
         text: metas[n].source === "chat" ? `[The user sent this while you were working]\n${i.text}` : i.text,
       })),
       ...imageBlocks(metas),
+      ...fileBlocksOf(metas),
     ];
     this.store.deleteInbox(items.map((i) => i.id));
     const bot = this.store.bot(run.botId);
     if (bot) this.emitInbox(bot);
-    return { blocks, meta: { inputs: metas.map(({ images: _images, ...m }) => m) } };
+    return { blocks, meta: { inputs: inputsOf(metas) } };
   }
 
   private conversation(botId: string, threadId: string): ConversationMessage[] {

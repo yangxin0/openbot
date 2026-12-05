@@ -49,6 +49,11 @@ something new. Newest first.
 
 ## Design
 
+- **A number on a board is a claim: measure it before it is published.** The file board said "a
+  200 KB file, the most you can add, is sent again with every page", from the composer's own
+  message. The server had never taken more than 100,000 characters. And its first render had a
+  sheet 24 px high, because the board's script already had a `.wait` class (the amber tag): short
+  class names collide on boards as in the app. Both were corrected on the board before building.
 - **A chat is about the bot, never about the network.** Asked to draw what the sync design changes
   on screen, I proposed a "No connection. Trying again…" line in the sidebar and "Waiting for a
   connection" under messages, in an app that already showed a light, the word "offline", an outline
@@ -364,6 +369,18 @@ developer saw it.
 
 ## Web UI
 
+- **A limit said in one place and enforced in another is two limits.** The composer took a text
+  file up to "200 KB at most" and pasted it into the words; the server refused words over 100,000
+  characters, so a file between the two was accepted, then answered with the raw text of a failed
+  check ("Too big: expected string to have <=100000 characters"). Nobody had ever sent one in a
+  test. Found only by measuring what a file costs on the slow link, with files of three sizes.
+  A limit lives in one place both sides read (`shared/message-files.ts`), and a test sends
+  exactly the limit and one more.
+- **What a message remembers about its input is sent to the apps too.** Input waits with its
+  pictures in `meta`, and the stored message keeps `meta` without them. Files added the same way
+  would have gone out whole in the waiting list and in every message's `meta`, beside the link
+  that was meant to replace them. Strip from `meta` whatever became a block: with that line taken
+  out, a page and the live events were 152 KB again, and the tests that weigh them said so.
 - **A list is as heavy as its heaviest field.** A page of messages carried every screenshot inside
   it as base64: six made 600 KB, the developer's chats 3 MB, six minutes on their link, and that
   for a list of steps that are folded. The live socket sent each screenshot too, with "Stopped."

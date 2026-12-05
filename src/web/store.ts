@@ -19,11 +19,12 @@ import type {
   UserDTO,
   VaultRequestDTO,
 } from "../shared/api.ts";
+import type { FileLink } from "../shared/message-files.ts";
 import { imageBlocks, linkPictures, messagePictureUrl, type PictureLink } from "../shared/message-pictures.ts";
 import { previewText } from "../shared/preview.ts";
 import type { BrowserTab } from "../shared/protocol.ts";
 import { api } from "./api.ts";
-import { type ChatPicture, chatPicture, forgetPictures, keepPicture } from "./chat-pictures.ts";
+import { type ChatPicture, chatFile, chatPicture, forgetPictures, keepPicture } from "./chat-pictures.ts";
 import { cancelSaves, history, type SavedList, savedList, savedPictures, saveSoon } from "./history.ts";
 import { type MoodFacts, moodOf } from "./moods.ts";
 import type { Mood } from "./pictures.tsx";
@@ -305,6 +306,9 @@ function saveThread(botId: string, threadId: string) {
 
 /** A message's picture as a chat shows it, kept on this device with the chat. */
 export const pictureOf = (botId: string, threadId: string, link: PictureLink): ChatPicture => chatPicture(link, threadKey(botId, threadId));
+
+/** A message's file as a chat opens it, kept on this device with the chat. */
+export const fileOf = (botId: string, threadId: string, link: FileLink): ChatPicture => chatFile(link, threadKey(botId, threadId));
 
 /**
  * A chat copy saved before pictures left the messages holds them inside: they go to the

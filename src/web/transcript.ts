@@ -2,6 +2,7 @@
 // messages become bubbles, folded steps, markers and cards.
 
 import type { MessageDTO } from "../shared/api.ts";
+import { type LinkedFile, linkedFiles } from "../shared/message-files.ts";
 import type { PictureLink } from "../shared/message-pictures.ts";
 import { onColor } from "./ui.tsx";
 
@@ -41,7 +42,7 @@ export interface Step {
 
 export type Item =
   | { kind: "time"; key: string; at: number }
-  | { kind: "user"; key: string; text: string; at: number; pictures?: PictureLink[] }
+  | { kind: "user"; key: string; text: string; at: number; pictures?: PictureLink[]; files?: LinkedFile[] }
   | { kind: "bot"; key: string; text: string; at: number; joinUp: boolean; joinDown: boolean }
   | { kind: "steps"; key: string; steps: Step[]; start: number; end: number }
   | { kind: "marker"; key: string; icon: string; before: string; bot?: string; after?: string; at: number }
@@ -86,6 +87,12 @@ export function itemsOf(messages: MessageDTO[], results: Map<string, any>): Item
       if (pictures.length) {
         flush(m.createdAt);
         items.push({ kind: "user", key: `p-${m.id}`, text: "", at: m.createdAt, pictures });
+      }
+      // Then the files: a card each, never their text.
+      const files = linkedFiles(m.content);
+      if (files.length) {
+        flush(m.createdAt);
+        items.push({ kind: "user", key: `f-${m.id}`, text: "", at: m.createdAt, files });
       }
       continue;
     }
@@ -165,6 +172,9 @@ function nextRunOf(result: any): number | null {
 /** Messages that show something (tool results show inside their tool's step). */
 export function shows(m: MessageDTO): boolean {
   return (
-    m.role !== "user" || m.content.some((b: any) => (b.type === "text" && !String(b.text).startsWith(CONTEXT_PREFIX)) || b.type === "image")
+    m.role !== "user" ||
+    m.content.some(
+      (b: any) => (b.type === "text" && !String(b.text).startsWith(CONTEXT_PREFIX)) || b.type === "image" || b.type === "document",
+    )
   );
 }

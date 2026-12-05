@@ -2,6 +2,7 @@
 // the server keeps no conversation state; reasoning items come back encrypted
 // and are replayed to the same provider on the next turn.
 
+import { fileAsText, isStoredFile } from "../../../shared/message-files.ts";
 import { compactionText, NO_IMAGE_NOTE, OpenAIBase, parseArguments, toolResultImages, toolResultText } from "./openai-common.ts";
 import { isOpenAIReasoningModel, openAIEffort, sseData } from "./sse.ts";
 import {
@@ -147,6 +148,9 @@ export function toResponsesInput(messages: ConversationMessage[], providerId: st
             ? { type: "input_image", image_url: `data:${b.source.media_type};base64,${b.source.data}` }
             : { type: "input_text", text: NO_IMAGE_NOTE },
         );
+      } else if (isStoredFile(b)) {
+        // A text file somebody added, in words: its name, then its text.
+        parts.push({ type: "input_text", text: fileAsText(b) });
       }
     }
     if (images.length) {
