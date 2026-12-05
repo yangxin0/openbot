@@ -368,6 +368,10 @@ The API is RESTful. Keep it that way when you add endpoints:
 - Keep user-facing text short and plain.
 - Tests: add or update tests with each behavior change. The end-to-end test starts a real
   server and real computer agents.
+- What travels between the server and the apps is tried on a slow link: `test/slow-link.ts` puts
+  a relay in front of a test server (speed, delay, cuts; `RELAYED` is the developer's link as
+  measured). A change to pages, requests or live events gets a test through it that says what it
+  costs there, in bytes and seconds. Get the app itself over `FAST` first: its files are big.
 
 ## Workflow
 

@@ -49,6 +49,19 @@ something new. Newest first.
 
 ## Design
 
+- **A chat is about the bot, never about the network.** Asked to draw what the sync design changes
+  on screen, I proposed a "No connection. Trying again…" line in the sidebar and "Waiting for a
+  connection" under messages, in an app that already showed a light, the word "offline", an outline
+  picture and a waiting card when a bot's computer was off. The developer: "the core of grokbot is
+  that there is no concept of online/offline", "we can learn the immersive design", "you placed too
+  much emphasis on online/offline of chat". Grok Bot keeps the same window as always and shows one
+  note you can close, about the messages ("Showing saved messages"). Never design a label, light,
+  mode or dimming for a connection or a computer into a chat: say what the person is looking at,
+  when it matters, and let the bot say when it needed its computer.
+- **When the reference cannot be opened, ask for it; do not design from another one.** I wrote "I
+  couldn't check Grok Bot, because I can't open its app" and drew the boards from OpenBot-NC, which
+  has a "Reconnecting" pop-up. One screenshot from the developer showed the opposite idea. Ask the
+  developer to show the screen before drawing.
 - **Screenshots never show the scrollbars people see.** Headless Chrome on macOS draws overlay
   scrollbars, so every comparison with the boards looked right, while the developer's Mac
   ("Show scroll bars: Always", or a mouse) drew a grey track beside the chat. Panes hide theirs

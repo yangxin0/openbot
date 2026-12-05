@@ -684,6 +684,24 @@ canvas first: "A bot's computer"):
 117. [x] A chat copy saved by an older version shows at once instead of "Loading…", and the newest
     page replaces it (filling any hole) when the server answers.
 
+Messages on every device (the canvas's "Messages on every device" board, approved 4 Dec 2026), in
+its order; what people see follows the four boards beside it:
+
+118. [x] A slow link for the tests (`test/slow-link.ts`): a relay that limits speed, adds delay
+    and cuts connections, with the developer's link as measured (8 KB a second, 0.6 s a round
+    trip). A chat opens and a message arrives through it.
+119. [ ] Pictures leave the messages: a message says where its pictures are, and the app gets one
+    when you look at it and keeps it (the canvas's "A picture that is still loading" board).
+120. [ ] Answers, live events and the app's own files are made smaller on the way.
+121. [ ] Files you add to a message travel like pictures (needs its board first).
+122. [ ] Every change gets a number on the server; an app says how far it is and gets the rest on
+    its live connection, which is checked both ways and resumed.
+123. [ ] The copy on the device is one record per message, and it is what the screen shows.
+124. [ ] What you send, Stop and Allow carry their own id, wait on the device and are stored once
+    (the canvas's "A message on its way" and "Stop and Allow on their way" boards).
+125. [ ] A chat has no online or offline (the canvas's board of that name): the labels go, one
+    grey line says "Showing saved messages", and a bot says when it needs its computer.
+
 ## Not planned yet
 
 WhatsApp, Discord and Matrix channels; native push without a relay; voice.
