@@ -370,7 +370,7 @@ describe.skipIf(!chrome)("a picture that is still loading", () => {
       const { page, asked, bot, png, openStep, place } = await chatWithScreenshot(browser, "Before");
       await page.waitForTimeout(800); // the copy is written a moment after the messages arrive
 
-      // The copy as the version before saved it: the picture inside the message, and no picture kept apart.
+      // The copy as a version before saved it: the picture inside the message, and no picture kept apart.
       const rewritten = await page.evaluate(
         async ({ id, data }) => {
           const db = await new Promise<IDBDatabase>((resolve, reject) => {
@@ -383,12 +383,11 @@ describe.skipIf(!chrome)("a picture that is still loading", () => {
               req.onsuccess = () => resolve(req.result);
               req.onerror = () => reject(req.error);
             });
-          const lists = () => db.transaction("lists", "readwrite").objectStore("lists");
-          const key = (await done(lists().getAllKeys())).find((k) => String(k).endsWith(`|bot|${id}|main`));
-          if (key === undefined) return 0;
-          const saved = await done(lists().get(key));
+          const records = () => db.transaction("messages", "readwrite").objectStore("messages");
+          const keys = (await done(records().getAllKeys())).filter((k) => String(k).includes(`|bot|${id}|main|`));
           let n = 0;
-          for (const m of saved.messages)
+          for (const key of keys) {
+            const m = await done(records().get(key));
             for (const b of m.content)
               if (b.type === "tool_result")
                 for (const c of b.content)
@@ -396,7 +395,8 @@ describe.skipIf(!chrome)("a picture that is still loading", () => {
                     c.source = { type: "base64", media_type: "image/png", data };
                     n++;
                   }
-          await done(lists().put(saved, key));
+            await done(records().put(m, key));
+          }
           await done(db.transaction("pictures", "readwrite").objectStore("pictures").clear());
           db.close();
           return n;
@@ -425,10 +425,10 @@ describe.skipIf(!chrome)("a picture that is still loading", () => {
             req.onsuccess = () => resolve(req.result);
             req.onerror = () => reject(req.error);
           });
-        const lists = db.transaction("lists").objectStore("lists");
-        const key = (await done(lists.getAllKeys())).find((k) => String(k).endsWith(`|bot|${id}|main`));
-        const saved = await done(lists.get(key as IDBValidKey));
-        return JSON.stringify(saved).includes('"base64"');
+        const records = db.transaction("messages").objectStore("messages");
+        const keys = (await done(records.getAllKeys())).filter((k) => String(k).includes(`|bot|${id}|main|`));
+        const saved = await Promise.all(keys.map((k) => done(records.get(k))));
+        return saved.length === 0 || JSON.stringify(saved).includes('"base64"');
       }, bot);
       expect(inside).toBe(false);
     } finally {

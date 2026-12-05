@@ -535,8 +535,8 @@ The web app uses a RESTful JSON API; you can script against it with a session co
 Live updates arrive over the WebSocket at `/api/ws`. An app says first how far it is,
 `{ "type": "hello", "have": { "list": "<id>", "seq": 41 } }` (or `"have": null`), and gets what
 it missed, or everything fresh (`"type": "fresh"`: your account, bots, computers, open cards,
-what waits for each bot, each chat's newest message), then `"type": "live"`, then every change
-with the next number (`seq`). The server sends `{ "type": "alive" }` every 15 seconds and the
+what waits for each bot, each chat's newest message), then `"type": "live"` (which bots work
+and what they are saying right now), then every change with the next number (`seq`). The server sends `{ "type": "alive" }` every 15 seconds and the
 app answers with the same; after 40 seconds of silence either side closes the connection.
 
 Message lists come in pages: the newest (`?limit=`), older ones (`?before=<id>`), or, for an

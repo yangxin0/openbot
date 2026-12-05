@@ -187,6 +187,15 @@ export class Runner {
     return this.runs.get(botId)?.threadId ?? null;
   }
 
+  /** A person's bots that work right now. */
+  working(userId: string): { botId: string; state: RunState; threadId: string }[] {
+    const out: { botId: string; state: RunState; threadId: string }[] = [];
+    for (const run of this.runs.values()) {
+      if (run.userId === userId && run.state !== "idle") out.push({ botId: run.botId, state: run.state, threadId: run.threadId });
+    }
+    return out;
+  }
+
   /** What a person's bots are saying right now, so far. */
   words(userId: string): WordsSoFar[] {
     const out: WordsSoFar[] = [];

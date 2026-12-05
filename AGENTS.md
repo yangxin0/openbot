@@ -308,8 +308,8 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   one live socket an app says first how far it is (`hello`, `have`); the server sends what it
   missed as it was sent, or everything fresh (`FreshCopy`) when it cannot (nothing yet, more
   than `KEEP` behind, another run of the server: the list is in memory, and a server that
-  starts again starts new lists), then `live` with the words bots are saying right now, then
-  each change. Once live, a number that is not the next one means a change was lost: the app
+  starts again starts new lists), then `live` with which bots work and the words they are saying
+  right now, then each change. Once live, a number that is not the next one means a change was lost: the app
   connects again from the number it has. The server gives a sign of life every 15 s and the app
   answers each; 40 s of silence and either side lets the connection go. Whatever is new and can
   be seen needs a change with its state in it, or apps that were away will not have it; a later
@@ -372,20 +372,28 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   sends the server time of the newest reply it has (`PATCH /api/bots/:id` with `readAt`); the
   mark never goes back, and `bot.read` tells your other devices. Unread counts and the "done"
   mood compare server times only, never the device's clock.
-- Chat history is kept on the device (`src/web/history.ts`, IndexedDB, keys start with the user
-  id): a chat shows the saved copy, then asks only for messages after `upTo`, the newest one it
-  fetched from the server with nothing missing before it (`?after=<id>`, oldest first;
-  `src/web/sync.ts`), and drops saved messages older than the page's `oldestId` (a cleared chat).
-  Messages that arrive live never move `upTo`: one that came while the chat was catching up
-  would hide what it missed (`test/chat-sync.test.ts`). A page of a chat is asked for when the
-  chat is opened; after that its messages come as changes. The fresh copy says each chat's
-  newest message, so an app sees which of the chats it holds are behind (a message between
-  its page and the copy, a chat cleared meanwhile) and asks for those once more, and no other. A copy without `upTo` (an older
-  version's) still shows at once, and the newest page replaces it when it comes. A copy from
-  before pictures left the messages is turned into the new form once, and keeps its pictures.
-  "You're offline" follows the live socket alone: a request lost on the way never sets it. The last bot and chat lists are saved too, so the app starts at once and works
-  offline. Signing out, or a different user signing in, deletes the copy. Message lists stay
-  append-only for this to hold; a change that edits messages needs a way to tell apps.
+- The copy on the device is what the screen shows (`src/web/history.ts`, IndexedDB, keys start
+  with the user id; the canvas's "Messages on every device" board). One record per message, added
+  to and never written again whole; a note per chat it keeps (`upTo`: the newest message with
+  nothing missing before it); the session (bots, computers, open cards, what waits, each chat's
+  newest message) and `have`, the number of the last change the copy stands for. What changes
+  together is written together, in one transaction with that number (`writeCopy` in store.ts),
+  so the copy never says it is further than it is. The app starts from the copy, says `have`, and
+  gets what it missed on its live socket: a start asks for no list and no page. A message of a
+  chat the device keeps goes into its copy whether the chat is open or not; opening a chat that
+  is whole asks the server for nothing. A chat is asked for (`?after=<upTo>`, oldest first;
+  `src/web/sync.ts`) only when the device has no copy of it, the copy does not say how far it is
+  complete, or it is behind: its `upTo` is older than the chat's newest message, which the fresh
+  copy says and every live message moves on. A message that comes live moves `upTo` only for a
+  copy that was whole: one that came while a chat lacked earlier messages would hide the hole
+  (`test/chat-sync.test.ts`). A page drops saved messages older than its `oldestId` (a cleared
+  chat). At most the newest 500 messages of a chat are read; older ones leave the copy then,
+  with their pictures. A copy an older version saved whole becomes records once, when the
+  database is opened; one from before pictures left the messages keeps its pictures. "You're
+  offline" follows the live socket alone: a request lost on the way never sets it. Signing out,
+  or a different user signing in, deletes the copy; so does deleting a bot, for its chats.
+  Message lists stay append-only for this to hold; a change that edits messages needs a way to
+  tell apps. Which bots work is never taken from the copy: `live` says it.
 - Notifications go where you are: a desktop app reports `{ type: "presence", active }` on its
   live socket; while one is active, the notifier sends
   phones no replies and holds the rest 3 minutes, then sends only what still waits.

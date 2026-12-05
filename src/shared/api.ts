@@ -559,6 +559,8 @@ export interface FreshCopy {
 export interface NowLive {
   type: "live";
   seq: number;
+  /** The bots that work right now; every other bot is idle. */
+  working: { botId: string; state: RunState; threadId: string }[];
   words: WordsSoFar[];
   /** After this long without a word from the server, the connection is dead: connect again. */
   silentMs: number;

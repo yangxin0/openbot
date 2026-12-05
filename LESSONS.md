@@ -327,6 +327,14 @@ developer saw it.
 
 ## Tests
 
+- **A size limit in a test breaks when the test file grows.** "A new message writes less than
+  3000 characters" failed after three more tests were added: the session, written with it, lists
+  every bot, and the file had more bots. The test now looks at what is written (two message
+  records, and none of the chat's earlier messages), not at a number that depends on its
+  neighbours.
+- **`getByText` in a chat finds your own message too.** "/say w0 w1 w2" is on screen in your
+  bubble and in the bot's answer; a strict locator fails on the two, and the failure looked like
+  the feature was broken. Ask for the last one, and count them.
 - **Break each safeguard on purpose; a test must notice.** For the numbered list I took out one
   line at a time and ran the tests. Twice nothing failed. Once the test looked too late: a bot's
   words must stop being "so far" the moment they are a message, and that matters during a tool
@@ -383,6 +391,20 @@ developer saw it.
 
 ## Web UI
 
+- **What is on its way into the copy is not in the copy yet.** Writes are gathered for a moment
+  and saved together. A chat opened in that moment, read from the copy, lacked the message that
+  had just arrived, and nothing would have fetched it: the copy counted as whole. What is read
+  from a store is put together with what waits to be written to it, and with what arrives while
+  it is read (`readCopy`). Found by a test that opens the chat right after the message.
+- **Clearing and adding in one write need an order.** A message, the clearing of its chat and a
+  new message can fall into one write: the first message must not come back. Whatever empties
+  something also takes out what was waiting to go into it (`emptyCopy`).
+- **A state that only lives in memory is not in the list of changes after a restart of the app.**
+  The copy is saved with bots shown as working; started again, the app goes on from its number,
+  and nothing after that number says that a bot still works. The board had it: "right after
+  connecting, the app is told what is going on now: which bots work". I had left it out of the
+  first step because the changes covered it while the app stayed open. Read the board again when
+  the next step changes what an earlier one relied on.
 - **Asking for everything again hides every change that is never told.** Until the numbered list,
   an app asked for all its lists after each reconnect and whenever "bots changed". Taking that
   away showed what it had been mending: a message that came live while a chat's first page was on

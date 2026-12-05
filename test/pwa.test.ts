@@ -89,7 +89,7 @@ describe.skipIf(!chrome)("in a browser", () => {
     }
   }, 60_000);
 
-  test("chat history stays on the device: a reopened chat asks only for newer messages, and shows offline", async () => {
+  test("chat history stays on the device: a reopened chat asks for no messages, and shows offline", async () => {
     // The owner signed up in the test above.
     const owner = app.store.userByName("owner")!;
     const session = app.store.createSession(owner.id, 3_600_000);
@@ -122,13 +122,14 @@ describe.skipIf(!chrome)("in a browser", () => {
       expect(asked).toEqual([`/api/bots/${bot.id}/messages?limit=150`]);
       await page.close();
 
-      // A new message while the app was closed: opening again fetches only that.
+      // A new message while the app was closed: opening again shows the copy, and the message
+      // comes on the live socket with the other changes it missed. No page is asked for.
       await say("four");
       asked.length = 0;
       page = await ctx.newPage();
       await page.goto(`${app.url}/#/bots/${bot.id}`);
       await page.locator(".transcript").getByText("Echo: four").waitFor();
-      expect(asked.length).toBe(1);
+      expect(asked).toEqual([]);
 
       // Bot pictures are alive: the eyes blink, and stay still for people who ask for less motion.
       const eyes = page.locator(".nav-row .pic .pic-eyes").first();
@@ -151,7 +152,6 @@ describe.skipIf(!chrome)("in a browser", () => {
       expect(await row.locator(".pic").getAttribute("class")).not.toContain("has-face");
       await page.mouse.move(900, 700);
       await page.emulateMedia({ reducedMotion: "no-preference" });
-      expect(asked[0]).toMatch(new RegExp(`^/api/bots/${bot.id}/messages\\?after=\\d+&limit=500$`));
       await page.waitForTimeout(800);
 
       // Offline: the saved bots and messages still show.

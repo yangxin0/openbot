@@ -29,7 +29,7 @@ import { previewText } from "../shared/preview.ts";
 import type { BrowserTab } from "../shared/protocol.ts";
 import { api } from "./api.ts";
 import { type ChatPicture, chatFile, chatPicture, forgetPictures, keepPicture } from "./chat-pictures.ts";
-import { cancelSaves, history, type SavedList, savedList, savedPictures, saveSoon } from "./history.ts";
+import { type ChatNote, type CopyWrite, history, savedPictures } from "./history.ts";
 import { type MoodFacts, moodOf } from "./moods.ts";
 import type { Mood } from "./pictures.tsx";
 import { applySynced, catchUp, mergeById, PAGE } from "./sync.ts";
@@ -161,12 +161,20 @@ export function toast(text: string, kind: "error" | "info" = "error") {
 
 // ---------- loading ----------
 
-/** What the app shows at once when it starts on this device, before the server answers. */
+/**
+ * What the app shows at once when it starts on this device, before the server answers: how
+ * things were at the number the copy stands for ("have", saved in the same write).
+ */
 interface Snapshot {
   user: UserDTO;
   config: ConfigDTO | null;
   bots: BotDTO[];
   computers: ComputerDTO[];
+  // A copy saved before the numbered changes has none of these, and stands for no number.
+  approvals?: ApprovalDTO[];
+  vaultRequests?: VaultRequestDTO[];
+  inbox?: Record<string, InboxDTO[]>;
+  newest?: Record<string, number>;
 }
 
 let offlineTries = 0;
@@ -176,11 +184,29 @@ const unreachable = (err: unknown) => err instanceof TypeError;
 
 export async function loadSession() {
   if (state.user === undefined) {
-    const saved = await history.get<Snapshot>("session");
-    if (saved?.user && state.user === undefined) {
-      // Bots shown as working when the copy was saved may have finished since.
-      const bots = saved.bots.map((b) => ({ ...b, state: "idle" as const }));
-      setState({ user: saved.user, config: saved.config, bots, computers: saved.computers });
+    const saved = await history.all();
+    const session = saved.get("session") as Snapshot | undefined;
+    if (session?.user && state.user === undefined) {
+      // Which bots work is told when the app goes live; until then none is shown as working.
+      const bots = session.bots.map((b) => ({ ...b, state: "idle" as const, activeThread: null }));
+      setState({
+        user: session.user,
+        config: session.config,
+        bots,
+        computers: session.computers,
+        approvals: session.approvals ?? [],
+        vaultRequests: session.vaultRequests ?? [],
+        inbox: session.inbox ?? {},
+      });
+      // The chats this device keeps, and how far each is complete.
+      const prefix = `${session.user.id}|bot|`;
+      for (const [key, value] of saved) if (key.startsWith(prefix)) notes.set(key.slice(prefix.length), value as ChatNote);
+      // The copy stands for a number when it was saved with one: the app goes on from there.
+      const number = saved.get("have") as Have | undefined;
+      if (number && session.newest) {
+        have = number;
+        newest = session.newest;
+      }
     }
   }
   let s: { user: UserDTO | null; signupOpen: boolean };
@@ -230,14 +256,23 @@ function setReadAt(botId: string, at: number) {
 
 /** Deletes everything this device saved (signing out). */
 export async function forgetDevice() {
-  setState({ messages: {}, hasMore: {}, bots: [], computers: [], approvals: [], tabs: {}, agentRuns: {} });
-  upTo.clear();
+  setState({
+    messages: {},
+    hasMore: {},
+    bots: [],
+    computers: [],
+    approvals: [],
+    vaultRequests: [],
+    inbox: {},
+    tabs: {},
+    agentRuns: {},
+  });
+  notes.clear();
   have = null;
   newest = null;
-  // After emptying the lists: that change schedules writes, which are dropped here.
-  cancelSaves();
+  // After emptying the lists: that change asks for a write, which is dropped here.
+  dropWrites();
   forgetPictures();
-  pruned.clear();
   await history.clear();
 }
 
@@ -251,60 +286,146 @@ export async function loadAll() {
   await Promise.all([config, nowLive()]);
 }
 
-// The last lists are saved too, so the app opens at once (and offline) on this device.
-let lastSnapshot: unknown[] = [];
-listeners.add(() => {
+// ---------- the copy on this device ----------
+//
+// The app shows what its copy holds, and follows the numbered changes from the number the copy
+// stands for (history.ts). What changes is written a moment later, in one write with that
+// number: a message as one record, the session only when it changed.
+
+const threadKey = (botId: string, threadId: string) => (state.user ? `${state.user.id}|bot|${botId}|${threadId}` : null);
+/** A chat's key in the copy, from its tkey. */
+const listKey = (k: string) => (state.user ? `${state.user.id}|bot|${k}` : null);
+
+/**
+ * The chats this device keeps (by tkey). `upTo`: the newest message with nothing missing
+ * before it, set by pages from the server, and by a message that comes live to a copy that
+ * was whole. A copy that lacks earlier messages is not made to look whole by a later one.
+ */
+const notes = new Map<string, ChatNote>();
+
+let toWrite: CopyWrite = {};
+/** Chats whose note changed since the last write. */
+const noted = new Set<string>();
+/** The session as the listener last saw it, and as it was last written. */
+let seenSession: unknown[] = [];
+let writtenSession: unknown[] = [];
+let writtenSeq = -1;
+let writing: ReturnType<typeof setTimeout> | undefined;
+
+function writeSoon() {
+  writing ??= setTimeout(writeCopy, 400);
+}
+
+/** Drops what was to be written (signing out). */
+function dropWrites() {
+  clearTimeout(writing);
+  writing = undefined;
+  toWrite = {};
+  noted.clear();
+  writtenSession = [];
+  writtenSeq = -1;
+}
+
+function writeCopy() {
+  writing = undefined;
   const user = state.user;
-  if (!user) return;
-  const parts = [user, state.config, state.bots, state.computers];
-  if (parts.every((p, i) => p === lastSnapshot[i])) return;
-  lastSnapshot = parts;
-  saveSoon("session", (): Snapshot | undefined =>
-    state.user?.id === user.id ? { user, config: state.config, bots: state.bots, computers: state.computers } : undefined,
-  );
+  const w = toWrite;
+  toWrite = {};
+  if (!user) return noted.clear();
+  const lists: [string, unknown][] = [];
+  for (const k of noted) {
+    const note = notes.get(k);
+    if (note) lists.push([`${user.id}|bot|${k}`, note]);
+  }
+  noted.clear();
+  const parts = [user, state.config, state.bots, state.computers, state.approvals, state.vaultRequests, state.inbox, newest];
+  if (!parts.every((p, i) => p === writtenSession[i])) {
+    writtenSession = parts;
+    const session: Snapshot = {
+      user,
+      config: state.config,
+      bots: state.bots,
+      computers: state.computers,
+      approvals: state.approvals,
+      vaultRequests: state.vaultRequests,
+      inbox: state.inbox,
+      ...(newest ? { newest } : {}),
+    };
+    lists.push(["session", session]);
+  }
+  // The number goes with what it stands for, in the same write.
+  if (have && have.seq !== writtenSeq) {
+    writtenSeq = have.seq;
+    lists.push(["have", have]);
+  }
+  if (lists.length || w.messages || w.emptied || w.trimmed || w.gone) void history.write({ ...w, lists });
+}
+
+// What the session shows changed: it is saved a moment later.
+listeners.add(() => {
+  if (!state.user) return;
+  const parts = [state.user, state.config, state.bots, state.computers, state.approvals, state.vaultRequests, state.inbox];
+  if (parts.every((p, i) => p === seenSession[i])) return;
+  seenSession = parts;
+  writeSoon();
 });
+
+/** Messages go into the copy of a chat, each as a record of its own. */
+function keepMessages(k: string, messages: MessageDTO[]) {
+  const list = listKey(k);
+  if (!list || !messages.length) return;
+  toWrite.messages = [...(toWrite.messages ?? []), ...messages.map((m): [string, MessageDTO] => [list, m])];
+  writeSoon();
+}
+
+/** A chat's messages leave the copy (it was cleared, or the newest page replaces what was kept). */
+function emptyCopy(k: string) {
+  const list = listKey(k);
+  if (!list) return;
+  // What was on its way into the copy goes too.
+  toWrite.messages = toWrite.messages?.filter(([l]) => l !== list);
+  toWrite.emptied = [...(toWrite.emptied ?? []), list];
+  writeSoon();
+}
+
+function setNote(k: string, note: ChatNote) {
+  notes.set(k, note);
+  noted.add(k);
+  writeSoon();
+}
+
+/** A bot is gone: its chats leave the copy, with their pictures. */
+function forgetChats(botId: string) {
+  for (const k of [...notes.keys()]) {
+    if (!k.startsWith(`${botId}|`)) continue;
+    const list = listKey(k);
+    emptyCopy(k);
+    notes.delete(k);
+    noted.delete(k);
+    if (!list) continue;
+    toWrite.gone = [...(toWrite.gone ?? []), list];
+    void savedPictures.deleteBefore(list);
+  }
+}
 
 /** Forgets saved chats of bots that are gone (and anything else saved under a user's id). */
 async function pruneHistory() {
   const user = state.user;
   if (!user) return;
   const bots = new Set(state.bots.map((b) => b.id));
+  const prefix = `${user.id}|bot|`;
+  const gone: string[] = [];
   for (const key of await history.keys()) {
-    if (key === "session") continue;
+    if (key === "session" || key === "have") continue;
     const [owner, kind, id] = key.split("|");
-    if (owner !== user.id || kind !== "bot" || !bots.has(id)) void history.delete(key);
+    if (owner !== user.id || kind !== "bot" || !bots.has(id)) gone.push(key);
   }
+  for (const key of gone) if (key.startsWith(prefix)) notes.delete(key.slice(prefix.length));
+  if (gone.length) void history.write({ emptied: gone, gone });
   void savedPictures.prune((list) => {
     const [owner, kind, id] = list.split("|");
     return owner === user.id && kind === "bot" && bots.has(id);
   });
-}
-
-// ---------- history: saved on this device, brought up to date from the server ----------
-
-const threadKey = (botId: string, threadId: string) => (state.user ? `${state.user.id}|bot|${botId}|${threadId}` : null);
-
-/** How far each chat (by tkey) is complete: the newest message fetched with nothing missing before it. */
-const upTo = new Map<string, number>();
-
-/** Per chat: the oldest message whose pictures this device still keeps. */
-const pruned = new Map<string, number | undefined>();
-
-function saveThread(botId: string, threadId: string) {
-  const key = threadKey(botId, threadId);
-  const k = tkey(botId, threadId);
-  if (key)
-    saveSoon(key, () => {
-      if (threadKey(botId, threadId) !== key) return undefined;
-      const list = savedList(state.messages[k] ?? [], state.hasMore[k] ?? false, upTo.get(k));
-      // Pictures go with their messages: those of messages no longer kept, all of a cleared chat.
-      const oldest = list.messages[0]?.id;
-      if (!pruned.has(key) || pruned.get(key) !== oldest) {
-        pruned.set(key, oldest);
-        void savedPictures.deleteBefore(key, oldest);
-      }
-      return list;
-    });
 }
 
 /** A message's picture as a chat shows it, kept on this device with the chat. */
@@ -387,14 +508,14 @@ const threadPath = (botId: string, threadId: string) =>
  */
 let newest: Record<string, number> | null = null;
 
-/** Whether the chat this app holds lacks messages the server has, or was cleared while it was away. */
+/** Whether the chat this device keeps lacks messages the server has, or was cleared while the app was away. */
 function behind(k: string): boolean {
   // Before the first fresh copy nothing is known: the copy says so when it comes.
   if (!newest) return false;
-  const mine = state.messages[k]?.at(-1)?.id ?? 0;
+  const mine = notes.get(k)?.upTo ?? 0;
   const theirs = newest[k] ?? 0;
   if (mine < theirs) return true;
-  // The server has no message of a chat this app shows some of (and its bot is still there).
+  // The server has no message of a chat this device keeps some of (and its bot is still there).
   return theirs === 0 && mine > 0 && state.bots.some((b) => k.startsWith(`${b.id}|`));
 }
 
@@ -410,20 +531,48 @@ export function loadThread(botId: string, threadId: string): Promise<void> {
   return going;
 }
 
+/**
+ * Chats being read from the copy. A message that comes live meanwhile, or was still on its way
+ * into the copy, is not in what is read: it is kept here and put with it.
+ */
+const reading = new Map<string, { live: MessageDTO[]; cleared: boolean }>();
+
+/** Shows a chat from the copy this device keeps of it. */
+async function readCopy(botId: string, threadId: string, key: string) {
+  const k = tkey(botId, threadId);
+  const waiting = (toWrite.messages ?? []).filter(([list]) => list === key).map(([, m]) => m as MessageDTO);
+  const mine = { live: waiting, cleared: toWrite.emptied?.includes(key) ?? false };
+  reading.set(k, mine);
+  const saved = await history.messages<MessageDTO>(key);
+  reading.delete(k);
+  if (state.messages[k]) return;
+  let list = mergeById(mine.cleared ? [] : saved.messages, mine.live);
+  // A copy from before pictures left the messages: they are kept, and the records point to them.
+  const moved = movePictures(botId, key, list);
+  if (moved) {
+    list = moved;
+    keepMessages(k, moved);
+  }
+  const note = notes.get(k);
+  // More than is read: the older ones leave the copy, with their pictures.
+  if (saved.more && list.length) {
+    toWrite.trimmed = [...(toWrite.trimmed ?? []), [key, list[0].id]];
+    void savedPictures.deleteBefore(key, list[0].id);
+    if (note && !note.hasMore) setNote(k, { ...note, hasMore: true });
+    writeSoon();
+  }
+  const hasMore = saved.more || (note?.hasMore ?? false);
+  setState((s) => ({ messages: { ...s.messages, [k]: list }, hasMore: { ...s.hasMore, [k]: hasMore } }));
+}
+
 async function fetchThread(botId: string, threadId: string) {
   const k = tkey(botId, threadId);
   const key = threadKey(botId, threadId);
-  if (!state.messages[k] && key) {
-    const saved = await history.get<SavedList<MessageDTO>>(key);
-    if (saved && !state.messages[k]) {
-      // A copy that does not say how far it is complete (an older version saved it) may have
-      // holes: it still shows at once, and the newest page replaces it when it comes.
-      if (typeof saved.upTo === "number") upTo.set(k, saved.upTo);
-      const moved = movePictures(botId, key, saved.messages);
-      setState((s) => ({ messages: { ...s.messages, [k]: moved ?? saved.messages }, hasMore: { ...s.hasMore, [k]: saved.hasMore } }));
-      if (moved) saveThread(botId, threadId);
-    }
-  }
+  if (!state.messages[k] && key && notes.has(k)) await readCopy(botId, threadId, key);
+  // The server is asked only when the copy cannot be taken as whole: there is none, it does
+  // not say how far it is complete (an older version's: it shows at once, and the newest page
+  // replaces it), nothing is known yet of what the server has, or it is behind.
+  if (state.messages[k] && notes.get(k)?.upTo !== undefined && newest && !behind(k)) return;
   const path = threadPath(botId, threadId);
   try {
     // A page can lack a message the server has: one that came between the page and this
@@ -431,13 +580,26 @@ async function fetchThread(botId: string, threadId: string) {
     // while the chat's first page was on its way and found no chat to go into. The app knows
     // each chat's newest message, so it sees that, and asks once more (test/chat-sync.test.ts).
     for (let round = 0; round < 2; round++) {
-      const r = await catchUp(state.messages[k], upTo.get(k), (q) => api.get<MessagePage<MessageDTO>>(`${path}?${q}`));
-      upTo.set(k, r.upTo);
+      const r = await catchUp(state.messages[k], notes.get(k)?.upTo, (q) => api.get<MessagePage<MessageDTO>>(`${path}?${q}`));
+      let more = false;
       setState((s) => {
-        const { list, more } = applySynced(s.messages[k], r);
-        return { messages: { ...s.messages, [k]: list }, hasMore: { ...s.hasMore, [k]: more } };
+        const synced = applySynced(s.messages[k], r);
+        more = synced.more;
+        return { messages: { ...s.messages, [k]: synced.list }, hasMore: { ...s.hasMore, [k]: more } };
       });
-      saveThread(botId, threadId);
+      // Into the copy: the newest page in place of what was kept, or what is new; nothing
+      // from before the oldest message the server still has (a cleared chat).
+      if (r.replace) {
+        emptyCopy(k);
+        keepMessages(k, state.messages[k] ?? []);
+      } else if (r.oldestId === null) emptyCopy(k);
+      else {
+        keepMessages(k, r.fresh);
+        if (key) toWrite.trimmed = [...(toWrite.trimmed ?? []), [key, r.oldestId]];
+      }
+      // Pictures go with their messages: all of a cleared chat, those from before what is kept.
+      if (key) void savedPictures.deleteBefore(key, r.replace ? r.replace[0]?.id : (r.oldestId ?? undefined));
+      setNote(k, { hasMore: more, upTo: r.oldestId === null ? 0 : r.upTo });
       if (!behind(k)) break;
     }
   } catch (err) {
@@ -454,7 +616,9 @@ export async function loadOlder(botId: string, threadId: string) {
     messages: { ...s.messages, [k]: mergeById(page.messages, s.messages[k] ?? []) },
     hasMore: { ...s.hasMore, [k]: page.hasMore },
   }));
-  saveThread(botId, threadId);
+  keepMessages(k, page.messages);
+  const note = notes.get(k);
+  if (note) setNote(k, { ...note, hasMore: page.hasMore });
 }
 
 export async function loadThreads(botId: string) {
@@ -597,8 +761,19 @@ function hear(f: LiveFrame, ws: WebSocket) {
         silentMs = f.silentMs;
         watchLink();
       }
-      // What bots are saying right now: words streamed while this app was away are in it.
-      setState({ streaming: Object.fromEntries(f.words.map((w) => [tkey(w.botId, w.threadId), { text: w.text, thinking: w.thinking }])) });
+      // What goes on right now: which bots work (all others are idle), and what they are
+      // saying, with the words streamed while this app was away.
+      const working = new Map(f.working.map((w) => [w.botId, w]));
+      setState((s) => ({
+        bots: s.bots.map((b) => {
+          const now = working.get(b.id);
+          const run = now?.state ?? "idle";
+          const thread = now?.threadId ?? null;
+          return b.state === run && b.activeThread === thread ? b : { ...b, state: run, activeThread: thread };
+        }),
+        streaming: Object.fromEntries(f.words.map((w) => [tkey(w.botId, w.threadId), { text: w.text, thinking: w.thinking }])),
+      }));
+      writeSoon();
       for (const done of waiting.splice(0)) done();
       return;
     }
@@ -610,6 +785,8 @@ function hear(f: LiveFrame, ws: WebSocket) {
     if (what === "gap") return reconnect();
     have = { list: (have as Have).list, seq: f.seq };
     if (following) hurried = 0;
+    // The copy is saved with this number, a moment later.
+    writeSoon();
   }
   apply(f);
 }
@@ -630,7 +807,9 @@ function takeFresh(f: FreshCopy) {
   ]).catch(() => {});
   // Chats this app holds and that are behind are brought up to date; one whose page is on its
   // way looks again itself when the page is here.
+  // A chat this device keeps and that is not open is brought up to date when it is opened.
   newest = f.newest;
+  writeSoon();
   void (async () => {
     for (const k of Object.keys(state.messages)) {
       const [botId, threadId] = k.split("|");
@@ -711,6 +890,7 @@ function apply(e: ServerEvent) {
       return;
     case "bot.removed":
       setState((s) => ({ bots: s.bots.filter((b) => b.id !== e.botId) }));
+      forgetChats(e.botId);
       return;
     case "bot.state":
       setState((s) => {
@@ -722,7 +902,17 @@ function apply(e: ServerEvent) {
       return;
     case "message": {
       const k = tkey(e.botId, e.message.threadId);
-      if (newest && e.message.id > (newest[k] ?? 0)) newest[k] = e.message.id;
+      const known = newest?.[k] ?? 0;
+      if (newest && e.message.id > known) newest = { ...newest, [k]: e.message.id };
+      const note = notes.get(k);
+      if (note) {
+        // This device keeps the chat: the message goes into its copy, open or not. A copy that
+        // was whole is whole with it; one that lacks earlier messages stays behind.
+        keepMessages(k, [e.message]);
+        reading.get(k)?.live.push(e.message);
+        if (newest && note.upTo !== undefined && note.upTo >= known && e.message.id > note.upTo)
+          setNote(k, { ...note, upTo: e.message.id });
+      }
       setState((s) => {
         const list = s.messages[k];
         if (!list || list.some((m) => m.id === e.message.id)) return {};
@@ -731,7 +921,6 @@ function apply(e: ServerEvent) {
           streaming: e.message.role === "assistant" ? { ...s.streaming, [k]: EMPTY } : s.streaming,
         };
       });
-      if (state.messages[k]) saveThread(e.botId, e.message.threadId);
       // The sidebar shows the last words of each bot's chat with you, and whether its last run failed.
       if (e.message.threadId === MAIN) {
         const text = previewText(e.message.content);
@@ -748,7 +937,10 @@ function apply(e: ServerEvent) {
                   ...b,
                   failure,
                   ...(preview?.text ? { preview } : {}),
-                  ...(reply ? { recentReplies: [e.message.createdAt, ...(b.recentReplies ?? [])].slice(0, 9) } : {}),
+                  // (Once: a change can come twice when the copy was saved a moment before its number.)
+                  ...(reply && !b.recentReplies?.includes(e.message.createdAt)
+                    ? { recentReplies: [e.message.createdAt, ...(b.recentReplies ?? [])].slice(0, 9) }
+                    : {}),
                 }
               : b,
           ),
@@ -758,9 +950,23 @@ function apply(e: ServerEvent) {
     }
     case "messages.cleared": {
       const k = tkey(e.botId, e.threadId);
-      if (newest) delete newest[k];
+      if (newest && k in newest) {
+        const { [k]: _cleared, ...rest } = newest;
+        newest = rest;
+      }
+      if (notes.has(k)) {
+        // The copy is emptied too, with its pictures; it is whole, with nothing in it.
+        emptyCopy(k);
+        setNote(k, { hasMore: false, upTo: 0 });
+        const list = listKey(k);
+        if (list) void savedPictures.deleteBefore(list);
+        const read = reading.get(k);
+        if (read) {
+          read.cleared = true;
+          read.live = [];
+        }
+      }
       setState((s) => ({ messages: { ...s.messages, [k]: [] }, hasMore: { ...s.hasMore, [k]: false } }));
-      saveThread(e.botId, e.threadId);
       return;
     }
     case "inbox":

@@ -29,6 +29,8 @@ export interface LiveSource {
   /** One of the person's bots; null when it is gone. */
   bot(userId: string, botId: string): BotDTO | null;
   computer(userId: string, computerId: string): ComputerDTO | null;
+  /** Their bots that work right now. */
+  working(userId: string): NowLive["working"];
   /** What their bots are saying right now, so far. */
   words(userId: string): WordsSoFar[];
 }
@@ -165,7 +167,13 @@ export class Events {
       const fresh: FreshCopy = { type: "fresh", list: this.changes.list, seq, ...this.source.fresh(userId) };
       ws.send(JSON.stringify(fresh), true);
     }
-    const live: NowLive = { type: "live", seq, words: this.source.words(userId), silentMs: this.times.silentMs };
+    const live: NowLive = {
+      type: "live",
+      seq,
+      working: this.source.working(userId),
+      words: this.source.words(userId),
+      silentMs: this.times.silentMs,
+    };
     ws.send(JSON.stringify(live), true);
     ws.subscribe(topicFor(userId));
     ws.data.following = true;

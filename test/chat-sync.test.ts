@@ -270,32 +270,41 @@ describe.skipIf(!chrome)("a chat that lost its live socket", () => {
   }, 60_000);
 
   test("a chat opened before the app follows its changes lacks nothing that came in between", async () => {
+    const known = await newBot("Known");
     const bot = await newBot("Between");
+    await known.say("k1");
     await bot.say("one");
 
     const browser = await chromium.launch({ executablePath: chrome!.executable, headless: true });
     try {
       const { page, sockets, asked, holdHello } = await openApp(browser);
       const transcript = page.locator(".transcript");
-      await page.goto(`${app.url}/#/bots/${bot.id}`);
-      await transcript.getByText("Echo: one").waitFor();
+      // The device knows the bots, and has never opened this chat.
+      await page.goto(`${app.url}/#/bots/${known.id}`);
+      await transcript.getByText("Echo: k1").waitFor();
       await page.waitForTimeout(800); // the copy is written a moment after the messages arrive
 
-      // Started again, the app shows its copy and asks for the chat's newer messages at once;
-      // its live socket is slower, and "two" is answered before the server knows where it is.
+      // Started again, its live socket is slow. The chat is opened meanwhile, and its page
+      // comes; then "two" is answered, and so much happens that the app cannot go on from
+      // its number: it gets a fresh copy, which starts after "two".
       const release = holdHello();
       asked.length = 0;
       await page.reload();
+      await transcript.getByText("Echo: k1").waitFor();
+      await page.evaluate((id) => {
+        location.hash = `#/bots/${id}`;
+      }, bot.id);
       await transcript.getByText("Echo: one").waitFor();
-      await waitFor(() => asked.some((a) => a.includes("/messages?after=")));
-      await page.waitForTimeout(300);
       await bot.say("two");
+      const owner = app.store.bot(bot.id)!.user_id;
+      for (let i = 0; i < 1100; i++) app.events.toUser(owner, { type: "memories.changed", botId: `none${i}` });
+      await page.waitForTimeout(300);
       expect(await transcript.getByText("Echo: two").count()).toBe(0);
       release();
       // The fresh copy says the chat has a newer message than the app holds: it asks once more.
       await transcript.getByText("Echo: two").waitFor({ timeout: 5000 });
       await page.waitForTimeout(300);
-      expect(asked.filter((a) => a.includes("/messages?")).length).toBe(2);
+      expect(asked.filter((a) => a.includes(`${bot.id}/messages?`)).length).toBe(2);
       expect(sockets.length).toBe(2);
     } finally {
       await browser.close();
@@ -363,15 +372,11 @@ describe.skipIf(!chrome)("a chat that lost its live socket", () => {
 
     const browser = await chromium.launch({ executablePath: chrome!.executable, headless: true });
     try {
-      const { page, sockets } = await openApp(browser);
+      const { page, sockets, holdHello } = await openApp(browser);
       const transcript = page.locator(".transcript");
       const note = page.getByText("You're offline. Showing saved messages.");
-      // Both chats have been open, so the page holds a copy of each.
-      await page.goto(`${app.url}/#/bots/${alpha.id}`);
-      await transcript.getByText("Echo: a1").waitFor();
-      await page.evaluate((id) => {
-        location.hash = `#/bots/${id}`;
-      }, beta.id);
+      // Both chats have been open, so the page holds each.
+      await page.goto(`${app.url}/#/bots/${beta.id}`);
       await transcript.getByText("Echo: b1").waitFor();
       await page.evaluate((id) => {
         location.hash = `#/bots/${id}`;
@@ -379,90 +384,41 @@ describe.skipIf(!chrome)("a chat that lost its live socket", () => {
       await transcript.getByText("Echo: a1").waitFor();
       await waitFor(() => sockets.length === 1);
 
-      // Opening Beta again, its request for messages fails on the way (as on a lossy link);
-      // the live socket stays up.
+      // Its socket was away for long: Beta got a message, and the app must take a fresh copy
+      // and ask for Beta's chat. That request fails on the way (as on a lossy link), while
+      // the new socket stays up.
+      const release = holdHello();
+      await sockets[0].page.close();
+      await sockets[0].server.close();
+      await beta.say("b2");
+      const owner = app.store.bot(beta.id)!.user_id;
+      for (let i = 0; i < 1100; i++) app.events.toUser(owner, { type: "memories.changed", botId: `none${i}` });
+      await waitFor(() => sockets.length === 2);
       const lost = page.waitForEvent("requestfailed", (r) => r.url().includes(`/api/bots/${beta.id}/messages`));
       await page.route(`**/api/bots/${beta.id}/messages*`, (route) => route.abort("failed"));
-      await page.evaluate((id) => {
-        location.hash = `#/bots/${id}`;
-      }, beta.id);
+      release();
       await lost;
       await page.unroute(`**/api/bots/${beta.id}/messages*`);
 
       // A message still arrives live: the page is not offline, and must not say so.
-      await beta.say("b2");
-      await transcript.getByText("Echo: b2").waitFor();
-      expect(sockets.length).toBe(1);
+      await beta.say("b3");
+      await page.locator(".nav-row").filter({ hasText: "Beta" }).getByText("Echo: b3").waitFor();
+      expect(sockets.length).toBe(2);
       await page.waitForTimeout(500);
       expect(await note.count()).toBe(0);
+      // Opened, Beta's chat gets what the lost request did not bring.
+      await page.evaluate((id) => {
+        location.hash = `#/bots/${id}`;
+      }, beta.id);
+      await transcript.getByText("Echo: b2").waitFor();
+      await transcript.getByText("Echo: b3").waitFor();
 
       // When the live socket is really gone, it says so, until the socket is back.
-      await sockets[0].page.close();
-      await sockets[0].server.close();
+      await sockets[1].page.close();
+      await sockets[1].server.close();
       await note.waitFor();
-      await waitFor(() => sockets.length === 2);
+      await waitFor(() => sockets.length === 3);
       await note.waitFor({ state: "detached" });
-    } finally {
-      await browser.close();
-    }
-  }, 60_000);
-
-  test("a copy saved by an older version shows at once, while the server answers slowly", async () => {
-    const bot = await newBot("Kept");
-    await bot.say("k0");
-    await bot.say("k1");
-
-    const browser = await chromium.launch({ executablePath: chrome!.executable, headless: true });
-    try {
-      const { page } = await openApp(browser);
-      const transcript = page.locator(".transcript");
-      await page.goto(`${app.url}/#/bots/${bot.id}`);
-      await transcript.getByText("Echo: k1").waitFor();
-      await page.waitForTimeout(800); // the copy is written a moment after the messages arrive
-
-      // The copy as an older version saved it: without `upTo`, and with a hole ("Echo: k0").
-      const kept = await page.evaluate(async (id) => {
-        const db = await new Promise<IDBDatabase>((resolve, reject) => {
-          const r = indexedDB.open("openbot-history");
-          r.onsuccess = () => resolve(r.result);
-          r.onerror = () => reject(r.error);
-        });
-        const ask = <T>(req: IDBRequest<T>) =>
-          new Promise<T>((resolve, reject) => {
-            req.onsuccess = () => resolve(req.result);
-            req.onerror = () => reject(req.error);
-          });
-        const keys = await ask(db.transaction("lists").objectStore("lists").getAllKeys());
-        const key = keys.find((k) => String(k).endsWith(`|bot|${id}|main`));
-        if (key === undefined) return 0;
-        const saved = await ask(db.transaction("lists").objectStore("lists").get(key));
-        delete saved.upTo;
-        saved.messages = saved.messages.filter((m: { content: unknown }) => !JSON.stringify(m.content).includes("Echo: k0"));
-        await ask(db.transaction("lists", "readwrite").objectStore("lists").put(saved, key));
-        return saved.messages.length as number;
-      }, bot.id);
-      expect(kept).toBeGreaterThan(0);
-
-      // The server answers slowly, as over a relay; the saved messages show meanwhile.
-      let answer = () => {};
-      const answered = new Promise<void>((resolve) => {
-        answer = resolve;
-      });
-      await page.route(`**/api/bots/${bot.id}/messages*`, async (route) => {
-        await answered;
-        await route.continue();
-      });
-      await page.reload();
-      await transcript.getByText("Echo: k1").waitFor({ timeout: 5000 });
-      expect(await page.getByText("Loading…").count()).toBe(0);
-
-      expect(await transcript.getByText("Echo: k0").count()).toBe(0);
-
-      // Once the server answers, the chat has all it has: the hole is filled.
-      await bot.say("k2");
-      answer();
-      await transcript.getByText("Echo: k2").waitFor();
-      await transcript.getByText("Echo: k0").waitFor();
     } finally {
       await browser.close();
     }

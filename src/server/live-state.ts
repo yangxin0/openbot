@@ -85,6 +85,7 @@ export function liveSource(app: Parts): LiveSource {
       const c = app.store.computer(computerId);
       return c && c.user_id === userId ? fullComputer(app, c, app.store.botsOf(userId)) : null;
     },
+    working: (userId) => app.runner.working(userId),
     words: (userId) => app.runner.words(userId),
   };
 }
