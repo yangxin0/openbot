@@ -695,7 +695,7 @@ its order; what people see follows the four boards beside it:
 120. [x] Answers, live events and the app's own files are made smaller on the way.
 121. [x] Text files leave the messages too: a message shows a card with the file's name and size,
     and the file comes when you open it, over the chat (the canvas's "A file in a message" board).
-122. [ ] Every change gets a number on the server; an app says how far it is and gets the rest on
+122. [x] Every change gets a number on the server; an app says how far it is and gets the rest on
     its live connection, which is checked both ways and resumed.
 123. [ ] The copy on the device is one record per message, and it is what the screen shows.
 124. [ ] What you send, Stop and Allow carry their own id, wait on the device and are stored once

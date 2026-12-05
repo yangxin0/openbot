@@ -143,6 +143,28 @@ describe.skipIf(!chrome)("the app on the developer's link", () => {
     return { id: bot.id as string, say };
   }
 
+  /** What the link carried since `reset()`, once nothing has moved for two seconds. */
+  async function settled() {
+    const start = performance.now();
+    let last = start;
+    let seen = -1;
+    for (;;) {
+      const now = link.bytes.down + link.bytes.up;
+      if (now !== seen) {
+        seen = now;
+        last = performance.now();
+      } else if (performance.now() - last > 2000) break;
+      await Bun.sleep(50);
+    }
+    return { down: link.bytes.down, up: link.bytes.up, connections: link.connections, seconds: (last - start) / 1000 };
+  }
+
+  /** Says what was measured, when asked to (OPENBOT_TEST_NUMBERS=1). */
+  function numbers(what: string, m: Awaited<ReturnType<typeof settled>>) {
+    if (process.env.OPENBOT_TEST_NUMBERS)
+      console.log(`${what}: ${m.connections} connection(s), ${m.down} B down, ${m.up} B up, quiet after ${m.seconds.toFixed(1)} s more`);
+  }
+
   test("a chat in words opens, and a new message arrives, in seconds", async () => {
     const first = await newBot("First");
     const second = await newBot("Second");
@@ -177,4 +199,58 @@ describe.skipIf(!chrome)("the app on the developer's link", () => {
       await browser.close();
     }
   }, 60_000);
+
+  test("after the link broke, the app gets only what it missed, on its live connection", async () => {
+    const bot = await newBot("Broken");
+    await bot.say("one");
+
+    const browser = await chromium.launch({ executablePath: chrome!.executable, headless: true });
+    try {
+      const ctx = await browser.newContext();
+      const [name, value] = cookie.split("=");
+      await ctx.addCookies([{ name, value, url: link.url }]);
+      const page = await ctx.newPage();
+      const transcript = page.locator(".transcript");
+      link.set(FAST);
+      await page.goto(`${link.url}/#/bots/${bot.id}`);
+      await transcript.getByText("Echo: one").waitFor();
+      await page.waitForTimeout(500);
+      link.set(RELAYED);
+
+      // Every connection breaks; the bot answers "two" meanwhile.
+      const asked: string[] = [];
+      page.on("request", (r) => asked.push(`${r.method()} ${r.url().replace(link.url, "")}`));
+      page.on("websocket", (ws) => asked.push(`WS ${ws.url().replace(link.url.replace("http", "ws"), "")}`));
+      link.reset();
+      link.cut();
+      const since = performance.now();
+      await bot.say("two");
+      await transcript.getByText("Echo: two").waitFor({ timeout: 20_000 });
+      const seconds = (performance.now() - since) / 1000;
+      const back = await settled();
+      numbers(`after a break: "Echo: two" after ${seconds.toFixed(1)} s`, back);
+      // What was missed came on the live connection: no list and no page of messages was asked
+      // for. (What the app sends itself, that you read the chat, is all else there is.)
+      expect(asked.filter((a) => a.startsWith("WS "))).toEqual(["WS /api/ws"]);
+      expect(asked.filter((a) => a.startsWith("GET "))).toEqual([]);
+      expect(back.down).toBeLessThan(3000);
+      expect(seconds).toBeLessThan(10);
+
+      // Starting again on that link (the app's own files are kept by the browser): what it
+      // keeps live comes on the socket, in one go.
+      asked.length = 0;
+      link.reset();
+      await page.reload();
+      await transcript.getByText("Echo: two").waitFor({ timeout: 30_000 });
+      const started = await settled();
+      numbers("a start", started);
+      const lists = /^GET \/api\/(bots|computers|approvals|vault-requests|users\/me)$|\/inbox$/;
+      expect(asked.filter((a) => lists.test(a))).toEqual([]);
+      expect(started.down).toBeLessThan(8000);
+      expect(started.seconds).toBeLessThan(8);
+    } finally {
+      link.set(FAST);
+      await browser.close();
+    }
+  }, 90_000);
 });

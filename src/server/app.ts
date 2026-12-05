@@ -14,9 +14,10 @@ import { telegramFactory } from "./channels/telegram.ts";
 import type { Config } from "./config.ts";
 import { applyStoredProxies, applyStoredSettings } from "./console.ts";
 import { Store, sha256 } from "./db.ts";
-import { type BrowserSocketData, Events, topicFor } from "./events.ts";
+import { type BrowserSocketData, Events, type LiveTimes } from "./events.ts";
 import { handleHttp } from "./http.ts";
 import { type ComputerSocketData, Hub } from "./hub.ts";
+import { liveSource } from "./live-state.ts";
 import { Apns, Fcm } from "./native-push.ts";
 import { Notifier } from "./notifier.ts";
 import { loadVapid, Push } from "./push.ts";
@@ -55,13 +56,15 @@ export interface StartOptions {
   models?: Models;
   /** How long phone pushes wait while a desktop app is in use (tests make it short). */
   notifyHoldMs?: number;
+  /** The live connection's signs of life (tests make them quick). */
+  live?: Partial<LiveTimes>;
   development?: boolean;
 }
 
 export async function startApp(config: Config, opts: StartOptions = {}): Promise<App> {
   const store = new Store(config.dbPath);
   const vault = new Vault(loadVaultKeys(config));
-  const events = new Events();
+  const events = new Events(opts.live);
   const hub = new Hub(store, events);
   const models = opts.models ?? new Models(config);
   applyStoredProxies({ store, vault, models }, config.providers);
@@ -166,23 +169,23 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
       open(ws: ServerWebSocket<SocketData>) {
         if (ws.data.kind === "computer") hub.open(ws as ServerWebSocket<ComputerSocketData>);
         else if (ws.data.kind === "viewer") views.open(ws as ServerWebSocket<ViewerSocketData>);
-        else ws.subscribe(topicFor(ws.data.userId));
+        // An app first says how far it is; it gets nothing before that (events.ts).
+        else events.socketOpened(ws as ServerWebSocket<BrowserSocketData>);
       },
       message(ws: ServerWebSocket<SocketData>, message) {
         if (ws.data.kind === "computer") hub.message(ws as ServerWebSocket<ComputerSocketData>, message);
         else if (ws.data.kind === "viewer") views.message(ws as ServerWebSocket<ViewerSocketData>, message);
-        // Event sockets listen; desktop apps also say whether their person is at the computer.
-        else if (ws.data.kind === "browser") events.message(ws, ws.data.userId, message);
+        else if (ws.data.kind === "browser") events.message(ws as ServerWebSocket<BrowserSocketData>, message);
       },
       close(ws: ServerWebSocket<SocketData>) {
         if (ws.data.kind === "computer") hub.close(ws as ServerWebSocket<ComputerSocketData>);
         else if (ws.data.kind === "viewer") views.close(ws as ServerWebSocket<ViewerSocketData>);
-        else events.socketClosed(ws);
+        else events.socketClosed(ws as ServerWebSocket<BrowserSocketData>);
       },
     },
   });
 
-  events.attach(server as Server<unknown>);
+  events.attach(server as Server<unknown>, liveSource(app));
   calls.start();
   runner.start();
   routines.start();
@@ -192,6 +195,7 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
   app.server = server;
   app.url = `${config.tlsCert ? "https" : "http"}://${config.host === "0.0.0.0" ? "127.0.0.1" : config.host}:${server.port}`;
   app.stop = async () => {
+    events.stop();
     notifier.stop();
     push.native.apns?.close();
     await channels.stopAll();

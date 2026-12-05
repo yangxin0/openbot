@@ -21,7 +21,8 @@ src/shared/      types shared by server, computer agent and web UI
 src/server/      the OpenBot server (Bun)
   db.ts          SQLite schema and queries
   hub.ts         connected computers, tool-call dispatch
-  events.ts      live events to browsers
+  events.ts      the live connection to a person's apps; changes.ts: their numbered list of
+                 changes; live-state.ts: how a bot, a computer, the whole account are now
   auth.ts        passwords, sessions
   agent/         agent loop (runner.ts), tools, model providers,
                  calls between bots (calls.ts)
@@ -298,10 +299,26 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
 - UI follows the design canvas exactly (the boards are the spec; LESSONS.md, Design, says how
   to render them). Before calling UI work done, put the app in a board's state at the board's
   size and compare them side by side, dark and light.
-- Live data: the web app reads lists over HTTP and follows changes over its live socket.
-  Whatever reads first and subscribes second must read again once the socket is open, or the
-  events in between are lost (a connected computer showed as offline); and what the socket told
-  since a list was asked for wins over the answer (`loadTabs`, `loadAgentRuns`).
+- Live data: one numbered list of changes per person (the canvas's "Messages on every device"
+  board; `changes.ts`, `events.ts`, `shared/changes.ts`). Everything a person's apps can see is
+  told through `events.toUser` and gets the next number; only a bot's words and a command's
+  output while they stream, and notifications, have none. A change carries how the thing is now
+  (`events.bot`, `events.computer` send the whole bot or computer): an app never asks for a list
+  because something changed, so no answer can be older than a change that came before it. On its
+  one live socket an app says first how far it is (`hello`, `have`); the server sends what it
+  missed as it was sent, or everything fresh (`FreshCopy`) when it cannot (nothing yet, more
+  than `KEEP` behind, another run of the server: the list is in memory, and a server that
+  starts again starts new lists), then `live` with the words bots are saying right now, then
+  each change. Once live, a number that is not the next one means a change was lost: the app
+  connects again from the number it has. The server gives a sign of life every 15 s and the app
+  answers each; 40 s of silence and either side lets the connection go. Whatever is new and can
+  be seen needs a change with its state in it, or apps that were away will not have it; a later
+  state of the same thing replaces the earlier one in the list (`shapeOf`), and what was sent
+  about a cleared chat or a deleted bot is forgotten.
+- Lists an app loads only when they are shown (tabs, agents' tasks, memories, routines,
+  channels) are still asked for over HTTP and followed by their events: what the socket told
+  since a list was asked for wins over the answer (`loadTabs`, `loadAgentRuns`), and after a
+  fresh copy the ones on screen are asked for again.
 - A dialog inside a dialog: React's `onClose` is passed on to the ones around it, so each checks
   that it is its own (`e.target === ref.current`).
 - The web UI takes Grok Bot's structure but never its look; its design language (header of
@@ -360,14 +377,17 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   fetched from the server with nothing missing before it (`?after=<id>`, oldest first;
   `src/web/sync.ts`), and drops saved messages older than the page's `oldestId` (a cleared chat).
   Messages that arrive live never move `upTo`: one that came while the chat was catching up
-  would hide what it missed (`test/chat-sync.test.ts`). A copy without `upTo` (an older
+  would hide what it missed (`test/chat-sync.test.ts`). A page of a chat is asked for when the
+  chat is opened; after that its messages come as changes. The fresh copy says each chat's
+  newest message, so an app sees which of the chats it holds are behind (a message between
+  its page and the copy, a chat cleared meanwhile) and asks for those once more, and no other. A copy without `upTo` (an older
   version's) still shows at once, and the newest page replaces it when it comes. A copy from
   before pictures left the messages is turned into the new form once, and keeps its pictures.
   "You're offline" follows the live socket alone: a request lost on the way never sets it. The last bot and chat lists are saved too, so the app starts at once and works
   offline. Signing out, or a different user signing in, deletes the copy. Message lists stay
   append-only for this to hold; a change that edits messages needs a way to tell apps.
 - Notifications go where you are: a desktop app reports `{ type: "presence", active }` on its
-  live socket (the only message event sockets accept); while one is active, the notifier sends
+  live socket; while one is active, the notifier sends
   phones no replies and holds the rest 3 minutes, then sends only what still waits.
 - Vault values never reach a model. Placeholders (`{{vault:name}}`) are filled in only after
   approval, in the copy of the input sent to the computer (never `code_agent`); the stored

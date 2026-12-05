@@ -8,7 +8,10 @@ import type {
   ChannelDTO,
   ComputerDTO,
   ConfigDTO,
+  FreshCopy,
+  Have,
   InboxDTO,
+  LiveFrame,
   MemoryDTO,
   MessageDTO,
   MessagePage,
@@ -19,6 +22,7 @@ import type {
   UserDTO,
   VaultRequestDTO,
 } from "../shared/api.ts";
+import { follow } from "../shared/changes.ts";
 import type { FileLink } from "../shared/message-files.ts";
 import { imageBlocks, linkPictures, messagePictureUrl, type PictureLink } from "../shared/message-pictures.ts";
 import { previewText } from "../shared/preview.ts";
@@ -228,6 +232,8 @@ function setReadAt(botId: string, at: number) {
 export async function forgetDevice() {
   setState({ messages: {}, hasMore: {}, bots: [], computers: [], approvals: [], tabs: {}, agentRuns: {} });
   upTo.clear();
+  have = null;
+  newest = null;
   // After emptying the lists: that change schedules writes, which are dropped here.
   cancelSaves();
   forgetPictures();
@@ -235,17 +241,14 @@ export async function forgetDevice() {
   await history.clear();
 }
 
+/**
+ * Starts the app for whoever is signed in: the live connection brings everything it keeps
+ * live (a fresh copy, then each change), so no list is asked for on the side.
+ */
 export async function loadAll() {
-  const [config, computers, bots, approvals, vaultRequests] = await Promise.all([
-    api.get<ConfigDTO>("/api/config"),
-    api.get<ComputerDTO[]>("/api/computers"),
-    api.get<BotDTO[]>("/api/bots"),
-    api.get<ApprovalDTO[]>("/api/approvals"),
-    api.get<VaultRequestDTO[]>("/api/vault-requests"),
-  ]);
-  setState({ config, computers, bots, approvals, vaultRequests });
+  const config = api.get<ConfigDTO>("/api/config").then((config) => setState({ config }));
   connectLive();
-  void pruneHistory();
+  await Promise.all([config, nowLive()]);
 }
 
 // The last lists are saved too, so the app opens at once (and offline) on this device.
@@ -338,7 +341,6 @@ function offlineOk(err: unknown, shown: unknown[] | undefined) {
   throw err;
 }
 
-export const refreshComputers = async () => setState({ computers: await api.get<ComputerDTO[]>("/api/computers") });
 // A list that is asked for can be older than what the live socket told meanwhile: each change is
 // told, so what was heard while the answer was on its way wins.
 const heardTabs = new Map<string, number>();
@@ -369,13 +371,46 @@ function withRun(runs: AgentRunDTO[], run: AgentRunDTO): AgentRunDTO[] {
   return [run, ...runs.filter((r) => !same(r))];
 }
 
-export const refreshBots = async () => setState({ bots: await api.get<BotDTO[]>("/api/bots") });
+/** A bot this app just made: shown at once, also when its change has not arrived yet. */
+export function haveBot(bot: BotDTO) {
+  setState((s) => (s.bots.some((b) => b.id === bot.id) ? {} : { bots: [...s.bots, bot] }));
+}
+
 export const refreshTemplates = async () => setState({ templates: await api.get<TemplateDTO[]>("/api/templates") });
 
 const threadPath = (botId: string, threadId: string) =>
   threadId === MAIN ? `/api/bots/${botId}/messages` : `/api/bots/${botId}/threads/${encodeURIComponent(threadId)}/messages`;
 
-export async function loadThread(botId: string, threadId: string) {
+/**
+ * The newest message the server has of each chat (by tkey), as far as this app knows: from its
+ * last fresh copy, and from every message that came live since.
+ */
+let newest: Record<string, number> | null = null;
+
+/** Whether the chat this app holds lacks messages the server has, or was cleared while it was away. */
+function behind(k: string): boolean {
+  // Before the first fresh copy nothing is known: the copy says so when it comes.
+  if (!newest) return false;
+  const mine = state.messages[k]?.at(-1)?.id ?? 0;
+  const theirs = newest[k] ?? 0;
+  if (mine < theirs) return true;
+  // The server has no message of a chat this app shows some of (and its bot is still there).
+  return theirs === 0 && mine > 0 && state.bots.some((b) => k.startsWith(`${b.id}|`));
+}
+
+/** Chats whose messages are being asked for: one request at a time each. */
+const loading = new Map<string, Promise<void>>();
+export function loadThread(botId: string, threadId: string): Promise<void> {
+  const k = tkey(botId, threadId);
+  let going = loading.get(k);
+  if (!going) {
+    going = fetchThread(botId, threadId).finally(() => loading.delete(k));
+    loading.set(k, going);
+  }
+  return going;
+}
+
+async function fetchThread(botId: string, threadId: string) {
   const k = tkey(botId, threadId);
   const key = threadKey(botId, threadId);
   if (!state.messages[k] && key) {
@@ -391,16 +426,20 @@ export async function loadThread(botId: string, threadId: string) {
   }
   const path = threadPath(botId, threadId);
   try {
-    const [r, inbox] = await Promise.all([
-      catchUp(state.messages[k], upTo.get(k), (q) => api.get<MessagePage<MessageDTO>>(`${path}?${q}`)),
-      api.get<InboxDTO[]>(`/api/bots/${botId}/inbox`),
-    ]);
-    upTo.set(k, r.upTo);
-    setState((s) => {
-      const { list, more } = applySynced(s.messages[k], r);
-      return { messages: { ...s.messages, [k]: list }, hasMore: { ...s.hasMore, [k]: more }, inbox: { ...s.inbox, [botId]: inbox } };
-    });
-    saveThread(botId, threadId);
+    // A page can lack a message the server has: one that came between the page and this
+    // app's fresh copy (the changes it follows start after the copy), or one that came live
+    // while the chat's first page was on its way and found no chat to go into. The app knows
+    // each chat's newest message, so it sees that, and asks once more (test/chat-sync.test.ts).
+    for (let round = 0; round < 2; round++) {
+      const r = await catchUp(state.messages[k], upTo.get(k), (q) => api.get<MessagePage<MessageDTO>>(`${path}?${q}`));
+      upTo.set(k, r.upTo);
+      setState((s) => {
+        const { list, more } = applySynced(s.messages[k], r);
+        return { messages: { ...s.messages, [k]: list }, hasMore: { ...s.hasMore, [k]: more } };
+      });
+      saveThread(botId, threadId);
+      if (!behind(k)) break;
+    }
   } catch (err) {
     offlineOk(err, state.messages[k]);
   }
@@ -438,28 +477,60 @@ export async function loadRoutines(botId: string) {
   setState((s) => ({ routines: { ...s.routines, [botId]: list } }));
 }
 
-// ---------- live events ----------
+// ---------- the live connection ----------
+//
+// One socket brings everything this app keeps live (the canvas's "Messages on every device"
+// board). The app says first how far it is; the server sends what it missed, or everything
+// fresh; then "now live", and from there each change with the next number. A number that is
+// not the next one, or 40 seconds without a word, means the connection lost something or is
+// dead: the app connects again and goes on from its number. No list is asked for on the side.
 
 let socket: WebSocket | null = null;
 let retry = 0;
+/** How far this app is in its list of changes; null: it has nothing yet. */
+let have: Have | null = null;
+/** The server said "now live": from here every change is the next number. */
+let following = false;
+/** When the server last said anything. */
+let lastWord = 0;
+/** After this long without a word the connection is dead (the server says how long). */
+let silentMs = 40_000;
+let watch: ReturnType<typeof setInterval> | undefined;
+/** Connections this app let go itself, one after the other, without a change arriving in order between them. */
+let hurried = 0;
+const waiting: (() => void)[] = [];
+
+const ALIVE = JSON.stringify({ type: "alive" });
+
+/** Resolves once this app has everything and follows the changes live. */
+function nowLive(): Promise<void> {
+  return following ? Promise.resolve() : new Promise((resolve) => waiting.push(resolve));
+}
 
 function connectLive() {
   if (socket) return;
   const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/ws`);
   socket = ws;
+  following = false;
+  lastWord = Date.now();
+  watchLink();
   ws.onopen = () => {
-    const reconnect = retry > 0;
     retry = 0;
+    lastWord = Date.now();
     setState({ live: true, offline: false });
+    ws.send(JSON.stringify({ type: "hello", have }));
     sendPresence();
-    // Events may have been missed while disconnected, or (the first time) between loading the
-    // lists and this socket opening: a computer that connected just then still shows offline.
-    if (reconnect) void resync();
-    else void Promise.all([refreshUser(), refreshComputers(), refreshBots(), ...reloadParts()]).catch(() => {});
   };
-  ws.onmessage = (ev) => apply(JSON.parse(String(ev.data)) as ServerEvent);
+  ws.onmessage = (ev) => {
+    if (socket !== ws) return;
+    lastWord = Date.now();
+    hear(JSON.parse(String(ev.data)) as LiveFrame, ws);
+  };
   ws.onclose = () => {
+    // One this app let go itself is replaced already.
+    if (socket !== ws) return;
     socket = null;
+    following = false;
     setState({ live: false });
     if (!state.user) return;
     setState({ offline: true });
@@ -468,29 +539,108 @@ function connectLive() {
   };
 }
 
+/**
+ * Lets the connection go and makes a new one, which goes on from the number this app has: at
+ * once the first time, then after a growing wait until changes arrive in order again, so a
+ * link that keeps losing things is not asked again and again without a pause.
+ */
+function reconnect() {
+  const ws = socket;
+  socket = null;
+  following = false;
+  ws?.close();
+  setState({ live: false });
+  const wait = hurried === 0 ? 0 : Math.min(15_000, 500 * 2 ** hurried);
+  hurried++;
+  setTimeout(() => {
+    if (state.user) connectLive();
+  }, wait);
+}
+
+/** Looks whether the server still gives signs of life, a few times within the time it may be silent. */
+function watchLink() {
+  clearInterval(watch);
+  watch = setInterval(checkLink, Math.min(5000, silentMs / 4));
+}
+
+function checkLink() {
+  if (socket && Date.now() - lastWord > silentMs) reconnect();
+}
+// Timers stand still while a computer sleeps and run rarely in a hidden window: look at once
+// when the window is seen again or the network is back.
+document.addEventListener("visibilitychange", checkLink);
+window.addEventListener("online", checkLink);
+
 export function disconnectLive() {
   const ws = socket;
   socket = null;
+  following = false;
+  have = null;
+  clearInterval(watch);
   ws?.close();
+  setState({ live: false });
+}
+
+function hear(f: LiveFrame, ws: WebSocket) {
+  switch (f.type) {
+    case "alive":
+      // "Still here", both ways.
+      ws.send(ALIVE);
+      return;
+    case "fresh":
+      takeFresh(f);
+      return;
+    case "live": {
+      if (have && f.seq > have.seq) have = { list: have.list, seq: f.seq };
+      following = true;
+      if (f.silentMs !== silentMs) {
+        silentMs = f.silentMs;
+        watchLink();
+      }
+      // What bots are saying right now: words streamed while this app was away are in it.
+      setState({ streaming: Object.fromEntries(f.words.map((w) => [tkey(w.botId, w.threadId), { text: w.text, thinking: w.thinking }])) });
+      for (const done of waiting.splice(0)) done();
+      return;
+    }
+  }
+  if (typeof f.seq === "number") {
+    const what = follow(have, following, f.seq);
+    if (what === "old") return;
+    // One or more changes before this one never arrived: go on from the number this app has.
+    if (what === "gap") return reconnect();
+    have = { list: (have as Have).list, seq: f.seq };
+    if (following) hurried = 0;
+  }
+  apply(f);
+}
+
+/** Everything this app keeps live, whole: it had nothing, or could not go on from its number. */
+function takeFresh(f: FreshCopy) {
+  have = { list: f.list, seq: f.seq };
+  if (state.user && state.user.id !== f.user.id) return;
+  setState({ user: f.user, computers: f.computers, bots: f.bots, approvals: f.approvals, vaultRequests: f.vaultRequests, inbox: f.inbox });
+  // What this app holds beside that was not followed meanwhile: it is asked for again.
+  void pruneHistory();
+  void Promise.all([
+    ...reloadParts(),
+    ...Object.keys(state.threads).map(loadThreads),
+    ...Object.keys(state.memories).map(loadMemories),
+    ...Object.keys(state.routines).map(loadRoutines),
+    ...Object.keys(state.channels).map(loadChannels),
+  ]).catch(() => {});
+  // Chats this app holds and that are behind are brought up to date; one whose page is on its
+  // way looks again itself when the page is here.
+  newest = f.newest;
+  void (async () => {
+    for (const k of Object.keys(state.messages)) {
+      const [botId, threadId] = k.split("|");
+      if (behind(k) && !loading.has(k)) await loadThread(botId, threadId).catch(() => {});
+    }
+  })();
 }
 
 /** What is shown of computers' parts, asked again. */
 const reloadParts = () => [...Object.keys(state.tabs).map(loadTabs), ...Object.keys(state.agentRuns).map(loadAgentRuns)];
-
-/** Your account as the server has it now (another device may have changed it). */
-async function refreshUser() {
-  const user = await api.get<UserDTO>("/api/users/me");
-  if (state.user?.id === user.id) setState({ user });
-}
-
-async function resync() {
-  await Promise.all([loadAll(), refreshUser()]).catch(() => {});
-  void Promise.all(reloadParts()).catch(() => {});
-  for (const k of Object.keys(state.messages)) {
-    const [botId, threadId] = k.split("|");
-    await loadThread(botId, threadId).catch(() => {});
-  }
-}
 
 const EMPTY: Streaming = { text: "", thinking: "" };
 
@@ -528,13 +678,15 @@ function apply(e: ServerEvent) {
     case "notification":
       desktop?.notify({ title: e.title, body: e.body, url: e.url, tag: e.tag });
       return;
-    case "computer.status":
+    case "computer":
       setState((s) => ({
-        computers: s.computers.map((c) => (c.id === e.computerId ? { ...c, online: e.online, lastSeen: e.lastSeen } : c)),
+        computers: s.computers.some((c) => c.id === e.computer.id)
+          ? s.computers.map((c) => (c.id === e.computer.id ? e.computer : c))
+          : [...s.computers, e.computer],
       }));
       return;
-    case "computers.changed":
-      void refreshComputers();
+    case "computer.removed":
+      setState((s) => ({ computers: s.computers.filter((c) => c.id !== e.computerId) }));
       return;
     case "browser.tabs":
       heardTabs.set(e.botId, ++heard);
@@ -552,8 +704,13 @@ function apply(e: ServerEvent) {
     case "user.changed":
       if (state.user?.id === e.user.id) setState({ user: e.user });
       return;
-    case "bots.changed":
-      void refreshBots();
+    case "bot":
+      setState((s) => ({
+        bots: s.bots.some((b) => b.id === e.bot.id) ? s.bots.map((b) => (b.id === e.bot.id ? e.bot : b)) : [...s.bots, e.bot],
+      }));
+      return;
+    case "bot.removed":
+      setState((s) => ({ bots: s.bots.filter((b) => b.id !== e.botId) }));
       return;
     case "bot.state":
       setState((s) => {
@@ -565,6 +722,7 @@ function apply(e: ServerEvent) {
       return;
     case "message": {
       const k = tkey(e.botId, e.message.threadId);
+      if (newest && e.message.id > (newest[k] ?? 0)) newest[k] = e.message.id;
       setState((s) => {
         const list = s.messages[k];
         if (!list || list.some((m) => m.id === e.message.id)) return {};
@@ -600,6 +758,7 @@ function apply(e: ServerEvent) {
     }
     case "messages.cleared": {
       const k = tkey(e.botId, e.threadId);
+      if (newest) delete newest[k];
       setState((s) => ({ messages: { ...s.messages, [k]: [] }, hasMore: { ...s.hasMore, [k]: false } }));
       saveThread(e.botId, e.threadId);
       return;
@@ -646,7 +805,6 @@ function apply(e: ServerEvent) {
       return;
     case "routines.changed":
       if (state.routines[e.botId]) void loadRoutines(e.botId);
-      void refreshBots(); // its next run
       return;
     case "error":
       return; // shown as a notice in the chat

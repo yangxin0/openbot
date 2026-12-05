@@ -1963,6 +1963,14 @@ export class Store {
     return this.threadStats(botId).map((t) => t.thread_id);
   }
 
+  /** The newest message of each of a bot's threads. */
+  newestMessages(botId: string): { thread_id: string; id: number }[] {
+    return this.db.query("SELECT thread_id, MAX(id) AS id FROM messages WHERE bot_id = ? GROUP BY thread_id").all(botId) as {
+      thread_id: string;
+      id: number;
+    }[];
+  }
+
   clearMessages(botId: string, threadId: string = MAIN_THREAD) {
     this.db.query("DELETE FROM messages WHERE bot_id = ? AND thread_id = ?").run(botId, threadId);
   }

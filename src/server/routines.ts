@@ -185,6 +185,8 @@ export class Routines implements RoutineService {
 
   private changed(bot: BotRow) {
     this.events.toUser(bot.user_id, { type: "routines.changed", botId: bot.id });
+    // The bot says when it runs next.
+    this.events.bot(bot.user_id, bot.id);
   }
 }
 

@@ -5,7 +5,7 @@
 // works is seen right after the current tool calls finish.
 
 import { z } from "zod";
-import type { ApprovalDTO, RunState } from "../../shared/api.ts";
+import type { ApprovalDTO, RunState, WordsSoFar } from "../../shared/api.ts";
 import { fileBlock, type SentFile } from "../../shared/message-files.ts";
 import { type ApprovalRequestMessage, type BrowserTab, mapBrowserState } from "../../shared/protocol.ts";
 import { type Redaction, Redactor } from "../../shared/redact.ts";
@@ -124,6 +124,8 @@ interface ActiveRun {
   directedBy: string | null;
   /** Open vault requests (masked cards), by id. */
   vaultRequests: Map<string, (outcome: VaultRequestOutcome) => void>;
+  /** What the bot is saying right now, so far: an app that connects in the middle is told (events.ts). */
+  words: { text: string; thinking: string };
 }
 
 type VaultRequestOutcome = "fulfilled" | "declined" | "expired" | "cancelled";
@@ -185,6 +187,16 @@ export class Runner {
     return this.runs.get(botId)?.threadId ?? null;
   }
 
+  /** What a person's bots are saying right now, so far. */
+  words(userId: string): WordsSoFar[] {
+    const out: WordsSoFar[] = [];
+    for (const run of this.runs.values()) {
+      if (run.userId === userId && (run.words.text || run.words.thinking))
+        out.push({ botId: run.botId, threadId: run.threadId, ...run.words });
+    }
+    return out;
+  }
+
   /** Resolves when the bot has no active run (used by tests and shutdown). */
   idle(botId: string): Promise<void> {
     if (!this.runs.has(botId)) return Promise.resolve();
@@ -227,6 +239,8 @@ export class Runner {
     if (this.runs.get(bot.id)?.threadId === threadId) return false;
     this.store.clearMessages(bot.id, threadId);
     this.events.toUser(bot.user_id, { type: "messages.cleared", botId: bot.id, threadId });
+    // Its last words in the sidebar went with the chat.
+    if (threadId === MAIN_THREAD) this.events.bot(bot.user_id, bot.id);
     return true;
   }
 
@@ -263,6 +277,7 @@ export class Runner {
       vaultGrants: new Set(),
       vaultRequests: new Map(),
       directedBy: null,
+      words: { text: "", thinking: "" },
     };
     this.runs.set(botId, run);
     this.loop(run)
@@ -318,7 +333,15 @@ export class Runner {
 
         const { provider, model } = this.models.resolve(bot.model);
         const note = handler?.systemNote(bot, threadId);
-        this.events.toUser(bot.user_id, { type: "delta.reset", botId, threadId });
+        const said = (kind: "text" | "thinking", text: string) => {
+          run.words[kind] += text;
+          this.events.toUser(bot.user_id, { type: "delta", botId, threadId, kind, text });
+        };
+        const unsaid = () => {
+          run.words = { text: "", thinking: "" };
+          this.events.toUser(bot.user_id, { type: "delta.reset", botId, threadId });
+        };
+        unsaid();
         let result: Awaited<ReturnType<typeof provider.turn>>;
         try {
           result = await provider.turn({
@@ -328,9 +351,9 @@ export class Runner {
             tools: toolSpecs(this.toolsOf(bot)),
             effort: bot.effort,
             signal: run.abort.signal,
-            onText: (text) => this.events.toUser(bot.user_id, { type: "delta", botId, threadId, kind: "text", text }),
-            onThinking: (text) => this.events.toUser(bot.user_id, { type: "delta", botId, threadId, kind: "thinking", text }),
-            onReset: () => this.events.toUser(bot.user_id, { type: "delta.reset", botId, threadId }),
+            onText: (text) => said("text", text),
+            onThinking: (text) => said("thinking", text),
+            onReset: unsaid,
           });
           this.models.note(provider.id, null);
           if (result.usage) this.store.addUsage(bot.user_id, bot.model, result.usage.input, result.usage.output);
@@ -340,6 +363,9 @@ export class Runner {
             this.store.addProblem(provider.label, describeError(err));
           }
           throw err;
+        } finally {
+          // Said: from here the words are a message, or nothing.
+          run.words = { text: "", thinking: "" };
         }
 
         const content = result.content.length ? result.content : [{ type: "text", text: "(The model returned an empty reply.)" }];
@@ -1035,12 +1061,14 @@ export class Runner {
       return;
     }
     if (outcome === "run") run.grants.add(group);
-    else if (outcome === "site" && site) this.store.addSiteGrant(bot.id, site);
-    else if (outcome === "site") run.grants.add(group);
+    else if (outcome === "site" && site) {
+      this.store.addSiteGrant(bot.id, site);
+      this.events.bot(bot.user_id, bot.id);
+    } else if (outcome === "site") run.grants.add(group);
     else if (outcome === "always") {
       const field = { shell: "perm_shell", write: "perm_write", browser: "perm_browser", desktop: "perm_desktop" }[group] as "perm_shell";
       this.store.updateBot(bot.id, { [field]: "allow" });
-      this.events.toUser(bot.user_id, { type: "bots.changed" });
+      this.events.bot(bot.user_id, bot.id);
     }
   }
 

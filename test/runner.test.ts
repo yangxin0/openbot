@@ -135,6 +135,48 @@ describe("runner", () => {
     expect(provider.requests.length).toBe(2);
   });
 
+  test("keeps a bot's words so far while it says them, and no longer once they are a message", async () => {
+    let goOn = () => {};
+    const midway = new Promise<void>((r) => {
+      goOn = r;
+    });
+    const provider = new ScriptedProvider([
+      async (req) => {
+        req.onThinking("Let me see. ");
+        req.onText("I will ");
+        req.onText("remember it.");
+        await midway;
+        return {
+          content: [
+            { type: "text", text: "I will remember it." },
+            { type: "tool_use", id: "toolu_1", name: "memory_save", input: { text: "x" } },
+          ],
+          stopReason: "tool_use",
+        };
+      },
+    ]);
+    models.add(provider);
+    store.updateBot(bot.id, { model: "scripted/any" });
+    bot = store.bot(bot.id)!;
+    // What an app that connects just then would be told, at each message and while the tool runs.
+    const told: unknown[] = [];
+    events.listen((_u, e) => {
+      if (e.type === "message" || e.type === "memories.changed") told.push(runner.words(bot.user_id));
+    });
+
+    runner.submit(bot, "remember x", { source: "chat" });
+    await Bun.sleep(5);
+    expect(runner.words(bot.user_id)).toEqual([{ botId: bot.id, threadId: "main", text: "I will remember it.", thinking: "Let me see. " }]);
+    expect(runner.words("someone-else")).toEqual([]);
+    goOn();
+    await runner.idle(bot.id);
+    expect(roles()).toEqual(["user", "assistant", "user", "assistant"]);
+    // The words are a message from the moment it is stored: never both.
+    expect(told.length).toBe(5);
+    expect(told.slice(1)).toEqual([[], [], [], []]);
+    expect(runner.words(bot.user_id)).toEqual([]);
+  });
+
   test("a provider error is reported once and does not loop", async () => {
     const provider = new ScriptedProvider([
       () => {

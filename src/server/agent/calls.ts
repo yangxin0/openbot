@@ -163,7 +163,7 @@ export class Calls implements ThreadHandler {
     for (const [k, v] of this.pending) if (v === p) this.pending.delete(k);
     this.store.finishCall(p.callId, status, reply, error);
     const callee = this.store.bot(p.calleeId);
-    if (callee) this.events.toUser(callee.user_id, { type: "bots.changed" });
+    if (callee) this.events.bot(callee.user_id, callee.id);
     p.finish(result);
   }
 

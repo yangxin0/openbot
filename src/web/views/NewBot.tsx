@@ -3,7 +3,7 @@ import type { BotDTO, TemplateContent, TemplateDTO } from "../../shared/api.ts";
 import { PICTURE_COLORS, SOFT_SHAPES } from "../../shared/pictures.ts";
 import { api, errorText } from "../api.ts";
 import { type PictureChoice, PicturePicker } from "../pictures.tsx";
-import { refreshBots, refreshTemplates, useStore } from "../store.ts";
+import { haveBot, refreshTemplates, useStore } from "../store.ts";
 import { useThisComputer } from "../this-computer.ts";
 import { Field, Modal } from "../ui.tsx";
 
@@ -67,7 +67,7 @@ export function NewBot({
             ? { ...common, templateId }
             : { ...common, model: model || config?.defaultModel, instructions },
       );
-      await refreshBots();
+      haveBot(bot);
       location.hash = `#/bots/${bot.id}`;
       onClose();
     } catch (err) {

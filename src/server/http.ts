@@ -68,9 +68,6 @@ import {
 import {
   approvalDTO,
   botDTO,
-  botPreview,
-  computerDTO,
-  failureOf,
   inboxDTO,
   memoryDTO,
   messageDTO,
@@ -80,6 +77,7 @@ import {
   userDTO,
   vaultRequestDTO,
 } from "./dto.ts";
+import { fullBot, listBots, listComputers } from "./live-state.ts";
 import { allowedEndpoint, nativeEndpoint } from "./push.ts";
 import { RoutineError } from "./routines.ts";
 import {
@@ -426,18 +424,6 @@ route("GET", "/api/config", (ctx) => {
 
 // ---------- computers ----------
 
-function listComputers(app: App, userId: string) {
-  const bots = app.store.botsOf(userId);
-  return app.store.computersOf(userId).map((c) =>
-    computerDTO(
-      c,
-      app.hub.isOnline(c.id),
-      app.hub.lastSeen(c.id),
-      bots.filter((b) => b.computer_id === c.id).map((b) => b.id),
-    ),
-  );
-}
-
 route("GET", "/api/computers", (ctx) => json(listComputers(ctx.app, ctx.user.id)));
 
 // A pairing code lets one new computer join this account within 15 minutes.
@@ -459,7 +445,7 @@ route(
     const token = newSecret(32);
     const finalName = pairing.name || name?.trim() || "Computer";
     const computer = ctx.app.store.createComputer(pairing.user_id, finalName, sha256(token));
-    ctx.app.events.toUser(pairing.user_id, { type: "computers.changed" });
+    ctx.app.events.computer(pairing.user_id, computer.id);
     return created({ computerId: computer.id, name: computer.name, token }, `/api/computers/${computer.id}`);
   },
   { auth: false },
@@ -488,7 +474,7 @@ route("PATCH", "/api/computers/:id", async (ctx) => {
     for (const part of off) if (!before.includes(part)) ctx.app.views.partOff(c.id, part);
     if (off.includes("agents")) ctx.app.agentRuns.stopComputer(c.id);
   }
-  ctx.app.events.toUser(ctx.user.id, { type: "computers.changed" });
+  ctx.app.events.computer(ctx.user.id, c.id);
   return json(listComputers(ctx.app, ctx.user.id).find((x) => x.id === c.id));
 });
 
@@ -524,9 +510,10 @@ route("DELETE", "/api/computers/:id", (ctx) => {
   const c = ownComputer(ctx, ctx.params.id);
   ctx.app.views.computerRemoved(c.id);
   ctx.app.hub.kick(c.id, "This computer was removed from OpenBot.");
+  const bound = ctx.app.store.botsOf(ctx.user.id).filter((b) => b.computer_id === c.id);
   ctx.app.store.deleteComputer(c.id); // bound bots become unbound
-  ctx.app.events.toUser(ctx.user.id, { type: "computers.changed" });
-  ctx.app.events.toUser(ctx.user.id, { type: "bots.changed" });
+  ctx.app.events.computer(ctx.user.id, c.id);
+  for (const b of bound) ctx.app.events.bot(ctx.user.id, b.id);
   return noContent();
 });
 
@@ -566,37 +553,7 @@ function checkModel(app: App, model: string | undefined) {
   }
 }
 
-/** A bot with its run state, site grants, the last message of its chat and its picture. */
-const fullBot = (app: App, b: BotRow, pictureAt = app.store.botPictureTimes([b.id]).get(b.id) ?? null) =>
-  botDTO(
-    b,
-    app.runner.state(b.id),
-    app.runner.activeThread(b.id),
-    app.store.siteGrants(b.id),
-    botPreview(app.store.lastSaid(b.id)),
-    pictureAt,
-    {
-      failure: failureOf(app.store.lastMessage(b.id)),
-      nextRoutineAt: nextRoutineAt(app, b.id),
-      recentReplies: app.store.recentReplies(b.id),
-    },
-  );
-
-/** The soonest next run of a bot's routines. */
-function nextRoutineAt(app: App, botId: string): number | null {
-  let soonest: number | null = null;
-  for (const r of app.store.routinesOf(botId)) {
-    const at = r.enabled ? app.routines.nextRun(r.id) : null;
-    if (at !== null && (soonest === null || at < soonest)) soonest = at;
-  }
-  return soonest;
-}
-
-route("GET", "/api/bots", (ctx) => {
-  const bots = ctx.app.store.botsOf(ctx.user.id);
-  const times = ctx.app.store.botPictureTimes(bots.map((b) => b.id));
-  return json(bots.map((b) => fullBot(ctx.app, b, times.get(b.id) ?? null)));
-});
+route("GET", "/api/bots", (ctx) => json(listBots(ctx.app, ctx.user.id)));
 
 /** A drawn style with a shape that belongs to it (an upload is sent on its own). */
 function checkPicture(style: string | undefined, shape: string | undefined) {
@@ -634,8 +591,7 @@ route("POST", "/api/bots", async (ctx) => {
     perm_browser: (input.permissions?.browser ?? "ask") as Permission,
     perm_desktop: (input.permissions?.desktop ?? "ask") as Permission,
   });
-  ctx.app.events.toUser(ctx.user.id, { type: "bots.changed" });
-  ctx.app.events.toUser(ctx.user.id, { type: "computers.changed" });
+  botChanged(ctx.app, bot);
   return created(botDTO(bot, "idle"), `/api/bots/${bot.id}`);
 });
 
@@ -692,8 +648,7 @@ function createFromTemplate(ctx: Ctx, t: TemplateRow, input: Partial<z.infer<typ
     ctx.app.store.deleteBot(bot.id);
     throw err;
   }
-  ctx.app.events.toUser(ctx.user.id, { type: "bots.changed" });
-  ctx.app.events.toUser(ctx.user.id, { type: "computers.changed" });
+  botChanged(ctx.app, bot);
   return created(botDTO(bot, "idle"), `/api/bots/${bot.id}`);
 }
 
@@ -734,8 +689,8 @@ route("PATCH", "/api/bots/:id", async (ctx) => {
     perm_browser: input.permissions?.browser,
     perm_desktop: input.permissions?.desktop,
   });
-  ctx.app.events.toUser(ctx.user.id, { type: "bots.changed" });
-  if (input.computerId !== undefined) ctx.app.events.toUser(ctx.user.id, { type: "computers.changed" });
+  const now = ctx.app.store.bot(bot.id)!;
+  botChanged(ctx.app, now, now.computer_id === bot.computer_id ? [] : [bot.computer_id, now.computer_id]);
   // Someone watching follows the bot to its new computer (the page opens the view again).
   if (input.computerId !== undefined && input.computerId !== bot.computer_id) {
     ctx.app.views.botChanged(bot.id, "The bot moved to another computer.", true);
@@ -751,14 +706,22 @@ route("DELETE", "/api/bots/:id", async (ctx) => {
   for (const r of ctx.app.store.routinesOf(bot.id)) ctx.app.routines.delete(r);
   ctx.app.views.botChanged(bot.id, "This bot was deleted.", false);
   ctx.app.store.deleteBot(bot.id);
-  ctx.app.events.toUser(ctx.user.id, { type: "bots.changed" });
-  ctx.app.events.toUser(ctx.user.id, { type: "computers.changed" });
+  botChanged(ctx.app, bot);
   return noContent();
 });
 
+/**
+ * A bot was made, changed or deleted: its owner's apps get it as it is now, and the computers
+ * whose list of bots changed with it.
+ */
+function botChanged(app: App, bot: BotRow, computers: (string | null)[] = [bot.computer_id]) {
+  app.events.bot(bot.user_id, bot.id);
+  for (const id of new Set(computers)) if (id) app.events.computer(bot.user_id, id);
+}
+
 /** Tell the owner that the bot's picture changed. */
 function pictureChanged(app: App, bot: BotRow) {
-  app.events.toUser(bot.user_id, { type: "bots.changed" });
+  app.events.bot(bot.user_id, bot.id);
 }
 
 /**
@@ -1037,7 +1000,7 @@ route("GET", "/api/bots/:id/site-grants", (ctx) => json(ctx.app.store.siteGrants
 route("DELETE", "/api/bots/:id/site-grants/:site", (ctx) => {
   const bot = ownBot(ctx);
   if (!ctx.app.store.removeSiteGrant(bot.id, ctx.params.site)) throw new HttpError(404, "That site is not allowed.");
-  ctx.app.events.toUser(ctx.user.id, { type: "bots.changed" });
+  ctx.app.events.bot(ctx.user.id, bot.id);
   return noContent();
 });
 

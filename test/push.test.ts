@@ -168,6 +168,9 @@ describe("notifications", () => {
     const live: any[] = [];
     ws.onmessage = (ev) => live.push(JSON.parse(String(ev.data)));
     await new Promise((r) => (ws.onopen = r));
+    // An app says where it is first; from then on it hears what happens.
+    ws.send(JSON.stringify({ type: "hello", have: null }));
+    await waitFor(() => live.find((e) => e.type === "live"));
     received.length = 0;
     await api("POST", `/api/bots/${bot.id}/inbox`, { text: "while watching" });
     await app.runner.idle(bot.id);

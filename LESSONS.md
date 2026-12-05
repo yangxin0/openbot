@@ -327,6 +327,20 @@ developer saw it.
 
 ## Tests
 
+- **Break each safeguard on purpose; a test must notice.** For the numbered list I took out one
+  line at a time and ran the tests. Twice nothing failed. Once the test looked too late: a bot's
+  words must stop being "so far" the moment they are a message, and that matters during a tool
+  call, in the middle of a run, not after it. Once the safeguard was not needed: a second one
+  covered the same hole, so the first was removed instead of tested. Code whose removal no test
+  notices is untested or superfluous; find out which.
+- **Words that stream are on screen before the message is.** A test waited for "Echo: two" to
+  prove that a lost message was fetched again; the text was there at once, from the stream, and
+  the test went on too early. Wait for what proves the behaviour (here the second connection),
+  then for the text.
+- **"Until the text shows" does not time the network when a copy is kept.** A start on a link
+  with 0.6 s per round trip "took 0.7 s": the saved copy was on screen before anything was
+  asked. To time what a start costs, wait until the link has carried nothing for two seconds
+  (`settled` in `test/slow-link.test.ts`).
 - **"It fails on the old code" needs the reason, not only the red.** To show the cause first, I ran
   the new tests against the old server: four failed, in two milliseconds each, because a helper
   called a method the old code did not have. Run with a stand-in for it, they failed for what they
@@ -369,6 +383,22 @@ developer saw it.
 
 ## Web UI
 
+- **Asking for everything again hides every change that is never told.** Until the numbered list,
+  an app asked for all its lists after each reconnect and whenever "bots changed". Taking that
+  away showed what it had been mending: a message that came live while a chat's first page was on
+  its way was dropped (shown by a test on the old code), a site allowed "always" changed a bot
+  without a word to the apps, a cleared chat kept its last words in the sidebar, and bots shown as
+  working stayed so after the server started again. Before removing a refresh, list what only the
+  refresh brought, and give each a change of its own (or a fresh copy, as after a restart).
+- **"Not known yet" is not "none".** The app learns each chat's newest message from its fresh
+  copy. Before the copy came, the empty list read as "the server has no messages here: the chat
+  was cleared", and every open chat was asked for twice at each start. `test/pwa.test.ts` counts
+  the requests of a reopened chat and said so. What is not known yet gets a state of its own
+  (`null`), never the empty value.
+- **A change is also what the app sends itself.** Showing a chat marks it read, and the read mark
+  is a change with a number like any other. A check like "was this page made before or after my
+  place in the list?" would have said "before" at nearly every start. Compare the thing itself
+  (the chat's newest message), not the count of everything.
 - **A limit said in one place and enforced in another is two limits.** The composer took a text
   file up to "200 KB at most" and pasted it into the words; the server refused words over 100,000
   characters, so a file between the two was accepted, then answered with the raw text of a failed

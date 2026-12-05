@@ -111,13 +111,7 @@ export class Hub {
         conn.ready = true;
         const row = this.store.computer(ws.data.computerId);
         this.send(ws, { t: "welcome", computerId: ws.data.computerId, name: row?.name ?? "" });
-        this.events.toUser(ws.data.userId, {
-          type: "computer.status",
-          computerId: ws.data.computerId,
-          online: true,
-          lastSeen: conn.lastHeard,
-        });
-        this.events.toUser(ws.data.userId, { type: "computers.changed" });
+        this.events.computer(ws.data.userId, ws.data.computerId);
         return;
       }
       case "ping":
@@ -125,7 +119,7 @@ export class Hub {
         return;
       case "capabilities":
         this.store.setComputerCapabilities(ws.data.computerId, sanitizeCapabilities(msg.capabilities));
-        this.events.toUser(ws.data.userId, { type: "computers.changed" });
+        this.events.computer(ws.data.userId, ws.data.computerId);
         return;
       case "tool.output": {
         const p = this.pending.get(msg.id);
@@ -201,7 +195,7 @@ export class Hub {
     }
     this.views?.computerGone(computerId);
     this.tabs?.computerGone(computerId);
-    this.events.toUser(userId, { type: "computer.status", computerId, online: false, lastSeen: conn.lastHeard });
+    this.events.computer(userId, computerId);
   }
 
   /** Sends a message to a connected computer; false when it is offline. */

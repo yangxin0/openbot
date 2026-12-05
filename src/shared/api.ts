@@ -475,14 +475,22 @@ export interface ConfigDTO {
   nativePush: { ios: boolean; android: boolean };
 }
 
+/**
+ * What the server tells a person's apps. Everything that can be seen gets the next number of
+ * that person's list of changes (shared/changes.ts says which ones do not: a bot's words while
+ * they stream and the like, where losing some does no harm).
+ */
 export type ServerEvent =
-  | { type: "computer.status"; computerId: string; online: boolean; lastSeen: number | null }
-  | { type: "computers.changed" }
+  /** A computer as it is now: new, changed, connected or gone away. */
+  | { type: "computer"; computer: ComputerDTO }
+  | { type: "computer.removed"; computerId: string }
   /** The tabs of a bot's browser changed (null: it is not open). */
   | { type: "browser.tabs"; botId: string; tabs: BrowserTab[] | null }
   /** A coding agent's task began, went on or ended. */
   | { type: "agent.run"; run: AgentRunDTO }
-  | { type: "bots.changed" }
+  /** A bot as it is now: new or changed. */
+  | { type: "bot"; bot: BotDTO }
+  | { type: "bot.removed"; botId: string }
   | { type: "bot.state"; botId: string; state: RunState; threadId: string | null }
   | { type: "message"; botId: string; message: MessageDTO }
   | { type: "messages.cleared"; botId: string; threadId: string }
@@ -504,3 +512,60 @@ export type ServerEvent =
   | { type: "error"; botId: string; message: string }
   /** What a push notification would say; the desktop app shows it natively (browsers ignore it). */
   | { type: "notification"; kind: string; title: string; body: string; url: string; tag: string };
+
+// ---------- the live connection (`/api/ws`) ----------
+
+/** How far an app is: the list of changes it follows, and the number of the last one it has. */
+export interface Have {
+  /** Which list: a server starts a new one each time it starts. */
+  list: string;
+  seq: number;
+}
+
+/** What a bot is saying right now, so far. */
+export interface WordsSoFar {
+  botId: string;
+  threadId: string;
+  text: string;
+  thinking: string;
+}
+
+/**
+ * Everything an app keeps live, whole, and the number it stands for. An app gets it when it
+ * has nothing, or cannot go on from its number (too far behind, or the server started again).
+ */
+export interface FreshCopy {
+  type: "fresh";
+  list: string;
+  seq: number;
+  user: UserDTO;
+  computers: ComputerDTO[];
+  bots: BotDTO[];
+  approvals: ApprovalDTO[];
+  vaultRequests: VaultRequestDTO[];
+  /** What waits for each bot (only bots with something waiting). */
+  inbox: Record<string, InboxDTO[]>;
+  /**
+   * The newest message of each chat ("<bot>|<thread>"): an app sees which of the chats it
+   * holds are behind, and asks for those only.
+   */
+  newest: Record<string, number>;
+}
+
+/**
+ * "Now live": the app has everything up to `seq`; from here each change has the next number.
+ * With it comes what is going on right now, which has no number.
+ */
+export interface NowLive {
+  type: "live";
+  seq: number;
+  words: WordsSoFar[];
+  /** After this long without a word from the server, the connection is dead: connect again. */
+  silentMs: number;
+}
+
+/** What the server sends on the live connection. A change carries its number. */
+export type LiveFrame = (ServerEvent & { seq?: number }) | FreshCopy | NowLive | { type: "alive" };
+
+/** What an app sends: where it is (first), a sign of life, and whether its person is at the computer. */
+export type AppFrame = { type: "hello"; have: Have | null } | { type: "alive" } | { type: "presence"; active: boolean };
