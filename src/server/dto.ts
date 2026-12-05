@@ -7,6 +7,7 @@ import type {
   MessageDTO,
   PreviewDTO,
   RunState,
+  SectionDTO,
   TemplateContent,
   TemplateDTO,
   UserDTO,
@@ -25,6 +26,7 @@ import {
   type MemoryRow,
   type MessageRow,
   partsOff,
+  type SectionRow,
   type TemplateRow,
   type UserRow,
   type VaultRequestRow,
@@ -91,6 +93,8 @@ export const botDTO = (
   readAt: b.read_at,
   pinned: b.pinned_at !== null,
   markedUnread: b.unread_mark === 1,
+  sectionId: b.section_id,
+  hidden: b.hidden === 1,
   instructions: b.instructions,
   model: b.model,
   effort: b.effort,
@@ -106,6 +110,8 @@ export const botDTO = (
   template: b.template_name ? { id: b.template_id, name: b.template_name } : null,
   createdAt: b.created_at,
 });
+
+export const sectionDTO = (s: SectionRow): SectionDTO => ({ id: s.id, name: s.name });
 
 export const vaultRequestDTO = (r: VaultRequestRow): VaultRequestDTO => ({
   id: r.id,

@@ -435,6 +435,21 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   dot until you come back to it. "Mark as read" also reads what the bot said so far. Only the
   bot's row tells: the picture's mood, the menu bar icon and notifications stay about new
   messages.
+- The list of bots reads, from the top: "Needs you", "Pinned", your sections in your order, the
+  other bots ("Bots" while you have no section, then "Other bots"), "Hidden bots" (`bot-list.ts`
+  decides; `test/bot-list.test.ts` has the rules). A bot stands in one group: needing you
+  first, then hidden, then pinned, then its section. A group with nothing in it is not shown,
+  except a section of yours, which says "Drag bots here". Sections are a table of their own
+  (`sections`, in the person's order; `/api/sections`), told to the apps whole (`sections` in
+  the fresh copy and as a change); a bot says which one it is in (`bots.section_id`) and
+  whether it is hidden (`bots.hidden`). Deleting a section deletes no bot. "Hidden bots" is
+  one folded line with the number; it is open when clicked, while a name is looked for, and
+  while you are in a hidden bot's chat. Hiding is only about the list: the bot keeps working,
+  and one that needs you shows under "Needs you". The folded sidebar's pictures follow the
+  list's order, without the hidden ones.
+- A menu at the pointer can open a second one beside an entry (`SubMenu` in ui.tsx: "Move
+  to"): on pointing at the entry or clicking it, closed by pointing at another entry; a choice
+  in it closes both. A bot is dragged onto a section, or onto "Other bots", to move it.
 - A chat has no online or offline (the canvas's board of that name). Nothing on screen is a
   label, light, dot, mode or dimming for the app's connection or for a bot's computer: not in
   the sidebar, not in a chat's top row (the computer's name says where the bot works, not how

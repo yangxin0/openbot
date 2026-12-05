@@ -75,7 +75,17 @@ describe.skipIf(!chrome)("a right-click on a bot", () => {
       const at = { x: Math.round(box.x + 120), y: Math.round(box.y + 30) };
       await page.mouse.click(at.x, at.y, { button: "right" });
       await menu(page).waitFor();
-      expect(await entries(page)).toEqual(["Pin", "Mark as unread", "Rename", "Bot settings", "Copy ID", "Clear chat…", "Delete bot…"]);
+      expect(await entries(page)).toEqual([
+        "Pin",
+        "Move to",
+        "Mark as unread",
+        "Rename",
+        "Bot settings",
+        "Copy ID",
+        "Hide from sidebar",
+        "Clear chat…",
+        "Delete bot…",
+      ]);
       expect(await menu(page).getAttribute("aria-label")).toBe("What you can do with Ops");
 
       // At the pointer (once it has finished coming in).
@@ -277,7 +287,7 @@ describe.skipIf(!chrome)("a right-click on a bot", () => {
         .or(page.locator('.rail-item[title="Rail"]'));
       await picture.first().click({ button: "right" });
       await menu(page).waitFor();
-      expect((await entries(page)).slice(0, 3)).toEqual(["Pin", "Mark as unread", "Rename"]);
+      expect((await entries(page)).slice(0, 4)).toEqual(["Pin", "Move to", "Mark as unread", "Rename"]);
       // Rename needs the list: the sidebar opens with the field in it.
       await menu(page).getByRole("menuitem", { name: "Rename" }).click();
       await page.getByRole("textbox", { name: "Name of Rail" }).waitFor();

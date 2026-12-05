@@ -1,10 +1,10 @@
 // How things are right now, as a person's apps get them: one bot, one computer, and the fresh
 // copy an app takes when it has nothing or cannot go on from its number (events.ts).
 
-import type { BotDTO, ComputerDTO, InboxDTO } from "../shared/api.ts";
+import type { BotDTO, ComputerDTO, InboxDTO, SectionDTO } from "../shared/api.ts";
 import type { App } from "./app.ts";
 import type { BotRow, ComputerRow } from "./db.ts";
-import { approvalDTO, botDTO, botPreview, computerDTO, failureOf, inboxDTO, userDTO, vaultRequestDTO } from "./dto.ts";
+import { approvalDTO, botDTO, botPreview, computerDTO, failureOf, inboxDTO, sectionDTO, userDTO, vaultRequestDTO } from "./dto.ts";
 import type { LiveSource } from "./events.ts";
 
 type Parts = Pick<App, "store" | "runner" | "hub" | "routines">;
@@ -50,6 +50,9 @@ const fullComputer = (app: Parts, c: ComputerRow, bots: BotRow[]): ComputerDTO =
     bots.filter((b) => b.computer_id === c.id).map((b) => b.id),
   );
 
+/** A person's sections of their list of bots, in their order. */
+export const listSections = (app: Parts, userId: string): SectionDTO[] => app.store.sectionsOf(userId).map(sectionDTO);
+
 export function listComputers(app: Parts, userId: string): ComputerDTO[] {
   const bots = app.store.botsOf(userId);
   return app.store.computersOf(userId).map((c) => fullComputer(app, c, bots));
@@ -72,6 +75,7 @@ export function liveSource(app: Parts): LiveSource {
         user: userDTO(user),
         computers: listComputers(app, userId),
         bots: listBots(app, userId),
+        sections: listSections(app, userId),
         approvals: app.store.pendingApprovals(bots.map((b) => b.id)).map(approvalDTO),
         vaultRequests: app.store.pendingVaultRequests(userId).map(vaultRequestDTO),
         inbox,

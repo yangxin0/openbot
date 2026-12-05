@@ -178,8 +178,9 @@ export function ContextMenu({
     });
   }, [at.x, at.y]);
   useEffect(() => {
+    // A menu that opened beside one of its entries is part of it.
     const down = (e: MouseEvent) => {
-      if (!ref.current?.contains(e.target as Node)) onClose();
+      if (!(e.target as Element).closest?.(".menu.context")) onClose();
     };
     const key = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
@@ -211,6 +212,74 @@ export function ContextMenu({
       {children}
     </div>,
     document.body,
+  );
+}
+
+/**
+ * An entry of a menu at the pointer that opens a second menu beside it, when it is pointed at
+ * or clicked: to its right, or to its left where the window ends. Pointing at another entry
+ * closes it; a choice in it closes the whole menu.
+ */
+export function SubMenu({ name, trigger, children }: { name: string; trigger: ReactNode; children: ReactNode }) {
+  const entry = useRef<HTMLButtonElement>(null);
+  const sub = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const [place, setPlace] = useState<{ x: number; y: number } | null>(null);
+  useLayoutEffect(() => {
+    const at = entry.current?.getBoundingClientRect();
+    const box = sub.current?.getBoundingClientRect();
+    if (!open || !at || !box) return setPlace(null);
+    const EDGE = 8;
+    const right = at.right - 2;
+    setPlace({
+      x: right + box.width + EDGE <= window.innerWidth ? right : Math.max(EDGE, at.left + 2 - box.width),
+      y: Math.max(EDGE, Math.min(at.top - 7, window.innerHeight - box.height - EDGE)),
+    });
+  }, [open]);
+  useEffect(() => {
+    const menu = entry.current?.parentElement;
+    if (!open || !menu) return;
+    const over = (e: Event) => {
+      const other = (e.target as Element).closest?.('[role^="menuitem"]');
+      if (other && other !== entry.current && other.parentElement === menu) setOpen(false);
+    };
+    menu.addEventListener("mouseover", over);
+    return () => menu.removeEventListener("mouseover", over);
+  }, [open]);
+  return (
+    <>
+      <button
+        ref={entry}
+        type="button"
+        role="menuitem"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        className={open ? "at" : undefined}
+        onMouseEnter={() => setOpen(true)}
+        onClick={(e) => {
+          // Opening the second menu is no choice: the first one stays.
+          e.stopPropagation();
+          setOpen(true);
+        }}
+      >
+        {trigger}
+      </button>
+      {open
+        ? createPortal(
+            <div
+              ref={sub}
+              className="menu context sub"
+              role="menu"
+              aria-label={name}
+              style={place ? { left: place.x, top: place.y } : { left: 0, top: 0, visibility: "hidden" }}
+              onContextMenu={(e) => e.preventDefault()}
+            >
+              {children}
+            </div>,
+            document.body,
+          )
+        : null}
+    </>
   );
 }
 

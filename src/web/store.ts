@@ -17,6 +17,7 @@ import type {
   MessageDTO,
   MessagePage,
   RoutineDTO,
+  SectionDTO,
   ServerEvent,
   TemplateDTO,
   ThreadDTO,
@@ -51,6 +52,8 @@ export interface State {
   config: ConfigDTO | null;
   computers: ComputerDTO[];
   bots: BotDTO[];
+  /** The sections you made in your list of bots, in your order. */
+  sections: SectionDTO[];
   approvals: ApprovalDTO[];
   messages: Record<string, MessageDTO[]>;
   hasMore: Record<string, boolean>;
@@ -126,6 +129,7 @@ let state: State = {
   signupOpen: false,
   config: null,
   computers: [],
+  sections: [],
   bots: [],
   approvals: [],
   messages: {},
@@ -207,6 +211,8 @@ interface Snapshot {
   config: ConfigDTO | null;
   bots: BotDTO[];
   computers: ComputerDTO[];
+  /** A copy saved before the list had sections has none. */
+  sections?: SectionDTO[];
   // A copy saved before the numbered changes has none of these, and stands for no number.
   approvals?: ApprovalDTO[];
   vaultRequests?: VaultRequestDTO[];
@@ -234,6 +240,7 @@ export async function loadSession() {
         config: session.config,
         bots,
         computers: session.computers,
+        sections: session.sections ?? [],
         approvals: session.approvals ?? [],
         vaultRequests: session.vaultRequests ?? [],
         inbox: session.inbox ?? {},
@@ -294,12 +301,18 @@ export function markRead(botId: string) {
  * on a bot" board). It shows at once; the server is told, and keeps it for every device. If
  * that fails it is put back, and said unless nobody asked (`quiet`).
  */
-export async function keepBot(botId: string, patch: { pinned?: boolean; unread?: boolean }, quiet = false) {
+export async function keepBot(
+  botId: string,
+  patch: { pinned?: boolean; unread?: boolean; sectionId?: string | null; hidden?: boolean },
+  quiet = false,
+) {
   const before = state.bots.find((b) => b.id === botId);
   if (!before) return;
   const shown: Partial<BotDTO> = {};
   if (patch.pinned !== undefined) shown.pinned = patch.pinned;
   if (patch.unread !== undefined) shown.markedUnread = patch.unread;
+  if (patch.sectionId !== undefined) shown.sectionId = patch.sectionId;
+  if (patch.hidden !== undefined) shown.hidden = patch.hidden;
   // "Mark as read" reads what the bot said so far.
   if (patch.unread === false)
     shown.readAt = Math.max(before.readAt ?? 0, before.recentReplies[0] ?? 0, before.preview?.at ?? 0) || before.readAt;
@@ -311,6 +324,44 @@ export async function keepBot(botId: string, patch: { pinned?: boolean; unread?:
     put(Object.fromEntries(Object.keys(shown).map((key) => [key, before[key as keyof BotDTO]])));
     if (!quiet) toast(errorText(err));
   }
+}
+
+/** A new section at the end of your list of bots; null when the server said no (which is said). */
+export async function createSection(name: string): Promise<SectionDTO | null> {
+  try {
+    const made = await api.post<SectionDTO>("/api/sections", { name });
+    setState((s) => (s.sections.some((x) => x.id === made.id) ? {} : { sections: [...s.sections, made] }));
+    return made;
+  } catch (err) {
+    toast(errorText(err));
+    return null;
+  }
+}
+
+/** A section's new name, or its new place among your sections (from 0): shown at once, put back on a "no". */
+export async function changeSection(id: string, patch: { name?: string; position?: number }) {
+  const before = state.sections;
+  const section = before.find((s) => s.id === id);
+  if (!section) return;
+  let next = before.map((s) => (s.id === id && patch.name !== undefined ? { ...s, name: patch.name } : s));
+  if (patch.position !== undefined) {
+    const moved = next.find((s) => s.id === id) as SectionDTO;
+    next = next.filter((s) => s.id !== id);
+    next.splice(Math.max(0, Math.min(patch.position, next.length)), 0, moved);
+  }
+  setState({ sections: next });
+  try {
+    await api.patch(`/api/sections/${id}`, patch);
+  } catch (err) {
+    setState({ sections: before });
+    toast(errorText(err));
+  }
+}
+
+/** Deletes a section, after asking. Its bots stay in your list. */
+export async function deleteSection(section: SectionDTO) {
+  if (!confirm(`Delete the section ${section.name}? Its bots stay in your list.`)) return;
+  await api.del(`/api/sections/${section.id}`).catch((err) => toast(errorText(err)));
 }
 
 /** A chat was opened: a mark you set by hand ("Mark as unread") goes, on every device. */
@@ -332,6 +383,7 @@ export async function forgetDevice() {
     earlier: {},
     bots: [],
     computers: [],
+    sections: [],
     approvals: [],
     vaultRequests: [],
     inbox: {},
@@ -413,7 +465,17 @@ function writeCopy() {
     if (note) lists.push([`${user.id}|bot|${k}`, note]);
   }
   noted.clear();
-  const parts = [user, state.config, state.bots, state.computers, state.approvals, state.vaultRequests, state.inbox, newest];
+  const parts = [
+    user,
+    state.config,
+    state.bots,
+    state.computers,
+    state.sections,
+    state.approvals,
+    state.vaultRequests,
+    state.inbox,
+    newest,
+  ];
   if (!parts.every((p, i) => p === writtenSession[i])) {
     writtenSession = parts;
     const session: Snapshot = {
@@ -421,6 +483,7 @@ function writeCopy() {
       config: state.config,
       bots: state.bots,
       computers: state.computers,
+      sections: state.sections,
       approvals: state.approvals,
       vaultRequests: state.vaultRequests,
       inbox: state.inbox,
@@ -439,7 +502,7 @@ function writeCopy() {
 // What the session shows changed: it is saved a moment later.
 listeners.add(() => {
   if (!state.user) return;
-  const parts = [state.user, state.config, state.bots, state.computers, state.approvals, state.vaultRequests, state.inbox];
+  const parts = [state.user, state.config, state.bots, state.computers, state.sections, state.approvals, state.vaultRequests, state.inbox];
   if (parts.every((p, i) => p === seenSession[i])) return;
   seenSession = parts;
   writeSoon();
@@ -919,7 +982,15 @@ function hear(f: LiveFrame, ws: WebSocket) {
 function takeFresh(f: FreshCopy) {
   have = { list: f.list, seq: f.seq };
   if (state.user && state.user.id !== f.user.id) return;
-  setState({ user: f.user, computers: f.computers, bots: f.bots, approvals: f.approvals, vaultRequests: f.vaultRequests, inbox: f.inbox });
+  setState({
+    user: f.user,
+    computers: f.computers,
+    bots: f.bots,
+    sections: f.sections,
+    approvals: f.approvals,
+    vaultRequests: f.vaultRequests,
+    inbox: f.inbox,
+  });
   // What the server already had of yours is in its chats, or waits there for its bot.
   setOutbox(
     state.outbox
@@ -1019,6 +1090,9 @@ function apply(e: ServerEvent) {
       setState((s) => ({
         bots: s.bots.some((b) => b.id === e.bot.id) ? s.bots.map((b) => (b.id === e.bot.id ? e.bot : b)) : [...s.bots, e.bot],
       }));
+      return;
+    case "sections":
+      setState({ sections: e.sections });
       return;
     case "bot.removed":
       setState((s) => ({ bots: s.bots.filter((b) => b.id !== e.botId) }));

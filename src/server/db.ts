@@ -57,6 +57,16 @@ export const partsOff = (c: Pick<ComputerRow, "parts_off">): Part[] => JSON.pars
 export const capabilitiesOfRow = (c: Pick<ComputerRow, "parts_off" | "capabilities_json">): ComputerCapabilities =>
   withoutParts(c.capabilities_json ? (JSON.parse(c.capabilities_json) as ComputerCapabilities) : BASIC_CAPABILITIES, partsOff(c));
 
+/** A section a person made in their list of bots. */
+export interface SectionRow {
+  id: string;
+  user_id: string;
+  name: string;
+  /** Its place among its owner's sections, from 0. */
+  position: number;
+  created_at: number;
+}
+
 export interface BotRow {
   id: string;
   user_id: string;
@@ -84,6 +94,10 @@ export interface BotRow {
   pinned_at: number | null;
   /** 1: its owner marked it as unread, until they open its chat. */
   unread_mark: number;
+  /** The section of its owner's list it is in; null: none. */
+  section_id: string | null;
+  /** 1: its owner hid it from their list. */
+  hidden: number;
   created_at: number;
   updated_at: number;
 }
@@ -883,6 +897,22 @@ export const MIGRATIONS: { version: number; sql: string }[] = [
       ALTER TABLE bots ADD COLUMN unread_mark INTEGER NOT NULL DEFAULT 0;
     `,
   },
+  {
+    // Sections a person makes in their list of bots, in their order, and bots hidden from it.
+    version: 29,
+    sql: `
+      CREATE TABLE sections (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        position INTEGER NOT NULL,
+        created_at INTEGER NOT NULL
+      );
+      CREATE INDEX sections_user ON sections(user_id, position);
+      ALTER TABLE bots ADD COLUMN section_id TEXT REFERENCES sections(id) ON DELETE SET NULL;
+      ALTER TABLE bots ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0;
+    `,
+  },
 ];
 
 export interface ProxyRow {
@@ -1277,6 +1307,8 @@ export class Store {
       | "read_at"
       | "pinned_at"
       | "unread_mark"
+      | "section_id"
+      | "hidden"
     > &
       Partial<Pick<BotRow, "perm_browser" | "perm_desktop" | "template_id" | "template_name" | "shape" | "picture_style">>,
   ): BotRow {
@@ -1290,6 +1322,8 @@ export class Store {
       read_at: null,
       pinned_at: null,
       unread_mark: 0,
+      section_id: null,
+      hidden: 0,
       ...fields,
       id: newId("bot"),
       created_at: now(),
@@ -1381,6 +1415,54 @@ export class Store {
 
   deleteBot(id: string) {
     this.db.query("DELETE FROM bots WHERE id = ?").run(id);
+  }
+
+  // ---------- sections of a person's list of bots ----------
+
+  sectionsOf(userId: string): SectionRow[] {
+    return this.db.query("SELECT * FROM sections WHERE user_id = ? ORDER BY position, created_at, id").all(userId) as SectionRow[];
+  }
+
+  section(id: string): SectionRow | null {
+    return this.db.query("SELECT * FROM sections WHERE id = ?").get(id) as SectionRow | null;
+  }
+
+  /** A new section, after the others. */
+  createSection(userId: string, name: string): SectionRow {
+    const last = this.db.query("SELECT COALESCE(MAX(position), -1) AS last FROM sections WHERE user_id = ?").get(userId) as {
+      last: number;
+    };
+    const row: SectionRow = { id: newId("sec"), user_id: userId, name, position: last.last + 1, created_at: now() };
+    this.db
+      .query("INSERT INTO sections (id, user_id, name, position, created_at) VALUES ($id, $user_id, $name, $position, $created_at)")
+      .run({ ...row });
+    return row;
+  }
+
+  renameSection(id: string, name: string) {
+    this.db.query("UPDATE sections SET name = ? WHERE id = ?").run(name, id);
+  }
+
+  /** Puts a section at a place in its owner's order (0: first); the others close up around it. */
+  placeSection(userId: string, id: string, position: number) {
+    const ids = this.sectionsOf(userId)
+      .map((s) => s.id)
+      .filter((other) => other !== id);
+    ids.splice(Math.max(0, Math.min(position, ids.length)), 0, id);
+    const place = this.db.query("UPDATE sections SET position = ? WHERE id = ?");
+    this.db.transaction(() => {
+      for (const [n, sectionId] of ids.entries()) place.run(n, sectionId);
+    })();
+  }
+
+  /** Deletes a section. Its bots stay, in no section: their ids are returned. */
+  deleteSection(id: string): string[] {
+    return this.db.transaction(() => {
+      const bots = (this.db.query("SELECT id FROM bots WHERE section_id = ?").all(id) as { id: string }[]).map((b) => b.id);
+      this.db.query("UPDATE bots SET section_id = NULL WHERE section_id = ?").run(id);
+      this.db.query("DELETE FROM sections WHERE id = ?").run(id);
+      return bots;
+    })();
   }
 
   // ---------- templates ----------

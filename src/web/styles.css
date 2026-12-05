@@ -1652,6 +1652,44 @@ a.card-row.action:hover {
 .nav-rename:focus-visible {
   outline: none;
 }
+button.nav-fold {
+  flex: 1;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink-2);
+  justify-content: flex-start;
+  gap: 8px;
+}
+.nav-fold-mark {
+  margin-left: auto;
+  margin-right: 4px;
+  display: inline-flex;
+}
+/* A section a dragged bot is over. */
+.nav-lists > section.drop {
+  border-radius: 12px;
+  background: var(--hover);
+}
+.nav-rename.section {
+  flex: none;
+  width: 160px;
+  height: 24px;
+  margin: -3px 0 -3px -9px;
+  font-size: 13px;
+  font-weight: 500;
+}
+.menu > button.at {
+  background: var(--hover);
+}
+.menu-gap {
+  flex: none;
+  width: 18px;
+}
 .menu.context {
   position: fixed;
   z-index: 60;

@@ -180,6 +180,21 @@ const PATHS: Record<string, ReactNode> = {
   ),
   pencil: <path d="M4 20h4L19 9l-4-4L4 16z" />,
   pin: <path d="M9 4h6l-1 6 3 3H7l3-3zM12 13v7" />,
+  folder: <path d="M3.5 7.5a2 2 0 0 1 2-2h3.8l2 2.5h7.2a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z" />,
+  "folder-plus": (
+    <>
+      <path d="M3.5 7.5a2 2 0 0 1 2-2h3.8l2 2.5h7.2a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z" />
+      <path d="M12 11v5M9.5 13.5h5" />
+    </>
+  ),
+  "eye-off": (
+    <>
+      <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" />
+      <circle cx="12" cy="12" r="2.8" />
+      <path d="M4.5 4.5l15 15" />
+    </>
+  ),
+  "arrow-down": <path d="M12 5v14M5 12l7 7 7-7" />,
   unread: (
     <>
       <path d="M13.5 5H4v15l5-4h11v-5.5" />

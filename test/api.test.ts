@@ -569,6 +569,76 @@ describe("pictures in chat input, and unread replies", () => {
     expect((await api("PATCH", `/api/bots/${bot.id}`, { unread: 1 })).status).toBe(400);
     off();
   });
+
+  test("sections of the list of bots: made, renamed, put in order, deleted; bots moved and hidden", async () => {
+    const seen: any[] = [];
+    const off = app.events.listen((_u, e) => seen.push(e));
+    const told = () => seen.filter((e) => e.type === "sections").map((e) => e.sections.map((s: { name: string }) => s.name));
+    const names = async () => ((await api("GET", "/api/sections")).body as { name: string }[]).map((s) => s.name);
+    expect(await names()).toEqual([]);
+
+    const made = await api("POST", "/api/sections", { name: "  Launch " });
+    expect(made.status).toBe(201);
+    expect(made.body.name).toBe("Launch");
+    const where = await fetch(`${app.url}/api/sections`, {
+      method: "POST",
+      headers: { cookie, "content-type": "application/json" },
+      body: JSON.stringify({ name: "Servers" }),
+    });
+    const servers = (await where.json()) as { id: string };
+    expect(where.headers.get("location")).toBe(`/api/sections/${servers.id}`);
+    const home = (await api("POST", "/api/sections", { name: "Home" })).body as { id: string };
+    expect(await names()).toEqual(["Launch", "Servers", "Home"]);
+    // Every change tells your devices all sections, as they are now.
+    expect(told().at(-1)).toEqual(["Launch", "Servers", "Home"]);
+
+    expect((await api("PATCH", `/api/sections/${servers.id}`, { name: "Machines" })).body.name).toBe("Machines");
+    await api("PATCH", `/api/sections/${home.id}`, { position: 0 });
+    expect(await names()).toEqual(["Home", "Launch", "Machines"]);
+    await api("PATCH", `/api/sections/${home.id}`, { position: 99 });
+    expect(await names()).toEqual(["Launch", "Machines", "Home"]);
+    expect(told().at(-1)).toEqual(["Launch", "Machines", "Home"]);
+    expect((await api("POST", "/api/sections", { name: " " })).status).toBe(400);
+    expect((await api("POST", "/api/sections", { name: "x".repeat(41) })).status).toBe(400);
+    expect((await api("PATCH", "/api/sections/sec_none", { name: "No" })).status).toBe(404);
+    expect((await api("DELETE", "/api/sections/sec_none")).status).toBe(404);
+
+    // A bot is in one section or none, and can be hidden; both go to your devices with the bot.
+    const bot = (await api("POST", "/api/bots", { name: "Sorted" })).body as BotDTO;
+    expect(bot.sectionId).toBeNull();
+    expect(bot.hidden).toBe(false);
+    const botsTold = () =>
+      seen.filter((e) => e.type === "bot" && e.bot.id === bot.id).map((e) => ({ sectionId: e.bot.sectionId, hidden: e.bot.hidden }));
+    expect((await api("PATCH", `/api/bots/${bot.id}`, { sectionId: made.body.id })).body.sectionId).toBe(made.body.id);
+    expect(botsTold().at(-1)).toEqual({ sectionId: made.body.id, hidden: false });
+    expect((await api("PATCH", `/api/bots/${bot.id}`, { hidden: true })).body.hidden).toBe(true);
+    expect(botsTold().at(-1)).toEqual({ sectionId: made.body.id, hidden: true });
+    expect((await api("PATCH", `/api/bots/${bot.id}`, { sectionId: "sec_none" })).status).toBe(400);
+    expect((await api("PATCH", `/api/bots/${bot.id}`, { hidden: "no" })).status).toBe(400);
+
+    // Deleting a section deletes no bot: its bots are in no section, and your devices hear it.
+    expect((await api("DELETE", `/api/sections/${made.body.id}`)).status).toBe(204);
+    expect(await names()).toEqual(["Machines", "Home"]);
+    expect(((await api("GET", `/api/bots/${bot.id}`)).body as BotDTO).sectionId).toBeNull();
+    expect(botsTold().at(-1)).toEqual({ sectionId: null, hidden: true });
+    expect((await api("PATCH", `/api/bots/${bot.id}`, { sectionId: null, hidden: false })).body.hidden).toBe(false);
+
+    // Another person's section is not yours to see, to change or to put a bot in.
+    const mine = cookie;
+    const mallory = app.store.userByName("mallory")!;
+    cookie = `openbot_session=${app.store.createSession(mallory.id, 60_000)}`;
+    expect((await api("GET", "/api/sections")).body).toEqual([]);
+    expect((await api("PATCH", `/api/sections/${home.id}`, { name: "Theirs" })).status).toBe(404);
+    expect((await api("DELETE", `/api/sections/${home.id}`)).status).toBe(404);
+    const theirs = (await api("POST", "/api/bots", { name: "Theirs" })).body as BotDTO;
+    expect((await api("PATCH", `/api/bots/${theirs.id}`, { sectionId: home.id })).status).toBe(400);
+    cookie = mine;
+    expect(await names()).toEqual(["Machines", "Home"]);
+    await api("DELETE", `/api/sections/${servers.id}`);
+    await api("DELETE", `/api/sections/${home.id}`);
+    expect(await names()).toEqual([]);
+    off();
+  });
 });
 
 describe("bot pictures", () => {

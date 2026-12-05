@@ -358,6 +358,11 @@ developer saw it.
   test browser does not do by itself is asked directly: the computed style, and selecting the row
   on purpose. The same run showed a line of mine that was not needed (menus already never move
   the window): it was removed.
+- **A deliberate break "caught" by a test that fails anyway is not caught.** To save time I ran
+  each break against one test by name. Three of those tests need what the tests before them
+  leave behind (a section made in the first one), so alone they fail with or without the break.
+  I had written "all thirteen caught". Run the unbroken code the same way first, or run the
+  whole file; then the three were caught for real, each by the test that should.
 - **A shell helper of mine did not run the tests it named.** `bun test $tests` in zsh passes
   "file -t name" as one word (the lesson about zsh further down), so three of eight deliberate
   breaks "passed" with no test run at all. The summary line was empty, which I nearly read as

@@ -72,12 +72,13 @@ import {
   memoryDTO,
   messageDTO,
   pictureOf,
+  sectionDTO,
   templateContentOf,
   templateDTO,
   userDTO,
   vaultRequestDTO,
 } from "./dto.ts";
-import { fullBot, listBots, listComputers } from "./live-state.ts";
+import { fullBot, listBots, listComputers, listSections } from "./live-state.ts";
 import { allowedEndpoint, nativeEndpoint } from "./push.ts";
 import { RoutineError } from "./routines.ts";
 import {
@@ -663,15 +664,24 @@ const botPatch = botFields.partial().extend({
   pinned: z.boolean().optional(),
   /** true: marked as unread until its chat is opened. false: read, with all it said so far. */
   unread: z.boolean().optional(),
+  /** The section of your list it is in; null takes it out of its section. */
+  sectionId: z.string().max(64).nullable().optional(),
+  /** Hidden from your list. */
+  hidden: z.boolean().optional(),
 });
 
 route("PATCH", "/api/bots/:id", async (ctx) => {
   const bot = ownBot(ctx);
-  const { readAt, pinned, unread, ...input } = await body(ctx.req, botPatch);
+  const { readAt, pinned, unread, sectionId, hidden, ...input } = await body(ctx.req, botPatch);
   // What you keep about a bot in your list. Read, by looking at its chat or by saying so: a
   // mark set by hand goes.
-  const marks: { pinned_at?: number | null; unread_mark?: number } = {};
+  const marks: { pinned_at?: number | null; unread_mark?: number; section_id?: string | null; hidden?: number } = {};
   if (pinned !== undefined && pinned !== (bot.pinned_at !== null)) marks.pinned_at = pinned ? Date.now() : null;
+  if (sectionId !== undefined && sectionId !== bot.section_id) {
+    if (sectionId !== null && ctx.app.store.section(sectionId)?.user_id !== ctx.user.id) throw new HttpError(400, "No such section.");
+    marks.section_id = sectionId;
+  }
+  if (hidden !== undefined && hidden !== (bot.hidden === 1)) marks.hidden = hidden ? 1 : 0;
   if (unread === true && !bot.unread_mark) marks.unread_mark = 1;
   if ((unread === false || readAt !== undefined) && bot.unread_mark) marks.unread_mark = 0;
   const marked = Object.keys(marks).length > 0;
@@ -715,6 +725,53 @@ route("PATCH", "/api/bots/:id", async (ctx) => {
     ctx.app.tabs.botMoved(bot.id, ctx.user.id);
   }
   return json(fullBot(ctx.app, ctx.app.store.bot(bot.id)!));
+});
+
+// ---------- sections of your list of bots ----------
+
+const sectionName = z.string().trim().min(1).max(40);
+/** A list has at most this many sections. */
+const MAX_SECTIONS = 50;
+
+function ownSection(ctx: Ctx) {
+  const section = ctx.app.store.section(ctx.params.id);
+  if (!section || section.user_id !== ctx.user.id) throw new HttpError(404, "No such section.");
+  return section;
+}
+
+/** Your devices get your sections as they are now, in your order. */
+const sectionsChanged = (ctx: Ctx) =>
+  ctx.app.events.toUser(ctx.user.id, { type: "sections", sections: listSections(ctx.app, ctx.user.id) });
+
+route("GET", "/api/sections", (ctx) => json(listSections(ctx.app, ctx.user.id)));
+
+route("POST", "/api/sections", async (ctx) => {
+  const { name } = await body(ctx.req, z.object({ name: sectionName }));
+  if (ctx.app.store.sectionsOf(ctx.user.id).length >= MAX_SECTIONS) throw new HttpError(409, "A list has at most 50 sections.");
+  const section = ctx.app.store.createSection(ctx.user.id, name);
+  sectionsChanged(ctx);
+  return created(sectionDTO(section), `/api/sections/${section.id}`);
+});
+
+route("PATCH", "/api/sections/:id", async (ctx) => {
+  const section = ownSection(ctx);
+  // `position`: its place among your sections, from 0.
+  const { name, position } = await body(
+    ctx.req,
+    z.object({ name: sectionName.optional(), position: z.number().int().min(0).max(1000).optional() }),
+  );
+  if (name !== undefined && name !== section.name) ctx.app.store.renameSection(section.id, name);
+  if (position !== undefined) ctx.app.store.placeSection(ctx.user.id, section.id, position);
+  sectionsChanged(ctx);
+  return json(sectionDTO(ctx.app.store.section(section.id)!));
+});
+
+route("DELETE", "/api/sections/:id", (ctx) => {
+  const section = ownSection(ctx);
+  // Its bots stay, in no section: each is told to your devices as it is now.
+  for (const botId of ctx.app.store.deleteSection(section.id)) ctx.app.events.bot(ctx.user.id, botId);
+  sectionsChanged(ctx);
+  return noContent();
 });
 
 route("DELETE", "/api/bots/:id", async (ctx) => {

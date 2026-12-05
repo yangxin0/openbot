@@ -44,6 +44,12 @@ export interface PreviewDTO {
   author: string | null;
 }
 
+/** A section you made in your list of bots. Your sections come in your order. */
+export interface SectionDTO {
+  id: string;
+  name: string;
+}
+
 export interface BotDTO {
   id: string;
   name: string;
@@ -63,6 +69,10 @@ export interface BotDTO {
   pinned: boolean;
   /** You marked it as unread: it shows a dot until you open its chat. */
   markedUnread: boolean;
+  /** The section of your list it is in; null: none. */
+  sectionId: string | null;
+  /** You hid it from your list: it stands under "Hidden bots", folded at the list's end. */
+  hidden: boolean;
   instructions: string;
   model: string;
   effort: Effort;
@@ -497,6 +507,8 @@ export type ServerEvent =
   /** A bot as it is now: new or changed. */
   | { type: "bot"; bot: BotDTO }
   | { type: "bot.removed"; botId: string }
+  /** The sections of your list of bots changed: all of them, as they are now. */
+  | { type: "sections"; sections: SectionDTO[] }
   /** `run`: the id of the bot's run while it works (Stop names it). */
   | { type: "bot.state"; botId: string; state: RunState; threadId: string | null; run: string | null }
   | { type: "message"; botId: string; message: MessageDTO }
@@ -548,6 +560,8 @@ export interface FreshCopy {
   user: UserDTO;
   computers: ComputerDTO[];
   bots: BotDTO[];
+  /** The sections of your list of bots, in your order. */
+  sections: SectionDTO[];
   approvals: ApprovalDTO[];
   vaultRequests: VaultRequestDTO[];
   /** What waits for each bot (only bots with something waiting). */

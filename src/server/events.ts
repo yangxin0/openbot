@@ -87,6 +87,8 @@ function shapeOf(e: ServerEvent): Shape {
       return { key: `agent.run:${e.run.id}`, scopes: [`bot:${e.run.botId}`] };
     case "user.changed":
       return { key: "user" };
+    case "sections":
+      return { key: "sections" };
     default:
       return {};
   }

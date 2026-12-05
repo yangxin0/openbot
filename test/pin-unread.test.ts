@@ -91,7 +91,7 @@ describe.skipIf(!chrome)("pin and mark as unread", () => {
     try {
       expect(await groups(a.page)).toEqual([["Bots", "One", "Two", "Three"]]);
       await row(a.page, "Three").click({ button: "right" });
-      expect(await entries(a.page)).toEqual(["Pin", "Mark as unread", "Rename", "Bot settings", "Copy ID", "Clear chat…", "Delete bot…"]);
+      expect((await entries(a.page)).slice(0, 3)).toEqual(["Pin", "Move to", "Mark as unread"]);
       await a.page.keyboard.press("Escape");
 
       await choose(a.page, "Three", "Pin");
@@ -147,7 +147,7 @@ describe.skipIf(!chrome)("pin and mark as unread", () => {
 
       // The entry now offers the opposite.
       await row(a.page, "Later").click({ button: "right" });
-      expect((await entries(a.page))[1]).toBe("Mark as read");
+      expect((await entries(a.page))[2]).toBe("Mark as read");
       await a.page.keyboard.press("Escape");
 
       // Opening the chat, on any device, takes the dot away on all.
@@ -193,7 +193,7 @@ describe.skipIf(!chrome)("pin and mark as unread", () => {
       const count = row(a.page, "News").getByRole("img", { name: "1 unread" });
       await count.waitFor();
       await row(a.page, "News").click({ button: "right" });
-      expect((await entries(a.page))[1]).toBe("Mark as read");
+      expect((await entries(a.page))[2]).toBe("Mark as read");
       await menu(a.page).getByRole("menuitem", { name: "Mark as read" }).click();
       await count.waitFor({ state: "detached" });
       expect(await dot(a.page, "News").count()).toBe(0);

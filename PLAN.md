@@ -712,7 +712,7 @@ a bot" boards, chosen 5 Dec 2026):
     settings, Copy ID, Clear chat, Delete bot. Nothing in the list gets selected.
 128. [x] Pin and Mark as unread, kept on the server: a Pinned group, and a dot until you open
     the chat.
-129. [ ] Sections and hidden bots: Move to, New section, a section's own menu, dragging a bot
+129. [x] Sections and hidden bots: Move to, New section, a section's own menu, dragging a bot
     onto a section, and Hidden bots folded at the end of the list.
 130. [ ] New window: a bot's chat alone in a window of its own, in the desktop app.
 

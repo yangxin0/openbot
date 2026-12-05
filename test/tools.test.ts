@@ -23,6 +23,8 @@ const bot = (perm: Partial<Pick<BotRow, "perm_shell" | "perm_write" | "perm_brow
   read_at: null,
   pinned_at: null,
   unread_mark: 0,
+  section_id: null,
+  hidden: 0,
   created_at: 0,
   updated_at: 0,
   ...perm,
