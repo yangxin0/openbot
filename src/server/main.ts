@@ -34,7 +34,8 @@ async function serve() {
   // Relative paths in the settings are read against the caller's folder.
   const config = loadConfig();
   const { webRoutes } = await import("./web.ts");
-  const app = await startApp(config, { routes: await webRoutes(), development: process.env.NODE_ENV === "development" });
+  const development = process.env.NODE_ENV === "development";
+  const app = await startApp(config, { routes: await webRoutes({ development }), development });
   console.log(`OpenBot ${VERSION} listening on ${app.url}`);
   console.log(
     `Models: ${

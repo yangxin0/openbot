@@ -692,7 +692,7 @@ its order; what people see follows the four boards beside it:
     trip). A chat opens and a message arrives through it.
 119. [x] Pictures leave the messages: a message says where its pictures are, and the app gets one
     when you look at it and keeps it (the canvas's "A picture that is still loading" board).
-120. [ ] Answers, live events and the app's own files are made smaller on the way.
+120. [x] Answers, live events and the app's own files are made smaller on the way.
 121. [ ] Files you add to a message travel like pictures (needs its board first).
 122. [ ] Every change gets a number on the server; an app says how far it is and gets the rest on
     its live connection, which is checked both ways and resumed.

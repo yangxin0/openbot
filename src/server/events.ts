@@ -65,7 +65,8 @@ export class Events {
 
   toUser(userId: string, event: ServerEvent) {
     for (const fn of this.listeners) fn(userId, event);
-    this.server?.publish(topicFor(userId), JSON.stringify(event));
+    // Compressed for apps that take it: events are JSON, and a long answer shrinks to a fraction.
+    this.server?.publish(topicFor(userId), JSON.stringify(event), true);
   }
 }
 

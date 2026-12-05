@@ -1,7 +1,5 @@
 // Inter: OpenBot's typeface (bundled, no font service).
-import "@fontsource/inter/latin-400.css";
-import "@fontsource/inter/latin-500.css";
-import "@fontsource/inter/latin-600.css";
+import "./fonts.css";
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { errorText } from "./api.ts";

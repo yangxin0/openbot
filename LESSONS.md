@@ -538,6 +538,14 @@ developer saw it.
 
 ## Bun
 
+- **Bun sends its HTML bundle as it is, and puts files named in CSS inside it.** Nothing was
+  compressed, and the font package's rule names each weight as woff2 and as woff: all six files
+  went into the stylesheet as base64, 220 KB of its 297 KB. The app's own files were 771 KB, and
+  they are fetched again after every update (their names change with their content): about a
+  minute and a half of blank window on the developer's link, worked out from the sizes and the
+  link's speed. The slow link's byte counter showed it on the first try; no test on localhost
+  could. The server now builds the files itself and sends them with gzip (`web.ts`), and
+  `fonts.css` names one file per weight: 246 KB.
 - **The compiled agent ran only on the computer that built it.** Playwright reads its
   package.json and browsers.json from `__dirname` when it loads, and Bun's bundler writes
   `__dirname` as the folder on the machine that built it, so anywhere else the agent stopped at

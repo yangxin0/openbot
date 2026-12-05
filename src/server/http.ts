@@ -132,7 +132,29 @@ function route(method: string, path: string, handler: Handler, opts: { auth?: bo
   routes.push({ method, pattern, keys, handler, auth: opts.auth ?? true, raw: opts.raw ?? false });
 }
 
+/** JSON answers from this size on are sent compressed to whoever takes that. */
+const COMPRESS_FROM = 1024;
+
+/**
+ * An answer as it goes out: JSON is compressed (a page of messages in words shrinks to about a
+ * fifth, which is seconds on a slow link). Pictures and files are compressed already.
+ */
+async function compressed(req: Request, res: Response): Promise<Response> {
+  if (res.headers.has("content-encoding") || !(res.headers.get("content-type") ?? "").startsWith("application/json")) return res;
+  const body = new Uint8Array(await res.arrayBuffer());
+  const headers = new Headers(res.headers);
+  headers.set("vary", "accept-encoding");
+  if (body.length < COMPRESS_FROM || !/\bgzip\b/.test(req.headers.get("accept-encoding") ?? ""))
+    return new Response(body, { status: res.status, headers });
+  headers.set("content-encoding", "gzip");
+  return new Response(Bun.gzipSync(body), { status: res.status, headers });
+}
+
 export async function handleHttp(app: App, req: Request, url: URL, ip: string): Promise<Response> {
+  return compressed(req, await answer(app, req, url, ip));
+}
+
+async function answer(app: App, req: Request, url: URL, ip: string): Promise<Response> {
   const allowed: string[] = [];
   for (const r of routes) {
     const m = r.pattern.exec(url.pathname);

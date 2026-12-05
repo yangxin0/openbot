@@ -161,6 +161,8 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
     },
     websocket: {
       idleTimeout: 120,
+      // Only what is sent with `compress` is compressed: live events to the apps (events.ts).
+      perMessageDeflate: true,
       open(ws: ServerWebSocket<SocketData>) {
         if (ws.data.kind === "computer") hub.open(ws as ServerWebSocket<ComputerSocketData>);
         else if (ws.data.kind === "viewer") views.open(ws as ServerWebSocket<ViewerSocketData>);

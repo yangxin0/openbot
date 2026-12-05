@@ -123,6 +123,13 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   history (`history.ts`, `chat-pictures.ts`), where it goes with its messages and on signing
   out. Whatever else is heavy and shown in a chat goes the same way: a link in the message, the
   thing at its own address.
+- What the server sends is made smaller on the way. The app's own files are built once at
+  startup (`web.ts`; in development Bun serves them itself, with hot reload) and sent with gzip;
+  they are named by what is in them and kept by the browser for good, and only the page is asked
+  for each time. JSON answers from 1 KB go out with gzip (`compressed` in http.ts), live events
+  compressed too (`perMessageDeflate`, and only what is published with `compress`). Pictures and
+  view frames are compressed already and are left alone. A file named in a stylesheet ends up
+  inside it: `fonts.css` names one font file per weight, in the one format every browser reads.
 - Model providers (`src/server/agent/providers/`) translate the stored conversation on every
   turn: Anthropic (SDK), OpenAI Responses API, OpenAI Chat Completions. A block only one API
   understands is stored with a prefixed type (`openai_reasoning`) and the others skip it, so a
