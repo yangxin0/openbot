@@ -946,6 +946,9 @@ a.card-row.action:hover {
 .menu > .danger {
   color: var(--red);
 }
+.menu > .danger .icon-svg {
+  color: var(--red);
+}
 
 .menu .icon-svg {
   color: var(--ink-2);
@@ -1613,6 +1616,38 @@ a.card-row.action:hover {
   min-height: 0;
   background: var(--canvas);
   border-right: 1px solid var(--line);
+  /* Names and messages in the list are not text to select: a right-click opens a bot's menu. */
+  -webkit-user-select: none;
+  user-select: none;
+}
+.sidebar input {
+  -webkit-user-select: text;
+  user-select: text;
+}
+.nav-row.menu-open:not(.active),
+.rail-item.menu-open:not(.active) {
+  background: var(--hover);
+}
+.nav-rename {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  margin: -4px 0 -4px -9px;
+  padding: 0 8px;
+  border-color: var(--cobalt);
+  border-radius: 8px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.nav-rename:focus {
+  border-color: var(--cobalt);
+}
+.nav-rename:focus-visible {
+  outline: none;
+}
+.menu.context {
+  position: fixed;
+  z-index: 60;
 }
 
 .sidebar-top {

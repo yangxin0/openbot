@@ -164,4 +164,20 @@ describe.skipIf(!chrome)("the Mac window without a title bar", () => {
     await page.locator(".drawer-backdrop").click({ position: { x: 580, y: 400 } });
     expect((await blocked()).rows).toBeGreaterThan(0);
   }, 60_000);
+
+  test("a bot's menu can be used where it lies over the top rows", async () => {
+    // A low window: the menu of a bot does not fit under the pointer and moves up, over the rows
+    // that move the window.
+    await open(1040, 260);
+    await page
+      .locator(".nav-row")
+      .first()
+      .click({ button: "right", position: { x: 200, y: 20 } });
+    const menu = page.getByRole("menu", { name: /^What you can do with / });
+    await menu.waitFor();
+    const top = (await menu.boundingBox())?.y ?? 999;
+    expect(top).toBeLessThan(50);
+    await expectAllClickable();
+    await page.keyboard.press("Escape");
+  }, 60_000);
 });

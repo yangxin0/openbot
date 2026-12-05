@@ -1,10 +1,12 @@
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ApprovalDTO, BotDTO, PreviewDTO, VaultRequestDTO } from "../../shared/api.ts";
+import { api, errorText } from "../api.ts";
 import { Icon } from "../icons.tsx";
 import { moodOf, unreadOf } from "../moods.ts";
 import type { Mood } from "../pictures.tsx";
-import { MAIN, tkey, useStore } from "../store.ts";
-import { BotMark, Menu, UserMark, Working } from "../ui.tsx";
+import { MAIN, tkey, toast, useStore } from "../store.ts";
+import { BotMark, ContextMenu, copy, Menu, UserMark, Working } from "../ui.tsx";
+import { clearChat, deleteBot } from "./BotSettings.tsx";
 import { doingLabel } from "./Chat.tsx";
 
 /** A time for a list: the clock today, the weekday this week, else the date. */
@@ -59,6 +61,15 @@ export function Sidebar({
   const approvals = useStore((s) => s.approvals);
   const [adding, setAdding] = useState(false);
   const [query, setQuery] = useState<string | null>(null);
+  // A right-click on a bot (the canvas's "Right-click on a bot" board): where its menu is open,
+  // and the bot whose name is being typed over in the list.
+  const [menu, setMenu] = useState<{ botId: string; x: number; y: number } | null>(null);
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
+  const openMenu = (b: BotDTO) => (e: MouseEvent) => {
+    e.preventDefault();
+    setMenu({ botId: b.id, x: e.clientX, y: e.clientY });
+  };
 
   const vaultRequests = useStore((s) => s.vaultRequests);
   const moods = useMemo(() => {
@@ -73,6 +84,14 @@ export function Sidebar({
   const shownBots = matching.filter((b) => mood(b) !== "waiting");
   const activeBot = (id: string) => route === `bots/${id}` || route.startsWith(`bots/${id}/`);
 
+  /** What a bot's row needs for its menu and for typing over its name. */
+  const rowMenu = (b: BotDTO) => ({
+    marked: menu?.botId === b.id,
+    renaming: renaming === b.id,
+    onMenu: openMenu(b),
+    onRenamed: () => setRenaming(null),
+  });
+
   const addMenu = (
     <Menu onClose={() => setAdding(false)} align={collapsed ? "up" : "right"}>
       <button type="button" role="menuitem" onClick={onNewBot}>
@@ -83,6 +102,44 @@ export function Sidebar({
       </a>
     </Menu>
   );
+  const menuBot = menu ? bots.find((b) => b.id === menu.botId) : undefined;
+  const botMenu =
+    menu && menuBot ? (
+      <ContextMenu at={menu} label={`What you can do with ${menuBot.name}`} onClose={closeMenu}>
+        <button
+          type="button"
+          role="menuitem"
+          onClick={() => {
+            // The name is typed over in the list: a folded sidebar opens for it.
+            if (collapsed) onToggle();
+            setRenaming(menuBot.id);
+          }}
+        >
+          <Icon name="pencil" size={18} /> Rename
+        </button>
+        <a role="menuitem" href={`#/bots/${menuBot.id}/settings`}>
+          <Icon name="gear" size={18} /> Bot settings
+        </a>
+        <button
+          type="button"
+          role="menuitem"
+          onClick={() => {
+            copy(menuBot.id);
+            toast("ID copied.", "info");
+          }}
+        >
+          <Icon name="copy" size={18} /> Copy ID
+        </button>
+        <div className="menu-sep" />
+        <button type="button" role="menuitem" onClick={() => afterClosing(() => clearChat(menuBot))}>
+          <Icon name="eraser" size={18} /> Clear chat…
+        </button>
+        <button type="button" role="menuitem" className="danger" onClick={() => afterClosing(() => deleteBot(menuBot))}>
+          <Icon name="trash" size={18} /> Delete bot…
+        </button>
+      </ContextMenu>
+    ) : null;
+
   if (collapsed) {
     // Like Grok Bot's folded sidebar: the bots on top (those that need you, then the others,
     // under a line), the sidebar, new bot, settings and you at the bottom.
@@ -90,7 +147,8 @@ export function Sidebar({
       <a
         key={b.id}
         href={`#/bots/${b.id}`}
-        className={activeBot(b.id) ? "rail-item active" : "rail-item"}
+        className={`rail-item${activeBot(b.id) ? " active" : ""}${menu?.botId === b.id ? " menu-open" : ""}`}
+        onContextMenu={openMenu(b)}
         title={b.name}
         aria-label={b.name}
         aria-current={activeBot(b.id) ? "page" : undefined}
@@ -127,6 +185,7 @@ export function Sidebar({
         <a href="#/settings" className="rail-user" aria-label="Your account" title={user?.username}>
           <UserMark name={user?.username ?? ""} size={40} />
         </a>
+        {botMenu}
       </nav>
     );
   }
@@ -191,6 +250,7 @@ export function Sidebar({
                     approvals.find((a) => a.botId === b.id),
                     vaultRequests.find((r) => r.botId === b.id),
                   )}
+                  {...rowMenu(b)}
                 />
               ))}
             </ul>
@@ -202,7 +262,7 @@ export function Sidebar({
           {shownBots.length ? (
             <ul className="nav-list">
               {shownBots.map((b) => (
-                <BotRow key={b.id} bot={b} mood={mood(b)} unread={unreadOf(b)} active={activeBot(b.id)} />
+                <BotRow key={b.id} bot={b} mood={mood(b)} unread={unreadOf(b)} active={activeBot(b.id)} {...rowMenu(b)} />
               ))}
             </ul>
           ) : needBots.length ? null : (
@@ -223,9 +283,13 @@ export function Sidebar({
           <Icon name="sliders" size={18} />
         </a>
       </div>
+      {botMenu}
     </nav>
   );
 }
+
+/** What asks a question in a window of its own waits until the menu it came from is gone. */
+const afterClosing = (act: () => unknown) => setTimeout(act, 30);
 
 /** A bot in the sidebar: its picture in its mood, its name, and its last words or what it wants. */
 function BotRow({
@@ -235,6 +299,10 @@ function BotRow({
   active,
   want,
   chip,
+  marked,
+  renaming,
+  onMenu,
+  onRenamed,
 }: {
   bot: BotDTO;
   mood: Mood;
@@ -242,28 +310,103 @@ function BotRow({
   active: boolean;
   want?: string;
   chip?: string;
+  /** Its menu is open. */
+  marked: boolean;
+  /** Its name is being typed over. */
+  renaming: boolean;
+  onMenu: (e: MouseEvent) => void;
+  onRenamed: () => void;
 }) {
+  const second = want ? (
+    <span className="nav-preview">{want}</span>
+  ) : mood === "working" ? (
+    <WorkingLine bot={b} />
+  ) : mood === "failed" && b.failure ? (
+    <span className="nav-preview">Stopped: {b.failure}</span>
+  ) : (
+    <PreviewLine preview={b.preview} fallback={b.state === "idle" ? "No messages yet" : "Working…"} />
+  );
+  const row = `nav-row${active ? " active" : ""}${marked ? " menu-open" : ""}`;
+  // While its name is typed over, the row is no link: a click in the field must not open the chat.
+  if (renaming)
+    return (
+      <li>
+        <div className={row}>
+          <BotMark bot={b} size={44} mood={mood} decorative />
+          <span className="nav-text">
+            <span className="nav-line">
+              <RenameField bot={b} onDone={onRenamed} />
+            </span>
+            {second}
+          </span>
+        </div>
+      </li>
+    );
   return (
     <li>
-      <a className={active ? "nav-row active" : "nav-row"} href={`#/bots/${b.id}`} aria-current={active ? "page" : undefined}>
+      <a className={row} href={`#/bots/${b.id}`} aria-current={active ? "page" : undefined} onContextMenu={onMenu}>
         <BotMark bot={b} size={44} mood={mood} decorative />
         <span className="nav-text">
           <span className="nav-line">
             <span className="nav-name">{b.name}</span>
             <BotSide bot={b} mood={mood} unread={unread} chip={chip} />
           </span>
-          {want ? (
-            <span className="nav-preview">{want}</span>
-          ) : mood === "working" ? (
-            <WorkingLine bot={b} />
-          ) : mood === "failed" && b.failure ? (
-            <span className="nav-preview">Stopped: {b.failure}</span>
-          ) : (
-            <PreviewLine preview={b.preview} fallback={b.state === "idle" ? "No messages yet" : "Working…"} />
-          )}
+          {second}
         </span>
       </a>
     </li>
+  );
+}
+
+/**
+ * A bot's name as a field in the list, the name selected: Enter keeps what was typed, Escape
+ * or a click elsewhere leaves the name as it was.
+ */
+function RenameField({ bot, onDone }: { bot: BotDTO; onDone: () => void }) {
+  // The name that was sent: the field stays until the list has it, so the old name never shows again.
+  const [sent, setSent] = useState<string | null>(null);
+  const busy = useRef(false);
+  useEffect(() => {
+    if (sent === null) return;
+    if (bot.name === sent) return onDone();
+    const late = setTimeout(onDone, 2000);
+    return () => clearTimeout(late);
+  }, [sent, bot.name, onDone]);
+  const keep = async (typed: string) => {
+    const name = typed.trim();
+    if (!name || name === bot.name) return onDone();
+    busy.current = true;
+    try {
+      await api.patch(`/api/bots/${bot.id}`, { name });
+      setSent(name);
+    } catch (err) {
+      busy.current = false;
+      toast(errorText(err));
+    }
+  };
+  return (
+    <input
+      className="nav-rename"
+      aria-label={`Name of ${bot.name}`}
+      defaultValue={bot.name}
+      maxLength={64}
+      readOnly={sent !== null}
+      // biome-ignore lint/a11y/noAutofocus: the field opens because you chose Rename
+      autoFocus
+      onFocus={(e) => e.currentTarget.select()}
+      onKeyDown={(e) => {
+        // Enter that finishes a word of an input method is not Enter for the name.
+        if (e.nativeEvent.isComposing || busy.current) return;
+        if (e.key === "Enter") void keep(e.currentTarget.value);
+        else if (e.key === "Escape") {
+          e.stopPropagation();
+          onDone();
+        }
+      }}
+      onBlur={() => {
+        if (!busy.current) onDone();
+      }}
+    />
   );
 }
 

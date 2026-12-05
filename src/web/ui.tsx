@@ -1,4 +1,5 @@
-import { type CSSProperties, type ReactNode, useEffect, useRef } from "react";
+import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { ComputerDTO } from "../shared/api.ts";
 import { BRAND, CREW, DROP, eyeRects, FACE } from "../shared/brand.ts";
 import { luminance } from "../shared/pictures.ts";
@@ -146,6 +147,70 @@ export function Menu({ onClose, align = "left", children }: { onClose: () => voi
     <div ref={ref} className={`menu ${align}`} role="menu" onClick={onClose}>
       {children}
     </div>
+  );
+}
+
+/**
+ * A menu where you right-clicked (the canvas's "Right-click on a bot" board): at the pointer,
+ * kept inside the window. A choice, a click elsewhere, Escape, or the window changing closes
+ * it. It is drawn at the end of the page, over everything, and never moves the window.
+ */
+export function ContextMenu({
+  at,
+  label,
+  onClose,
+  children,
+}: {
+  at: { x: number; y: number };
+  label: string;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [place, setPlace] = useState(at);
+  useLayoutEffect(() => {
+    const box = ref.current?.getBoundingClientRect();
+    if (!box) return;
+    const EDGE = 8;
+    setPlace({
+      x: Math.max(EDGE, Math.min(at.x, window.innerWidth - box.width - EDGE)),
+      y: Math.max(EDGE, Math.min(at.y, window.innerHeight - box.height - EDGE)),
+    });
+  }, [at.x, at.y]);
+  useEffect(() => {
+    const down = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) onClose();
+    };
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      onClose();
+    };
+    document.addEventListener("mousedown", down, true);
+    document.addEventListener("keydown", key, true);
+    window.addEventListener("blur", onClose);
+    window.addEventListener("resize", onClose);
+    return () => {
+      document.removeEventListener("mousedown", down, true);
+      document.removeEventListener("keydown", key, true);
+      window.removeEventListener("blur", onClose);
+      window.removeEventListener("resize", onClose);
+    };
+  }, [onClose]);
+  return createPortal(
+    // biome-ignore lint/a11y/useKeyWithClickEvents: Escape closes it (above)
+    <div
+      ref={ref}
+      className="menu context"
+      role="menu"
+      aria-label={label}
+      style={{ left: place.x, top: place.y }}
+      onClick={onClose}
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      {children}
+    </div>,
+    document.body,
   );
 }
 

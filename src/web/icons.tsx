@@ -179,6 +179,18 @@ const PATHS: Record<string, ReactNode> = {
     </>
   ),
   pencil: <path d="M4 20h4L19 9l-4-4L4 16z" />,
+  copy: (
+    <>
+      <rect x="8.5" y="8.5" width="11" height="11" rx="2" />
+      <path d="M15.5 8.5v-2a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2" />
+    </>
+  ),
+  eraser: (
+    <>
+      <path d="M8.5 19.5 3.8 14.8a1.5 1.5 0 0 1 0-2.1l8.4-8.4a1.5 1.5 0 0 1 2.1 0l5.4 5.4a1.5 1.5 0 0 1 0 2.1l-7.7 7.7z" />
+      <path d="m8.3 8.7 7 7M8.5 19.5H20" />
+    </>
+  ),
   "call-out": <path d="M7 17 17 7M9 7h8v8" />,
   "call-in": <path d="M17 7 7 17M15 17H7V9" />,
   check: <path d="m5 12 5 5 9-10" />,

@@ -419,6 +419,14 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   messages…"), which shows only after a second. Not reaching the server has no state: it is
   asked again by itself while the chat is on screen, and a "no" is not asked again. A page that
   arrives for a chat that was cleared meanwhile is dropped.
+- A right-click on a bot opens its menu (the canvas's "Right-click on a bot" board;
+  `ContextMenu` in ui.tsx, the entries in Sidebar.tsx): where you clicked, kept inside the
+  window, in the list and in the folded sidebar, in the desktop app and in a browser. It never
+  opens the bot, and the bot stays marked while the menu is open. Names and messages in the
+  sidebar cannot be selected. Rename types over the name in the list: Enter keeps it, Escape or
+  a click elsewhere leaves it as it was, and the Enter that ends a word of an input method is
+  not Enter for the name. What deletes asks first, in the words the bot's settings use, once the
+  menu has closed.
 - A chat has no online or offline (the canvas's board of that name). Nothing on screen is a
   label, light, dot, mode or dimming for the app's connection or for a bot's computer: not in
   the sidebar, not in a chat's top row (the computer's name says where the bot works, not how

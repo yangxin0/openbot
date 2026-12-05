@@ -19,6 +19,23 @@ export async function patchBot(bot: BotDTO, patch: Record<string, unknown>) {
   }
 }
 
+/** Clears a bot's chat with you, after asking. */
+export async function clearChat(bot: BotDTO) {
+  if (!confirm(`Clear the conversation with ${bot.name}? Memories and routines stay.`)) return;
+  await api.del(`/api/bots/${bot.id}/messages`).catch((err) => toast(errorText(err)));
+}
+
+/** Deletes a bot, after asking; whoever was on one of its pages is taken off it. */
+export async function deleteBot(bot: BotDTO) {
+  if (!confirm(`Delete ${bot.name} with its conversation, memories and routines?`)) return;
+  try {
+    await api.del(`/api/bots/${bot.id}`);
+    if (location.hash === `#/bots/${bot.id}` || location.hash.startsWith(`#/bots/${bot.id}/`)) location.hash = "#/";
+  } catch (err) {
+    toast(errorText(err));
+  }
+}
+
 /** The computer picker's last choice: opens "Add a computer" instead of choosing one. */
 const ADD_COMPUTER = "add";
 
@@ -290,13 +307,7 @@ export function BotPage({ botId }: { botId: string }) {
                   Clear chat
                   <span className="row-hint">Memories and routines stay.</span>
                 </span>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    if (!confirm(`Clear the conversation with ${bot.name}? Memories and routines stay.`)) return;
-                    await api.del(`/api/bots/${bot.id}/messages`).catch((err) => toast(errorText(err)));
-                  }}
-                >
+                <button type="button" onClick={() => clearChat(bot)}>
                   Clear chat
                 </button>
               </div>
@@ -305,19 +316,7 @@ export function BotPage({ botId }: { botId: string }) {
                   Delete bot
                   <span className="row-hint">With its conversation, memories and routines.</span>
                 </span>
-                <button
-                  type="button"
-                  className="danger-outline"
-                  onClick={async () => {
-                    if (!confirm(`Delete ${bot.name} with its conversation, memories and routines?`)) return;
-                    try {
-                      await api.del(`/api/bots/${bot.id}`);
-                      location.hash = "#/";
-                    } catch (err) {
-                      toast(errorText(err));
-                    }
-                  }}
-                >
+                <button type="button" className="danger-outline" onClick={() => deleteBot(bot)}>
                   Delete bot
                 </button>
               </div>

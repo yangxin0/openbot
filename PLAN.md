@@ -708,7 +708,7 @@ a bot" boards, chosen 5 Dec 2026):
 
 126. [x] Earlier messages come as you scroll up: no link, your place stays, a chat that does not
     fill the window fills itself, one grey line after a second, and never a failure.
-127. [ ] A right-click on a bot opens a menu where you clicked: Rename (in the list), Bot
+127. [x] A right-click on a bot opens a menu where you clicked: Rename (in the list), Bot
     settings, Copy ID, Clear chat, Delete bot. Nothing in the list gets selected.
 128. [ ] Pin and Mark as unread, kept on the server: a Pinned group, and a dot until you open
     the chat.

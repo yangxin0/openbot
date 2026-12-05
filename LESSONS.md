@@ -347,6 +347,12 @@ developer saw it.
   slow link I filled a chat from a dozen words: 2 KB, where a page of the developer's real chats
   was 15 KB. That measured the test, not the app. Text for weighing is made of words that do not
   repeat (a small generator with a seed), and its weight is held against a real one: 21 KB, 2.8 s.
+- **A check that cannot fail in the test's browser proves nothing.** "Nothing is selected after a
+  right-click" passed with the rule taken out: headless Chrome selects nothing there anyway, the
+  developer's Mac app selected the whole row. Found by taking the rule out on purpose. What a
+  test browser does not do by itself is asked directly: the computed style, and selecting the row
+  on purpose. The same run showed a line of mine that was not needed (menus already never move
+  the window): it was removed.
 - **A test that passes alone can fail in its file.** The slow-link test expected the request
   `before=171`: true when it ran alone, wrong after the tests before it had written messages
   (their numbers go on across bots). The full check said so, three minutes later. A new test is
@@ -373,6 +379,7 @@ developer saw it.
 - **`getByText` in a chat finds your own message too.** "/say w0 w1 w2" is on screen in your
   bubble and in the bot's answer; a strict locator fails on the two, and the failure looked like
   the feature was broken. Ask for the last one, and count them.
+  I made the same mistake again on 5 Dec, in a new test file: read this list before writing a test.
 - **Break each safeguard on purpose; a test must notice.** For the numbered list I took out one
   line at a time and ran the tests. Twice nothing failed. Once the test looked too late: a bot's
   words must stop being "so far" the moment they are a message, and that matters during a tool
