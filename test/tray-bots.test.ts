@@ -30,7 +30,6 @@ const bot = (id: string, over: Partial<BotDTO> = {}): BotDTO =>
   }) as BotDTO;
 const wrote = (at: number) => ({ recentReplies: [at], readAt: at - 1 });
 const facts = (needs: string[] = []): MoodFacts => ({
-  computers: [],
   approvals: needs.map((botId) => ({ botId }) as ApprovalDTO),
   vaultRequests: [],
   now: NOW,

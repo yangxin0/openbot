@@ -332,8 +332,8 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   bot that works on it and in Settings → Computers; "Create a bot" asks nothing about computers.
 - A bot's picture (`pictures.tsx`) is a soft shape (outlines from `scripts/picture-shapes.ts`),
   the antenna character, or an uploaded image (`/api/bots/:id/picture`); shapes and styles are
-  in `shared/pictures.ts`. One mood per bot (`moods.ts`: working, waiting, offline, failed,
-  done, asleep, idle) drives the picture, the sidebar and the desktop app's count. Pictures stop
+  in `shared/pictures.ts`. One mood per bot (`moods.ts`: working, waiting, failed,
+  done, asleep, idle; whether its computer is on changes nothing) drives the picture, the sidebar and the desktop app's count. Pictures stop
   moving off screen and with reduced motion. Pointed at (or its row, link or button), an idle,
   done or asleep picture hops once and makes one of five faces, never the same twice in a row
   (the canvas's "Pointing at a bot" board). Your bubbles and the composer's Send button take
@@ -390,8 +390,7 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   (`test/chat-sync.test.ts`). A page drops saved messages older than its `oldestId` (a cleared
   chat). At most the newest 500 messages of a chat are read; older ones leave the copy then,
   with their pictures. A copy an older version saved whole becomes records once, when the
-  database is opened; one from before pictures left the messages keeps its pictures. "You're
-  offline" follows the live socket alone: a request lost on the way never sets it. Signing out,
+  database is opened; one from before pictures left the messages keeps its pictures. Signing out,
   or a different user signing in, deletes the copy; so does deleting a bot, for its chats.
   Message lists stay append-only for this to hold; a change that edits messages needs a way to
   tell apps. Which bots work is never taken from the copy: `live` says it.
@@ -411,6 +410,18 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   changes nothing and gets that answer back. A press shows in its button before anything is
   sent, is sent until it arrives, and is over when what it was about is (the run ended, the
   card is gone); a "no" is said in a pop-up and the buttons come back.
+- A chat has no online or offline (the canvas's board of that name). Nothing on screen is a
+  label, light, dot, mode or dimming for the app's connection or for a bot's computer: not in
+  the sidebar, not in a chat's top row (the computer's name says where the bot works, not how
+  the computer is), not in a bot's picture. After 5 seconds without the live connection, the
+  chat you read says one grey line above the box, about the messages ("Showing saved messages.
+  Newer ones will show by themselves."), and it leaves by itself; a lost request or a short
+  break says nothing. A chat the device never opened shows the bot and "Getting <bot>'s
+  messages…". That its computer cannot be used is said by the bot, when it needed it (the hub's
+  words to it are in `shared/computer-off.ts`); only then, under its answer, one offer to move
+  it, and only if another of your computers is on. Whether a computer is connected stays in
+  the bot's details and in Settings, Computers (and in the server console, where bots of a
+  computer that is off are still drawn as outlines).
 - Notifications go where you are: a desktop app reports `{ type: "presence", active }` on its
   live socket; while one is active, the notifier sends
   phones no replies and holds the rest 3 minutes, then sends only what still waits.

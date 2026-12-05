@@ -57,17 +57,14 @@ export function Sidebar({
   const bots = useStore((s) => s.bots);
   const user = useStore((s) => s.user);
   const approvals = useStore((s) => s.approvals);
-  const live = useStore((s) => s.live);
-  const offline = useStore((s) => s.offline);
   const [adding, setAdding] = useState(false);
   const [query, setQuery] = useState<string | null>(null);
 
-  const computers = useStore((s) => s.computers);
   const vaultRequests = useStore((s) => s.vaultRequests);
   const moods = useMemo(() => {
-    const f = { computers, approvals, vaultRequests };
+    const f = { approvals, vaultRequests };
     return new Map(bots.map((b) => [b.id, moodOf(b, f)]));
-  }, [bots, computers, approvals, vaultRequests]);
+  }, [bots, approvals, vaultRequests]);
   const mood = (b: BotDTO): Mood => moods.get(b.id) ?? "idle";
 
   const q = query?.trim().toLowerCase() ?? "";
@@ -138,7 +135,6 @@ export function Sidebar({
     <nav className="sidebar" aria-label="Bots">
       <div className="sidebar-top">
         <span className="wordmark">OpenBot</span>
-        {live ? null : <span className="offline-tag">{offline ? "Offline" : "Connecting"}</span>}
         <span className="top-buttons">
           <button
             type="button"

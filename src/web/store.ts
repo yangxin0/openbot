@@ -71,9 +71,8 @@ export interface State {
   tabs: Record<string, BrowserTab[] | null>;
   /** What coding agents do, per computer, newest first; loaded when first shown. */
   agentRuns: Record<string, AgentRunDTO[]>;
+  /** The live connection is open. Nothing on screen says so (a chat has no online or offline). */
   live: boolean;
-  /** The server cannot be reached; the app shows what this device saved. */
-  offline: boolean;
   /** A picture on its way also says its size (Settings, General; kept on this device like the theme). */
   pictureSizes: boolean;
   /** What you sent that is not in its chat as a message yet, oldest first. */
@@ -141,7 +140,6 @@ let state: State = {
   vaultRequests: [],
   channels: {},
   live: false,
-  offline: false,
   pictureSizes: readPictureSizes(),
   outbox: [],
   editing: null,
@@ -254,15 +252,14 @@ export async function loadSession() {
     s = await api.get("/api/session");
   } catch (err) {
     if (!unreachable(err) || !state.user) throw err;
-    // Offline: keep showing what this device saved, and try again.
-    setState({ offline: true });
+    // Not reached: keep showing what this device saved, and try again.
     setTimeout(() => void loadSession().catch(() => {}), Math.min(15_000, 1000 * 2 ** offlineTries++));
     return;
   }
   offlineTries = 0;
   // Signed out on the server, or someone else signed in: the copy is not theirs.
   if (!s.user || (state.user && state.user.id !== s.user.id)) await forgetDevice();
-  setState({ user: s.user, signupOpen: s.signupOpen, offline: false });
+  setState({ user: s.user, signupOpen: s.signupOpen });
   if (s.user) await loadAll();
 }
 
@@ -496,15 +493,10 @@ function movePictures(botId: string, list: string, messages: MessageDTO[]): Mess
 
 /**
  * A request that did not reach the server, with a saved copy shown: not an error worth a
- * notice. It says "offline" only while the live socket is down too: one request lost on a
- * lossy link left the note up while messages kept arriving (test/chat-sync.test.ts); the
- * socket's own close and open set and clear it.
+ * notice. The chat goes on showing its copy, and what it missed comes by itself.
  */
-function offlineOk(err: unknown, shown: unknown[] | undefined) {
-  if (unreachable(err) && shown) {
-    if (!state.live) setState({ offline: true });
-    return;
-  }
+function lostOk(err: unknown, shown: unknown[] | undefined) {
+  if (unreachable(err) && shown) return;
   throw err;
 }
 
@@ -649,7 +641,7 @@ async function fetchThread(botId: string, threadId: string) {
       if (!behind(k)) break;
     }
   } catch (err) {
-    offlineOk(err, state.messages[k]);
+    lostOk(err, state.messages[k]);
   }
 }
 
@@ -727,7 +719,7 @@ function connectLive() {
   ws.onopen = () => {
     retry = 0;
     lastWord = Date.now();
-    setState({ live: true, offline: false });
+    setState({ live: true });
     ws.send(JSON.stringify({ type: "hello", have }));
     sendPresence();
     sendWaiting();
@@ -744,7 +736,6 @@ function connectLive() {
     following = false;
     setState({ live: false });
     if (!state.user) return;
-    setState({ offline: true });
     retry++;
     setTimeout(connectLive, Math.min(15_000, 500 * 2 ** retry));
   };
@@ -1278,7 +1269,6 @@ listeners.add(() => {
 // ---------- moods ----------
 
 export const moodFacts = (s: State): MoodFacts => ({
-  computers: s.computers,
   approvals: s.approvals,
   vaultRequests: s.vaultRequests,
 });

@@ -49,6 +49,17 @@ something new. Newest first.
 
 ## Design
 
+- **Something that appears has to be scrolled to, whatever made it appear.** The offer to move a
+  bot shows when the bot has stopped and another computer is on. The chat scrolled down for new
+  messages only, so the card came in half hidden behind the box. Seen in the picture taken for
+  the comparison with the board, not in any test: the tests' chats were shorter than the window.
+  Compare at a size where the chat is longer than the window, and let a test check that what
+  appears is in view.
+- **A look that leaves one place may belong to another board.** "A bot keeps its own picture
+  whether or not its computer is on" is about chats. The server console also draws bots of a
+  computer that is off as outlines, on its own board, and the type checker pointed at it when the
+  mood was removed. Before deleting a look, find every place that uses it and which board each
+  belongs to.
 - **A number on a board is a claim: measure it before it is published.** The file board said "a
   200 KB file, the most you can add, is sent again with every page", from the composer's own
   message. The server had never taken more than 100,000 characters. And its first render had a

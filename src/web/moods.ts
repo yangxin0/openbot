@@ -3,13 +3,12 @@
 
 // Pure, so tests can import it; the live hooks are in store.ts.
 
-import type { ApprovalDTO, BotDTO, ComputerDTO, VaultRequestDTO } from "../shared/api.ts";
+import type { ApprovalDTO, BotDTO, VaultRequestDTO } from "../shared/api.ts";
 import type { Mood } from "./pictures.tsx";
 
 const DAY = 24 * 60 * 60 * 1000;
 
 export interface MoodFacts {
-  computers: ComputerDTO[];
   approvals: ApprovalDTO[];
   vaultRequests: VaultRequestDTO[];
   now?: number;
@@ -30,18 +29,16 @@ export function unreadAt(bot: BotDTO): number {
 }
 
 /**
- * Working while it runs; waiting while an approval or a secret waits for you;
- * computer offline when its computer is not connected; failed when its last run
- * failed; done when it replied since you last looked; asleep when it has been
- * quiet for a day with nothing scheduled; idle otherwise.
+ * Working while it runs; waiting while an approval or a secret waits for you; failed when its
+ * last run failed; done when it replied since you last looked; asleep when it has been quiet
+ * for a day with nothing scheduled; idle otherwise. Whether its computer is on changes
+ * nothing: a bot keeps its own picture (the canvas's "A chat has no online or offline" board).
  */
 export function moodOf(bot: BotDTO, f: MoodFacts): Mood {
   const now = f.now ?? Date.now();
   if (bot.state === "waiting_approval" || f.approvals.some((a) => a.botId === bot.id) || f.vaultRequests.some((r) => r.botId === bot.id))
     return "waiting";
   if (bot.state === "running") return "working";
-  const computer = bot.computerId ? f.computers.find((c) => c.id === bot.computerId) : null;
-  if (computer && !computer.online) return "offline";
   if (bot.failure) return "failed";
   if (bot.preview && bot.preview.author !== "you" && bot.preview.at > (bot.readAt ?? 0)) return "done";
   const quiet = now - (bot.preview?.at ?? bot.createdAt) > DAY;

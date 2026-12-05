@@ -3,6 +3,7 @@
 // never waits for a computer to come back.
 
 import type { ServerWebSocket } from "bun";
+import { computerOff } from "../shared/computer-off.ts";
 import {
   type AgentStatus,
   type AgentStepsMessage,
@@ -230,12 +231,7 @@ export class Hub {
     if (!conn?.ready) {
       const row = this.store.computer(opts.computerId);
       const seen = row?.last_seen_at ? `last seen ${new Date(row.last_seen_at).toISOString()}` : "never connected";
-      return Promise.resolve(
-        errorResult(
-          `The computer "${row?.name ?? opts.computerId}" is offline (${seen}). ` +
-            "Tell the user; they need to start the OpenBot computer agent on it, or bind this bot to another computer.",
-        ),
-      );
+      return Promise.resolve(errorResult(computerOff(row?.name ?? opts.computerId, seen)));
     }
     if (opts.signal?.aborted) return Promise.resolve(errorResult("Cancelled by the user."));
 

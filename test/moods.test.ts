@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { BotDTO, ComputerDTO } from "../src/shared/api.ts";
+import type { BotDTO } from "../src/shared/api.ts";
 import { type MoodFacts, moodOf, unreadOf } from "../src/web/moods.ts";
 
 const NOW = Date.UTC(2026, 11, 1, 12);
@@ -25,7 +25,6 @@ const bot = (over: Partial<BotDTO> = {}): BotDTO =>
   }) as BotDTO;
 
 const facts = (over: Partial<MoodFacts> = {}): MoodFacts => ({
-  computers: [{ id: "cmp_1", online: true } as ComputerDTO],
   approvals: [],
   vaultRequests: [],
   now: NOW,
@@ -33,12 +32,12 @@ const facts = (over: Partial<MoodFacts> = {}): MoodFacts => ({
 });
 
 describe("a bot's mood", () => {
-  test("working, waiting and offline come from its run and its computer", () => {
+  test("working and waiting come from its run; whether its computer is on changes nothing", () => {
     expect(moodOf(bot({ state: "running" }), facts())).toBe("working");
     expect(moodOf(bot({ state: "waiting_approval" }), facts())).toBe("waiting");
     expect(moodOf(bot(), facts({ vaultRequests: [{ botId: "bot_a" } as any] }))).toBe("waiting");
-    expect(moodOf(bot(), facts({ computers: [{ id: "cmp_1", online: false } as ComputerDTO] }))).toBe("offline");
-    // A bot with no computer can still talk: not offline.
+    // A bot keeps its own picture, with or without a computer, on or off.
+    expect(moodOf(bot({ computerId: "cmp_1" }), facts())).toBe("idle");
     expect(moodOf(bot({ computerId: null }), facts())).toBe("idle");
   });
 

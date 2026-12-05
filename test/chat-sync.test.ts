@@ -364,7 +364,7 @@ describe.skipIf(!chrome)("a chat that lost its live socket", () => {
     }
   }, 60_000);
 
-  test("says it is offline only while it is: one failed request does not leave the note", async () => {
+  test("says nothing about the connection for a failed request or a short break", async () => {
     const alpha = await newBot("Alpha");
     const beta = await newBot("Beta");
     await alpha.say("a1");
@@ -374,7 +374,10 @@ describe.skipIf(!chrome)("a chat that lost its live socket", () => {
     try {
       const { page, sockets, holdHello } = await openApp(browser);
       const transcript = page.locator(".transcript");
-      const note = page.getByText("You're offline. Showing saved messages.");
+      // The one line a chat has for this comes after five seconds without the server
+      // (test/no-online-offline.test.ts); nothing here lasts that long.
+      const note = page.locator(".saved-note");
+      const labels = page.getByText(/^(Offline|Connecting)$/);
       // Both chats have been open, so the page holds each.
       await page.goto(`${app.url}/#/bots/${beta.id}`);
       await transcript.getByText("Echo: b1").waitFor();
@@ -400,12 +403,13 @@ describe.skipIf(!chrome)("a chat that lost its live socket", () => {
       await lost;
       await page.unroute(`**/api/bots/${beta.id}/messages*`);
 
-      // A message still arrives live: the page is not offline, and must not say so.
+      // A message still arrives live, and nothing on the page speaks of the connection.
       await beta.say("b3");
       await page.locator(".nav-row").filter({ hasText: "Beta" }).getByText("Echo: b3").waitFor();
       expect(sockets.length).toBe(2);
       await page.waitForTimeout(500);
       expect(await note.count()).toBe(0);
+      expect(await labels.count()).toBe(0);
       // Opened, Beta's chat gets what the lost request did not bring.
       await page.evaluate((id) => {
         location.hash = `#/bots/${id}`;
@@ -413,12 +417,13 @@ describe.skipIf(!chrome)("a chat that lost its live socket", () => {
       await transcript.getByText("Echo: b2").waitFor();
       await transcript.getByText("Echo: b3").waitFor();
 
-      // When the live socket is really gone, it says so, until the socket is back.
+      // The live socket goes away and is back within a second: a short break, and nothing shows.
       await sockets[1].page.close();
       await sockets[1].server.close();
-      await note.waitFor();
       await waitFor(() => sockets.length === 3);
-      await note.waitFor({ state: "detached" });
+      await page.waitForTimeout(300);
+      expect(await note.count()).toBe(0);
+      expect(await labels.count()).toBe(0);
     } finally {
       await browser.close();
     }

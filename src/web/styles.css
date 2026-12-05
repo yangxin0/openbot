@@ -1332,7 +1332,8 @@ a.card-row.action:hover {
   fill: #6b6b6b;
 }
 
-/* Computer offline: only an outline. */
+/* Its computer is off, in the server console's list of computers: only an outline. (A chat
+   never shows it: there a bot keeps its own picture.) */
 .pic.mood-offline .pic-body {
   fill: none;
   stroke: currentColor;
@@ -1632,15 +1633,6 @@ a.card-row.action:hover {
   margin-left: auto;
   display: flex;
   gap: 2px;
-}
-
-.offline-tag {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--amber);
-  background: var(--amber-tint);
-  padding: 2px 8px;
-  border-radius: 999px;
 }
 
 .sidebar-search {
@@ -1949,11 +1941,6 @@ a.card-row.action:hover {
   background: var(--amber-led);
 }
 
-.computer-chip .led {
-  width: 7px;
-  height: 7px;
-}
-
 button.computer-chip {
   min-height: 26px;
   border: 0;
@@ -2074,10 +2061,20 @@ button.computer-chip {
   gap: 14px;
 }
 
+/* A chat this device never opened: the bot and one line, until its messages are here. */
 .transcript.loading {
-  display: grid;
-  place-items: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
   color: var(--ink-2);
+}
+
+.getting {
+  margin: 0;
+  font-size: 13px;
+  text-align: center;
 }
 
 .transcript-inner.centered {
@@ -2697,8 +2694,42 @@ button.file-card:hover:not(:disabled) {
   border: 1px solid var(--line);
 }
 
-.routine-card,
-.offline-card {
+/* The bot needed its computer and said so: one offer under its answer (the canvas's "A chat
+   has no online or offline" board). */
+.move-offer {
+  gap: 10px;
+  padding: 14px 16px 12px;
+}
+
+.move-offer .card-text {
+  gap: 2px;
+}
+
+.move-offer .card-text strong {
+  font-size: 14px;
+}
+
+.move-offer .card-text .muted {
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.move-offer .row-buttons {
+  justify-content: flex-end;
+}
+
+.move-offer .row-buttons button {
+  min-height: 32px;
+  height: 32px;
+  font-size: 13px;
+}
+
+.move-offer button.ghost {
+  border-color: transparent;
+  color: var(--ink-2);
+}
+
+.routine-card {
   flex-direction: row;
   flex-wrap: wrap;
   align-items: flex-start;
@@ -2803,8 +2834,10 @@ button.file-card:hover:not(:disabled) {
   padding: 4px 0;
 }
 
+/* The one line a chat says when what it shows may not be the newest (the canvas's "A chat has
+   no online or offline" board): about the messages, quiet, and gone by itself. */
 .no-computer,
-.offline-note {
+.saved-note {
   margin: 0 auto 8px;
   max-width: 760px;
   padding: 0 24px;

@@ -1,5 +1,6 @@
 import { type CSSProperties, Fragment, type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ApprovalDTO, BotDTO, ComputerDTO, Decision, InboxDTO, MessageDTO, ThreadDTO, VaultRequestDTO } from "../../shared/api.ts";
+import { saysComputerOff } from "../../shared/computer-off.ts";
 import { MAX_FILE_BYTES, textBytes } from "../../shared/message-files.ts";
 import { agentUsable, type Part } from "../../shared/protocol.ts";
 import { api, errorText } from "../api.ts";
@@ -125,9 +126,7 @@ export function Chat({ botId, threadId = MAIN }: { botId: string; threadId?: str
           </button>
           {computer ? (
             <span className="chip computer-chip" title={`${bot.name} works on this computer`}>
-              <span className={computer.online ? "led on" : "led"} aria-hidden="true" />
               {computer.name}
-              {computer.online ? null : " offline"}
             </span>
           ) : (
             <button type="button" className="chip computer-chip none" onClick={() => showPanel(true)}>
@@ -180,7 +179,7 @@ export function Chat({ botId, threadId = MAIN }: { botId: string; threadId?: str
           onPictures={setPictures}
           onFile={setFile}
         />
-        <OfflineNote />
+        <SavedNote shown={!!messages?.length} />
         {threadId === MAIN ? <Composer bot={bot} onPictures={setPictures} /> : <ThreadNote title={thread?.title} />}
       </section>
       {panel ? <BotPanel bot={bot} onClose={() => showPanel(false)} onWatch={watch} /> : null}
@@ -309,12 +308,25 @@ export function BotStatus({ bot, computer }: { bot: BotDTO; computer: ComputerDT
   );
 }
 
-/** Without a connection, the chat shows what this device saved. */
-export function OfflineNote() {
-  const offline = useStore((s) => s.offline);
-  return offline ? (
-    <p className="offline-note" role="status">
-      You're offline. Showing saved messages.
+/** How long the app may be without the server before a chat says anything. Most breaks are over by then. */
+const QUIET_FOR = 5000;
+
+/**
+ * The one line a chat says when the app has been without the server for a while: about the
+ * messages in front of you, which are saved ones and maybe not the newest (the canvas's "A
+ * chat has no online or offline" board). Nothing for the first 5 seconds; it leaves by itself.
+ */
+export function SavedNote({ shown }: { shown: boolean }) {
+  const live = useStore((s) => s.live);
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    if (live) return setLate(false);
+    const t = setTimeout(() => setLate(true), QUIET_FOR);
+    return () => clearTimeout(t);
+  }, [live]);
+  return late && !live && shown ? (
+    <p className="saved-note" role="status">
+      Showing saved messages. Newer ones will show by themselves.
     </p>
   ) : null;
 }
@@ -393,6 +405,8 @@ function Transcript(props: {
   const toolOutput = useStore((s) => s.toolOutput);
   const stopping = useStore((s) => bot.id in s.stopping);
   const vaultRequests = useStore((s) => s.vaultRequests);
+  // Another of your computers that is on: where the bot could go on when its own is off.
+  const elsewhere = useStore((s) => s.computers.find((c) => c.online && c.id !== props.computer?.id) ?? null);
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
 
@@ -412,9 +426,16 @@ function Transcript(props: {
   useLayoutEffect(() => {
     const el = scroller.current;
     if (el && pinned.current) el.scrollTop = el.scrollHeight;
-  }, [messages, streaming, toolOutput, approvals, props.inbox, props.outgoing]);
+  }, [messages, streaming, toolOutput, approvals, props.inbox, props.outgoing, bot.state, props.computer?.online, elsewhere?.id]);
 
-  if (!messages) return <div className="transcript loading">Loading…</div>;
+  // A chat this device never opened: the bot and one line, the same words connected or not.
+  if (!messages)
+    return (
+      <div className="transcript loading">
+        <BotMark bot={bot} size={56} decorative />
+        <p className="getting">Getting {bot.name}'s messages…</p>
+      </div>
+    );
 
   // The live row shows while it works; while it waits for you, its steps fold and the card stands alone.
   const running = bot.state === "running" && bot.activeThread === props.threadId;
@@ -568,7 +589,9 @@ function Transcript(props: {
 
         <Yours bot={bot} inbox={props.inbox} outgoing={props.outgoing} onPictures={props.onPictures} />
 
-        {props.computer && !props.computer.online && props.threadId === MAIN ? <OfflineCard bot={bot} computer={props.computer} /> : null}
+        {props.computer && !props.computer.online && elsewhere && props.threadId === MAIN && !running && neededComputer(messages) ? (
+          <MoveOffer bot={bot} computer={props.computer} other={elsewhere} />
+        ) : null}
         {!props.computer && props.threadId === MAIN && !empty ? (
           <p className="no-computer">
             {bot.name} has no computer yet, so it can chat but not act.{" "}
@@ -1040,29 +1063,46 @@ function RoutineCard({ bot, name, cron, nextRunAt }: { bot: BotDTO; name: string
   );
 }
 
-/** The bot's computer is off: it can talk, not act. Offers another computer that is online. */
-function OfflineCard({ bot, computer }: { bot: BotDTO; computer: ComputerDTO }) {
-  const other = useStore((s) => s.computers.find((c) => c.online && c.id !== computer.id));
+/**
+ * Whether the bot needed its computer since your last message and could not use it: it was
+ * told so (shared/computer-off.ts), and said so in its answer.
+ */
+function neededComputer(messages: MessageDTO[]): boolean {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i];
+    if (m.role !== "user") continue;
+    const results = m.content.filter((b: any) => b?.type === "tool_result");
+    // Your own message: what came before it is over.
+    if (!results.length) return false;
+    const text = (b: any) => (typeof b.content === "string" ? b.content : (b.content ?? []).map((c: any) => c?.text ?? "").join(""));
+    if (results.some((b: any) => b.is_error && saysComputerOff(text(b)))) return true;
+  }
+  return false;
+}
+
+/**
+ * The bot needed its computer and said so: under its answer, one offer, only if another of
+ * your computers is on (the canvas's "A chat has no online or offline" board). Nothing waits
+ * in a chat before that.
+ */
+function MoveOffer({ bot, computer, other }: { bot: BotDTO; computer: ComputerDTO; other: ComputerDTO }) {
   const [hidden, setHidden] = useState(false);
   if (hidden) return null;
   return (
-    <section className="card-in-chat offline-card" aria-label="Computer offline">
-      <BotMark bot={bot} size={28} mood="offline" decorative />
+    <section className="card-in-chat move-offer" aria-label="Another computer">
       <span className="card-text">
-        <strong>{computer.name} is offline</strong>
+        <strong>Go on with {other.name}?</strong>
         <span className="muted">
-          {bot.name} can talk, not act, until it is back{other ? `, or move it to ${other.name}` : ""}.
+          {bot.name} can work there instead of {computer.name}.
         </span>
       </span>
       <span className="row-buttons">
         <button type="button" className="small ghost" onClick={() => setHidden(true)}>
           Not now
         </button>
-        {other ? (
-          <button type="button" className="small primary" onClick={() => patchBot(bot, { computerId: other.id })}>
-            Move to {other.name}
-          </button>
-        ) : null}
+        <button type="button" className="small primary" onClick={() => patchBot(bot, { computerId: other.id })}>
+          Move to {other.name}
+        </button>
       </span>
     </section>
   );

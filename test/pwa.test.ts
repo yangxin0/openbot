@@ -158,7 +158,9 @@ describe.skipIf(!chrome)("in a browser", () => {
       await ctx.setOffline(true);
       await page.reload();
       await page.locator(".transcript").getByText("Echo: four").waitFor({ timeout: 10_000 });
-      await page.getByText("You're offline. Showing saved messages.").waitFor();
+      // After a while without the server, one line says what you are looking at; no label, no mode.
+      await page.getByText("Showing saved messages. Newer ones will show by themselves.").waitFor({ timeout: 15_000 });
+      expect(await page.getByText(/^(Offline|Connecting)$/).count()).toBe(0);
       expect(await page.locator(".sidebar .nav-name").getByText("Diary").count()).toBe(1);
       // The sidebar shows each bot's last message.
       expect(await page.locator(".sidebar .nav-preview").first().textContent()).toBe("Echo: four");
