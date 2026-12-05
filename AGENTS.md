@@ -410,6 +410,15 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   changes nothing and gets that answer back. A press shows in its button before anything is
   sent, is sent until it arrives, and is over when what it was about is (the run ended, the
   card is gone); a "no" is said in a pop-up and the buttons come back.
+- Earlier messages come as you scroll (the canvas's "Earlier messages as you scroll" board;
+  `loadEarlier` in store.ts, the list in Chat.tsx): there is no link. A chat asks for the page
+  before its oldest message while less than a screen of messages is left above what is shown,
+  one request at a time, also when nobody scrolls, so a chat whose steps fold to a few lines
+  fills itself. What is being read stays where it is when they come in: the list is measured
+  before and after, and its top keeps a place for the one grey line ("Getting earlier
+  messages…"), which shows only after a second. Not reaching the server has no state: it is
+  asked again by itself while the chat is on screen, and a "no" is not asked again. A page that
+  arrives for a chat that was cleared meanwhile is dropped.
 - A chat has no online or offline (the canvas's board of that name). Nothing on screen is a
   label, light, dot, mode or dimming for the app's connection or for a bot's computer: not in
   the sidebar, not in a chat's top row (the computer's name says where the bot works, not how

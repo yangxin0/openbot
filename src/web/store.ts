@@ -54,6 +54,8 @@ export interface State {
   approvals: ApprovalDTO[];
   messages: Record<string, MessageDTO[]>;
   hasMore: Record<string, boolean>;
+  /** Chats whose earlier messages are being asked for. */
+  earlier: Record<string, true>;
   /** Queued input per bot, all threads (each item names its thread). */
   inbox: Record<string, InboxDTO[]>;
   streaming: Record<string, Streaming>;
@@ -128,6 +130,7 @@ let state: State = {
   approvals: [],
   messages: {},
   hasMore: {},
+  earlier: {},
   inbox: {},
   tabs: {},
   agentRuns: {},
@@ -296,6 +299,7 @@ export async function forgetDevice() {
   setState({
     messages: {},
     hasMore: {},
+    earlier: {},
     bots: [],
     computers: [],
     approvals: [],
@@ -645,18 +649,69 @@ async function fetchThread(botId: string, threadId: string) {
   }
 }
 
-export async function loadOlder(botId: string, threadId: string) {
+/** Chats whose list of messages is on screen right now (the list says so while it is there). */
+const onScreen = new Map<string, number>();
+export function chatOnScreen(botId: string, threadId: string): () => void {
   const k = tkey(botId, threadId);
-  const current = state.messages[k] ?? [];
-  if (!current.length) return;
-  const page = await api.get<MessagePage<MessageDTO>>(`${threadPath(botId, threadId)}?limit=${PAGE}&before=${current[0].id}`);
-  setState((s) => ({
-    messages: { ...s.messages, [k]: mergeById(page.messages, s.messages[k] ?? []) },
-    hasMore: { ...s.hasMore, [k]: page.hasMore },
-  }));
-  keepMessages(k, page.messages);
-  const note = notes.get(k);
-  if (note) setNote(k, { ...note, hasMore: page.hasMore });
+  onScreen.set(k, (onScreen.get(k) ?? 0) + 1);
+  return () => {
+    const left = (onScreen.get(k) ?? 1) - 1;
+    if (left > 0) onScreen.set(k, left);
+    else onScreen.delete(k);
+  };
+}
+
+/** Chats whose earlier messages are on their way, and those the server said "no" for. */
+const gettingEarlier = new Set<string>();
+const noEarlier = new Set<string>();
+
+/**
+ * Asks for the messages before a chat's oldest one, a page at a time and one request at a
+ * time (the canvas's "Earlier messages as you scroll" board). Not reaching the server is no
+ * failure and says nothing: it is asked again, for as long as the chat is on screen.
+ */
+export function loadEarlier(botId: string, threadId: string) {
+  const k = tkey(botId, threadId);
+  if (gettingEarlier.has(k) || noEarlier.has(k) || !state.hasMore[k] || !state.messages[k]?.length) return;
+  gettingEarlier.add(k);
+  setState((s) => ({ earlier: { ...s.earlier, [k]: true } }));
+  void getEarlier(botId, threadId).finally(() => {
+    gettingEarlier.delete(k);
+    setState((s) => {
+      const { [k]: _, ...earlier } = s.earlier;
+      return { earlier };
+    });
+  });
+}
+
+async function getEarlier(botId: string, threadId: string) {
+  const k = tkey(botId, threadId);
+  for (let tries = 0; onScreen.has(k); tries++) {
+    const first = state.messages[k]?.[0]?.id;
+    if (first === undefined) return;
+    let page: MessagePage<MessageDTO>;
+    try {
+      page = await api.get<MessagePage<MessageDTO>>(`${threadPath(botId, threadId)}?limit=${PAGE}&before=${first}`);
+    } catch (err) {
+      // A "no" is not asked again; anything else is the link, and is.
+      if (refusal(err) || (err instanceof ApiError && err.status === 401)) {
+        noEarlier.add(k);
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, Math.min(15_000, 1000 * 2 ** tries)));
+      continue;
+    }
+    // The chat was cleared or replaced meanwhile: what was asked for no longer belongs above it.
+    if (state.messages[k]?.[0]?.id !== first) return;
+    setState((s) => ({
+      messages: { ...s.messages, [k]: mergeById(page.messages, s.messages[k] ?? []) },
+      hasMore: { ...s.hasMore, [k]: page.hasMore },
+    }));
+    keepMessages(k, page.messages);
+    const note = notes.get(k);
+    if (note) setNote(k, { ...note, hasMore: page.hasMore });
+    return;
+  }
 }
 
 export async function loadThreads(botId: string) {

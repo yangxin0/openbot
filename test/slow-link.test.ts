@@ -253,4 +253,56 @@ describe.skipIf(!chrome)("the app on the developer's link", () => {
       await browser.close();
     }
   }, 90_000);
+
+  test("scrolling up brings earlier messages with one request, and the chat can be used meanwhile", async () => {
+    const bot = await newBot("Long");
+    // Made-up words, so a page does not shrink to nothing on the way: it weighs about what a
+    // page of the developer's real chats did (15 KB), or more.
+    let seed = 7;
+    const next = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 2 ** 32;
+    };
+    const word = () => Array.from({ length: 3 + Math.floor(next() * 7) }, () => String.fromCharCode(97 + Math.floor(next() * 26))).join("");
+    for (let i = 1; i <= 320; i++) {
+      const text = Array.from({ length: 30 }, word).join(" ");
+      app.store.addMessage(bot.id, "assistant", [{ type: "text", text: `Line ${i}: ${text}.` }]);
+    }
+
+    const browser = await chromium.launch({ executablePath: chrome!.executable, headless: true });
+    try {
+      const ctx = await browser.newContext({ viewport: { width: 1000, height: 700 } });
+      const [name, value] = cookie.split("=");
+      await ctx.addCookies([{ name, value, url: link.url }]);
+      const page = await ctx.newPage();
+      const transcript = page.locator(".transcript");
+      link.set(FAST);
+      await page.goto(`${link.url}/#/bots/${bot.id}`);
+      await transcript.getByText("Line 320:").waitFor();
+      await page.waitForTimeout(500);
+      link.set(RELAYED);
+
+      const asked: string[] = [];
+      page.on("request", (r) => asked.push(`${r.method()} ${r.url().replace(link.url, "")}`));
+      link.reset();
+      const since = performance.now();
+      await transcript.evaluate((el) => {
+        el.scrollTop = 0;
+      });
+      await transcript.getByText("Line 21:").waitFor({ state: "attached", timeout: 30_000 });
+      const seconds = (performance.now() - since) / 1000;
+      const m = await settled();
+      numbers(`an earlier page of 150 messages after ${seconds.toFixed(1)} s`, m);
+      // One request, for the page before the oldest message the chat had.
+      const gets = asked.filter((a) => a.startsWith("GET "));
+      expect(gets.length).toBe(1);
+      expect(gets[0]).toMatch(new RegExp(`^GET /api/bots/${bot.id}/messages\\?limit=150&before=\\d+$`));
+      // A page of words is a few seconds of the link at most.
+      expect(link.secondsFor(m.down)).toBeLessThan(4);
+      expect(seconds).toBeLessThan(8);
+    } finally {
+      link.set(FAST);
+      await browser.close();
+    }
+  }, 90_000);
 });

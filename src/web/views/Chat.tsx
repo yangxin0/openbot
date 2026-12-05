@@ -10,10 +10,11 @@ import { Markdown } from "../markdown.tsx";
 import type { Mood } from "../pictures.tsx";
 import {
   answerCard,
+  chatOnScreen,
   chatOpened,
   editSend,
   fileOf,
-  loadOlder,
+  loadEarlier,
   loadThread,
   loadThreads,
   MAIN,
@@ -311,6 +312,27 @@ export function BotStatus({ bot, computer }: { bot: BotDTO; computer: ComputerDT
 /** How long the app may be without the server before a chat says anything. Most breaks are over by then. */
 const QUIET_FOR = 5000;
 
+/** A second without the earlier messages that were asked for: only then does the line say so. */
+const EARLIER_AFTER = 1000;
+
+/**
+ * The top of a chat that has earlier messages: one grey line while they are on their way,
+ * and its place kept meanwhile, so nothing moves when the words come or go.
+ */
+function EarlierLine({ getting }: { getting: boolean }) {
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    if (!getting) return setLate(false);
+    const timer = setTimeout(() => setLate(true), EARLIER_AFTER);
+    return () => clearTimeout(timer);
+  }, [getting]);
+  return (
+    <p className="earlier" aria-hidden={late ? undefined : true}>
+      {late ? "Getting earlier messages…" : null}
+    </p>
+  );
+}
+
 /**
  * The one line a chat says when the app has been without the server for a while: about the
  * messages in front of you, which are saved ones and maybe not the newest (the canvas's "A
@@ -407,8 +429,17 @@ function Transcript(props: {
   const vaultRequests = useStore((s) => s.vaultRequests);
   // Another of your computers that is on: where the bot could go on when its own is off.
   const elsewhere = useStore((s) => s.computers.find((c) => c.online && c.id !== props.computer?.id) ?? null);
+  const getting = useStore((s) => tkey(bot.id, props.threadId) in s.earlier);
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
+  // The oldest message that was on screen, and how the list measured then: when earlier ones
+  // come in above it, what is being read stays where it is.
+  const oldest = useRef(0);
+  const first = messages?.[0]?.id ?? 0;
+  const before =
+    scroller.current && oldest.current && first && first < oldest.current
+      ? { height: scroller.current.scrollHeight, top: scroller.current.scrollTop }
+      : null;
 
   const results = useMemo(() => {
     const map = new Map<string, any>();
@@ -426,7 +457,20 @@ function Transcript(props: {
   useLayoutEffect(() => {
     const el = scroller.current;
     if (el && pinned.current) el.scrollTop = el.scrollHeight;
+    else if (el && before) el.scrollTop = before.top + (el.scrollHeight - before.height);
+    oldest.current = first;
   }, [messages, streaming, toolOutput, approvals, props.inbox, props.outgoing, bot.state, props.computer?.online, elsewhere?.id]);
+
+  // Earlier messages come by themselves (the canvas's "Earlier messages as you scroll" board):
+  // asked for while less than a screen of messages is left above, also when nobody scrolls,
+  // so a chat that does not fill the window fills itself.
+  const wantEarlier = () => {
+    const el = scroller.current;
+    if (el && props.hasMore && el.scrollTop < el.clientHeight) loadEarlier(bot.id, props.threadId);
+  };
+  useEffect(() => chatOnScreen(bot.id, props.threadId), [bot.id, props.threadId]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: asked again when the list or what is left changes
+  useEffect(wantEarlier, [messages, props.hasMore, getting]);
 
   // A chat this device never opened: the bot and one line, the same words connected or not.
   if (!messages)
@@ -469,19 +513,12 @@ function Transcript(props: {
       onScroll={(e) => {
         const el = e.currentTarget;
         pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+        wantEarlier();
       }}
       aria-live="polite"
     >
       <div className={empty ? "transcript-inner centered" : "transcript-inner"}>
-        {props.hasMore ? (
-          <button
-            type="button"
-            className="link older"
-            onClick={() => loadOlder(bot.id, props.threadId).catch((err) => toast(errorText(err)))}
-          >
-            Show earlier messages
-          </button>
-        ) : null}
+        {props.hasMore ? <EarlierLine getting={getting} /> : null}
         {empty ? <EmptyChat bot={bot} computer={props.computer} /> : null}
 
         {shown.map((it) => {

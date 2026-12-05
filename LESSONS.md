@@ -49,6 +49,11 @@ something new. Newest first.
 
 ## Design
 
+- **What is in a screenshot of the developer's app is theirs, not the product's.** Their Grok Bot
+  sidebar had sections they had named. I wrote two of those names onto a board as "Grok Bot's
+  Work and Private", as if they came with the app, and took them out before publishing. Names,
+  chats and files in a reference screenshot are private content: a board takes the idea (groups
+  with names you give them) and makes up its own.
 - **Something that appears has to be scrolled to, whatever made it appear.** The offer to move a
   bot shows when the bot has stopped and another computer is on. The chat scrolled down for new
   messages only, so the card came in half hidden behind the box. Seen in the picture taken for
@@ -338,6 +343,18 @@ developer saw it.
 
 ## Tests
 
+- **Made-up text shrinks to nothing on the way.** To weigh a page of 150 earlier messages on the
+  slow link I filled a chat from a dozen words: 2 KB, where a page of the developer's real chats
+  was 15 KB. That measured the test, not the app. Text for weighing is made of words that do not
+  repeat (a small generator with a seed), and its weight is held against a real one: 21 KB, 2.8 s.
+- **A test that passes alone can fail in its file.** The slow-link test expected the request
+  `before=171`: true when it ran alone, wrong after the tests before it had written messages
+  (their numbers go on across bots). The full check said so, three minutes later. A new test is
+  run with its whole file before it counts as passing, and it does not expect a number that
+  depends on its neighbours.
+- **Counting a class counts the decorations.** "No bubble is left after the chat was cleared"
+  failed on correct code: an empty chat draws a sample bubble. Ask for the thing itself (the
+  lines' text), not for a class other parts use too.
 - **The browser's "offline" is not offline.** Playwright's `setOffline` stops the page's own
   requests; the live socket stays up and the service worker keeps its network, so a message
   "sent without a network" arrived on the server. Cut the network below the browser:

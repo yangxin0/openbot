@@ -703,6 +703,19 @@ its order; what people see follows the four boards beside it:
 125. [x] A chat has no online or offline (the canvas's board of that name): the labels go, one
     grey line says "Showing saved messages", and a bot says when it needs its computer.
 
+Scrolling and the list of bots (the canvas's "Earlier messages as you scroll" and "Right-click on
+a bot" boards, chosen 5 Dec 2026):
+
+126. [x] Earlier messages come as you scroll up: no link, your place stays, a chat that does not
+    fill the window fills itself, one grey line after a second, and never a failure.
+127. [ ] A right-click on a bot opens a menu where you clicked: Rename (in the list), Bot
+    settings, Copy ID, Clear chat, Delete bot. Nothing in the list gets selected.
+128. [ ] Pin and Mark as unread, kept on the server: a Pinned group, and a dot until you open
+    the chat.
+129. [ ] Sections and hidden bots: Move to, New section, a section's own menu, dragging a bot
+    onto a section, and Hidden bots folded at the end of the list.
+130. [ ] New window: a bot's chat alone in a window of its own, in the desktop app.
+
 ## Not planned yet
 
 WhatsApp, Discord and Matrix channels; native push without a relay; voice.

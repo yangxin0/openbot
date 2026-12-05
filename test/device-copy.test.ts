@@ -464,7 +464,9 @@ describe.skipIf(!chrome)("the copy on a device", () => {
       await transcript.getByText("line 640.", { exact: true }).waitFor();
       // Looking far back brings older pages, and they are kept too.
       for (const until of [341, 191, 41]) {
-        await d.page.getByRole("button", { name: "Show earlier messages" }).click();
+        await transcript.evaluate((el) => {
+          el.scrollTop = 0;
+        });
         await transcript.getByText(`line ${until}.`, { exact: true }).waitFor();
       }
       await d.page.waitForTimeout(SAVED);
@@ -479,8 +481,11 @@ describe.skipIf(!chrome)("the copy on a device", () => {
       expect(d.asked.filter((a) => a.includes("/messages"))).toEqual([]);
       await d.page.waitForTimeout(SAVED);
       expect((await inCopy(d.page, bot.id)).records).toBe(500);
-      // Older ones are still on the server, a click away.
-      await d.page.getByRole("button", { name: "Show earlier messages" }).waitFor();
+      // Older ones are still on the server, a scroll away.
+      await d.page.locator(".transcript").evaluate((el) => {
+        el.scrollTop = 0;
+      });
+      await d.page.locator(".transcript").getByText("line 1.", { exact: true }).waitFor();
     } finally {
       await d.ctx.close();
     }
