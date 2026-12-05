@@ -28,7 +28,21 @@ import { freePath, MAX_DOWNLOAD_BYTES, MAX_DOWNLOADS, MAX_DOWNLOADS_AT_ONCE, rep
 import { checkOf, humanChecks, waitsForPerson } from "./human-check.ts";
 import { endPasskeyPrompts } from "./passkeys.ts";
 
-export const VIEWPORT = { width: 1280, height: 800 };
+/**
+ * A bot's page: a size sites are made for, the same for every bot and for whoever watches (the
+ * canvas's "Watching a bot work" board). At 1280 × 800 a site made for a wider screen was cut off.
+ */
+export const VIEWPORT = { width: 1440, height: 900 };
+
+/**
+ * The picture of its page a bot is shown, and what the positions it points at count in: the
+ * page's shape, small enough for every model to take whole. A model given a bigger picture
+ * makes it smaller itself, and then points beside what it means.
+ */
+export const PICTURE = { width: 1280, height: 800 };
+
+/** A length in the picture a bot is shown, as a length on its page. */
+const onPage = (v: unknown) => (num(v) * VIEWPORT.width) / PICTURE.width;
 const MAX_TEXT = 50_000;
 const IDLE_MS = 30 * 60 * 1000;
 /** How long a browser may take to answer "are you there" before it counts as gone. */
@@ -1086,24 +1100,15 @@ export class BrowserManager {
       }
       case "screenshot": {
         const page = this.page(s, a.tab_id);
-        const data = (await page.screenshot({ type: "png" })).toString("base64");
+        const data = await this.picture(s, page);
         return { text: `Screenshot of ${s.ids.get(page)}`, image: { type: "image", mediaType: "image/png", data } };
       }
       case "zoom": {
         const page = this.page(s, a.tab_id);
-        const [x0, y0, x1, y1] = (a.region ?? []).map(Number);
-        const width = Math.max(1, x1 - x0);
-        const height = Math.max(1, y1 - y0);
-        const scale = Math.min(4, VIEWPORT.width / width, VIEWPORT.height / height);
-        const cdp = await s.context.newCDPSession(page);
-        try {
-          const shot = (await cdp.send("Page.captureScreenshot", { format: "png", clip: { x: x0, y: y0, width, height, scale } })) as {
-            data: string;
-          };
-          return { image: { type: "image", mediaType: "image/png", data: shot.data }, tabs: "none" };
-        } finally {
-          await cdp.detach().catch(() => {});
-        }
+        // A part of what the bot was shown, in the picture's positions.
+        const [x0, y0, x1, y1] = (a.region ?? []).map(onPage);
+        const data = await this.picture(s, page, { x: x0, y: y0, width: Math.max(1, x1 - x0), height: Math.max(1, y1 - y0) });
+        return { image: { type: "image", mediaType: "image/png", data }, tabs: "none" };
       }
       case "left_click":
       case "right_click":
@@ -1117,7 +1122,7 @@ export class BrowserManager {
         const t = a.target as Target;
         if (t?.type === "ref") await this.locate(page, t.ref).click({ button, clickCount, modifiers, timeout: 10_000 });
         else {
-          await withModifiers(page, modifiers, () => page.mouse.click(num(t?.x), num(t?.y), { button, clickCount }));
+          await withModifiers(page, modifiers, () => page.mouse.click(onPage(t?.x), onPage(t?.y), { button, clickCount }));
         }
         await settle(page);
         return { text: t?.type === "ref" ? `Clicked element ${t.ref}.` : `Clicked at (${num(t?.x)}, ${num(t?.y)}).` };
@@ -1126,27 +1131,27 @@ export class BrowserManager {
         const page = this.page(s, a.tab_id);
         const t = a.target as Target;
         if (t?.type === "ref") await this.locate(page, t.ref).hover({ timeout: 10_000 });
-        else await page.mouse.move(num(t?.x), num(t?.y));
+        else await page.mouse.move(onPage(t?.x), onPage(t?.y));
         return { text: "Hovered." };
       }
       case "mouse_move": {
         const page = this.page(s, a.tab_id);
-        await page.mouse.move(num(a.target?.x), num(a.target?.y));
+        await page.mouse.move(onPage(a.target?.x), onPage(a.target?.y));
         return { text: "Moved the pointer." };
       }
       case "left_mouse_down":
       case "left_mouse_up": {
         const page = this.page(s, a.tab_id);
-        await page.mouse.move(num(a.target?.x), num(a.target?.y));
+        await page.mouse.move(onPage(a.target?.x), onPage(a.target?.y));
         if (member === "left_mouse_down") await page.mouse.down();
         else await page.mouse.up();
         return { text: member === "left_mouse_down" ? "Pressed the left button." : "Released the left button." };
       }
       case "left_click_drag": {
         const page = this.page(s, a.tab_id);
-        await page.mouse.move(num(a.from?.x), num(a.from?.y));
+        await page.mouse.move(onPage(a.from?.x), onPage(a.from?.y));
         await page.mouse.down();
-        await page.mouse.move(num(a.target?.x), num(a.target?.y), { steps: 12 });
+        await page.mouse.move(onPage(a.target?.x), onPage(a.target?.y), { steps: 12 });
         await page.mouse.up();
         return { text: "Dragged." };
       }
@@ -1155,7 +1160,7 @@ export class BrowserManager {
         const notches = Math.max(1, Math.min(10, Number(a.scroll_amount ?? 3)));
         const d = notches * 100;
         const [dx, dy] = { up: [0, -d], down: [0, d], left: [-d, 0], right: [d, 0] }[String(a.scroll_direction)] ?? [0, d];
-        await page.mouse.move(num(a.target?.x ?? VIEWPORT.width / 2), num(a.target?.y ?? VIEWPORT.height / 2));
+        await page.mouse.move(onPage(a.target?.x ?? PICTURE.width / 2), onPage(a.target?.y ?? PICTURE.height / 2));
         await page.mouse.wheel(dx, dy);
         await page.waitForTimeout(150);
         return { text: `Scrolled ${a.scroll_direction ?? "down"}.` };
@@ -1320,6 +1325,31 @@ export class BrowserManager {
         return { text: "The browser was started again. Its tabs are gone, its sign-ins are kept. Navigate again." };
       default:
         return { isError: true, text: `Unknown browser action "${member}".` };
+    }
+  }
+
+  /**
+   * What a page shows right now, or a part of that (in the page's own pixels), as a PNG no
+   * larger than a bot's picture. Chrome makes it the right size itself. Its clip counts from
+   * the top of the document, so where the page is scrolled to is asked first: without that, a
+   * part of a scrolled page came out blank.
+   */
+  private async picture(s: Session, page: Page, part?: { x: number; y: number; width: number; height: number }): Promise<string> {
+    const cdp = await s.context.newCDPSession(page);
+    try {
+      const { cssVisualViewport: view } = (await cdp.send("Page.getLayoutMetrics")) as {
+        cssVisualViewport: { pageX: number; pageY: number };
+      };
+      const region = part ?? { x: 0, y: 0, ...VIEWPORT };
+      // The whole page comes out as the picture; a part of it up to four times as large.
+      const scale = Math.min(part ? 4 : 1, PICTURE.width / region.width, PICTURE.height / region.height);
+      const shot = (await cdp.send("Page.captureScreenshot", {
+        format: "png",
+        clip: { x: view.pageX + region.x, y: view.pageY + region.y, width: region.width, height: region.height, scale },
+      })) as { data: string };
+      return shot.data;
+    } finally {
+      await cdp.detach().catch(() => {});
     }
   }
 

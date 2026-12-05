@@ -326,7 +326,7 @@ describe.skipIf(!chrome)("browser view", () => {
     await bm.exec("b1", "new_tab", { url: `http://127.0.0.1:${site.port}/other` });
     await waitFor(() => frames().length > before);
     // A settled frame has the page's viewport as its size (the coordinates input uses).
-    expect(frames().at(-1)).toMatchObject({ width: 1280, height: 800 });
+    expect(frames().at(-1)).toMatchObject({ width: 1440, height: 900 });
 
     // The owner takes over: a click at the button's place in the picture presses it.
     await bm.exec("b1", "switch_tab", { tab_id: "tab-1" });

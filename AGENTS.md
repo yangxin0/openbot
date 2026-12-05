@@ -178,6 +178,15 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   hints) in each page and frame. Never imitate it with scripts in the page: sites check that
   the values are Chrome's own. `test/browser.test.ts` measures it on local pages;
   `scripts/check-browser-identity.ts` shows what public bot-detection pages say (manual).
+- A bot's page is 1440 × 900 (`VIEWPORT` in browser.ts), a size sites are made for, the same for
+  every bot and for whoever watches: it never follows a viewer's window (the canvas's "Watching
+  a bot work" board). What a bot is shown is a picture of 1280 × 800 (`PICTURE`), small enough
+  for every model to take whole, and the positions it points at count in that picture (`onPage`
+  turns them into the page's). Never give a model a bigger picture than it is told about: it
+  makes the picture smaller itself and then points beside what it means. Pictures, and parts of
+  them (`zoom`), are of what is in view: Chrome's clip counts from the top of the document, so
+  where the page is scrolled to is asked first. The live view's frames say the page's size, which
+  a viewer's pointer is mapped to, and are at most 1280 wide.
 - What a page asks with a dialog of its own (alert, confirm, prompt, leaving) is never answered
   behind anyone's back: it stays open, the bot is told with its next result and answers with
   `browser_dialog` (OK needs the browser permission), or its owner answers it in the view

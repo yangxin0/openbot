@@ -332,6 +332,14 @@ developer saw it.
 
 ## Agent loop
 
+- **A number that looks arbitrary can be someone's unit.** The developer wanted a bigger page for
+  bots, because a wide site was cut off. 1280 × 800 was also the picture every model can take
+  whole, and the unit bots point in: the tool's description says "screenshot pixels
+  (1280x800)". Changing "just the page size" would have had every bot click a little beside its
+  target on every site, with every test green. Reading the model makers' guides, asked for by
+  the developer, showed it before any code changed. Before changing a constant, find who else
+  counts in it, also in words (prompts, tool descriptions), and keep the two apart: the page is
+  now 1440 × 900, the picture and the positions stay 1280 × 800.
 - **Decide about what the action touches, and check it where it happens.** Clicks were allowed by
   the site of the bot's current tab, but a click can name another tab: "always on github.com" let
   a bot click on any site open beside it, unasked. The server now takes the site of the named
@@ -642,6 +650,11 @@ developer saw it.
 
 ## Libraries
 
+- **Chrome's screenshot clip counts from the top of the document, not from what is in view.**
+  `zoom` gave `Page.captureScreenshot` the part of the picture a bot asked for. On a page
+  scrolled down it returned a blank white picture: the part lay above the view, where nothing
+  is drawn. No test had scrolled first; a probe run before changing anything showed it. Ask
+  `Page.getLayoutMetrics` where the view is (`cssVisualViewport.pageX`, `pageY`) and add it.
 - **Chrome's `Target.targetInfoChanged` leaves title changes out** (measured on Chrome 158, on a
   page's DevTools session): one tab's new title was told, another's was not, its own neither.
   `Target.getTargets` is always right, answered by the browser in about 2 ms also while a page

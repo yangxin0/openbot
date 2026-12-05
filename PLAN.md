@@ -715,6 +715,9 @@ a bot" boards, chosen 5 Dec 2026):
 129. [x] Sections and hidden bots: Move to, New section, a section's own menu, dragging a bot
     onto a section, and Hidden bots folded at the end of the list.
 130. [x] New window: a bot's chat alone in a window of its own, in the desktop app.
+131. [x] A bot's page is 1440 × 900 (the canvas's "Watching a bot work" board), so sites made for
+    a wide screen are not cut off. The picture a bot is shown and the positions it points at stay
+    1280 × 800. "zoom" works on a scrolled page.
 
 ## Not planned yet
 
