@@ -714,7 +714,7 @@ a bot" boards, chosen 5 Dec 2026):
     the chat.
 129. [x] Sections and hidden bots: Move to, New section, a section's own menu, dragging a bot
     onto a section, and Hidden bots folded at the end of the list.
-130. [ ] New window: a bot's chat alone in a window of its own, in the desktop app.
+130. [x] New window: a bot's chat alone in a window of its own, in the desktop app.
 
 ## Not planned yet
 

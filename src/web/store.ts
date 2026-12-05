@@ -29,6 +29,7 @@ import type { FileLink, SentFile } from "../shared/message-files.ts";
 import { imageBlocks, linkPictures, messagePictureUrl, type PictureLink } from "../shared/message-pictures.ts";
 import { previewText } from "../shared/preview.ts";
 import type { BrowserTab } from "../shared/protocol.ts";
+import { ALONE } from "./alone.ts";
 import { ApiError, api, errorText } from "./api.ts";
 import { type ChatPicture, chatFile, chatPicture, forgetPictures, keepPicture } from "./chat-pictures.ts";
 import { type ChatNote, type CopyWrite, history, savedPictures } from "./history.ts";
@@ -1058,7 +1059,8 @@ desktop?.onPresence?.((active) => {
 function apply(e: ServerEvent) {
   switch (e.type) {
     case "notification":
-      desktop?.notify({ title: e.title, body: e.body, url: e.url, tag: e.tag });
+      // The main window's page passes it on; a bot's own window would say it a second time.
+      if (!ALONE) desktop?.notify({ title: e.title, body: e.body, url: e.url, tag: e.tag });
       return;
     case "computer":
       setState((s) => ({

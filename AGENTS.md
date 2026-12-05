@@ -450,6 +450,17 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
 - A menu at the pointer can open a second one beside an entry (`SubMenu` in ui.tsx: "Move
   to"): on pointing at the entry or clicking it, closed by pointing at another entry; a choice
   in it closes both. A bot is dragged onto a section, or onto "Other bots", to move it.
+- "New window" (the desktop app only; `openBotWindow` in apps/desktop/src/main.ts, `alone.ts`
+  in the web app): a bot's chat in a window of its own, 520 wide and as tall as the main one,
+  one per bot (asking again brings it to the front). It is the same web app with `?window=bot`
+  in its address: the page then draws the chat alone, with no list of bots and no button that
+  opens one, and its top row leaves room for the traffic lights and stays one row (the model's
+  name shortens first, then the computer's, the bot's name last). Another page asked for in it
+  is shown by the main window (`showMain`); it closes when its bot is deleted, when you sign
+  out and when the server changes. The tray, the count and notifications are the main window's
+  page alone: a bot's window reports none of them, and the main process takes them from no
+  other sender (`fromMain`). A notification is not shown while the bot's own window is in
+  front.
 - A chat has no online or offline (the canvas's board of that name). Nothing on screen is a
   label, light, dot, mode or dimming for the app's connection or for a bot's computer: not in
   the sidebar, not in a chat's top row (the computer's name says where the bot works, not how

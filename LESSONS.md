@@ -49,6 +49,12 @@ something new. Newest first.
 
 ## Design
 
+- **A known part in a new, narrower place has to be looked at there.** The chat's top row was
+  never drawn for a window 520 wide with the traffic lights in it. In the bot's own window it
+  broke into two rows, a lone button under the name. No test knew a row could break; the
+  picture taken to compare with the board showed it at once, and the board itself had drawn the
+  row without the model's picker. Photograph a new place at its own size before calling it
+  built, and draw on the board what the app really has there.
 - **"Kept inside the window" needs an answer for a window smaller than the thing.** A bot's menu
   moved up when it did not fit under the pointer. Two more entries made it taller than the low
   window of its own test, and its end hung out again; the full menu of the board is 478 px. The
@@ -222,6 +228,13 @@ developer saw it.
 
 ## Desktop app
 
+- **One green run of a new test is not a pass, and a failed test must let go of the app.** The
+  smoke test for a bot's own window passed, then failed on the next run: closing the window and
+  asking the app which bot windows it has raced, and the test's probe asked a window that was
+  already destroyed for its size (for a moment a closed window is still in the app's list). The
+  test had thrown before it closed its Electron app, so the next test waited ten minutes for an
+  app that could not start twice. A new test with the real app is run several times, anything
+  that lists windows leaves out destroyed ones, and a test closes what it opened in `finally`.
 - **A window that was never shown says it is visible.** Measured on Electron 45:
   `document.visibilityState` is "visible" with `show: false`, so an app started at login without
   its window counted the open chat as looked at and its bot's messages as read.
@@ -450,6 +463,12 @@ developer saw it.
 
 ## Web UI
 
+- **Dots at the end of a name that fits.** To let the computer's name shorten in a narrow window I
+  gave its chip `text-overflow: ellipsis`. It then read "mac-m…" with room to spare: a box that
+  takes its width from its text and also clips it differs from that text by a fraction of a
+  pixel. The text goes into a span of its own inside the box, which shrinks only when the row
+  does. And a row that may shrink says which part gives way first: mine shortened the bot's own
+  name to "O…" before anything else, and squeezed the picker's arrow.
 - **The same thing drawn by two parts of the page blinks when it changes hands.** A message on
   its way was drawn at the end of the chat; once stored, the list of messages drew it, as a new
   element, with the fade every new bubble has. It went out and came in again, which no board

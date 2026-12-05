@@ -101,6 +101,8 @@ const probe = {
   computer: () => computerState(),
   updates: () => updates?.state ?? null,
   windowSize: () => win?.getSize() ?? null,
+  /** The bots that have a window of their own, and how big each is. */
+  botWindows: () => [...botWindows].filter(([, w]) => !w.isDestroyed()).map(([id, w]) => ({ id, size: w.getSize() })),
 };
 if (TEST) (globalThis as Record<string, unknown>).openbotDesktop = probe;
 
@@ -170,6 +172,60 @@ function createWindow(showNow: boolean) {
   } else void w.loadFile(join(ASSETS, "picker.html"));
 }
 
+/**
+ * A bot's chat in a window of its own (the canvas's "Right-click on a bot" board, "New
+ * window"): the same web app, told by its address that it is one, so it draws the chat alone.
+ * One window per bot: asking again brings that window to the front.
+ */
+const botWindows = new Map<string, BrowserWindow>();
+
+function openBotWindow(botId: string) {
+  const profile = profiles.current;
+  if (!profile) return;
+  const open = botWindows.get(botId);
+  if (open && !open.isDestroyed()) {
+    if (TEST) return;
+    if (open.isMinimized()) open.restore();
+    open.show();
+    open.focus();
+    return;
+  }
+  const w = new BrowserWindow({
+    // As wide as a phone, as tall as the main window.
+    width: 520,
+    height: win?.getSize()[1] ?? 760,
+    minWidth: 380,
+    minHeight: 520,
+    title: "OpenBot",
+    show: false,
+    icon: join(ASSETS, "icon.png"),
+    ...(process.platform === "darwin" ? { titleBarStyle: "hidden" as const, trafficLightPosition: { x: 18, y: 23 } } : {}),
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#1e1e1e" : "#ffffff",
+    webPreferences: {
+      preload: join(APP_DIR, "dist", "preload.cjs"),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+      partition: profile.partition,
+    },
+  });
+  botWindows.set(botId, w);
+  guard(w, profile);
+  w.once("ready-to-show", () => {
+    if (!TEST) w.show();
+  });
+  w.on("closed", () => {
+    if (botWindows.get(botId) === w) botWindows.delete(botId);
+  });
+  void w.loadURL(`${profile.url}/?window=bot#/bots/${botId}`);
+}
+
+/** The windows of bots belong to a server and a sign-in: they go with either. */
+function closeBotWindows() {
+  for (const w of botWindows.values()) if (!w.isDestroyed()) w.destroy();
+  botWindows.clear();
+}
+
 /** Keeps the page on its server: other pages open in the browser; only the server may ask for permissions. */
 function guard(w: BrowserWindow, profile: Profile | null) {
   w.webContents.setWindowOpenHandler(({ url }) => {
@@ -203,6 +259,7 @@ function show(route?: string) {
 
 /** Switches to another server (or to the picker): a new window with that server's session. */
 function reopen() {
+  closeBotWindows();
   const old = win;
   win = null;
   if (old) {
@@ -275,7 +332,9 @@ function runAgent(profile: Profile) {
 function watchSignIn(profile: Profile) {
   if (watched.has(profile.partition)) return;
   watched.add(profile.partition);
-  session.fromPartition(profile.partition).cookies.on("changed", (_e, cookie, _cause, removed) => {
+  session.fromPartition(profile.partition).cookies.on("changed", (_e, cookie, cause, removed) => {
+    // Signed out (the cookie is gone, not replaced): the windows of bots close.
+    if (removed && cookie.name === SESSION_COOKIE && cause !== "overwrite" && profiles.current?.url === profile.url) closeBotWindows();
     if (removed || cookie.name !== SESSION_COOKIE) return;
     const p = profiles.list().find((x) => x.url === profile.url);
     if (p && !p.computerOff) runAgent(p);
@@ -653,16 +712,20 @@ const fromServer = (e: IpcMainEvent | IpcMainInvokeEvent) => {
   const origin = serverOrigin();
   return !!origin && originOf(e.senderFrame?.url ?? "") === origin;
 };
+/** From the main window's page: what the tray shows and what is notified is its business alone. */
+const fromMain = (e: IpcMainEvent | IpcMainInvokeEvent) => fromServer(e) && e.sender === win?.webContents;
 const fromPicker = (e: IpcMainEvent | IpcMainInvokeEvent) => (e.senderFrame?.url ?? "").startsWith("file:");
 const text = (v: unknown, n: number) => (typeof v === "string" ? v.slice(0, n) : "");
 
 ipcMain.on("openbot:notify", (e, n: unknown) => {
-  if (!fromServer(e) || !n || typeof n !== "object") return;
+  if (!fromMain(e) || !n || typeof n !== "object") return;
   const { title, body, url } = n as Record<string, unknown>;
   const note = { title: text(title, 200), body: text(body, 500) };
   if (!note.title) return;
-  // Only when the window is not in front: in front, the page itself shows what happened.
-  const shown = !(win?.isVisible() && win.isFocused());
+  // Only when no window of ours shows it in front: in front, the page itself shows what happened.
+  const about = /^#?\/?bots\/([\w-]+)/.exec(text(url, 500))?.[1];
+  const own = about ? botWindows.get(about) : undefined;
+  const shown = !(win?.isVisible() && win.isFocused()) && !(own && !own.isDestroyed() && own.isVisible() && own.isFocused());
   if (TEST) probe.notifications.push({ ...note, shown });
   if (!shown || !Notification.isSupported()) return;
   const notification = new Notification({ ...note, icon: join(ASSETS, "icon.png") });
@@ -672,15 +735,28 @@ ipcMain.on("openbot:notify", (e, n: unknown) => {
 });
 
 ipcMain.on("openbot:waiting", (e, count: unknown) => {
-  if (!fromServer(e)) return;
+  if (!fromMain(e)) return;
   waiting = Number.isInteger(count) ? Math.max(0, Math.min(999, count as number)) : 0;
   probe.waitingReports++;
   if (!TEST) app.setBadgeCount(waiting);
   refreshMenus();
 });
 
-ipcMain.on("openbot:tray", (e, raw: unknown) => {
+ipcMain.on("openbot:open-bot", (e, raw: unknown) => {
   if (!fromServer(e)) return;
+  const botId = text(raw, 64);
+  if (/^[A-Za-z0-9_-]{1,64}$/.test(botId)) openBotWindow(botId);
+});
+
+// A bot's window was asked for another page: the main window shows it.
+ipcMain.on("openbot:show-main", (e, raw: unknown) => {
+  if (!fromServer(e)) return;
+  const route = text(raw, 500).replace(/^#?\/?/, "");
+  if (/^[\w\-/?=&%.~:+]*$/.test(route)) show(route);
+});
+
+ipcMain.on("openbot:tray", (e, raw: unknown) => {
+  if (!fromMain(e)) return;
   const before = summary.glyph?.ready;
   summary = parseSummary(raw);
   // Another bot (or another look of it) as the icon: the old glyphs go.

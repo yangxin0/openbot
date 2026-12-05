@@ -134,7 +134,7 @@ export function Chat({ botId, threadId = MAIN }: { botId: string; threadId?: str
           </button>
           {computer ? (
             <span className="chip computer-chip" title={`${bot.name} works on this computer`}>
-              {computer.name}
+              <span className="chip-text">{computer.name}</span>
             </span>
           ) : (
             <button type="button" className="chip computer-chip none" onClick={() => showPanel(true)}>
@@ -232,7 +232,7 @@ function ModelPill({ bot }: { bot: BotDTO }) {
   return (
     <span className="menu-anchor">
       <button type="button" className="pill" aria-haspopup="menu" aria-expanded={!!open} onClick={() => setOpen(open ? null : "models")}>
-        {label}
+        <span className="pill-label">{label}</span>
         <Icon name="down" size={15} />
       </button>
       {open === "models" ? (

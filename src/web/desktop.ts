@@ -7,6 +7,7 @@
 
 import type { BotDTO } from "../shared/api.ts";
 import { TRAY_GLYPHS, type TrayGlyph } from "../shared/brand.ts";
+import { ALONE } from "./alone.ts";
 import { botGlyphSvg, stillPictureSvg } from "./pictures.tsx";
 import { chatInView, getState, MAIN, moodFacts, needsYou, type State, subscribe, tkey } from "./store.ts";
 import { iconBot, trayBots } from "./tray-bots.ts";
@@ -163,7 +164,8 @@ export function summaryOf(s: State, computerId: string | null): TraySummary {
 let lastCount = -1;
 let lastSummary = "";
 function send() {
-  if (!desktop) return;
+  // A bot's own window leaves the tray and the count to the main window's page.
+  if (!desktop || ALONE) return;
   const s = getState();
   const count = needsYou(s);
   if (count !== lastCount) {

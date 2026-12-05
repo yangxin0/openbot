@@ -30,6 +30,10 @@ contextBridge.exposeInMainWorld("openbotDesktop", {
   onPresence: (fn: (active: boolean) => void) => {
     ipcRenderer.on("openbot:presence", (_e, active: boolean) => fn(active));
   },
+  /** A bot's chat in a window of its own; asking again brings that window to the front. */
+  openBot: (botId: string) => ipcRenderer.send("openbot:open-bot", botId),
+  /** From a bot's window: shows a page of the web app in the main window. */
+  showMain: (route: string) => ipcRenderer.send("openbot:show-main", route),
   /** Server picker only: checks an address and opens that server. */
   addServer: (url: string): Promise<{ error?: string }> => ipcRenderer.invoke("openbot:add-server", url),
   /** Server picker only: the servers this app knows. */

@@ -1,5 +1,6 @@
 import { type DragEvent, Fragment, type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ApprovalDTO, BotDTO, PreviewDTO, VaultRequestDTO } from "../../shared/api.ts";
+import { canOpenWindows, openBotWindow } from "../alone.ts";
 import { api, errorText } from "../api.ts";
 import { type BotGroup, groupBots, railBots } from "../bot-list.ts";
 import { Icon } from "../icons.tsx";
@@ -166,6 +167,12 @@ export function Sidebar({
         <button type="button" role="menuitem" onClick={() => keepBot(menuBot.id, { unread: !isUnread(menuBot) })}>
           <Icon name="unread" size={18} /> {isUnread(menuBot) ? "Mark as read" : "Mark as unread"}
         </button>
+        {/* Its chat in a window of its own: the desktop app can, a browser cannot. */}
+        {canOpenWindows ? (
+          <button type="button" role="menuitem" onClick={() => openBotWindow(menuBot.id)}>
+            <Icon name="window" size={18} /> New window
+          </button>
+        ) : null}
         <div className="menu-sep" />
         <button
           type="button"

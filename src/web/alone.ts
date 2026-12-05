@@ -1,0 +1,24 @@
+// A bot's chat in a window of its own (the canvas's "Right-click on a bot" board, "New
+// window"). The desktop app opens the same web app with `?window=bot` in its address: the page
+// then draws the chat alone, with no list of bots, and leaves the tray and notifications to the
+// main window's page.
+
+interface WindowBridge {
+  /** Newer desktop apps only. */
+  openBot?(botId: string): void;
+  showMain?(route: string): void;
+}
+
+const desktop = typeof window === "undefined" ? undefined : (window as unknown as { openbotDesktop?: WindowBridge }).openbotDesktop;
+
+/** This page is such a window. */
+export const ALONE = typeof location !== "undefined" && new URLSearchParams(location.search).get("window") === "bot";
+
+/** The app can open a bot's chat in a window of its own (the desktop app; a browser cannot). */
+export const canOpenWindows = typeof desktop?.openBot === "function";
+
+/** Opens a bot's window, or brings the one it has to the front. */
+export const openBotWindow = (botId: string) => desktop?.openBot?.(botId);
+
+/** From a bot's window: another page of the app is shown in the main window. */
+export const showInMain = (route: string) => desktop?.showMain?.(route);

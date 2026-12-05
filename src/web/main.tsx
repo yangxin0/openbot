@@ -2,6 +2,7 @@
 import "./fonts.css";
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { ALONE, showInMain } from "./alone.ts";
 import { errorText } from "./api.ts";
 import "./desktop.ts";
 import { Icon } from "./icons.tsx";
@@ -87,8 +88,29 @@ function App() {
 
   // With no route, open the first bot.
   useEffect(() => {
-    if (user && !route && bots.length) location.hash = `#/bots/${bots[0].id}`;
+    if (user && !route && bots.length && !ALONE) location.hash = `#/bots/${bots[0].id}`;
   }, [user, route, bots]);
+
+  // A bot's window (the desktop app's "New window") stays with its bot: another page that is
+  // asked for is shown by the main window, and the window closes when its bot is deleted.
+  const own = useRef<{ botId: string; seen: boolean } | null>(null);
+  useEffect(() => {
+    if (!ALONE) return;
+    const botId = /^bots\/([\w-]+)/.exec(route)?.[1];
+    if (!own.current) {
+      if (botId) own.current = { botId, seen: false };
+      return;
+    }
+    if (botId === own.current.botId) return;
+    showInMain(route);
+    location.hash = `#/bots/${own.current.botId}`;
+  }, [route]);
+  useEffect(() => {
+    if (!own.current) return;
+    const there = bots.some((b) => b.id === own.current?.botId);
+    if (there) own.current.seen = true;
+    else if (own.current.seen) window.close();
+  }, [bots]);
 
   // The tab title counts what needs you and names the open chat.
   const waiting = useStore((s) => (s.user ? needsYou(s) : 0));
@@ -134,6 +156,15 @@ function App() {
   else if (inviteMatch)
     main = <div className="empty-main">You are signed in already. Sign out to use this invitation for a new account.</div>;
   else main = <Welcome onNewBot={() => setNewBot(true)} />;
+
+  // A bot's chat in a window of its own: no list of bots, and nothing that opens one.
+  if (ALONE)
+    return (
+      <div className="app alone">
+        <main className="main">{main}</main>
+        {popup}
+      </div>
+    );
 
   return (
     <div className={["app", drawer ? "drawer-open" : "", collapsed ? "collapsed" : ""].filter(Boolean).join(" ")}>

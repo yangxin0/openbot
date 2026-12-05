@@ -1595,6 +1595,50 @@ a.card-row.action:hover {
 .app.collapsed {
   grid-template-columns: 86px 1fr;
 }
+.app.alone {
+  grid-template-columns: 1fr;
+}
+/* No button for a list of bots stands in its top row, however narrow the window. The row
+   stays one row: the model's name shortens first, then the computer's, the bot's name last. */
+.app.alone .chat-head {
+  padding-left: 12px;
+  flex-wrap: nowrap;
+}
+.app.alone .chat-head .nameplate {
+  flex: 0 0 auto;
+  max-width: 45%;
+}
+.app.alone .chat-head .computer-chip {
+  flex: 0 1 auto;
+  min-width: 56px;
+}
+.app.alone .chat-head .chip-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The model's picker takes what the names leave, so it is the first to shorten. */
+.app.alone .chat-head .head-spacer {
+  display: none;
+}
+.app.alone .chat-head .menu-anchor {
+  flex: 1 1 0;
+  min-width: 88px;
+  justify-content: flex-end;
+}
+.app.alone .chat-head .pill svg {
+  flex: none;
+}
+.app.alone .chat-head .menu-anchor > .pill {
+  min-width: 0;
+  max-width: 100%;
+}
+.app.alone .chat-head .pill-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 
 .main {
   min-width: 0;
@@ -6247,6 +6291,12 @@ button.file-card:hover:not(:disabled) {
 
 .titlebar-hidden .sidebar.rail {
   padding-top: 44px;
+}
+
+/* A bot's chat in a window of its own (the desktop app's "New window"): no list of bots, so the
+   traffic lights sit in the chat's own top row. */
+.titlebar-hidden .app.alone :is(.chat-head, .page-head) {
+  padding-left: 88px;
 }
 
 .titlebar-hidden .console-nav {

@@ -346,6 +346,58 @@ test("starting again opens the same server, still signed in, with the agent runn
   desktop = null;
 });
 
+test("New window opens a bot's chat alone, one window for each bot", async () => {
+  const app = await launch();
+  // Whatever happens, the app is closed: left open, it keeps the next start from running.
+  try {
+    const page = await app.firstWindow();
+    await page.getByRole("button", { name: "New bot" }).waitFor({ timeout: 15_000 });
+    const row = page.locator(".nav-row").first();
+    const name = ((await row.locator(".nav-name").textContent()) ?? "").trim();
+    await row.click({ button: "right" });
+    const opened = app.waitForEvent("window");
+    await page.getByRole("menuitem", { name: "New window" }).click();
+    const alone = await opened;
+    await alone.locator(".composer textarea").waitFor({ timeout: 15_000 });
+    // The chat alone, in a window as wide as a phone and as tall as the main one.
+    assert.match(alone.url(), /\/\?window=bot#\/bots\/[\w-]+$/);
+    assert.equal(await alone.locator("nav.sidebar").count(), 0);
+    assert.equal(((await alone.locator(".nameplate").textContent()) ?? "").trim().startsWith(name), true);
+    const windows = () => probe<{ id: string; size: number[] }[]>(app, "botWindows");
+    assert.deepEqual(
+      (await windows()).map((w) => w.size),
+      [[520, 760]],
+    );
+    // Only the main window's page speaks for the tray: what a bot's window reports is not taken.
+    const reports = await probe<number>(app, "waitingReports");
+    await alone.evaluate(() => (window as any).openbotDesktop.setWaiting(7));
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(await probe<number>(app, "waitingReports"), reports);
+
+    // Asked again, the same window: no second one.
+    await row.click({ button: "right" });
+    await page.getByRole("menuitem", { name: "New window" }).click();
+    await new Promise((r) => setTimeout(r, 500));
+    assert.equal(app.windows().length, 2);
+    assert.equal((await windows()).length, 1);
+
+    // Another page asked for in it goes to the main window; the bot's window stays with its bot.
+    await alone.evaluate(() => {
+      location.hash = "#/templates";
+    });
+    await waitFor("the main window on that page", () => page.evaluate(() => location.hash === "#/templates"));
+    await waitFor("the bot's window back on its bot", () => alone.evaluate(() => location.hash.startsWith("#/bots/")));
+
+    // Closing it leaves the main window as it is.
+    await alone.close();
+    await waitFor("the bot's window gone", async () => (await windows()).length === 0);
+    assert.equal(app.windows().length, 1);
+  } finally {
+    await app.close();
+    desktop = null;
+  }
+});
+
 test("started without its window (at login), the page knows that nobody looks at it", async () => {
   // Not with Playwright: it makes every page believe it is visible.
   const port = await freePort();

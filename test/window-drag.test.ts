@@ -165,6 +165,24 @@ describe.skipIf(!chrome)("the Mac window without a title bar", () => {
     expect((await blocked()).rows).toBeGreaterThan(0);
   }, 60_000);
 
+  test("a bot's own window: every control can be clicked, and its top row moves the window", async () => {
+    for (const width of [520, 900]) {
+      await page.setViewportSize({ width, height: 760 });
+      await page.goto("about:blank");
+      await page.goto(`${app.url}/?window=bot#/bots/${bot.id}`);
+      await page.locator(".nameplate").waitFor();
+      await page.evaluate(() => document.documentElement.classList.add("titlebar-hidden"));
+      await page.addStyleTag({ content: "* { transition: none !important; animation: none !important; }" });
+      await expectAllClickable();
+      expect((await blocked()).rows).toBeGreaterThan(0);
+      // Room for the traffic lights, which no list of bots holds here.
+      expect((await page.locator(".nameplate").boundingBox())?.x ?? 0).toBeGreaterThan(80);
+      await page.locator(".nameplate").click();
+      await page.locator(".side-panel").waitFor();
+      await expectAllClickable();
+    }
+  }, 60_000);
+
   test("a bot's menu can be used where it lies over the top rows", async () => {
     // A low window: the menu of a bot does not fit under the pointer and moves up, over the rows
     // that move the window.

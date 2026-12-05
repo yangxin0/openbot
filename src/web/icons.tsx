@@ -195,6 +195,12 @@ const PATHS: Record<string, ReactNode> = {
     </>
   ),
   "arrow-down": <path d="M12 5v14M5 12l7 7 7-7" />,
+  window: (
+    <>
+      <rect x="7.5" y="4.5" width="13" height="10.5" rx="2" />
+      <path d="M4 9v8.5a2 2 0 0 0 2 2h10" />
+    </>
+  ),
   unread: (
     <>
       <path d="M13.5 5H4v15l5-4h11v-5.5" />
