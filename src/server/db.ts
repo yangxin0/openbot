@@ -1741,6 +1741,10 @@ export class Store {
     return { id: Number(res.lastInsertRowid), bot_id: botId, thread_id: threadId, role, content_json, meta_json, created_at };
   }
 
+  message(id: number): MessageRow | null {
+    return (this.db.query("SELECT * FROM messages WHERE id = ?").get(id) as MessageRow | null) ?? null;
+  }
+
   messages(botId: string, opts: { afterId?: number; limit?: number; threadId?: string } = {}): MessageRow[] {
     const thread = opts.threadId ?? MAIN_THREAD;
     if (opts.limit) {

@@ -320,7 +320,7 @@ describe("computer toolset calls", () => {
       ["toolu_c4", "computer", true],
       ["toolu_c5", "computer", true],
     ]);
-    expect(blocks[1].content[0]).toMatchObject({ type: "image", source: { type: "base64", media_type: "image/png" } });
+    expect(blocks[1].content[0]).toMatchObject({ type: "image", source: { type: "url", media_type: "image/png" } });
     expect(blocks[4].content[0].text).toBe("Not executed: an earlier computer action in this turn failed.");
 
     // The grant ended with the task.

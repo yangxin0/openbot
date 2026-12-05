@@ -26,6 +26,7 @@ import type {
   VaultItemDTO,
   VaultUseDTO,
 } from "../shared/api.ts";
+import { imageBlocks } from "../shared/message-pictures.ts";
 import { PICTURE_COLORS, PICTURE_MAX_BYTES, PICTURE_STYLES, PICTURE_TYPES, pictureTypeOf, shapeFits } from "../shared/pictures.ts";
 import { PARTS } from "../shared/protocol.ts";
 import { PROXY_HOST, PROXY_KINDS } from "../shared/proxy.ts";
@@ -812,6 +813,29 @@ function botMessages(ctx: Ctx, bot: BotRow, threadId: string) {
 
 // The conversation. Messages are written by the bot loop; people add input through the inbox.
 route("GET", "/api/bots/:id/messages", (ctx) => botMessages(ctx, ownBot(ctx), MAIN_THREAD));
+
+/** What a picture of a message may say it is; anything else is sent as bytes nobody shows. */
+const MESSAGE_PICTURE_TYPES: ReadonlySet<string> = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
+
+// A picture of a message (a screenshot, or one somebody sent), which messages only point to.
+// Messages never change, so neither does a picture; the app keeps it and deletes it on signing out.
+route("GET", "/api/bots/:id/messages/:messageId/pictures/:n", (ctx) => {
+  const bot = ownBot(ctx);
+  const id = Number(ctx.params.messageId);
+  const n = Number(ctx.params.n);
+  const row = Number.isSafeInteger(id) && Number.isSafeInteger(n) && n >= 0 ? ctx.app.store.message(id) : null;
+  const picture = row && row.bot_id === bot.id ? imageBlocks(JSON.parse(row.content_json))[n] : null;
+  if (!picture) throw new HttpError(404, "No such picture.");
+  const type = String(picture.source.media_type);
+  return new Response(new Uint8Array(Buffer.from(picture.source.data, "base64")), {
+    headers: {
+      "content-type": MESSAGE_PICTURE_TYPES.has(type) ? type : "application/octet-stream",
+      "cache-control": "private, no-store",
+      "x-content-type-options": "nosniff",
+      "content-security-policy": "default-src 'none'",
+    },
+  });
+});
 
 // Clear the conversation.
 route("DELETE", "/api/bots/:id/messages", (ctx) => {

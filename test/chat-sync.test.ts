@@ -184,7 +184,7 @@ describe.skipIf(!chrome)("a chat that lost its live socket", () => {
       // The copy as an older version saved it: without `upTo`, and with a hole ("Echo: k0").
       const kept = await page.evaluate(async (id) => {
         const db = await new Promise<IDBDatabase>((resolve, reject) => {
-          const r = indexedDB.open("openbot-history", 1);
+          const r = indexedDB.open("openbot-history");
           r.onsuccess = () => resolve(r.result);
           r.onerror = () => reject(r.error);
         });

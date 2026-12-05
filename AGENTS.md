@@ -113,6 +113,16 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   released migration.
 - Conversations are stored in the Anthropic Messages format and are append-only. Thinking
   blocks are replayed unchanged. Never edit or delete stored messages except "clear chat".
+- Pictures never travel inside messages. A stored message holds its pictures as base64, because
+  the model reads them; what goes to the apps (`messageDTO`: pages of messages and live events)
+  says only where each one is (`shared/message-pictures.ts`: its address, kind, bytes and size in
+  pixels), and `GET /api/bots/:id/messages/:id/pictures/:n` sends it to its owner. The app gets a
+  picture when its place comes into view, two at a time (a browser has six connections to a
+  server, and Stop and Allow must still get through), shows the place in the picture's shape
+  meanwhile (the canvas's "A picture that is still loading" board) and keeps the picture in its
+  history (`history.ts`, `chat-pictures.ts`), where it goes with its messages and on signing
+  out. Whatever else is heavy and shown in a chat goes the same way: a link in the message, the
+  thing at its own address.
 - Model providers (`src/server/agent/providers/`) translate the stored conversation on every
   turn: Anthropic (SDK), OpenAI Responses API, OpenAI Chat Completions. A block only one API
   understands is stored with a prefixed type (`openai_reasoning`) and the others skip it, so a
@@ -331,7 +341,8 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   `src/web/sync.ts`), and drops saved messages older than the page's `oldestId` (a cleared chat).
   Messages that arrive live never move `upTo`: one that came while the chat was catching up
   would hide what it missed (`test/chat-sync.test.ts`). A copy without `upTo` (an older
-  version's) still shows at once, and the newest page replaces it when it comes.
+  version's) still shows at once, and the newest page replaces it when it comes. A copy from
+  before pictures left the messages is turned into the new form once, and keeps its pictures.
   "You're offline" follows the live socket alone: a request lost on the way never sets it. The last bot and chat lists are saved too, so the app starts at once and works
   offline. Signing out, or a different user signing in, deletes the copy. Message lists stay
   append-only for this to hold; a change that edits messages needs a way to tell apps.

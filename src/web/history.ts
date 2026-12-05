@@ -3,9 +3,13 @@
 // has its own storage (its origin; the desktop app gives each server its own
 // profile). Everything here is a copy: the server keeps the conversations, and
 // signing out deletes the copy.
+//
+// Two stores: the lists (a chat's messages, the last bot list), and the pictures of
+// messages that were looked at, which messages only point to (shared/message-pictures.ts).
 
 const DB_NAME = "openbot-history";
 const STORE = "lists";
+const PICTURES = "pictures";
 
 let opening: Promise<IDBDatabase | null> | null = null;
 
@@ -14,8 +18,10 @@ function db(): Promise<IDBDatabase | null> {
     // Private windows and old WebViews may have no IndexedDB: the app then works without a copy.
     if (typeof indexedDB === "undefined") return resolve(null);
     try {
-      const req = indexedDB.open(DB_NAME, 1);
-      req.onupgradeneeded = () => req.result.createObjectStore(STORE);
+      const req = indexedDB.open(DB_NAME, 2);
+      req.onupgradeneeded = () => {
+        for (const name of [STORE, PICTURES]) if (!req.result.objectStoreNames.contains(name)) req.result.createObjectStore(name);
+      };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => resolve(null);
       req.onblocked = () => resolve(null);
@@ -26,13 +32,13 @@ function db(): Promise<IDBDatabase | null> {
   return opening;
 }
 
-function run<T>(mode: IDBTransactionMode, fn: (store: IDBObjectStore) => IDBRequest<T>): Promise<T | undefined> {
+function run<T>(mode: IDBTransactionMode, fn: (store: IDBObjectStore) => IDBRequest<T>, name = STORE): Promise<T | undefined> {
   return db().then(
     (d) =>
       new Promise<T | undefined>((resolve) => {
         if (!d) return resolve(undefined);
         try {
-          const req = fn(d.transaction(STORE, mode).objectStore(STORE));
+          const req = fn(d.transaction(name, mode).objectStore(name));
           req.onsuccess = () => resolve(req.result);
           req.onerror = () => resolve(undefined);
         } catch {
@@ -47,7 +53,40 @@ export const history = {
   put: (key: string, value: unknown) => run("readwrite", (s) => s.put(value, key)),
   delete: (key: string) => run("readwrite", (s) => s.delete(key)),
   keys: async () => ((await run("readonly", (s) => s.getAllKeys())) ?? []).map(String),
-  clear: () => run("readwrite", (s) => s.clear()),
+  /** Everything: the lists and the pictures. */
+  clear: () => Promise.all([run("readwrite", (s) => s.clear()), run("readwrite", (s) => s.clear(), PICTURES)]),
+};
+
+/** A picture of a message as this device keeps it. */
+export interface SavedPicture {
+  type: string;
+  bytes: ArrayBuffer;
+}
+
+/** Message ids as text that sorts like the numbers. */
+const padded = (id: number) => String(id).padStart(15, "0");
+
+/**
+ * Pictures of messages, kept once they were looked at. A key is the chat's list key, the
+ * message and which of its pictures, so a chat's pictures are deleted with its messages.
+ */
+export const savedPictures = {
+  key: (list: string, messageId: number, n: number) => `${list}|${padded(messageId)}|${n}`,
+  get: (key: string) => run<SavedPicture>("readonly", (s) => s.get(key) as IDBRequest<SavedPicture>, PICTURES),
+  put: (key: string, value: SavedPicture) => run("readwrite", (s) => s.put(value, key), PICTURES),
+  /** Deletes a chat's pictures of messages before `messageId` (all of them without one). */
+  deleteBefore: (list: string, messageId?: number) =>
+    run(
+      "readwrite",
+      (s) =>
+        s.delete(IDBKeyRange.bound(`${list}|`, messageId === undefined ? `${list}|\uffff` : `${list}|${padded(messageId)}`, false, true)),
+      PICTURES,
+    ),
+  /** Deletes the pictures of every chat whose list key does not pass `keep`. */
+  async prune(keep: (list: string) => boolean) {
+    const keys = ((await run("readonly", (s) => s.getAllKeys(), PICTURES)) ?? []).map(String);
+    for (const key of keys) if (!keep(key.split("|").slice(0, -2).join("|"))) void run("readwrite", (s) => s.delete(key), PICTURES);
+  },
 };
 
 const pending = new Map<string, ReturnType<typeof setTimeout>>();

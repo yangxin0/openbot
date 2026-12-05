@@ -10,7 +10,7 @@ import { type ApprovalRequestMessage, type BrowserTab, mapBrowserState } from ".
 import { type Redaction, Redactor } from "../../shared/redact.ts";
 import { BROWSER_HALT_TEXT, COMPUTER_HALT_TEXT } from "../../shared/toolsets.ts";
 import { type AgentRuns, taskTitle } from "../agent-runs.ts";
-import { type BotRow, type InboxRow, MAIN_THREAD, type MessageRole, type Store, type VaultItemRow } from "../db.ts";
+import { type BotRow, type InboxRow, MAIN_THREAD, type MessageRole, type MessageRow, type Store, type VaultItemRow } from "../db.ts";
 import { approvalDTO, inboxDTO, messageDTO, vaultRequestDTO } from "../dto.ts";
 import type { Events } from "../events.ts";
 import { errorResult, type Hub, type ToolResult } from "../hub.ts";
@@ -1087,8 +1087,13 @@ export class Runner {
   // ---------- helpers ----------
 
   private addMessage(bot: BotRow, threadId: string, role: MessageRole, content: unknown, meta?: Record<string, unknown>) {
-    const row = this.store.addMessage(bot.id, role, content, meta, threadId);
-    this.events.toUser(bot.user_id, { type: "message", botId: bot.id, message: messageDTO(row) });
+    this.tell(this.store.addMessage(bot.id, role, content, meta, threadId));
+  }
+
+  /** Tells the owner's apps of a stored message. */
+  tell(row: MessageRow) {
+    const bot = this.store.bot(row.bot_id);
+    if (bot) this.events.toUser(bot.user_id, { type: "message", botId: bot.id, message: messageDTO(row) });
   }
 
   private notice(botId: string, threadId: string, text: string) {

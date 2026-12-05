@@ -690,7 +690,7 @@ its order; what people see follows the four boards beside it:
 118. [x] A slow link for the tests (`test/slow-link.ts`): a relay that limits speed, adds delay
     and cuts connections, with the developer's link as measured (8 KB a second, 0.6 s a round
     trip). A chat opens and a message arrives through it.
-119. [ ] Pictures leave the messages: a message says where its pictures are, and the app gets one
+119. [x] Pictures leave the messages: a message says where its pictures are, and the app gets one
     when you look at it and keeps it (the canvas's "A picture that is still loading" board).
 120. [ ] Answers, live events and the app's own files are made smaller on the way.
 121. [ ] Files you add to a message travel like pictures (needs its board first).

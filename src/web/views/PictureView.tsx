@@ -1,10 +1,12 @@
 import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ChatPicture, usePicture } from "../chat-pictures.ts";
 import { Icon } from "../icons.tsx";
+import { PictureWait } from "./ChatPicture.tsx";
 
 /** Pictures to look at: those of one message or step, which of them first, and what they are. */
 export interface Pictures {
-  /** Each picture as a `data:` address. */
-  srcs: string[];
+  /** Those of a message are fetched and kept like in the chat; those not sent yet are already here. */
+  pictures: ChatPicture[];
   first: number;
   caption: string;
   /** The saved file's name, without its ending. */
@@ -15,11 +17,8 @@ export interface Pictures {
 const IN_PHONE_APP = "openbotApp" in window;
 
 /** Saves a picture as a file. Through a blob, because Chrome refuses long `data:` addresses. */
-function save(src: string, name: string) {
-  const [head, data] = src.split(",", 2);
-  const type = /^data:([^;,]+)/.exec(head)?.[1] ?? "image/png";
-  const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
-  const url = URL.createObjectURL(new Blob([bytes], { type }));
+async function save(src: string, type: string, name: string) {
+  const url = URL.createObjectURL(await (await fetch(src)).blob());
   const a = document.createElement("a");
   a.href = url;
   a.download = `${name}.${type === "image/jpeg" ? "jpg" : type.slice("image/".length)}`;
@@ -32,7 +31,8 @@ function save(src: string, name: string) {
  * of its own, because browsers open no `data:` address as a page.
  */
 export function PictureView({ pictures, onClose }: { pictures: Pictures; onClose: () => void }) {
-  const { srcs, caption } = pictures;
+  const { caption } = pictures;
+  const all = pictures.pictures;
   const [n, setN] = useState(pictures.first);
   /** Where in the picture it was clicked (0 to 1 both ways), at full size. */
   const [full, setFull] = useState<{ x: number; y: number } | null>(null);
@@ -41,8 +41,11 @@ export function PictureView({ pictures, onClose }: { pictures: Pictures; onClose
   const [broken, setBroken] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const area = useRef<HTMLDivElement>(null);
-  const src = srcs[n];
-  const many = srcs.length > 1;
+  const picture = all[n];
+  // The same picture as in the chat: one that is there opens at once, one on its way shows its line.
+  const state = usePicture(picture, true);
+  const src = state.status === "here" ? state.src : null;
+  const many = all.length > 1;
 
   useEffect(() => {
     const d = dialog.current;
@@ -51,12 +54,12 @@ export function PictureView({ pictures, onClose }: { pictures: Pictures; onClose
 
   const go = useCallback(
     (by: number) => {
-      setN((now) => (now + by + srcs.length) % srcs.length);
+      setN((now) => (now + by + all.length) % all.length);
       setFull(null);
       setOwn(null);
       setBroken(false);
     },
-    [srcs.length],
+    [all.length],
   );
 
   useEffect(() => {
@@ -133,6 +136,14 @@ export function PictureView({ pictures, onClose }: { pictures: Pictures; onClose
       ? { width: own.width * (big ? 1 : scale), height: own.height * (big ? 1 : scale) }
       : { visibility: "hidden", position: "absolute" };
 
+  // Still on its way: its place, in its shape when the message said it, as large as fits.
+  const fit =
+    picture.width && picture.height && room
+      ? Math.min(1, (room.width - 2 * SIDE) / picture.width, (room.height - BOTTOM) / picture.height)
+      : null;
+  const coming: CSSProperties | undefined =
+    fit !== null && picture.width && picture.height ? { width: picture.width * fit, height: picture.height * fit } : undefined;
+
   // The dialog's own close gives the keyboard back to where it was in the chat.
   const leave = () => dialog.current?.close();
 
@@ -146,7 +157,7 @@ export function PictureView({ pictures, onClose }: { pictures: Pictures; onClose
               <Icon name="back" />
             </button>
             <span aria-live="polite">
-              {n + 1} of {srcs.length}
+              {n + 1} of {all.length}
             </span>
             <button type="button" className="round-icon dark" aria-label="Next picture" onClick={() => go(1)}>
               <Icon name="chevron" />
@@ -156,13 +167,13 @@ export function PictureView({ pictures, onClose }: { pictures: Pictures; onClose
           <span />
         )}
         <span className="picture-end">
-          {broken || IN_PHONE_APP ? null : (
+          {broken || !src || IN_PHONE_APP ? null : (
             <button
               type="button"
               className="round-icon dark"
               aria-label="Save"
               title="Save"
-              onClick={() => save(src, many ? `${pictures.file}-${n + 1}` : pictures.file)}
+              onClick={() => void save(src, picture.mediaType, many ? `${pictures.file}-${n + 1}` : pictures.file)}
             >
               <Icon name="download" />
             </button>
@@ -177,6 +188,10 @@ export function PictureView({ pictures, onClose }: { pictures: Pictures; onClose
       <div ref={area} className={big ? "picture-area full" : "picture-area"} onClick={(e) => e.target === e.currentTarget && leave()}>
         {broken ? (
           <p className="picture-why">This picture can’t be shown.</p>
+        ) : !src ? (
+          <div className="picture-coming" style={coming}>
+            <PictureWait picture={picture} state={state} />
+          </div>
         ) : (
           <button
             type="button"
@@ -195,7 +210,7 @@ export function PictureView({ pictures, onClose }: { pictures: Pictures; onClose
             <img
               key={n}
               src={src}
-              alt={many ? `Picture ${n + 1} of ${srcs.length}` : caption}
+              alt={many ? `Picture ${n + 1} of ${all.length}` : caption}
               draggable={false}
               style={size}
               onLoad={(e) => setOwn({ width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight })}

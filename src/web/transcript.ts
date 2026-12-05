@@ -2,6 +2,7 @@
 // messages become bubbles, folded steps, markers and cards.
 
 import type { MessageDTO } from "../shared/api.ts";
+import type { PictureLink } from "../shared/message-pictures.ts";
 import { onColor } from "./ui.tsx";
 
 const CONTEXT_PREFIX = "<openbot-context>";
@@ -40,7 +41,7 @@ export interface Step {
 
 export type Item =
   | { kind: "time"; key: string; at: number }
-  | { kind: "user"; key: string; text: string; at: number; images?: string[] }
+  | { kind: "user"; key: string; text: string; at: number; pictures?: PictureLink[] }
   | { kind: "bot"; key: string; text: string; at: number; joinUp: boolean; joinDown: boolean }
   | { kind: "steps"; key: string; steps: Step[]; start: number; end: number }
   | { kind: "marker"; key: string; icon: string; before: string; bot?: string; after?: string; at: number }
@@ -79,12 +80,12 @@ export function itemsOf(messages: MessageDTO[], results: Map<string, any>): Item
         else items.push({ kind: "user", key: `u-${m.id}-${i}`, text: b.text, at: m.createdAt });
       });
       // Pictures you sent show under your words.
-      const images = m.content
-        .filter((b: any) => b.type === "image" && b.source?.type === "base64")
-        .map((b: any) => `data:${b.source.media_type};base64,${b.source.data}`);
-      if (images.length) {
+      const pictures = m.content
+        .filter((b: any) => b.type === "image" && b.source?.type === "url")
+        .map((b: any) => b.source as PictureLink);
+      if (pictures.length) {
         flush(m.createdAt);
-        items.push({ kind: "user", key: `p-${m.id}`, text: "", at: m.createdAt, images });
+        items.push({ kind: "user", key: `p-${m.id}`, text: "", at: m.createdAt, pictures });
       }
       continue;
     }

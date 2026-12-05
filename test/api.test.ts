@@ -478,7 +478,12 @@ describe("pictures in chat input, and unread replies", () => {
       const msgs = (await api("GET", `/api/bots/${bot.id}/messages`)).body.messages as MessageDTO[];
       return msgs.find((m) => m.role === "user");
     });
-    expect(user.content.some((b: any) => b.type === "image" && b.source.data === PIXEL)).toBe(true);
+    // The message says where its picture is; the picture itself comes from there.
+    const picture = user.content.find((b: any) => b.type === "image");
+    expect(JSON.stringify(user)).not.toContain(PIXEL);
+    expect(picture.source).toMatchObject({ type: "url", media_type: "image/png" });
+    const got = await fetch(app.url + picture.source.url, { headers: { cookie } });
+    expect(Buffer.from(await got.arrayBuffer()).toString("base64")).toBe(PIXEL);
     // Only a picture, no words.
     expect((await api("POST", `/api/bots/${bot.id}/inbox`, { text: "", images: [{ mediaType: "image/png", data: PIXEL }] })).status).toBe(
       202,

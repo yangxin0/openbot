@@ -12,6 +12,7 @@ import type {
   UserDTO,
   VaultRequestDTO,
 } from "../shared/api.ts";
+import { linkPictures, messagePictureUrl } from "../shared/message-pictures.ts";
 import { type PictureStyle, shapeFor } from "../shared/pictures.ts";
 import { previewText } from "../shared/preview.ts";
 import {
@@ -143,11 +144,12 @@ export const computerDTO = (c: ComputerRow, online: boolean, lastSeen: number | 
   botIds,
 });
 
+/** A message as the apps get it: its pictures stay on the server, and it says where they are. */
 export const messageDTO = (m: MessageRow): MessageDTO => ({
   id: m.id,
   threadId: m.thread_id,
   role: m.role,
-  content: JSON.parse(m.content_json),
+  content: linkPictures(JSON.parse(m.content_json), (n) => messagePictureUrl(m.bot_id, m.id, n)) as any[],
   meta: parse(m.meta_json),
   createdAt: m.created_at,
 });

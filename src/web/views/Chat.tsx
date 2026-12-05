@@ -13,6 +13,7 @@ import {
   loadThreads,
   MAIN,
   markRead,
+  pictureOf,
   type Streaming,
   tkey,
   toast,
@@ -23,6 +24,7 @@ import { bubbleColors, type Item, itemsOf, type Step, shows } from "../transcrip
 import { accentStyle, BotMark, Field, localId, Menu, Working } from "../ui.tsx";
 import { BotPanel } from "./BotPanel.tsx";
 import { describeCron, patchBot } from "./BotSettings.tsx";
+import { ChatPictureView } from "./ChatPicture.tsx";
 import type { Watch } from "./ComputerCard.tsx";
 import { LiveView } from "./LiveView.tsx";
 import { type Pictures, PictureView } from "./PictureView.tsx";
@@ -402,6 +404,7 @@ function Transcript(props: {
   const pending = (s: Step) => approvalFor.get(s.block.id) ?? vaultRequests.find((r) => r.toolUseId === s.block.id);
   const ctx: StepContext = {
     bot,
+    threadId: props.threadId,
     results,
     toolOutput,
     approvalFor,
@@ -442,24 +445,23 @@ function Transcript(props: {
                 </p>
               );
             case "user":
-              return it.images ? (
+              return it.pictures ? (
                 <div key={it.key} className="user-pictures">
-                  {it.images.map((src, n, srcs) => (
-                    <button
-                      key={`${it.key}-${n}`}
-                      type="button"
-                      className="picture-button"
-                      onClick={() =>
+                  {it.pictures.map((link, n, links) => (
+                    <ChatPictureView
+                      key={link.url}
+                      kind="sent"
+                      picture={pictureOf(bot.id, props.threadId, link)}
+                      alt={`You sent this (${n + 1})`}
+                      onOpen={() =>
                         props.onPictures({
-                          srcs,
+                          pictures: links.map((l) => pictureOf(bot.id, props.threadId, l)),
                           first: n,
                           caption: `You sent this, ${timeLabel(it.at)}`,
                           file: `picture-${fileDay(it.at)}`,
                         })
                       }
-                    >
-                      <img src={src} alt={`You sent this (${n + 1})`} />
-                    </button>
+                    />
                   ))}
                 </div>
               ) : (
@@ -559,6 +561,7 @@ function EmptyChat({ bot, computer }: { bot: BotDTO; computer: ComputerDTO | nul
 
 interface StepContext {
   bot: BotDTO;
+  threadId: string;
   results: Map<string, any>;
   toolOutput: Record<string, string>;
   approvalFor: Map<string, ApprovalDTO>;
@@ -669,7 +672,9 @@ function StepRow({ step, ctx }: { step: Step; ctx: StepContext }) {
         .map((c) => c.text)
         .join("\n")
     : (ctx.toolOutput[b.id] ?? "");
-  const pictures = content.filter((c) => c.type === "image").map((c) => `data:${c.source?.media_type};base64,${c.source?.data}`);
+  const pictures = content
+    .filter((c) => c.type === "image" && c.source?.type === "url")
+    .map((c) => pictureOf(ctx.bot.id, ctx.threadId, c.source));
   const icon = isUpload(b, b.input)
     ? "upload"
     : b.toolset_name === "browser"
@@ -693,22 +698,21 @@ function StepRow({ step, ctx }: { step: Step; ctx: StepContext }) {
         {output || pictures.length ? (
           <div className="step-body">
             {output ? <pre className="output">{output}</pre> : null}
-            {pictures.map((src, i) => (
-              <button
-                key={i}
-                type="button"
-                className="picture-button"
-                onClick={() =>
+            {pictures.map((picture, i) => (
+              <ChatPictureView
+                key={picture.url}
+                kind="step"
+                picture={picture}
+                alt="Step output"
+                onOpen={() =>
                   ctx.showPictures({
-                    srcs: pictures,
+                    pictures,
                     first: i,
                     caption: `${ctx.bot.name}: ${title}`,
                     file: `screenshot-${fileDay(step.at)}`,
                   })
                 }
-              >
-                <img className="tool-image" alt="Step output" src={src} />
-              </button>
+              />
             ))}
           </div>
         ) : null}
@@ -1520,7 +1524,7 @@ function Composer({ bot, inbox, onPictures }: { bot: BotDTO; inbox: InboxDTO[]; 
                     onClick={() => {
                       const shown = files.filter((x) => x.image);
                       onPictures({
-                        srcs: shown.map((x) => x.image?.url ?? ""),
+                        pictures: shown.flatMap((x) => (x.image ? [{ url: x.image.url, mediaType: x.image.mediaType, bytes: 0 }] : [])),
                         first: shown.indexOf(f),
                         caption: "Not sent yet",
                         file: `picture-${fileDay(Date.now())}`,

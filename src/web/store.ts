@@ -19,10 +19,12 @@ import type {
   UserDTO,
   VaultRequestDTO,
 } from "../shared/api.ts";
+import { imageBlocks, linkPictures, messagePictureUrl, type PictureLink } from "../shared/message-pictures.ts";
 import { previewText } from "../shared/preview.ts";
 import type { BrowserTab } from "../shared/protocol.ts";
 import { api } from "./api.ts";
-import { cancelSaves, history, type SavedList, savedList, saveSoon } from "./history.ts";
+import { type ChatPicture, chatPicture, forgetPictures, keepPicture } from "./chat-pictures.ts";
+import { cancelSaves, history, type SavedList, savedList, savedPictures, saveSoon } from "./history.ts";
 import { type MoodFacts, moodOf } from "./moods.ts";
 import type { Mood } from "./pictures.tsx";
 import { applySynced, catchUp, mergeById, PAGE } from "./sync.ts";
@@ -66,7 +68,19 @@ export interface State {
   live: boolean;
   /** The server cannot be reached; the app shows what this device saved. */
   offline: boolean;
+  /** A picture on its way also says its size (Settings, General; kept on this device like the theme). */
+  pictureSizes: boolean;
   toast: { text: string; kind: "error" | "info" } | null;
+}
+
+const PICTURE_SIZES = "openbot.pictureSizes";
+
+function readPictureSizes(): boolean {
+  try {
+    return localStorage.getItem(PICTURE_SIZES) === "1";
+  } catch {
+    return false;
+  }
 }
 
 let state: State = {
@@ -91,6 +105,7 @@ let state: State = {
   channels: {},
   live: false,
   offline: false,
+  pictureSizes: readPictureSizes(),
   toast: null,
 };
 
@@ -120,6 +135,16 @@ export function useStore<T>(select: (s: State) => T): T {
     },
     () => select(state),
   );
+}
+
+/** Whether a picture on its way says its size too. */
+export function setPictureSizes(on: boolean) {
+  try {
+    localStorage.setItem(PICTURE_SIZES, on ? "1" : "0");
+  } catch {
+    // Without storage it holds until the page is closed.
+  }
+  setState({ pictureSizes: on });
 }
 
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
@@ -204,6 +229,8 @@ export async function forgetDevice() {
   upTo.clear();
   // After emptying the lists: that change schedules writes, which are dropped here.
   cancelSaves();
+  forgetPictures();
+  pruned.clear();
   await history.clear();
 }
 
@@ -243,6 +270,10 @@ async function pruneHistory() {
     const [owner, kind, id] = key.split("|");
     if (owner !== user.id || kind !== "bot" || !bots.has(id)) void history.delete(key);
   }
+  void savedPictures.prune((list) => {
+    const [owner, kind, id] = list.split("|");
+    return owner === user.id && kind === "bot" && bots.has(id);
+  });
 }
 
 // ---------- history: saved on this device, brought up to date from the server ----------
@@ -252,13 +283,41 @@ const threadKey = (botId: string, threadId: string) => (state.user ? `${state.us
 /** How far each chat (by tkey) is complete: the newest message fetched with nothing missing before it. */
 const upTo = new Map<string, number>();
 
+/** Per chat: the oldest message whose pictures this device still keeps. */
+const pruned = new Map<string, number | undefined>();
+
 function saveThread(botId: string, threadId: string) {
   const key = threadKey(botId, threadId);
   const k = tkey(botId, threadId);
   if (key)
-    saveSoon(key, () =>
-      threadKey(botId, threadId) === key ? savedList(state.messages[k] ?? [], state.hasMore[k] ?? false, upTo.get(k)) : undefined,
-    );
+    saveSoon(key, () => {
+      if (threadKey(botId, threadId) !== key) return undefined;
+      const list = savedList(state.messages[k] ?? [], state.hasMore[k] ?? false, upTo.get(k));
+      // Pictures go with their messages: those of messages no longer kept, all of a cleared chat.
+      const oldest = list.messages[0]?.id;
+      if (!pruned.has(key) || pruned.get(key) !== oldest) {
+        pruned.set(key, oldest);
+        void savedPictures.deleteBefore(key, oldest);
+      }
+      return list;
+    });
+}
+
+/** A message's picture as a chat shows it, kept on this device with the chat. */
+export const pictureOf = (botId: string, threadId: string, link: PictureLink): ChatPicture => chatPicture(link, threadKey(botId, threadId));
+
+/**
+ * A chat copy saved before pictures left the messages holds them inside: they go to the
+ * pictures this device keeps (nothing is fetched again), and the messages point to them.
+ */
+function movePictures(botId: string, list: string, messages: MessageDTO[]): MessageDTO[] | null {
+  if (!messages.some((m) => imageBlocks(m.content).length)) return null;
+  return messages.map((m) => {
+    const inside = imageBlocks(m.content);
+    if (!inside.length) return m;
+    inside.forEach((b, n) => void keepPicture(savedPictures.key(list, m.id, n), String(b.source.media_type), b.source.data));
+    return { ...m, content: linkPictures(m.content, (n) => messagePictureUrl(botId, m.id, n)) as any[] };
+  });
 }
 
 /**
@@ -321,7 +380,9 @@ export async function loadThread(botId: string, threadId: string) {
       // A copy that does not say how far it is complete (an older version saved it) may have
       // holes: it still shows at once, and the newest page replaces it when it comes.
       if (typeof saved.upTo === "number") upTo.set(k, saved.upTo);
-      setState((s) => ({ messages: { ...s.messages, [k]: saved.messages }, hasMore: { ...s.hasMore, [k]: saved.hasMore } }));
+      const moved = movePictures(botId, key, saved.messages);
+      setState((s) => ({ messages: { ...s.messages, [k]: moved ?? saved.messages }, hasMore: { ...s.hasMore, [k]: saved.hasMore } }));
+      if (moved) saveThread(botId, threadId);
     }
   }
   const path = threadPath(botId, threadId);

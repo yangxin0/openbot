@@ -62,6 +62,11 @@ something new. Newest first.
   couldn't check Grok Bot, because I can't open its app" and drew the boards from OpenBot-NC, which
   has a "Reconnecting" pop-up. One screenshot from the developer showed the opposite idea. Ask the
   developer to show the screen before drawing.
+- **On a board, the parts that already exist are copied from the app, not drawn from memory.**
+  The "picture that is still loading" board showed an opened step's title brighter than the others.
+  The app has no such thing; I had drawn the step list as I remembered it. Put side by side, board
+  and app differed in a place the board was not even about. The board was corrected, not the app:
+  a board decides only what it was drawn to decide.
 - **Screenshots never show the scrollbars people see.** Headless Chrome on macOS draws overlay
   scrollbars, so every comparison with the boards looked right, while the developer's Mac
   ("Show scroll bars: Always", or a mouse) drew a grey track beside the chat. Panes hide theirs
@@ -317,6 +322,13 @@ developer saw it.
 
 ## Tests
 
+- **"It fails on the old code" needs the reason, not only the red.** To show the cause first, I ran
+  the new tests against the old server: four failed, in two milliseconds each, because a helper
+  called a method the old code did not have. Run with a stand-in for it, they failed for what they
+  test: 135 KB for one screenshot, and a chat that did not open in ten seconds. Read why a test
+  fails before calling it proof.
+- **A test that opens the app's IndexedDB must not name its version.** `indexedDB.open(name, 1)`
+  fails once the app has moved the store on; without a number it opens what is there.
 - **Run the full check alone.** Run next to the desktop smoke test and screenshot scripts (Chrome
   and Electron each), `bun run check` took 48 minutes and failed four tests; alone it took under
   three minutes and passed. Its output was cut to the last lines, so the failures had to be found
@@ -352,6 +364,15 @@ developer saw it.
 
 ## Web UI
 
+- **A list is as heavy as its heaviest field.** A page of messages carried every screenshot inside
+  it as base64: six made 600 KB, the developer's chats 3 MB, six minutes on their link, and that
+  for a list of steps that are folded. The live socket sent each screenshot too, with "Stopped."
+  waiting behind it. Measured through `test/slow-link.ts`; nothing on localhost showed it. Heavy
+  things get an address of their own, and lists and events carry where they are, how big and what
+  shape (`shared/message-pictures.ts`). Weigh a list with real content before it ships.
+- **A slow download holds a connection, and a browser has six.** Pictures are fetched two at a
+  time for that reason: on a slow link each takes a minute, and six of them would leave no
+  connection for Stop, Allow or a message, the same waiting-behind as before in another place.
 - **A repair that threw the saved copy away made people wait for the network.** To mend chats
   that already had a hole, copies saved before the sync fix were ignored, so a chat showed
   "Loading…" until the server's newest page came; over the slow relay that page (full of

@@ -4,7 +4,7 @@ import { iconSvg, trayGlyphSvg } from "../../shared/brand.ts";
 import { api, errorText } from "../api.ts";
 import { Icon } from "../icons.tsx";
 import { botGlyphSvg, stillPictureSvg } from "../pictures.tsx";
-import { disconnectLive, forgetDevice, setState, toast, useStore } from "../store.ts";
+import { disconnectLive, forgetDevice, setPictureSizes, setState, toast, useStore } from "../store.ts";
 import { iconBot, iconChoices } from "../tray-bots.ts";
 import { Field, timeAgo, UserMark } from "../ui.tsx";
 import { ComputersPanel } from "./Computers.tsx";
@@ -88,6 +88,7 @@ export function Settings({ section: route = "general", onClose }: { section?: st
 
 function General() {
   const user = useStore((s) => s.user);
+  const pictureSizes = useStore((s) => s.pictureSizes);
   const [theme, setTheme] = useState(() => localStorage.getItem("openbot.theme") ?? "system");
   const [currentPassword, setCurrent] = useState("");
   const [password, setPassword] = useState("");
@@ -182,6 +183,17 @@ function General() {
             <option value="dark">Dark</option>
           </select>
         </label>
+        <div className="card-row">
+          <span className="row-text">Show sizes while pictures load</span>
+          <button
+            type="button"
+            className="switch"
+            role="switch"
+            aria-checked={pictureSizes}
+            aria-label="Show sizes while pictures load"
+            onClick={() => setPictureSizes(!pictureSizes)}
+          />
+        </div>
       </div>
 
       <MenuBarIcon />
