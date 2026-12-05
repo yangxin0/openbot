@@ -124,6 +124,12 @@ const PATHS: Record<string, ReactNode> = {
       <path d="M12 7.5V12l3 2" />
     </>
   ),
+  alert: (
+    <>
+      <path d="M12 4 2.8 19.5h18.4Z" />
+      <path d="M12 10v4.5M12 17.3v.2" />
+    </>
+  ),
   memory: (
     <>
       <path d="M6 4.5h9l3 3v12H6z" />
@@ -182,6 +188,26 @@ const PATHS: Record<string, ReactNode> = {
 };
 
 export type IconName = keyof typeof PATHS;
+
+/** A ring that turns: a press that was taken and is on its way (the canvas's "Stop and Allow on their way" board). */
+export function Turning({ size = 15 }: { size?: number }) {
+  return (
+    <svg
+      className="icon-svg turning"
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.8}
+      strokeLinecap="round"
+      aria-hidden="true"
+    >
+      <circle cx="12" cy="12" r="8" opacity="0.25" />
+      <path d="M20 12a8 8 0 0 0-8-8" />
+    </svg>
+  );
+}
 
 export function Icon({ name, size = 20 }: { name: string; size?: number }) {
   return (

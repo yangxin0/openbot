@@ -32,6 +32,7 @@ export const fullBot = (app: Parts, b: BotRow, pictureAt = app.store.botPictureT
       failure: failureOf(app.store.lastMessage(b.id)),
       nextRoutineAt: nextRoutineAt(app, b.id),
       recentReplies: app.store.recentReplies(b.id),
+      run: app.runner.runId(b.id),
     },
   );
 

@@ -347,7 +347,8 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   on the long side in the browser; checked by their first bytes) and text files as `files`
   (name and text, 200 KB each at most, counted in bytes; never inside the words, which have
   their own limit of 100,000 characters); the runner turns pictures into image blocks and files
-  into document blocks. Files come from +, from dropping them
+  into document blocks. Sending never waits for the server: the box empties at once (see "What
+  you send" above). Files come from +, from dropping them
   anywhere over the chat (the composer shows where they land) or from pasting; a file dropped
   elsewhere is ignored, never opened by the page. Commands and file writes take an optional
   `purpose`, the line under an approval card's title.
@@ -394,6 +395,22 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   or a different user signing in, deletes the copy; so does deleting a bot, for its chats.
   Message lists stay append-only for this to hold; a change that edits messages needs a way to
   tell apps. Which bots work is never taken from the copy: `live` says it.
+- What you send is taken at once and counted once (the canvas's "A message on its way" and
+  "Stop and Allow on their way" boards; `store.ts`, "what you send"). A message is in its chat
+  the moment you press Send, a little lighter, and waits in the outbox on the device (kept in
+  the copy, so it survives a quit) until the server has it: sent again by itself, each chat in
+  its order, with its own id (`id` on `POST /api/bots/:id/inbox`; table `sends`, stored in the
+  same step as the input), so a lost answer never makes a second message. Not reaching the
+  server is never a failure and has no state: "Sending…" after 3 s is all. Only a "no" from the
+  server (4xx) says "Not sent" with the server's words, and holds that chat's later messages.
+  The stored message and the waiting input say the id (`clientId`), which is how the app knows
+  its own: it keeps its place on screen and does not come in a second time. What waits for a
+  busy bot shows at the end of the chat, not under the box. Stop names the run it means
+  (`run` on the bot and on `bot.state`; `DELETE /api/bots/:id/run?run=<id>`): late or twice, it
+  never stops what the bot began afterwards. An answer to a card that is answered already
+  changes nothing and gets that answer back. A press shows in its button before anything is
+  sent, is sent until it arrives, and is over when what it was about is (the run ended, the
+  card is gone); a "no" is said in a pop-up and the buttons come back.
 - Notifications go where you are: a desktop app reports `{ type: "presence", active }` on its
   live socket; while one is active, the notifier sends
   phones no replies and holds the rest 3 minutes, then sends only what still waits.

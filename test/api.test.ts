@@ -207,8 +207,10 @@ describe("computers and bots", () => {
     expect((await api("GET", "/api/bots")).body.find((b: BotDTO) => b.id === bot.id).permissions.shell).toBe("allow");
     expect(seen.some((e) => e.type === "tool.output" && e.chunk === "working...")).toBe(true);
 
-    // Answering the same card again fails.
-    expect((await api("PATCH", `/api/approvals/${approval.id}`, { decision: "allow" })).status).toBe(409);
+    // Answering the same card again changes nothing: the first answer stands.
+    const again = await api("PATCH", `/api/approvals/${approval.id}`, { decision: "deny" });
+    expect(again.status).toBe(200);
+    expect(again.body.status).toBe("approved");
     off();
     comp.ws.close();
   });

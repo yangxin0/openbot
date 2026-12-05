@@ -857,6 +857,19 @@ export const MIGRATIONS: { version: number; sql: string }[] = [
     version: 26,
     sql: `ALTER TABLE users ADD COLUMN tray_bot_id TEXT REFERENCES bots(id) ON DELETE SET NULL;`,
   },
+  {
+    // What a person sends carries its own id from their device, so sending it again (the
+    // answer was lost on the way) never makes a second message.
+    version: 27,
+    sql: `
+      CREATE TABLE sends (
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        id TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (user_id, id)
+      ) WITHOUT ROWID;
+    `,
+  },
 ];
 
 export interface ProxyRow {
@@ -1984,6 +1997,32 @@ export class Store {
       .query("INSERT INTO inbox (bot_id, thread_id, text, meta_json, created_at) VALUES (?, ?, ?, ?, ?)")
       .run(botId, threadId, text, meta_json, created_at);
     return { id: Number(res.lastInsertRowid), bot_id: botId, thread_id: threadId, text, meta_json, created_at };
+  }
+
+  /**
+   * Queued input that carries its sender's own id: stored once. Null when that id was stored
+   * before (it is sent again because its answer was lost), in the same step as the input, so
+   * an id is never known without its message.
+   */
+  addInboxOnce(
+    userId: string,
+    sendId: string,
+    botId: string,
+    text: string,
+    meta: Record<string, unknown>,
+    threadId: string,
+  ): InboxRow | null {
+    let row: InboxRow | null = null;
+    this.db.transaction(() => {
+      const first = this.db.query("INSERT OR IGNORE INTO sends (user_id, id, created_at) VALUES (?, ?, ?)").run(userId, sendId, now());
+      if (first.changes > 0) row = this.addInbox(botId, text, meta, threadId);
+    })();
+    return row;
+  }
+
+  /** Ids of what was sent long ago are forgotten: nothing is sent again after weeks. */
+  forgetSends(before: number) {
+    this.db.query("DELETE FROM sends WHERE created_at < ?").run(before);
   }
 
   /** Queued input of one thread, or of all the bot's threads when none is given. */

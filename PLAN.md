@@ -698,7 +698,7 @@ its order; what people see follows the four boards beside it:
 122. [x] Every change gets a number on the server; an app says how far it is and gets the rest on
     its live connection, which is checked both ways and resumed.
 123. [x] The copy on the device is one record per message, and it is what the screen shows.
-124. [ ] What you send, Stop and Allow carry their own id, wait on the device and are stored once
+124. [x] What you send, Stop and Allow carry their own id, wait on the device and are stored once
     (the canvas's "A message on its way" and "Stop and Allow on their way" boards).
 125. [ ] A chat has no online or offline (the canvas's board of that name): the labels go, one
     grey line says "Showing saved messages", and a bot says when it needs its computer.

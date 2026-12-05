@@ -1,26 +1,35 @@
-import { type CSSProperties, type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, Fragment, type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ApprovalDTO, BotDTO, ComputerDTO, Decision, InboxDTO, MessageDTO, ThreadDTO, VaultRequestDTO } from "../../shared/api.ts";
-import { MAX_FILE_BYTES } from "../../shared/message-files.ts";
+import { MAX_FILE_BYTES, textBytes } from "../../shared/message-files.ts";
 import { agentUsable, type Part } from "../../shared/protocol.ts";
 import { api, errorText } from "../api.ts";
 import { canWatch, firstPart } from "../computer-parts.ts";
-import { Icon } from "../icons.tsx";
+import { Icon, Turning } from "../icons.tsx";
 import { Markdown } from "../markdown.tsx";
 import type { Mood } from "../pictures.tsx";
 import {
+  answerCard,
   chatOpened,
+  editSend,
   fileOf,
   loadOlder,
   loadThread,
   loadThreads,
   MAIN,
   markRead,
+  type Outgoing,
   pictureOf,
+  removeSend,
+  retrySend,
   type Streaming,
+  sendMessage,
+  setState,
+  stopBot,
   tkey,
   toast,
   useMood,
   useStore,
+  wasOnItsWay,
 } from "../store.ts";
 import { bubbleColors, type Item, itemsOf, type Step, shows } from "../transcript.ts";
 import { accentStyle, BotMark, Field, localId, Menu, Working } from "../ui.tsx";
@@ -85,6 +94,9 @@ export function Chat({ botId, threadId = MAIN }: { botId: string; threadId?: str
     [allApprovals, botId, threadId],
   );
   const inbox = useMemo(() => (allInbox ?? []).filter((i) => i.threadId === threadId), [allInbox, threadId]);
+  // What you sent to this bot and is not a message of the chat yet (your chat with it only).
+  const allOutgoing = useStore((s) => s.outbox);
+  const outgoing = useMemo(() => (threadId === MAIN ? allOutgoing.filter((o) => o.botId === botId) : []), [allOutgoing, botId, threadId]);
   if (!bot) return <div className="empty-main">This bot does not exist anymore.</div>;
   const computer = computers.find((c) => c.id === bot.computerId) ?? null;
   const watchable = canWatch(computer);
@@ -160,6 +172,8 @@ export function Chat({ botId, threadId = MAIN }: { botId: string; threadId?: str
           hasMore={!!hasMore}
           streaming={streaming}
           approvals={approvals}
+          inbox={inbox}
+          outgoing={outgoing}
           computer={computer}
           onChooseComputer={() => showPanel(true)}
           onTakeOver={watchable ? (take) => setWatching({ part: "browser", take }) : undefined}
@@ -167,7 +181,7 @@ export function Chat({ botId, threadId = MAIN }: { botId: string; threadId?: str
           onFile={setFile}
         />
         <OfflineNote />
-        {threadId === MAIN ? <Composer bot={bot} inbox={inbox} onPictures={setPictures} /> : <ThreadNote title={thread?.title} />}
+        {threadId === MAIN ? <Composer bot={bot} onPictures={setPictures} /> : <ThreadNote title={thread?.title} />}
       </section>
       {panel ? <BotPanel bot={bot} onClose={() => showPanel(false)} onWatch={watch} /> : null}
     </div>
@@ -364,6 +378,10 @@ function Transcript(props: {
   hasMore: boolean;
   streaming: Streaming | undefined;
   approvals: ApprovalDTO[];
+  /** Your messages that wait for the bot on the server. */
+  inbox: InboxDTO[];
+  /** Your messages that are not in the chat as messages yet. */
+  outgoing: Outgoing[];
   computer: ComputerDTO | null;
   onChooseComputer: () => void;
   /** Opens the bot's screen in your control (undefined: it cannot be seen now). */
@@ -373,6 +391,7 @@ function Transcript(props: {
 }) {
   const { bot, messages, streaming, approvals } = props;
   const toolOutput = useStore((s) => s.toolOutput);
+  const stopping = useStore((s) => bot.id in s.stopping);
   const vaultRequests = useStore((s) => s.vaultRequests);
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
@@ -393,7 +412,7 @@ function Transcript(props: {
   useLayoutEffect(() => {
     const el = scroller.current;
     if (el && pinned.current) el.scrollTop = el.scrollHeight;
-  }, [messages, streaming, toolOutput, approvals]);
+  }, [messages, streaming, toolOutput, approvals, props.inbox, props.outgoing]);
 
   if (!messages) return <div className="transcript loading">Loading…</div>;
 
@@ -408,7 +427,7 @@ function Transcript(props: {
   }
   const runStart =
     [...messages].reverse().find((m) => m.role === "user" && shows(m))?.createdAt ?? messages.at(-1)?.createdAt ?? Date.now();
-  const empty = messages.length === 0 && !running;
+  const empty = messages.length === 0 && !running && !props.inbox.length && !props.outgoing.length;
   const pending = (s: Step) => approvalFor.get(s.block.id) ?? vaultRequests.find((r) => r.toolUseId === s.block.id);
   const ctx: StepContext = {
     bot,
@@ -455,7 +474,7 @@ function Transcript(props: {
             case "user":
               if (it.files)
                 return (
-                  <div key={it.key} className="user-files">
+                  <div key={it.key} className={wasOnItsWay(it.sent) ? "user-files settled" : "user-files"}>
                     {it.files.map((f) => (
                       <button
                         key={f.url}
@@ -475,7 +494,7 @@ function Transcript(props: {
                   </div>
                 );
               return it.pictures ? (
-                <div key={it.key} className="user-pictures">
+                <div key={it.key} className={wasOnItsWay(it.sent) ? "user-pictures settled" : "user-pictures"}>
                   {it.pictures.map((link, n, links) => (
                     <ChatPictureView
                       key={link.url}
@@ -494,7 +513,7 @@ function Transcript(props: {
                   ))}
                 </div>
               ) : (
-                <UserText key={it.key} text={it.text} color={bot.color} />
+                <UserText key={it.key} text={it.text} color={bot.color} settled={wasOnItsWay(it.sent)} />
               );
             case "bot":
               return (
@@ -535,8 +554,19 @@ function Transcript(props: {
         })}
 
         {running ? (
-          <LiveRow bot={bot} mood={props.mood} steps={liveSteps} streaming={streaming} since={runStart} ctx={ctx} pending={pending} />
+          <LiveRow
+            bot={bot}
+            mood={props.mood}
+            steps={liveSteps}
+            streaming={streaming}
+            since={runStart}
+            ctx={ctx}
+            pending={pending}
+            stopping={stopping}
+          />
         ) : null}
+
+        <Yours bot={bot} inbox={props.inbox} outgoing={props.outgoing} onPictures={props.onPictures} />
 
         {props.computer && !props.computer.online && props.threadId === MAIN ? <OfflineCard bot={bot} computer={props.computer} /> : null}
         {!props.computer && props.threadId === MAIN && !empty ? (
@@ -759,6 +789,7 @@ function LiveRow({
   since,
   ctx,
   pending,
+  stopping,
 }: {
   bot: BotDTO;
   mood: Mood;
@@ -767,6 +798,8 @@ function LiveRow({
   since: number;
   ctx: StepContext;
   pending: (s: Step) => ApprovalDTO | VaultRequestDTO | undefined;
+  /** You pressed Stop, and the bot has not stopped yet. */
+  stopping: boolean;
 }) {
   const [open, setOpen] = useState(true);
   const [, tick] = useState(0);
@@ -778,21 +811,23 @@ function LiveRow({
   const thinking = streaming?.thinking ?? "";
   const waitingSteps = steps.filter((s) => pending(s));
   const current = [...steps].reverse().find((s) => s.kind === "tool" && !ctx.results.has(s.block.id));
-  const label = waitingSteps.length
-    ? "Waiting for you"
-    : current
-      ? toolTitle(current.block.name, current.block.input, current.block.toolset_name)
-      : text
-        ? "Writing"
-        : thinking
-          ? "Thinking"
-          : "Working";
+  const label = stopping
+    ? "Stopping…"
+    : waitingSteps.length
+      ? "Waiting for you"
+      : current
+        ? toolTitle(current.block.name, current.block.input, current.block.toolset_name)
+        : text
+          ? "Writing"
+          : thinking
+            ? "Thinking"
+            : "Working";
   const elapsed = Date.now() - since;
   return (
     <div className="live">
       <div className="live-row">
         <BotMark bot={bot} size={34} mood={waitingSteps.length ? "waiting" : mood === "waiting" ? "waiting" : "working"} decorative />
-        <span className={waitingSteps.length ? "live-label" : "live-label shine"}>{label}</span>
+        <span className={waitingSteps.length || stopping ? "live-label" : "live-label shine"}>{label}</span>
         {elapsed >= 5000 ? <span className="live-time">{seconds(elapsed)}</span> : null}
         {steps.length ? (
           <button
@@ -816,6 +851,134 @@ function LiveRow({
         </div>
       ) : null}
     </div>
+  );
+}
+
+/** A message on its way says "Sending…" once it has been on its way this long. */
+const SENDING_AFTER = 3000;
+
+/**
+ * Your messages the bot has not read, at the end of the chat (the canvas's "A message on its
+ * way" board): those that wait for it on the server, then those on their way there. One on
+ * its way is a little lighter; only a "no" from the server asks anything of you.
+ */
+function Yours({
+  bot,
+  inbox,
+  outgoing,
+  onPictures,
+}: {
+  bot: BotDTO;
+  inbox: InboxDTO[];
+  outgoing: Outgoing[];
+  onPictures: (p: Pictures) => void;
+}) {
+  const [, tick] = useState(0);
+  const onTheWay = (o: Outgoing) => !o.sent && o.refused === undefined;
+  const soon = outgoing.filter((o) => onTheWay(o) && Date.now() - o.at < SENDING_AFTER);
+  // The word comes when the youngest of them has been on its way for three seconds.
+  useEffect(() => {
+    if (!soon.length) return;
+    const t = setTimeout(() => tick((n) => n + 1), Math.max(50, SENDING_AFTER - (Date.now() - Math.min(...soon.map((o) => o.at)))));
+    return () => clearTimeout(t);
+  });
+  const own = new Map(outgoing.map((o) => [o.id, o]));
+  const waitingThere = new Set(inbox.map((i) => i.meta?.clientId));
+  const notThere = outgoing.filter((o) => !waitingThere.has(o.id));
+  const refusedAt = notThere.findIndex((o) => o.refused !== undefined);
+  const unqueue = (item: InboxDTO) => api.del(`/api/bots/${bot.id}/inbox/${item.id}`).catch((err) => toast(errorText(err)));
+  // One list, each message under its own id: it keeps its place on screen from "on its way"
+  // to "waits for the bot", without coming in again.
+  const rows = [
+    ...inbox.map((item) => ({ item, mine: own.get(String(item.meta?.clientId)), held: false })),
+    ...notThere.map((mine, i) => ({ item: undefined, mine, held: !mine.sent && refusedAt >= 0 && i > refusedAt })),
+  ];
+  return (
+    <>
+      {rows.map(({ item, mine, held }) => (
+        <Fragment key={mine ? `mine-${mine.id}` : `waiting-${item?.id}`}>
+          {mine ? (
+            <YourMessage bot={bot} message={mine} lighter={!item && !mine.sent} onPictures={onPictures} />
+          ) : item ? (
+            <UserText text={item.text || waitingWith(item)} color={bot.color} />
+          ) : null}
+          {item ? (
+            <p className="under-line">
+              <Icon name="clock" size={15} />
+              {bot.name} reads it next
+              <button type="button" onClick={() => unqueue(item)}>
+                Remove
+              </button>
+            </p>
+          ) : mine?.refused !== undefined ? (
+            <p className="under-line bad" role="alert">
+              <Icon name="alert" size={15} />
+              Not sent: {mine.refused}
+              <button type="button" onClick={() => retrySend(mine.id)}>
+                Try again
+              </button>
+              <button type="button" onClick={() => editSend(mine.id)}>
+                Edit
+              </button>
+              <button type="button" onClick={() => removeSend(mine.id)}>
+                Remove
+              </button>
+            </p>
+          ) : held ? (
+            <p className="under-line">Waits for the message above</p>
+          ) : mine && !mine.sent && Date.now() - mine.at >= SENDING_AFTER ? (
+            <p className="under-line">Sending…</p>
+          ) : null}
+        </Fragment>
+      ))}
+    </>
+  );
+}
+
+/** A message of yours as it will look in the chat: your words, then its pictures, then its files. */
+function YourMessage({
+  bot,
+  message,
+  lighter,
+  onPictures,
+}: {
+  bot: BotDTO;
+  message: Outgoing;
+  lighter: boolean;
+  onPictures: (p: Pictures) => void;
+}) {
+  const pictures = (message.images ?? []).map((p) => ({ url: `data:${p.mediaType};base64,${p.data}`, mediaType: p.mediaType, bytes: 0 }));
+  const dim = lighter ? " on-its-way" : "";
+  return (
+    <>
+      {message.text ? (
+        <div className={`bubble me${dim}`} style={bubbleColors(bot.color)}>
+          <p className="plain">{message.text}</p>
+        </div>
+      ) : null}
+      {pictures.length ? (
+        <div className={`user-pictures${dim}`}>
+          {pictures.map((picture, n) => (
+            <ChatPictureView
+              key={`${message.id}-${n}`}
+              kind="sent"
+              picture={picture}
+              alt={`You sent this (${n + 1})`}
+              onOpen={() => onPictures({ pictures, first: n, caption: "You sent this", file: `picture-${fileDay(message.at)}` })}
+            />
+          ))}
+        </div>
+      ) : null}
+      {message.files?.length ? (
+        <div className={`user-files${dim}`}>
+          {message.files.map((f, n) => (
+            <div key={`${message.id}-f${n}`} className="file-card">
+              <FileCardText name={f.name} bytes={textBytes(f.text)} />
+            </div>
+          ))}
+        </div>
+      ) : null}
+    </>
   );
 }
 
@@ -905,7 +1068,7 @@ function OfflineCard({ bot, computer }: { bot: BotDTO; computer: ComputerDTO }) 
   );
 }
 
-function UserText({ text, color }: { text: string; color: string }) {
+function UserText({ text, color, settled }: { text: string; color: string; settled?: boolean }) {
   let label: string | null = null;
   let body = text;
   if (body.startsWith(MIDRUN_PREFIX)) {
@@ -918,7 +1081,10 @@ function UserText({ text, color }: { text: string; color: string }) {
     body = body.slice(request[0].length);
   }
   return (
-    <div className={request ? "bubble me from-elsewhere" : "bubble me"} style={request ? undefined : bubbleColors(color)}>
+    <div
+      className={["bubble me", request ? "from-elsewhere" : "", settled ? "settled" : ""].filter(Boolean).join(" ")}
+      style={request ? undefined : bubbleColors(color)}
+    >
       {label ? <p className="bubble-label">{label}</p> : null}
       <p className="plain">{body}</p>
     </div>
@@ -1246,42 +1412,46 @@ const GROUP_LABEL: Record<ApprovalDTO["group"], string> = {
 
 /** Deny, Always allow, and Allow (with a menu: for this task, or always on this site). */
 export function ApprovalBar({ approval }: { approval: ApprovalDTO }) {
-  const [busy, setBusy] = useState(false);
   const [more, setMore] = useState(false);
-  const decide = async (decision: Decision) => {
-    setBusy(true);
-    try {
-      await api.patch(`/api/approvals/${approval.id}`, { decision });
-    } catch (err) {
-      toast(errorText(err));
-      setBusy(false);
-    }
+  // Your answer is taken the moment you press: your button turns, the others dim, and it is
+  // sent until the server has it (the canvas's "Stop and Allow on their way" board).
+  const answer = useStore((s) => s.answering[approval.id]);
+  const busy = answer !== undefined;
+  const decide = (decision: Decision) => {
+    setMore(false);
+    answerCard(approval.id, decision);
   };
+  const pressed = (mine: boolean) => (busy ? (mine ? " taken" : " dim") : "");
+  const allowing = busy && answer !== "deny" && answer !== "always";
   // Desktop control takes many small steps; it is allowed for the whole task.
   const desktop = approval.group === "desktop";
   return (
     <div className="approval-bar">
-      <button type="button" className="ghost" disabled={busy} onClick={() => decide("deny")}>
+      <button type="button" className={`ghost${pressed(answer === "deny")}`} disabled={busy} onClick={() => decide("deny")}>
+        {answer === "deny" ? <Turning /> : null}
         Deny
       </button>
       {approval.group === "vault" ? null : (
         <button
           type="button"
+          className={pressed(answer === "always").trim() || undefined}
           disabled={busy}
           onClick={() => decide("always")}
           title={`Always allow ${GROUP_LABEL[approval.group]} for this bot`}
         >
+          {answer === "always" ? <Turning /> : null}
           Always allow
         </button>
       )}
       <span className="split menu-anchor">
-        <button type="button" className="primary" disabled={busy} onClick={() => decide(desktop ? "run" : "allow")}>
+        <button type="button" className={`primary${pressed(allowing)}`} disabled={busy} onClick={() => decide(desktop ? "run" : "allow")}>
+          {allowing ? <Turning /> : null}
           {desktop ? "Allow for this task" : "Allow"}
         </button>
         {desktop && !(approval.group === "browser" && approval.site) ? null : (
           <button
             type="button"
-            className="primary split-more"
+            className={`primary split-more${pressed(allowing)}`}
             aria-label="More ways to allow"
             aria-expanded={more}
             disabled={busy}
@@ -1317,7 +1487,7 @@ function waitingWith(item: InboxDTO): string {
     .join(" and ");
 }
 
-/** A pill that grows with the text; Stop while the bot works; your waiting messages underneath. */
+/** A pill that grows with the text; Stop while the bot works. */
 /** Something added to a message: a picture (made at most 1568 px on the long side) or a text file. */
 interface Attachment {
   id: string;
@@ -1386,10 +1556,25 @@ const NO_DICTATION = IN_DESKTOP_APP
   ? "Use your computer's dictation here: on a Mac, press the microphone key or Fn twice."
   : "This browser cannot take dictation. Chrome, Edge and Safari can.";
 
-function Composer({ bot, inbox, onPictures }: { bot: BotDTO; inbox: InboxDTO[]; onPictures: (p: Pictures) => void }) {
+function Composer({ bot, onPictures }: { bot: BotDTO; onPictures: (p: Pictures) => void }) {
   const [text, setText] = useState("");
   const [files, setFiles] = useState<Attachment[]>([]);
-  const [sending, setSending] = useState(false);
+  // You pressed Stop: the button turns until the bot has stopped (or was done first).
+  const stopping = useStore((s) => bot.id in s.stopping);
+  // A message you took back to change ("Edit" under one the server refused) goes into the box.
+  const editing = useStore((s) => (s.editing?.botId === bot.id ? s.editing : null));
+  useEffect(() => {
+    if (!editing) return;
+    setText(editing.text);
+    setFiles([
+      ...(editing.images ?? []).map(
+        (p): Attachment => ({ id: localId(), name: "Picture", image: { ...p, url: `data:${p.mediaType};base64,${p.data}` } }),
+      ),
+      ...(editing.files ?? []).map((f): Attachment => ({ id: localId(), name: f.name, text: f.text, bytes: textBytes(f.text) })),
+    ]);
+    setState({ editing: null });
+    area.current?.focus();
+  }, [editing]);
   const [listening, setListening] = useState<"dictate" | "talk" | null>(null);
   const area = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
@@ -1447,28 +1632,17 @@ function Composer({ bot, inbox, onPictures }: { bot: BotDTO; inbox: InboxDTO[]; 
     };
   }, [bot.id]);
 
-  async function send(override?: string) {
+  /** Your message is in the chat at once and the box is empty; it goes out by itself (store.ts). */
+  function send(override?: string) {
     const value = (override ?? text).trim();
-    if ((!value && !files.length) || sending) return;
+    if (!value && !files.length) return;
     // Text files go beside the words, never inside them: a message says only that they are there.
     const docs = files.flatMap((f) => (f.text !== undefined ? [{ name: f.name, text: f.text }] : []));
     const images = files.flatMap((f) => (f.image ? [{ mediaType: f.image.mediaType, data: f.image.data }] : []));
-    setSending(true);
-    try {
-      await api.post(`/api/bots/${bot.id}/inbox`, {
-        text: value,
-        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-        ...(images.length ? { images } : {}),
-        ...(docs.length ? { files: docs } : {}),
-      });
-      setText("");
-      setFiles([]);
-    } catch (err) {
-      toast(errorText(err));
-    } finally {
-      setSending(false);
-      area.current?.focus();
-    }
+    sendMessage(bot.id, { text: value, images, files: docs });
+    setText("");
+    setFiles([]);
+    area.current?.focus();
   }
 
   /** Adds pictures and text files (picked, dropped or pasted). */
@@ -1638,16 +1812,17 @@ function Composer({ bot, inbox, onPictures }: { bot: BotDTO; inbox: InboxDTO[]; 
           {running && !hasContent ? (
             <button
               type="button"
-              className="send"
+              className={stopping ? "send stopping" : "send"}
               aria-label={`Stop ${bot.name}`}
-              title={`Stop ${bot.name}`}
-              onClick={() => api.del(`/api/bots/${bot.id}/run`).catch((err) => toast(errorText(err)))}
+              title={stopping ? "Stopping…" : `Stop ${bot.name}`}
+              disabled={stopping}
+              onClick={() => stopBot(bot.id)}
             >
-              <Icon name="stop" size={14} />
+              {stopping ? <Turning /> : <Icon name="stop" size={14} />}
             </button>
           ) : hasContent || !CAN_LISTEN ? (
             // Send takes the bot's colour, the colour your message will have.
-            <button type="submit" className="send own" aria-label="Send" title="Send" disabled={!hasContent || sending}>
+            <button type="submit" className="send own" aria-label="Send" title="Send" disabled={!hasContent}>
               <Icon name="arrow-up" size={18} />
             </button>
           ) : (
@@ -1663,25 +1838,6 @@ function Composer({ bot, inbox, onPictures }: { bot: BotDTO; inbox: InboxDTO[]; 
           )}
         </span>
       </div>
-      {inbox.length ? (
-        <ul className="waiting-tray" aria-label="Messages waiting to be read">
-          {inbox.map((item) => (
-            <li key={item.id}>
-              <Icon name="clock" size={15} />
-              <span className="waiting-text">Waiting to send: {item.text || waitingWith(item)}</span>
-              <button
-                type="button"
-                className="round-icon small"
-                aria-label="Remove this message"
-                title="Remove"
-                onClick={() => api.del(`/api/bots/${bot.id}/inbox/${item.id}`).catch((err) => toast(errorText(err)))}
-              >
-                <Icon name="close" size={15} />
-              </button>
-            </li>
-          ))}
-        </ul>
-      ) : null}
     </form>
   );
 }

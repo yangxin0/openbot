@@ -70,6 +70,8 @@ export interface BotDTO {
   state: RunState;
   /** The thread the bot works on now ("main", "call:<bot>", a channel thread), or null. */
   activeThread: string | null;
+  /** The id of its run while it works: Stop names the run it means. */
+  run: string | null;
   /** Why its last run in your chat failed, while that is the newest thing there; else null. */
   failure: string | null;
   /** When its next routine runs, or null. */
@@ -491,7 +493,8 @@ export type ServerEvent =
   /** A bot as it is now: new or changed. */
   | { type: "bot"; bot: BotDTO }
   | { type: "bot.removed"; botId: string }
-  | { type: "bot.state"; botId: string; state: RunState; threadId: string | null }
+  /** `run`: the id of the bot's run while it works (Stop names it). */
+  | { type: "bot.state"; botId: string; state: RunState; threadId: string | null; run: string | null }
   | { type: "message"; botId: string; message: MessageDTO }
   | { type: "messages.cleared"; botId: string; threadId: string }
   | { type: "inbox"; botId: string; inbox: InboxDTO[] }
@@ -560,7 +563,7 @@ export interface NowLive {
   type: "live";
   seq: number;
   /** The bots that work right now; every other bot is idle. */
-  working: { botId: string; state: RunState; threadId: string }[];
+  working: { botId: string; state: RunState; threadId: string; run: string }[];
   words: WordsSoFar[];
   /** After this long without a word from the server, the connection is dead: connect again. */
   silentMs: number;

@@ -2171,6 +2171,67 @@ button.computer-chip {
   max-width: min(88%, 520px);
 }
 
+/* A message on its way (the canvas's "A message on its way" board): a little lighter until
+   the server has it, and one small line under it when there is something to say. */
+.bubble.me.on-its-way,
+.user-pictures.on-its-way,
+.user-files.on-its-way {
+  opacity: 0.55;
+}
+
+/* It was on screen already while it was on its way: it does not come in a second time. */
+.bubble.me.settled,
+.user-pictures.settled,
+.user-files.settled {
+  animation: none;
+}
+
+.under-line {
+  align-self: flex-end;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: -8px 0 0;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+.under-line.bad {
+  color: var(--amber);
+}
+
+.under-line button {
+  min-height: 0;
+  padding: 2px 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  font: inherit;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.under-line button:hover:not(:disabled) {
+  background: none;
+  text-decoration: underline;
+}
+
+/* A press that was taken and is on its way ("Stop and Allow on their way"): a ring turns in
+   the button you pressed, and what cannot be pressed meanwhile dims. */
+.turning {
+  animation: spin 0.9s linear infinite;
+}
+
+.send.stopping:disabled,
+.approval-bar button.dim:disabled {
+  opacity: 0.45;
+}
+
+/* The one you pressed stays as it is, with its ring. */
+.approval-bar button.taken:disabled {
+  opacity: 1;
+}
+
 /* A file of a message: its name and its size, never its text (the canvas's "A file in a
    message" board). The same card in the composer and, sent, under your words. */
 .user-files {
@@ -3040,32 +3101,6 @@ button.file-card:hover:not(:disabled) {
 
 .attachment-remove:hover:not(:disabled) {
   background: rgb(0 0 0 / 0.8);
-}
-
-.waiting-tray {
-  list-style: none;
-  max-width: 760px;
-  margin: 6px auto 0;
-  padding: 0 8px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.waiting-tray li {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-  color: var(--ink-2);
-}
-
-.waiting-text {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .empty-main {

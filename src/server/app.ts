@@ -63,6 +63,8 @@ export interface StartOptions {
 
 export async function startApp(config: Config, opts: StartOptions = {}): Promise<App> {
   const store = new Store(config.dbPath);
+  // What was sent a month ago is not sent again: its id can go.
+  store.forgetSends(Date.now() - 30 * 24 * 3600_000);
   const vault = new Vault(loadVaultKeys(config));
   const events = new Events(opts.live);
   const hub = new Hub(store, events);

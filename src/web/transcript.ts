@@ -42,7 +42,16 @@ export interface Step {
 
 export type Item =
   | { kind: "time"; key: string; at: number }
-  | { kind: "user"; key: string; text: string; at: number; pictures?: PictureLink[]; files?: LinkedFile[] }
+  | {
+      kind: "user";
+      key: string;
+      text: string;
+      at: number;
+      pictures?: PictureLink[];
+      files?: LinkedFile[];
+      /** The own ids of what you sent in this message (a device knows its own by them). */
+      sent?: string[];
+    }
   | { kind: "bot"; key: string; text: string; at: number; joinUp: boolean; joinDown: boolean }
   | { kind: "steps"; key: string; steps: Step[]; start: number; end: number }
   | { kind: "marker"; key: string; icon: string; before: string; bot?: string; after?: string; at: number }
@@ -73,12 +82,13 @@ export function itemsOf(messages: MessageDTO[], results: Map<string, any>): Item
       continue;
     }
     if (m.role === "user") {
+      const sent = ((m.meta?.inputs ?? []) as { clientId?: string }[]).flatMap((i) => (i?.clientId ? [i.clientId] : []));
       m.content.forEach((b: any, i: number) => {
         if (b.type !== "text" || String(b.text).startsWith(CONTEXT_PREFIX)) return;
         flush(m.createdAt);
         const auto = /^\[(Routine|Webhook) "([^"]*)" \([^)]*\)\]\n/.exec(b.text);
         if (auto) items.push({ kind: "marker", key: `m-${m.id}-${i}`, icon: "clock", before: "Ran", bot: auto[2], at: m.createdAt });
-        else items.push({ kind: "user", key: `u-${m.id}-${i}`, text: b.text, at: m.createdAt });
+        else items.push({ kind: "user", key: `u-${m.id}-${i}`, text: b.text, at: m.createdAt, sent });
       });
       // Pictures you sent show under your words.
       const pictures = m.content
@@ -86,13 +96,13 @@ export function itemsOf(messages: MessageDTO[], results: Map<string, any>): Item
         .map((b: any) => b.source as PictureLink);
       if (pictures.length) {
         flush(m.createdAt);
-        items.push({ kind: "user", key: `p-${m.id}`, text: "", at: m.createdAt, pictures });
+        items.push({ kind: "user", key: `p-${m.id}`, text: "", at: m.createdAt, pictures, sent });
       }
       // Then the files: a card each, never their text.
       const files = linkedFiles(m.content);
       if (files.length) {
         flush(m.createdAt);
-        items.push({ kind: "user", key: `f-${m.id}`, text: "", at: m.createdAt, files });
+        items.push({ kind: "user", key: `f-${m.id}`, text: "", at: m.createdAt, files, sent });
       }
       continue;
     }

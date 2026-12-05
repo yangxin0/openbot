@@ -912,9 +912,14 @@ const INBOX_IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"] as const;
 
 route("POST", "/api/bots/:id/inbox", async (ctx) => {
   const bot = ownBot(ctx);
-  const { text, timezone, images, files } = await body(
+  const { id, text, timezone, images, files } = await body(
     ctx.req,
     z.object({
+      // The message's own id from the device that sends it: sent again, it is stored once.
+      id: z
+        .string()
+        .regex(/^[A-Za-z0-9_-]{8,64}$/)
+        .optional(),
       text: z.string().trim().max(100_000),
       timezone: z.string().max(64).optional(),
       // Text files, whole: the model reads them. Their size is checked below, in bytes and in words for people.
@@ -953,12 +958,15 @@ route("POST", "/api/bots/:id/inbox", async (ctx) => {
       tz = undefined;
     }
   }
-  const row = ctx.app.runner.submit(bot, text, {
-    source: "chat",
+  const meta = {
+    source: "chat" as const,
     timezone: tz,
     ...(images?.length ? { images } : {}),
     ...(files?.length ? { files } : {}),
-  });
+  };
+  const row = id ? ctx.app.runner.submitOnce(bot, id, text, meta) : ctx.app.runner.submit(bot, text, meta);
+  // Sent again after its answer was lost: the server has it, and nothing new happens.
+  if (!row) return json({ duplicate: true }, 202);
   return json(inboxDTO(row), 202, { location: `/api/bots/${bot.id}/inbox/${row.id}` });
 });
 
@@ -969,9 +977,13 @@ route("DELETE", "/api/bots/:id/inbox/:inboxId", (ctx) => {
 });
 
 // The bot's current run. Deleting it stops the bot.
+// Stops the bot. With `?run=<id>` it stops that run only: a Stop that arrives late, or twice,
+// finds the run gone and does nothing, and never stops what the bot began afterwards.
 route("DELETE", "/api/bots/:id/run", (ctx) => {
   const bot = ownBot(ctx);
-  if (!ctx.app.runner.stop(bot.id)) throw new HttpError(404, "The bot is not running.");
+  const run = ctx.url.searchParams.get("run");
+  if (run !== null) ctx.app.runner.stop(bot.id, run);
+  else if (!ctx.app.runner.stop(bot.id)) throw new HttpError(404, "The bot is not running.");
   return noContent();
 });
 
@@ -1556,6 +1568,13 @@ route("PATCH", "/api/approvals/:approvalId", async (ctx) => {
     throw new HttpError(400, "A step handed to you is either done (allow) or not (deny).");
   }
   if (group === "others" && decision === "site") throw new HttpError(400, "That decision does not apply here.");
+  // Answered already, here or on another device: that answer stands, and this one counts for
+  // nothing (it may be the same answer, sent again because its reply was lost).
+  const before = ctx.app.store.approval(ctx.params.approvalId);
+  const owner = before ? ctx.app.store.bot(before.bot_id)?.user_id : undefined;
+  if (before && owner === ctx.user.id && (before.status === "approved" || before.status === "denied")) {
+    return json({ ...approvalDTO(before), status: before.status });
+  }
   if (!ctx.app.runner.resolveApproval(ctx.user.id, ctx.params.approvalId, decision)) {
     throw new HttpError(409, "This approval is no longer waiting.");
   }

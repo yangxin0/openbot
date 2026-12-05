@@ -109,6 +109,8 @@ export interface ThreadHandler {
 }
 
 interface ActiveRun {
+  /** Its own id: Stop names the run it means, so one that arrives late never stops a later run. */
+  id: string;
   botId: string;
   userId: string;
   threadId: string;
@@ -182,16 +184,22 @@ export class Runner {
     return this.runs.get(botId)?.state ?? "idle";
   }
 
+  /** The id of the bot's run, or null when idle. */
+  runId(botId: string): string | null {
+    return this.runs.get(botId)?.id ?? null;
+  }
+
   /** The thread the bot is working on, or null when idle. */
   activeThread(botId: string): string | null {
     return this.runs.get(botId)?.threadId ?? null;
   }
 
   /** A person's bots that work right now. */
-  working(userId: string): { botId: string; state: RunState; threadId: string }[] {
-    const out: { botId: string; state: RunState; threadId: string }[] = [];
+  working(userId: string): { botId: string; state: RunState; threadId: string; run: string }[] {
+    const out: { botId: string; state: RunState; threadId: string; run: string }[] = [];
     for (const run of this.runs.values()) {
-      if (run.userId === userId && run.state !== "idle") out.push({ botId: run.botId, state: run.state, threadId: run.threadId });
+      if (run.userId === userId && run.state !== "idle")
+        out.push({ botId: run.botId, state: run.state, threadId: run.threadId, run: run.id });
     }
     return out;
   }
@@ -224,6 +232,19 @@ export class Runner {
     return row;
   }
 
+  /**
+   * Input from the bot's chat that carries its sender's own id (`clientId` in its meta): taken
+   * once. Null when it was taken before, and then nothing happens.
+   */
+  submitOnce(bot: BotRow, sendId: string, text: string, meta: InputMeta): InboxRow | null {
+    const row = this.store.addInboxOnce(bot.user_id, sendId, bot.id, text, { ...meta, clientId: sendId }, MAIN_THREAD);
+    if (!row) return null;
+    if (meta.timezone && meta.source === "chat") this.store.setUserTimezone(bot.user_id, meta.timezone);
+    this.emitInbox(bot);
+    this.kick(bot.id);
+    return row;
+  }
+
   /** Removes a queued input the bot has not picked up yet. */
   unqueue(bot: BotRow, inboxId: number): boolean {
     if (!this.store.inbox(bot.id).some((i) => i.id === inboxId)) return false;
@@ -232,9 +253,10 @@ export class Runner {
     return true;
   }
 
-  stop(botId: string): boolean {
+  /** Stops the bot's run; with `runId`, only if it is still that run (false: nothing to stop). */
+  stop(botId: string, runId?: string): boolean {
     const run = this.runs.get(botId);
-    if (!run) return false;
+    if (!run || (runId !== undefined && run.id !== runId)) return false;
     run.abort.abort();
     return true;
   }
@@ -275,6 +297,7 @@ export class Runner {
     const bot = this.store.bot(botId);
     if (!bot) return;
     const run: ActiveRun = {
+      id: crypto.randomUUID().slice(0, 8),
       botId,
       userId: bot.user_id,
       threadId: MAIN_THREAD,
@@ -1155,7 +1178,14 @@ export class Runner {
 
   private setState(run: ActiveRun, state: RunState) {
     run.state = state;
-    this.events.toUser(run.userId, { type: "bot.state", botId: run.botId, state, threadId: state === "idle" ? null : run.threadId });
+    const working = state !== "idle";
+    this.events.toUser(run.userId, {
+      type: "bot.state",
+      botId: run.botId,
+      state,
+      threadId: working ? run.threadId : null,
+      run: working ? run.id : null,
+    });
     const handler = this.handlerFor(run.threadId);
     const bot = handler?.onState ? this.store.bot(run.botId) : null;
     if (bot) handler?.onState?.(bot, run.threadId, state);

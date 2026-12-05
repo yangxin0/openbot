@@ -327,6 +327,16 @@ developer saw it.
 
 ## Tests
 
+- **The browser's "offline" is not offline.** Playwright's `setOffline` stops the page's own
+  requests; the live socket stays up and the service worker keeps its network, so a message
+  "sent without a network" arrived on the server. Cut the network below the browser:
+  `link.down()` of `test/slow-link.ts` refuses every connection.
+- **A new bubble fades in: read its look after that.** Its opacity was 0 when the test looked at
+  once, which read like "the message is invisible". Wait for the entrance, or watch every frame
+  when the point is that nothing flickers.
+- **A button under growing text is never "stable".** Playwright waits for an element to stop
+  moving before it clicks; while a bot writes above it, the button moves with each word, and the
+  click timed out. A person can press it; the test presses it as it is (`force`).
 - **A size limit in a test breaks when the test file grows.** "A new message writes less than
   3000 characters" failed after three more tests were added: the session, written with it, lists
   every bot, and the file had more bots. The test now looks at what is written (two message
@@ -391,6 +401,16 @@ developer saw it.
 
 ## Web UI
 
+- **The same thing drawn by two parts of the page blinks when it changes hands.** A message on
+  its way was drawn at the end of the chat; once stored, the list of messages drew it, as a new
+  element, with the fade every new bubble has. It went out and came in again, which no board
+  shows. A test now looks at the bubble at every frame from pressing Send to the answer: always
+  one, lighter and then full. What moves from one list to another keeps its key where it can,
+  and where it cannot, it must not play its entrance twice.
+- **A retry must say what it is about.** "Stop the bot", sent again after a lost answer, would
+  have stopped whatever the bot was doing by then: the next message's work. The same for a
+  message sent twice. Whatever is sent until it arrives names its target (the run's id, the
+  message's own id), so arriving late or twice changes nothing.
 - **What is on its way into the copy is not in the copy yet.** Writes are gathered for a moment
   and saved together. A chat opened in that moment, read from the copy, lacked the message that
   had just arrived, and nothing would have fetched it: the copy counted as whole. What is read

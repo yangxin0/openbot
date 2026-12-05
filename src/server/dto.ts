@@ -77,7 +77,10 @@ export const botDTO = (
   allowedSites: string[] = [],
   preview: PreviewDTO | null = null,
   pictureAt: number | null = null,
-  status: { failure: string | null; nextRoutineAt: number | null; recentReplies?: number[] } = { failure: null, nextRoutineAt: null },
+  status: { failure: string | null; nextRoutineAt: number | null; recentReplies?: number[]; run?: string | null } = {
+    failure: null,
+    nextRoutineAt: null,
+  },
 ): BotDTO => ({
   id: b.id,
   name: b.name,
@@ -95,6 +98,7 @@ export const botDTO = (
   allowedSites,
   state,
   activeThread,
+  run: status.run ?? null,
   failure: status.failure,
   nextRoutineAt: status.nextRoutineAt,
   template: b.template_name ? { id: b.template_id, name: b.template_name } : null,

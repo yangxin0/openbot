@@ -510,12 +510,12 @@ The web app uses a RESTful JSON API; you can script against it with a session co
 | `/api/bots/:id/messages`                   | GET, DELETE (clear chat) |
 | `/api/bots/:id/messages/:id/pictures/:n`   | GET (a picture of a message; messages only say where their pictures are) |
 | `/api/bots/:id/messages/:id/files/:n`      | GET (a text file of a message, as plain text; messages only say that it is there) |
-| `/api/bots/:id/inbox`, `.../inbox/:id`     | GET, POST (talk to the bot); DELETE |
-| `/api/bots/:id/run`                        | DELETE (stop the bot)   |
+| `/api/bots/:id/inbox`, `.../inbox/:id`     | GET, POST (talk to the bot; with the message's own `id` it is stored once, however often it is sent); DELETE |
+| `/api/bots/:id/run`                        | DELETE (stop the bot; with `?run=<id>` only that run, and no error when it is over) |
 | `/api/bots/:id/memories`, `.../:id`        | GET, POST; DELETE       |
 | `/api/bots/:id/routines`, `/api/routines/:id` | GET, POST; GET, PATCH, DELETE |
 | `/api/routines/:id/runs`                   | POST (run now)          |
-| `/api/approvals`, `/api/approvals/:id`     | GET; PATCH (allow, always, deny) |
+| `/api/approvals`, `/api/approvals/:id`     | GET; PATCH (allow, always, deny; the first answer stands, a later one gets it back) |
 | `/api/bots/:id/threads`, `.../threads/:threadId/messages` | GET (a bot's conversations) |
 | `/api/bots/:id/calls`                      | GET (requests to and from other bots) |
 | `/api/templates`, `/api/templates/:id`     | GET, POST (from a bot, a file, or fields); GET, PATCH, DELETE |

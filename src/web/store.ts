@@ -8,6 +8,7 @@ import type {
   ChannelDTO,
   ComputerDTO,
   ConfigDTO,
+  Decision,
   FreshCopy,
   Have,
   InboxDTO,
@@ -23,11 +24,11 @@ import type {
   VaultRequestDTO,
 } from "../shared/api.ts";
 import { follow } from "../shared/changes.ts";
-import type { FileLink } from "../shared/message-files.ts";
+import type { FileLink, SentFile } from "../shared/message-files.ts";
 import { imageBlocks, linkPictures, messagePictureUrl, type PictureLink } from "../shared/message-pictures.ts";
 import { previewText } from "../shared/preview.ts";
 import type { BrowserTab } from "../shared/protocol.ts";
-import { api } from "./api.ts";
+import { ApiError, api, errorText } from "./api.ts";
 import { type ChatPicture, chatFile, chatPicture, forgetPictures, keepPicture } from "./chat-pictures.ts";
 import { type ChatNote, type CopyWrite, history, savedPictures } from "./history.ts";
 import { type MoodFacts, moodOf } from "./moods.ts";
@@ -75,7 +76,38 @@ export interface State {
   offline: boolean;
   /** A picture on its way also says its size (Settings, General; kept on this device like the theme). */
   pictureSizes: boolean;
+  /** What you sent that is not in its chat as a message yet, oldest first. */
+  outbox: Outgoing[];
+  /** A message you took back to change: the box of its bot's chat takes it. */
+  editing: Outgoing | null;
+  /** Bots you pressed Stop for: the run that is being stopped. */
+  stopping: Record<string, string>;
+  /** Cards you answered: your answer on its way. */
+  answering: Record<string, Decision>;
   toast: { text: string; kind: "error" | "info" } | null;
+}
+
+/**
+ * A message you sent, from the moment you press Send until it is a message of its chat (the
+ * canvas's "A message on its way" board). It carries its own id, so it can be sent again
+ * after a lost answer without ever becoming two messages.
+ */
+export interface Outgoing {
+  /** Its own id, from this device. */
+  id: string;
+  botId: string;
+  text: string;
+  timezone: string;
+  images?: { mediaType: "image/jpeg" | "image/png"; data: string }[];
+  files?: SentFile[];
+  /** When you pressed Send. */
+  at: number;
+  /** The server has it. */
+  sent?: boolean;
+  /** It waits there for the bot, which is busy. */
+  waiting?: boolean;
+  /** The server said no, in its words. */
+  refused?: string;
 }
 
 const PICTURE_SIZES = "openbot.pictureSizes";
@@ -111,6 +143,10 @@ let state: State = {
   live: false,
   offline: false,
   pictureSizes: readPictureSizes(),
+  outbox: [],
+  editing: null,
+  stopping: {},
+  answering: {},
   toast: null,
 };
 
@@ -188,7 +224,10 @@ export async function loadSession() {
     const session = saved.get("session") as Snapshot | undefined;
     if (session?.user && state.user === undefined) {
       // Which bots work is told when the app goes live; until then none is shown as working.
-      const bots = session.bots.map((b) => ({ ...b, state: "idle" as const, activeThread: null }));
+      const bots = session.bots.map((b) => ({ ...b, state: "idle" as const, activeThread: null, run: null }));
+      // What you sent and the server did not have yet goes out again by itself.
+      const out = `${session.user.id}|out|`;
+      const outbox = [...saved].filter(([key]) => key.startsWith(out)).map(([, value]) => value as Outgoing);
       setState({
         user: session.user,
         config: session.config,
@@ -197,6 +236,7 @@ export async function loadSession() {
         approvals: session.approvals ?? [],
         vaultRequests: session.vaultRequests ?? [],
         inbox: session.inbox ?? {},
+        outbox: outbox.sort((a, b) => a.at - b.at),
       });
       // The chats this device keeps, and how far each is complete.
       const prefix = `${session.user.id}|bot|`;
@@ -266,6 +306,10 @@ export async function forgetDevice() {
     inbox: {},
     tabs: {},
     agentRuns: {},
+    outbox: [],
+    editing: null,
+    stopping: {},
+    answering: {},
   });
   notes.clear();
   have = null;
@@ -418,6 +462,8 @@ async function pruneHistory() {
   for (const key of await history.keys()) {
     if (key === "session" || key === "have") continue;
     const [owner, kind, id] = key.split("|");
+    // What waits to be sent stays, also for a bot that is gone: the server says no, in words.
+    if (owner === user.id && kind === "out") continue;
     if (owner !== user.id || kind !== "bot" || !bots.has(id)) gone.push(key);
   }
   for (const key of gone) if (key.startsWith(prefix)) notes.delete(key.slice(prefix.length));
@@ -684,6 +730,7 @@ function connectLive() {
     setState({ live: true, offline: false });
     ws.send(JSON.stringify({ type: "hello", have }));
     sendPresence();
+    sendWaiting();
   };
   ws.onmessage = (ev) => {
     if (socket !== ws) return;
@@ -769,7 +816,8 @@ function hear(f: LiveFrame, ws: WebSocket) {
           const now = working.get(b.id);
           const run = now?.state ?? "idle";
           const thread = now?.threadId ?? null;
-          return b.state === run && b.activeThread === thread ? b : { ...b, state: run, activeThread: thread };
+          const id = now?.run ?? null;
+          return b.state === run && b.activeThread === thread && b.run === id ? b : { ...b, state: run, activeThread: thread, run: id };
         }),
         streaming: Object.fromEntries(f.words.map((w) => [tkey(w.botId, w.threadId), { text: w.text, thinking: w.thinking }])),
       }));
@@ -796,6 +844,14 @@ function takeFresh(f: FreshCopy) {
   have = { list: f.list, seq: f.seq };
   if (state.user && state.user.id !== f.user.id) return;
   setState({ user: f.user, computers: f.computers, bots: f.bots, approvals: f.approvals, vaultRequests: f.vaultRequests, inbox: f.inbox });
+  // What the server already had of yours is in its chats, or waits there for its bot.
+  setOutbox(
+    state.outbox
+      .filter((o) => !o.sent)
+      .concat(state.outbox.filter((o) => o.sent && o.waiting))
+      .sort((a, b) => a.at - b.at),
+  );
+  for (const botId of new Set(state.outbox.map((o) => o.botId))) waitingOnServer(botId, f.inbox[botId] ?? []);
   // What this app holds beside that was not followed meanwhile: it is asked for again.
   void pruneHistory();
   void Promise.all([
@@ -896,12 +952,16 @@ function apply(e: ServerEvent) {
       setState((s) => {
         const prev = s.bots.find((b) => b.id === e.botId)?.activeThread;
         const streaming = e.state === "idle" && prev ? { ...s.streaming, [tkey(e.botId, prev)]: EMPTY } : s.streaming;
-        return { bots: s.bots.map((b) => (b.id === e.botId ? { ...b, state: e.state, activeThread: e.threadId } : b)), streaming };
+        return {
+          bots: s.bots.map((b) => (b.id === e.botId ? { ...b, state: e.state, activeThread: e.threadId, run: e.run } : b)),
+          streaming,
+        };
       });
       if (e.threadId && state.threads[e.botId] && !state.threads[e.botId].some((t) => t.id === e.threadId)) void loadThreads(e.botId);
       return;
     case "message": {
       const k = tkey(e.botId, e.message.threadId);
+      arrivedAsMessage(e.message);
       const known = newest?.[k] ?? 0;
       if (newest && e.message.id > known) newest = { ...newest, [k]: e.message.id };
       const note = notes.get(k);
@@ -971,6 +1031,7 @@ function apply(e: ServerEvent) {
     }
     case "inbox":
       setState((s) => ({ inbox: { ...s.inbox, [e.botId]: e.inbox } }));
+      waitingOnServer(e.botId, e.inbox);
       return;
     case "delta": {
       const k = tkey(e.botId, e.threadId);
@@ -1016,6 +1077,203 @@ function apply(e: ServerEvent) {
       return; // shown as a notice in the chat
   }
 }
+
+// ---------- what you send ----------
+//
+// A message you send shows in its chat at once and waits on this device until the server has
+// it: sent again by itself after a lost answer, in the order you wrote, stored once (the
+// canvas's "A message on its way" board). Not reaching the server is never a failure; only a
+// "no" from the server is, and it holds the later messages of that chat until you decide.
+// Stop and the answers to a card go the same way ("Stop and Allow on their way"): taken at
+// once on this device, sent until they arrive, counted once.
+
+const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, "0")).join("");
+
+/** A "no" from the server, not a lost request or a server that is busy or down. */
+const refusal = (err: unknown): err is ApiError =>
+  err instanceof ApiError && err.status >= 400 && err.status < 500 && ![401, 408, 429].includes(err.status);
+
+/** Puts the outbox in the state and saves what changed, at once: it must survive a quit. */
+function setOutbox(next: Outgoing[]) {
+  const before = state.outbox;
+  const user = state.user;
+  setState({ outbox: next });
+  if (!user) return;
+  const key = (id: string) => `${user.id}|out|${id}`;
+  const lists = next.filter((o) => !before.includes(o)).map((o): [string, unknown] => [key(o.id), o]);
+  const gone = before.filter((o) => !next.some((n) => n.id === o.id)).map((o) => key(o.id));
+  if (lists.length || gone.length) void history.write({ lists, gone });
+}
+
+const changeOutgoing = (id: string, patch: Partial<Outgoing>) => setOutbox(state.outbox.map((o) => (o.id === id ? { ...o, ...patch } : o)));
+
+/** Your message is in the chat from now, and goes out by itself. */
+export function sendMessage(botId: string, m: { text: string; images?: Outgoing["images"]; files?: SentFile[] }) {
+  const item: Outgoing = {
+    id: newId(),
+    botId,
+    text: m.text,
+    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    ...(m.images?.length ? { images: m.images } : {}),
+    ...(m.files?.length ? { files: m.files } : {}),
+    at: Date.now(),
+  };
+  setOutbox([...state.outbox, item]);
+  sendWaiting();
+}
+
+/** Takes a message back before the bot has read it. */
+export function removeSend(id: string) {
+  setOutbox(state.outbox.filter((o) => o.id !== id));
+  sendWaiting();
+}
+
+/** A message the server refused is tried once more. */
+export function retrySend(id: string) {
+  changeOutgoing(id, { refused: undefined });
+  sendWaiting();
+}
+
+/** A message the server refused goes back into the box, to be changed. */
+export function editSend(id: string) {
+  const item = state.outbox.find((o) => o.id === id);
+  if (!item) return;
+  removeSend(id);
+  setState({ editing: item });
+}
+
+/** Chats with a message on its way to the server right now. */
+const sending = new Set<string>();
+let sendTries = 0;
+let sendAgain: ReturnType<typeof setTimeout> | undefined;
+
+/** Sends what waits, each chat in its order. */
+function sendWaiting() {
+  clearTimeout(sendAgain);
+  for (const botId of new Set(state.outbox.map((o) => o.botId))) void sendNext(botId);
+}
+
+async function sendNext(botId: string) {
+  if (sending.has(botId) || !state.user) return;
+  // The first one of this chat the server does not have; one it refused holds those after it.
+  const next = state.outbox.find((o) => o.botId === botId && !o.sent);
+  if (!next || next.refused !== undefined) return;
+  sending.add(botId);
+  let arrived = false;
+  try {
+    await api.post(`/api/bots/${botId}/inbox`, {
+      id: next.id,
+      text: next.text,
+      timezone: next.timezone,
+      ...(next.images ? { images: next.images } : {}),
+      ...(next.files ? { files: next.files } : {}),
+    });
+    arrived = true;
+    sendTries = 0;
+    // The server has it (now, or since an earlier try whose answer was lost). It stays in
+    // the chat from here until its message, or its place in the bot's queue, has come.
+    changeOutgoing(next.id, { sent: true });
+  } catch (err) {
+    if (refusal(err)) changeOutgoing(next.id, { refused: err.message });
+    // Not reaching the server is no failure: it is tried again, a little later each time.
+    else if (!(err instanceof ApiError) || err.status !== 401)
+      sendAgain = setTimeout(sendWaiting, Math.min(15_000, 1000 * 2 ** sendTries++));
+  } finally {
+    sending.delete(botId);
+  }
+  if (arrived) void sendNext(botId);
+}
+window.addEventListener("online", sendWaiting);
+
+/** Messages that were in their chat as "on its way" until a moment ago, by their own id. */
+const shownOnItsWay = new Set<string>();
+
+/**
+ * Whether a message of the chat was on screen already while it was on its way: it takes the
+ * same place without coming in again.
+ */
+export const wasOnItsWay = (ids: string[] | undefined) => !!ids?.some((id) => shownOnItsWay.has(id));
+
+/** A message of yours is in its chat now (the bot read it): it is no longer on its way. */
+function arrivedAsMessage(message: MessageDTO) {
+  const inputs = (message.meta?.inputs ?? []) as { clientId?: string }[];
+  const ids = new Set(inputs.map((i) => i?.clientId).filter(Boolean));
+  const mine = state.outbox.filter((o) => ids.has(o.id));
+  if (!mine.length) return;
+  for (const o of mine) shownOnItsWay.add(o.id);
+  setOutbox(state.outbox.filter((o) => !ids.has(o.id)));
+}
+
+/** What waits for a bot on the server, as it is now: yours among it wait there, the rest of yours that did were taken back. */
+function waitingOnServer(botId: string, inbox: InboxDTO[]) {
+  const there = new Set(inbox.map((i) => i.meta?.clientId).filter(Boolean));
+  const next = state.outbox.flatMap((o) => {
+    if (o.botId !== botId) return [o];
+    if (there.has(o.id)) return o.sent && o.waiting ? [o] : [{ ...o, sent: true, waiting: true }];
+    return o.waiting ? [] : [o];
+  });
+  if (next.length !== state.outbox.length || next.some((o, i) => o !== state.outbox[i])) setOutbox(next);
+}
+
+/**
+ * Sends something until the server has it. A lost request is tried again while it is still
+ * wanted; a "no" from the server is said in its words, and `refused` puts things back.
+ */
+async function untilItArrives(send: () => Promise<unknown>, wanted: () => boolean, refused: () => void) {
+  for (let tries = 0; wanted(); tries++) {
+    try {
+      await send();
+      return;
+    } catch (err) {
+      if (refusal(err) || (err instanceof ApiError && err.status === 401)) {
+        refused();
+        toast(errorText(err));
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, Math.min(15_000, 1000 * 2 ** tries)));
+    }
+  }
+}
+
+/** Stop: taken at once. It names the run it means, so it never stops what the bot begins afterwards. */
+export function stopBot(botId: string) {
+  const run = state.bots.find((b) => b.id === botId)?.run;
+  if (!run || state.stopping[botId]) return;
+  setState((s) => ({ stopping: { ...s.stopping, [botId]: run } }));
+  void untilItArrives(
+    () => api.del(`/api/bots/${botId}/run?run=${run}`),
+    () => state.stopping[botId] === run,
+    () => setState((s) => ({ stopping: without(s.stopping, botId) })),
+  );
+}
+
+/** Your answer to a card: taken at once; the card closes when the server has decided. */
+export function answerCard(approvalId: string, decision: Decision) {
+  if (state.answering[approvalId]) return;
+  setState((s) => ({ answering: { ...s.answering, [approvalId]: decision } }));
+  void untilItArrives(
+    () => api.patch(`/api/approvals/${approvalId}`, { decision }),
+    () => state.answering[approvalId] === decision,
+    () => setState((s) => ({ answering: without(s.answering, approvalId) })),
+  );
+}
+
+function without<T>(map: Record<string, T>, key: string): Record<string, T> {
+  const { [key]: _gone, ...rest } = map;
+  return rest;
+}
+
+// A press is over when what it was about is: the run ended (stopped, or done before the Stop
+// arrived), the card is answered (by you here, or first on another device).
+listeners.add(() => {
+  const stopped = Object.keys(state.stopping).filter((id) => state.bots.find((b) => b.id === id)?.run !== state.stopping[id]);
+  const answered = Object.keys(state.answering).filter((id) => !state.approvals.some((a) => a.id === id));
+  if (!stopped.length && !answered.length) return;
+  setState((s) => ({
+    stopping: stopped.reduce(without, s.stopping),
+    answering: answered.reduce(without, s.answering),
+  }));
+});
 
 // ---------- moods ----------
 
