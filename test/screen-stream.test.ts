@@ -185,6 +185,31 @@ describe.skipIf(!hasOpenssl)("the desktop's video", () => {
     expect(d.stream.active).toBe(true); // the programs run; only this stream was refused
   }, 60_000);
 
+  test("stopping is over only when the programs are gone, also for who asks a second time", async () => {
+    // As the agent does when it leaves: its connection asks to stop, then it waits for the same.
+    process.env.FAKE_SUNSHINE_ENDS_AFTER = "700";
+    const { home, stream } = make("leaves");
+    await stream.offer("view-1", offer, ice, mode);
+    delete process.env.FAKE_SUNSHINE_ENDS_AFTER;
+    void stream.stopAll();
+    await stream.stopAll();
+    expect(alive(home)).toBe(0);
+  }, 30_000);
+
+  test("an agent that is killed without a word leaves no program behind it", async () => {
+    const home = join(dir, "killed");
+    const agent = Bun.spawn([process.execPath, join(fixtures, "agent-that-dies.ts"), programs.sunshine, programs.moonlightWeb, home], {
+      stdout: "pipe",
+      stderr: "ignore",
+    });
+    const reader = agent.stdout.getReader();
+    for (let said = ""; !said.includes("ready"); ) said += new TextDecoder().decode((await reader.read()).value);
+    expect(alive(home)).toBeGreaterThanOrEqual(2);
+    agent.kill("SIGKILL");
+    await agent.exited;
+    await waitFor(() => alive(home) === 0, 8000);
+  }, 30_000);
+
   test("stopping while the programs still start leaves none of them", async () => {
     const { home, stream } = make("stopped-early");
     const asking = stream.offer("view-1", offer, ice, mode);

@@ -175,16 +175,21 @@ async function run(home: string) {
   // Tests turn this off: it starts the real agents of the computer they run on.
   if (process.env.OPENBOT_CHECK_AGENTS !== "off") void agents.check().catch(() => {});
 
-  const shutdown = (signal: string) => {
+  let leaving = false;
+  const shutdown = async (signal: string) => {
+    if (leaving) return;
+    leaving = true;
     log(`${signal}: stopping`);
     conn.acp?.closeAll();
     void conn.browser?.closeAll();
     conn.stop();
+    // The programs that show this desktop are gone before this one is; they take up to two seconds.
+    await Promise.race([conn.screen?.stopAll(), Bun.sleep(2500)]);
     // Exit even if a socket lingers.
     setTimeout(() => process.exit(0), 300);
   };
-  process.on("SIGTERM", () => shutdown("SIGTERM"));
-  process.on("SIGINT", () => shutdown("SIGINT"));
+  process.on("SIGTERM", () => void shutdown("SIGTERM"));
+  process.on("SIGINT", () => void shutdown("SIGINT"));
 }
 
 function configTime(home: string): number {

@@ -92,4 +92,5 @@ Bun.serve({
     return Response.json({ status: found.pin === body.pin });
   },
 });
-process.on("SIGTERM", () => process.exit(0));
+// The real one takes about two seconds to end; a test can ask for some of that.
+process.on("SIGTERM", () => setTimeout(() => process.exit(0), Number(process.env.FAKE_SUNSHINE_ENDS_AFTER ?? 0)));

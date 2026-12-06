@@ -12,7 +12,7 @@
 // can receive, and its addresses); the answer comes from Moonlight Web, which reaches the view
 // directly or through the server's relay, whose names it is given for this view alone.
 
-import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { dirname, join } from "node:path";
 
@@ -139,6 +139,8 @@ function isFree(port: number): Promise<boolean> {
 
 interface Running {
   procs: ReturnType<typeof Bun.spawn>[];
+  /** Ends the programs if this process dies without doing so. */
+  watcher: ReturnType<typeof Bun.spawn> | null;
   /** Moonlight Web on this computer, and the sign-in it gave. */
   web: string;
   cookie: string;
@@ -155,6 +157,8 @@ export class ScreenStream {
   private idle: ReturnType<typeof setTimeout> | null = null;
   /** Counts the stops asked for: programs that were still starting then end themselves. */
   private stops = 0;
+  /** The programs that were asked to end, until they have. */
+  private ending: Promise<void> = Promise.resolve();
 
   constructor(
     private programs: StreamPrograms,
@@ -201,8 +205,12 @@ export class ScreenStream {
     if (rest) this.rest();
   }
 
-  /** Ends everything now (the agent stops, or lost its server). */
-  async stopAll() {
+  /**
+   * Ends everything now (the agent stops, or lost its server). It is over when the programs are
+   * gone, also for whoever asks a second time meanwhile: the agent leaves only after that, so
+   * nothing of OpenBot runs on behind it. (Sunshine takes about two seconds to end.)
+   */
+  stopAll(): Promise<void> {
     this.stops++;
     if (this.idle) clearTimeout(this.idle);
     this.idle = null;
@@ -210,7 +218,8 @@ export class ScreenStream {
     const run = this.running;
     this.running = null;
     this.starting = null;
-    if (run) await stop(run.procs);
+    if (run) this.ending = stop(run.procs, run.watcher);
+    return this.ending;
   }
 
   private rest() {
@@ -239,16 +248,17 @@ export class ScreenStream {
     mkdirSync(join(dir, "moonlight"), { recursive: true, mode: 0o700 });
     const procs: ReturnType<typeof Bun.spawn>[] = [];
     const startMs = this.opts.startMs ?? START_MS;
+    const watcher = watch(join(dir, "pids"));
     try {
       const sunshine = await this.startSunshine(join(dir, "sunshine"), procs, startMs);
-      const run = await this.startMoonlight(join(dir, "moonlight"), sunshine, procs, startMs);
+      const run = await this.startMoonlight(join(dir, "moonlight"), sunshine, procs, startMs, watcher);
       if (stops !== this.stops) throw new Error("it was stopped");
       this.running = run;
       // One that ends by itself takes the streams with it.
       for (const p of procs) void p.exited.then(() => this.gone(run));
       return run;
     } catch (err) {
-      await stop(procs);
+      await stop(procs, watcher);
       throw new Error(`The programs that show this desktop could not start: ${text(err)}`);
     }
   }
@@ -259,7 +269,7 @@ export class ScreenStream {
     this.streams.clear();
     this.running = null;
     this.starting = null;
-    void stop(run.procs);
+    void stop(run.procs, run.watcher);
     this.log("The programs that show this desktop stopped by themselves.");
     if (ids.length) this.opts.onEnded?.(ids, "The program that shows this desktop stopped.");
   }
@@ -314,6 +324,7 @@ export class ScreenStream {
         stderr: Bun.file(join(dir, "out.log")),
       }),
     );
+    noted(dirname(dir), procs.at(-1));
     await answering(`http://${HOST}:${port}/serverinfo`, procs.at(-1), startMs, "Sunshine");
     return { port, password };
   }
@@ -324,6 +335,7 @@ export class ScreenStream {
     sunshine: { port: number; password: string },
     procs: ReturnType<typeof Bun.spawn>[],
     startMs: number,
+    watcher: ReturnType<typeof Bun.spawn> | null,
   ): Promise<Running> {
     const config = join(dir, "config.json");
     const made = Bun.spawnSync([this.programs.moonlightWeb, "-c", config, "config", "generate"], {
@@ -354,6 +366,7 @@ export class ScreenStream {
         stderr: Bun.file(join(dir, "out.log")),
       }),
     );
+    noted(dirname(dir), procs.at(-1));
     const web = `http://${HOST}:${port}`;
     await answering(`${web}/api/authenticate`, procs.at(-1), startMs, "Moonlight Web");
 
@@ -405,7 +418,7 @@ export class ScreenStream {
     } | null;
     const appId = apps?.apps?.find((a) => a.title === "Desktop")?.app_id;
     if (appId === undefined) throw new Error("Sunshine does not offer the desktop");
-    return { procs, web, cookie, hostId, appId, iceFile };
+    return { procs, watcher, web, cookie, hostId, appId, iceFile };
   }
 }
 
@@ -450,9 +463,27 @@ async function* objects(res: Response): AsyncGenerator<unknown> {
   }
 }
 
-/** Asks programs to end, and ends those that have not after two seconds. */
-async function stop(procs: ReturnType<typeof Bun.spawn>[]) {
+/** Asks programs to end, and ends those that have not after two seconds; their watcher goes with them. */
+async function stop(procs: ReturnType<typeof Bun.spawn>[], watcher: ReturnType<typeof Bun.spawn> | null) {
+  watcher?.kill("SIGKILL");
   for (const p of procs) if (p.exitCode === null) p.kill("SIGTERM");
   await Promise.race([Promise.all(procs.map((p) => p.exited)), Bun.sleep(2000)]);
   for (const p of procs) if (p.exitCode === null) p.kill("SIGKILL");
+  await Promise.all(procs.map((p) => p.exited));
+}
+
+/**
+ * A program that was started is written down for the watcher, which ends what is written
+ * there when this process is gone without having done so itself (it was killed, or crashed):
+ * a program that can capture the screen must never run on behind OpenBot.
+ */
+function noted(dir: string, proc: ReturnType<typeof Bun.spawn> | undefined) {
+  if (proc) appendFileSync(join(dir, "pids"), `${proc.pid}\n`);
+}
+
+function watch(pids: string): ReturnType<typeof Bun.spawn> | null {
+  if (process.platform === "win32") return null;
+  const file = pids.replaceAll("'", "'\\''");
+  const script = `while kill -0 ${process.pid} 2>/dev/null; do sleep 1; done; kill $(cat '${file}') 2>/dev/null; sleep 2; kill -9 $(cat '${file}') 2>/dev/null`;
+  return Bun.spawn(["/bin/sh", "-c", script], { stdin: "ignore", stdout: "ignore", stderr: "ignore" });
 }

@@ -225,6 +225,15 @@ developer saw it.
 
 ## Live view
 
+- **What I start must end with me, whatever ends me, and a stand-in ends faster than the real
+  thing.** After a run of the whole chain with the real programs, `pgrep` still showed
+  Sunshine and Moonlight Web: the agent had told them to stop and left 0.3 s later, and
+  Sunshine takes two seconds. Had the agent been killed outright, nothing would have stopped
+  them at all, and a program that can capture the screen would have run on with nobody
+  knowing. Every test passed: the stand-ins end the moment they are asked. The agent now
+  waits until both are gone, a watcher ends them if the agent dies, a stand-in can be told to
+  take its time, and one test kills the agent without a word. After every run with real
+  programs, look at what is still running.
 - **A release sent with the goodbye can be dropped.** The server let go of a held button when
   its viewer left, then stopped the view; on the computer the release waited behind earlier
   input, and by its turn the view was gone. Whoever holds the state (here the computer) lets go

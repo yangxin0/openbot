@@ -291,7 +291,9 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   names for that view alone (it asks a script). The picture has the screen's shape and a
   size the encoder takes (`streamMode`); the computer's own sound keeps playing. A program
   that stops ends its views with a reason (`stream.ended`) and takes the other with it; a
-  failed start leaves nothing running. Tests use stand-ins for the two programs
+  failed start leaves nothing running. Nothing that can capture the screen runs on behind
+  OpenBot: the agent leaves only when both are gone (Sunshine takes about two seconds), and a
+  small watcher ends them if the agent is killed or crashes. Tests use stand-ins for the two programs
   (`test/fixtures/stream-runtime`); `scripts/try-screen-stream.ts` tries the real ones.
 - Nothing but OpenBot has to be installed on a computer for bots to browse, to use its
   desktop, or for its owner to watch (decided 6 Dec 2026): no browser, no tool, no compiler.
