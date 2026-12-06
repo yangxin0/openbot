@@ -1,6 +1,7 @@
-// The Watch dialog in a real browser, with the test playing the computer: what you type,
-// press and scroll while in control reaches the computer as it should, Escape stays a key
-// for the other screen. (A desktop is video: test/desktop-video-page.test.ts.)
+// The Watch dialog in a real browser, on a bot's browser, with the test playing the computer:
+// the page is video that comes from the computer's end itself; what you type, press and
+// scroll while in control goes back on the video's own connection, and none of it through
+// the server; Escape stays a key for the other screen. (A desktop: desktop-video-page.test.ts.)
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { type Browser, chromium, type Page } from "playwright-core";
@@ -9,19 +10,21 @@ import { type App, startApp } from "../src/server/app.ts";
 import { loadConfig } from "../src/server/config.ts";
 import { webRoutes } from "../src/server/web.ts";
 import { PROTOCOL_VERSION, type ServerToComputer } from "../src/shared/protocol.ts";
+import { KEYS_CHANNEL, POINTER_CHANNEL } from "../src/shared/view-input.ts";
+import { browserInputs, playBrowser, type VideoPeer, videoPeer } from "./fixtures/video-peer.ts";
 
 const chrome = detectBrowser(null, realEnv());
 let app: App;
 let browser: Browser;
 let page: Page;
 let computer: WebSocket;
-let picture = "";
+let peer: VideoPeer;
 const toComputer: ServerToComputer[] = [];
 
-async function waitFor<T>(fn: () => T | undefined | null | false, ms = 8000): Promise<T> {
+async function waitFor<T>(fn: () => T | undefined | null | false | Promise<T | undefined | null | false>, ms = 8000): Promise<T> {
   const end = Date.now() + ms;
   while (Date.now() < end) {
-    const v = fn();
+    const v = await fn();
     if (v) return v;
     await Bun.sleep(20);
   }
@@ -29,13 +32,12 @@ async function waitFor<T>(fn: () => T | undefined | null | false, ms = 8000): Pr
 }
 
 const starts = () => toComputer.filter((m) => m.t === "view.start") as Extract<ServerToComputer, { t: "view.start" }>[];
-const inputs = () =>
-  (toComputer.filter((m) => m.t === "view.input") as Extract<ServerToComputer, { t: "view.input" }>[]).map((m) => m.input);
-/** The computer answers the view opened after `before` others with one picture. */
+/** What your mouse and keyboard said, as the computer's end of the video got it (places in the picture's 1280 × 800). */
+const inputs = () => browserInputs(peer);
+/** The view opened after `before` others shows its video. */
 async function picturedView(before: number) {
   const start = await waitFor(() => starts()[before]);
-  computer.send(JSON.stringify({ t: "view.frame", id: start.id, seq: 1, mime: "image/jpeg", data: picture, width: 1280, height: 800 }));
-  await page.locator(".live-screen img:not(.stale)").waitFor();
+  await page.locator(".live-screen video:not(.stale)").waitFor({ timeout: 20_000 });
   return start;
 }
 
@@ -60,10 +62,23 @@ beforeAll(async () => {
   await api("POST", "/api/users", { username: "owner", password: "password123" });
   const { code } = await api("POST", "/api/pairing-codes", {});
   const enrolled = await api("POST", "/api/computers", { code });
+  // Loopback addresses are left out of WebRTC unless asked for, and a test machine may have no other.
+  browser = await chromium.launch({
+    executablePath: chrome.executable,
+    headless: true,
+    args: ["--allow-loopback-in-peer-connection", "--autoplay-policy=no-user-gesture-required"],
+  });
+  // The computer's end of the video: where the bot's own browser would be.
+  peer = await videoPeer(browser);
   computer = new WebSocket(`${app.url.replace("http", "ws")}/api/computer/ws`, {
     headers: { authorization: `Bearer ${enrolled.token}` },
   } as any);
-  computer.onmessage = (ev) => toComputer.push(JSON.parse(String(ev.data)));
+  const play = playBrowser(peer, (m) => computer.send(JSON.stringify(m)));
+  computer.onmessage = (ev) => {
+    const msg = JSON.parse(String(ev.data)) as ServerToComputer;
+    toComputer.push(msg);
+    void play(msg);
+  };
   await new Promise((r) => (computer.onopen = r));
   computer.send(
     JSON.stringify({
@@ -92,10 +107,6 @@ beforeAll(async () => {
   await waitFor(() => toComputer.some((m) => m.t === "welcome"));
   const bot = await api("POST", "/api/bots", { name: "Pal", computerId: enrolled.computerId });
 
-  browser = await chromium.launch({ executablePath: chrome.executable, headless: true });
-  const blank = await browser.newPage({ viewport: { width: 1280, height: 800 } });
-  picture = (await blank.screenshot({ type: "jpeg", quality: 50 })).toString("base64");
-  await blank.close();
   const ctx = await browser.newContext({ viewport: { width: 1040, height: 760 } });
   await ctx.addCookies([{ name: cookie.split("=")[0], value: cookie.split("=")[1], url: app.url }]);
   page = await ctx.newPage();
@@ -112,7 +123,7 @@ afterAll(async () => {
 }, 15_000);
 
 describe.skipIf(!chrome)("the Watch dialog", () => {
-  test("in control, typing, keys, scrolling and clicks reach the computer as they should", async () => {
+  test("in control, typing, keys, scrolling and clicks reach the computer with the video, as they should", async () => {
     await picturedView(0);
     await page.locator(".live-control button", { hasText: "Take control" }).click();
     await page.locator(".live-screen.controlling").waitFor();
@@ -122,43 +133,36 @@ describe.skipIf(!chrome)("the Watch dialog", () => {
     // Characters arrive as text, whatever keys made them; so does what an input method writes.
     await page.keyboard.type("me@x");
     await page.keyboard.insertText("你好");
-    await waitFor(() => inputs().filter((i) => i.kind === "type").length >= 5);
-    expect(
-      inputs()
-        .map((i) => (i.kind === "type" ? i.text : ""))
-        .join(""),
-    ).toBe("me@x你好");
+    await waitFor(async () => (await inputs()).filter((i) => i.kind === "type").length >= 5);
+    expect((await inputs()).map((i) => (i.kind === "type" ? i.text : "")).join("")).toBe("me@x你好");
 
     // Named keys go as keys and keep Shift; Escape is for the other screen, not this dialog.
     await page.keyboard.press("Shift+Tab");
     await page.keyboard.press("Enter");
     await page.keyboard.press("Escape");
-    await waitFor(() => inputs().filter((i) => i.kind === "key").length >= 3);
-    expect(inputs().flatMap((i) => (i.kind === "key" ? [i.key] : []))).toEqual(["Shift+Tab", "Enter", "Escape"]);
+    await waitFor(async () => (await inputs()).filter((i) => i.kind === "key").length >= 3);
+    expect((await inputs()).flatMap((i) => (i.kind === "key" ? [i.key] : []))).toEqual(["Shift+Tab", "Enter", "Escape"]);
     expect(await page.locator("dialog.live-dialog[open]").count()).toBe(1);
 
     // The mouse goes to the other screen as it happens. A click is a press and a release
-    // where the picture was clicked, in the page's own coordinates.
-    const box = (await page.locator(".live-screen img").boundingBox())!;
+    // where the picture was clicked, in the picture's own coordinates.
+    const box = (await page.locator(".live-screen video").boundingBox())!;
     const on = (fx: number, fy: number) => [box.x + box.width * fx, box.y + box.height * fy] as const;
-    const mouse = (from: number) =>
-      inputs()
-        .slice(from)
-        .flatMap((i) => (i.kind === "down" || i.kind === "up" ? [i] : []));
+    const mouse = async (from: number) => (await inputs()).slice(from).flatMap((i) => (i.kind === "down" || i.kind === "up" ? [i] : []));
     const near = (got: number, want: number) => expect(Math.abs(got - want)).toBeLessThanOrEqual(2);
-    let from = inputs().length;
+    let from = (await inputs()).length;
     await page.mouse.click(...on(0.5, 0.25));
-    await waitFor(() => mouse(from).length === 2);
-    expect(mouse(from).map((i) => `${i.kind} ${i.button}`)).toEqual(["down left", "up left"]);
-    near(mouse(from)[0].x, 640);
-    near(mouse(from)[0].y, 200);
+    await waitFor(async () => (await mouse(from)).length === 2);
+    expect((await mouse(from)).map((i) => `${i.kind} ${i.button ?? "left"}`)).toEqual(["down left", "up left"]);
+    near((await mouse(from))[0]!.x, 640);
+    near((await mouse(from))[0]!.y, 200);
 
     // Twice quickly: the second press is counted. The right button is the other screen's.
-    from = inputs().length;
+    from = (await inputs()).length;
     await page.mouse.dblclick(...on(0.5, 0.25));
     await page.mouse.click(...on(0.5, 0.25), { button: "right" });
-    await waitFor(() => mouse(from).length === 6);
-    expect(mouse(from).map((i) => `${i.kind} ${i.button}${i.count ? ` x${i.count}` : ""}`)).toEqual([
+    await waitFor(async () => (await mouse(from)).length === 6);
+    expect((await mouse(from)).map((i) => `${i.kind} ${i.button ?? "left"}${i.count ? ` x${i.count}` : ""}`)).toEqual([
       "down left",
       "up left",
       "down left x2",
@@ -168,46 +172,78 @@ describe.skipIf(!chrome)("the Watch dialog", () => {
     ]);
 
     // Shift held with a click goes along (to extend a selection, say).
-    from = inputs().length;
+    from = (await inputs()).length;
     await page.keyboard.down("Shift");
     await page.mouse.click(...on(0.5, 0.25));
     await page.keyboard.up("Shift");
-    await waitFor(() => mouse(from).length === 2);
-    expect(mouse(from)[0]).toMatchObject({ kind: "down", mods: ["Shift"] });
+    await waitFor(async () => (await mouse(from)).length === 2);
+    expect((await mouse(from))[0]).toMatchObject({ kind: "down", mods: ["Shift"] });
 
     // A drag (a slider, a puzzle piece): the press where it started, the way the pointer
     // took, the release where it ended, also when it is let go outside the picture.
-    from = inputs().length;
+    from = (await inputs()).length;
     await page.mouse.move(...on(0.25, 0.5));
     await page.mouse.down();
     await page.mouse.move(...on(0.5, 0.5), { steps: 8 });
     await page.mouse.move(box.x + box.width + 40, box.y + box.height / 2, { steps: 4 });
     await page.mouse.up();
-    await waitFor(() => mouse(from).length === 2);
-    const drag = inputs().slice(from);
-    const kinds = drag.map((i) => i.kind);
-    expect(kinds.filter((k) => k !== "move")).toEqual(["down", "up"]);
-    expect(kinds.slice(kinds.indexOf("down") + 1, -1).every((k) => k === "move")).toBe(true);
-    expect(kinds.slice(kinds.indexOf("down") + 1, -1).length).toBeGreaterThan(0);
-    const [pressed, released] = mouse(from);
-    near(pressed.x, 320);
-    near(pressed.y, 400);
-    expect(released.x).toBe(1280); // let go right of the picture: it ends at its edge
-    near(released.y, 400);
+    await waitFor(async () => (await mouse(from)).length === 2);
+    const [pressed, released] = await mouse(from);
+    near(pressed!.x, 320);
+    near(pressed!.y, 400);
+    expect(released!.x).toBe(1280); // let go right of the picture: it ends at its edge
+    near(released!.y, 400);
+    // Every place is said with the size of the picture it counts in: the video may arrive smaller than the page.
+    const places = (await peer.arrived()).map(([, , data]) => JSON.parse(String(data)) as { x?: number; w?: number; h?: number });
+    expect(places.filter((p) => p.x !== undefined).length).toBeGreaterThan(10);
+    expect(places.filter((p) => p.x !== undefined).every((p) => p.w === 1280 && p.h === 800)).toBe(true);
+    expect(places.filter((p) => p.x === undefined).every((p) => p.w === undefined || p.w === 1280)).toBe(true);
+    // Where the pointer is goes on the channel that may lose it; presses, keys and text on the one that may not.
+    const ways = (await peer.arrived()).map(([, channel, data]) => [channel, JSON.parse(String(data)).kind as string] as const);
+    expect(ways.some(([channel, kind]) => kind === "move" && channel === POINTER_CHANNEL)).toBe(true);
+    expect(ways.every(([channel, kind]) => (kind === "move") === (channel === POINTER_CHANNEL))).toBe(true);
+    expect(ways.filter(([, kind]) => kind !== "move").every(([channel]) => channel === KEYS_CHANNEL)).toBe(true);
 
     // A trackpad gesture is a burst of small steps: they go out added up, not one message each.
-    await page.locator(".live-screen img").evaluate((img) => {
-      const r = img.getBoundingClientRect();
+    from = (await inputs()).length;
+    await page.locator(".live-screen video").evaluate((el) => {
+      const r = el.getBoundingClientRect();
       for (let i = 0; i < 40; i++) {
-        img.dispatchEvent(
+        el.dispatchEvent(
           new WheelEvent("wheel", { deltaY: 3, bubbles: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }),
         );
       }
     });
+    await waitFor(async () => (await inputs()).slice(from).some((i) => i.kind === "scroll"));
     await Bun.sleep(300);
-    const scrolls = inputs().flatMap((i) => (i.kind === "scroll" ? [i] : []));
-    expect(scrolls).toHaveLength(1);
-    expect(scrolls[0]).toMatchObject({ dx: 0, dy: 120 });
+    const scrolls = (await inputs()).slice(from).flatMap((i) => (i.kind === "scroll" ? [i] : []));
+    expect(scrolls.reduce((sum, i) => sum + i.dy, 0)).toBe(120);
+    expect(scrolls.length).toBeLessThanOrEqual(3);
+
+    // None of it went through the server: the computer's own socket got no mouse and no key.
+    expect(toComputer.some((m) => (m.t as string) === "view.input")).toBe(false);
+    expect(toComputer.filter((m) => m.t === "stream.control")).toEqual([{ t: "stream.control", id: expect.any(String), on: true }]);
+  }, 90_000);
+
+  test("the bot's browser closes and opens again: the view says so, and its video comes back by itself", async () => {
+    const view = starts().at(-1) as Extract<ServerToComputer, { t: "view.start" }>;
+    const offers = () => toComputer.filter((m) => m.t === "stream.offer").length;
+    const before = offers();
+    computer.send(JSON.stringify({ t: "view.state", id: view.id, state: "no-browser" }));
+    // No picture of a browser that is not there, and the reason in its place; the view stays open.
+    await page.getByText("Pal's browser is not open. The picture starts when Pal opens it.").waitFor();
+    expect(await page.locator(".live-screen video").count()).toBe(0);
+    expect(await page.locator("dialog.live-dialog[open]").count()).toBe(1);
+    // Its video went with it: the computer is told that this viewer's is over.
+    await waitFor(() => toComputer.some((m) => m.t === "stream.end"));
+    await Bun.sleep(300);
+    expect(offers()).toBe(before);
+
+    // It is open again: the view is asked for a new offer, and the picture is back without a click.
+    computer.send(JSON.stringify({ t: "view.state", id: view.id, state: "live" }));
+    await waitFor(() => offers() === before + 1);
+    await page.locator(".live-screen video:not(.stale)").waitFor({ timeout: 20_000 });
+    expect(await page.locator(".live-note, .live-empty").count()).toBe(0);
   }, 60_000);
 
   test("in the Mac app the Watch dialog's top row leaves room for the window's buttons", async () => {

@@ -7,33 +7,24 @@ import { detectBrowser, realEnv } from "../src/computer/capabilities.ts";
 import { webRoutes } from "../src/server/web.ts";
 import type { BotDTO } from "../src/shared/api.ts";
 import { type FakeComputer, fakeComputer, waitFor } from "./fixtures/fake-computer.ts";
+import { browserInputs, playBrowser, type VideoPeer, videoPeer } from "./fixtures/video-peer.ts";
 
 const chrome = detectBrowser(null, realEnv());
 let f: FakeComputer;
 let browser: Browser;
 let page: Page;
 let bot: BotDTO;
-let picture = "";
+/** The computer's end of the video: where the bot's own browser would be. */
+let peer: VideoPeer;
+let computer: ReturnType<typeof playBrowser>;
 const tabs = [
   { id: "tab-1", title: "Release notes", url: "https://docs.example/notes", active: true },
   { id: "tab-2", title: "Flights", url: "https://flights.example/search" },
   { id: "tab-3", title: "Inbox", url: "https://mail.example/", needs: "dialog" },
 ];
 const tell = (list: object[] | null) => f.send({ t: "browser.tabs", botId: bot.id, tabs: list });
-/** The computer answers every view that has none with a picture. */
-const pictured = new Set<string>();
-const pictures = () => {
-  for (const m of f.got)
-    if (m.t === "view.start" && !pictured.has(m.id)) {
-      pictured.add(m.id);
-      f.send({ t: "view.frame", id: m.id, seq: 1, mime: "image/jpeg", data: picture, width: 1280, height: 800 });
-    }
-};
-const live = () =>
-  waitFor(async () => {
-    pictures();
-    return (await page.locator(".live-screen img:not(.stale)").count()) === 1;
-  });
+/** The view shows its video, live. */
+const live = () => waitFor(async () => (await page.locator(".live-screen video:not(.stale)").count()) === 1, 15_000);
 const hint = () => page.locator(".live-hint").textContent();
 const starts = () => f.got.filter((m) => m.t === "view.start");
 const card = (text: string) => page.locator(".parts-card button", { hasText: text });
@@ -43,13 +34,39 @@ beforeAll(async () => {
   f = await fakeComputer({ routes: await webRoutes() });
   f.send({ t: "capabilities", capabilities: { ...f.caps, tabs: true } });
   bot = await f.bot("Pal");
-  browser = await chromium.launch({ executablePath: chrome.executable, headless: true });
-  const blank = await browser.newPage({ viewport: { width: 1280, height: 800 } });
-  picture = (await blank.screenshot({ type: "jpeg", quality: 50 })).toString("base64");
-  await blank.close();
+  // Loopback addresses are left out of WebRTC unless asked for, and a test machine may have no other.
+  browser = await chromium.launch({
+    executablePath: chrome.executable,
+    headless: true,
+    args: ["--allow-loopback-in-peer-connection", "--autoplay-policy=no-user-gesture-required"],
+  });
+  peer = await videoPeer(browser);
+  computer = playBrowser(peer, f.send);
+  f.heard = computer;
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const [name, value] = f.cookie().split("=");
   await ctx.addCookies([{ name, value, url: f.app.url }]);
+  // A test can hold back the server's word that a view started (`holdStarted`, in ms), as a slow way to the server would.
+  await ctx.addInitScript(() => {
+    const w = window as any;
+    const own = Object.getOwnPropertyDescriptor(WebSocket.prototype, "onmessage") as PropertyDescriptor;
+    Object.defineProperty(WebSocket.prototype, "onmessage", {
+      get() {
+        return own.get?.call(this);
+      },
+      set(handler: ((ev: MessageEvent) => void) | null) {
+        const held = (ev: MessageEvent) => {
+          if (!w.holdStarted || !this.url.includes("/view") || !String(ev.data).includes('"type":"started"'))
+            return handler?.call(this, ev);
+          setTimeout(() => {
+            handler?.call(this, ev);
+            w.startedLate = (w.startedLate ?? 0) + 1;
+          }, w.holdStarted);
+        };
+        own.set?.call(this, handler && held);
+      },
+    });
+  });
   page = await ctx.newPage();
   await page.goto(`${f.app.url}/#/bots/${bot.id}`);
   await page.locator(".nameplate").click();
@@ -118,7 +135,41 @@ describe.skipIf(!chrome)("the view", () => {
     await page.locator(".live-tab", { hasText: "Inbox" }).click();
     await waitFor(() => starts().at(-1).tab === "tab-3");
     await live();
-  }, 30_000);
+
+    // Two words say that the picture is another tab's now: the server's to this device, and the
+    // computer's on the video's own connection. They travel two ways, and the computer's may be
+    // first (a server far away, a computer next door): the picture is live all the same.
+    await page.evaluate(() => {
+      (window as any).holdStarted = 700;
+    });
+    await page.locator(".live-tab", { hasText: "Flights" }).click();
+    await waitFor(() => starts().at(-1).tab === "tab-2");
+    await waitFor(() => page.evaluate(() => (window as any).startedLate === 1));
+    await page.evaluate(() => {
+      (window as any).holdStarted = 0;
+    });
+    await page.locator(".live-screen video:not(.stale)").waitFor({ timeout: 3000 });
+    await Bun.sleep(400);
+    expect(await page.locator(".live-screen video.stale").count()).toBe(0);
+    await page.locator(".live-tab", { hasText: "Inbox" }).click();
+    await waitFor(() => starts().at(-1).tab === "tab-3");
+    await live();
+
+    // Until the video shows the tab you chose, the picture of the tab before is not passed off as
+    // its picture: it stays, dimmed, and when the new one takes its time, words say so.
+    computer.play.quiet = true;
+    await page.locator(".live-tab", { hasText: "Flights" }).click();
+    await waitFor(() => starts().at(-1).tab === "tab-2");
+    await page.locator(".live-screen video.stale").waitFor({ timeout: 3000 });
+    await page.getByText("Waiting for the first picture…").waitFor({ timeout: 3000 });
+    await computer.play.tell();
+    await page.locator(".live-screen video:not(.stale)").waitFor({ timeout: 3000 });
+    expect(await page.locator(".live-note").count()).toBe(0);
+    computer.play.quiet = false;
+    await page.locator(".live-tab", { hasText: "Inbox" }).click();
+    await waitFor(() => starts().at(-1).tab === "tab-3");
+    await live();
+  }, 60_000);
 
   test("in control: an address, a new tab, closing one; keys still reach the page", async () => {
     expect(await page.locator(".live-field, .live-plus, .live-tab-close").count()).toBe(0);
@@ -134,7 +185,7 @@ describe.skipIf(!chrome)("the view", () => {
     expect(sent("view.tab")[0]).toMatchObject({ action: "go", url: "https://example.com/x" });
     // The keyboard is the page's again.
     await page.keyboard.type("hi");
-    await waitFor(() => sent("view.input").filter((m) => m.input.kind === "type").length === 2);
+    await waitFor(async () => (await browserInputs(peer)).filter((i) => i.kind === "type").length === 2);
 
     await page.getByRole("button", { name: "New tab" }).click();
     await page.getByRole("button", { name: "Close Flights" }).click();

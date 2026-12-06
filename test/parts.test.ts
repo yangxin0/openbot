@@ -124,13 +124,17 @@ describe("a bot's tabs", () => {
     one.send({ type: "control", take: true });
     expect(f.app.views.controlled(b.id, "browser")).toBe(true);
 
-    two.send({ type: "input", input: { kind: "down", x: 1, y: 2 } });
+    two.send({ type: "offer", sdp: "v=0" });
+    const video = (
+      await waitFor(() => f.got.find((m) => m.t === "stream.offer" && m.view === starts(b.id).find((x) => x.tab === "tab-2").id))
+    ).id;
     two.send({ type: "tab", tab: "tab-1" });
     await waitFor(() => two.last("started").tab === "tab-1");
     await waitFor(() => two.last("control")?.you === true);
-    // The button held on the tab before was let go there.
-    const before = starts(b.id).find((m) => m.tab === "tab-2").id;
-    await waitFor(() => f.got.some((m) => m.t === "view.input" && m.id === before && m.input.kind === "up"));
+    // Their video goes along, and the computer is told: what they held down on the tab before is let go there.
+    const there = starts(b.id).find((m) => m.tab === "tab-1").id;
+    await waitFor(() => f.got.some((m) => m.t === "stream.view" && m.id === video && m.view === there));
+    expect(two.last("started").video).toBeUndefined();
     expect(f.app.views.controlled(b.id, "browser")).toBe(true);
 
     two.send({ type: "tab.go", url: "https://example.com/" });

@@ -1,7 +1,9 @@
-// Live view on the computer: Chrome's screencast of a bot's tab (following
-// tab switches), desktop captures, pacing (at most two unacknowledged
-// frames, newest wins), and never just waiting: a view says why it has no
-// picture (the browser is not open, the page is stuck) and comes back.
+// Live view on the computer: what a view of a bot's tab says (the browser is not open, the
+// page is stuck, it asks something), the pictures it has ready for the video of whoever
+// watches (following tab switches, a screenshot when none comes, never one of the tab
+// before), and the owner's mouse and keyboard: applied in order, only for whoever is in
+// control, and let go when control ends. What makes the video is a stand-in here that writes
+// down the pictures it is given; the real one is in browser-video.test.ts.
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -9,8 +11,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BrowserManager } from "../src/computer/browser.ts";
 import { detectBrowser, realEnv } from "../src/computer/capabilities.ts";
-import { ViewManager } from "../src/computer/view.ts";
+import { type VideoMaker, ViewManager } from "../src/computer/view.ts";
 import type { ComputerToServer } from "../src/shared/protocol.ts";
+import { withSize } from "../src/shared/view-input.ts";
 
 const chrome = detectBrowser(null, realEnv());
 
@@ -25,6 +28,62 @@ async function waitFor<T>(fn: () => Maybe<T> | Promise<Maybe<T>>, ms = 8000): Pr
     await Bun.sleep(20);
   }
   throw new Error("timed out");
+}
+
+/** A stand-in for what makes the video: it writes down the pictures it is given, and keeps the newest of each view as the real one does. */
+function recorder() {
+  const pictures: { view: string; n: number; data: string }[] = [];
+  const calls: string[] = [];
+  const kept = new Set<string>();
+  let said: (id: string, text: string) => void = () => {};
+  let lost: (id: string) => void = () => {};
+  const video: VideoMaker = {
+    offer: async (_bot, id, view) => {
+      calls.push(`offer ${id} ${view}`);
+      return "the answer";
+    },
+    point: (id, view) => void calls.push(`point ${id} ${view}`),
+    frame: async (_bot, view, n, data) => {
+      pictures.push({ view, n, data });
+      calls.push(`picture ${view}`);
+      kept.add(view);
+    },
+    again: async (_bot, view) => {
+      calls.push(`again ${view}`);
+      return kept.has(view);
+    },
+    forget: (_bot, view) => {
+      calls.push(`forget ${view}`);
+      kept.delete(view);
+    },
+    end: (id) => void calls.push(`end ${id}`),
+    stopAll: () => {},
+  };
+  return {
+    pictures,
+    calls,
+    kept,
+    make: (s: typeof said, l: typeof lost) => {
+      said = s;
+      lost = l;
+      return video;
+    },
+    /** What a viewer's connection says, and that its video ended on this computer. */
+    says: (id: string, text: string) => said(id, text),
+    loses: (id: string) => lost(id),
+  };
+}
+
+/** The size a JPEG says it has. */
+function jpegSize(base64: string): { width: number; height: number } {
+  const b = Buffer.from(base64, "base64");
+  for (let i = 2; i < b.length - 9; ) {
+    const marker = b[i + 1] as number;
+    if (b[i] !== 0xff) throw new Error("not a JPEG");
+    if (marker >= 0xc0 && marker <= 0xc3) return { height: b.readUInt16BE(i + 5), width: b.readUInt16BE(i + 7) };
+    i += 2 + b.readUInt16BE(i + 2);
+  }
+  throw new Error("no size in the JPEG");
 }
 
 describe.skipIf(!chrome)("browser view", () => {
@@ -63,42 +122,58 @@ describe.skipIf(!chrome)("browser view", () => {
     rmSync(dir, { recursive: true, force: true });
   }, 15_000);
 
-  test("a view opened before the bot's browser waits for it, then shows it", async () => {
+  test("a view opened before the bot's browser waits for it, then has its pictures", async () => {
     const sent: ComputerToServer[] = [];
+    const video = recorder();
     const views = new ViewManager(
       (m) => sent.push(m),
       () => bm,
+      undefined,
+      video.make,
     );
-    views.start({ t: "view.start", id: "v0", botId: "late", source: "browser", maxWidth: 800, fps: 2 });
+    views.start({ t: "view.start", id: "v0", botId: "late" });
     expect(await waitFor(() => sent[0])).toEqual({ t: "view.state", id: "v0", state: "no-browser" });
+    // Whoever asks for its video meanwhile gets no answer and no complaint: there is nothing to make it with.
+    await views.offer({ t: "stream.offer", id: "sv0", sdp: "an offer", relay: null, view: "v0" }, []);
     await Bun.sleep(700);
     expect(sent).toHaveLength(1); // said once, and the view goes on
+    expect(video.calls).toEqual([]);
 
     await bm.exec("late", "navigate", { url: `http://127.0.0.1:${site.port}/` });
-    await waitFor(() => sent.find((m) => m.t === "view.frame"));
+    await waitFor(() => video.pictures[0]);
     expect(sent.filter((m) => m.t === "view.state").map((m) => m.state)).toEqual(["no-browser", "live"]);
+    // Nothing of a view ever goes to the server as a picture.
+    expect(sent.every((m) => m.t === "view.state")).toBe(true);
     views.stopAll();
   }, 30_000);
 
-  test("a page that sits still sends one picture; it is sent again for a viewer who joins", async () => {
+  test("a page that sits still gives one picture; it is shown again now and then, and whoever joins gets it", async () => {
     await bm.exec("still", "navigate", { url: `http://127.0.0.1:${site.port}/other` });
     await Bun.sleep(500);
     const sent: ComputerToServer[] = [];
+    const video = recorder();
     const views = new ViewManager(
-      (m) => {
-        sent.push(m);
-        if (m.t === "view.frame") views.ack(m.id, m.seq);
-      },
+      (m) => sent.push(m),
       () => bm,
+      undefined,
+      video.make,
     );
-    views.start({ t: "view.start", id: "s1", botId: "still", source: "browser", maxWidth: 800, fps: 4 });
-    const frames = () => sent.filter((m) => m.t === "view.frame") as Extract<ComputerToServer, { t: "view.frame" }>[];
-    await waitFor(() => frames()[0]);
-    await Bun.sleep(1200);
-    const before = frames().length;
-    views.refresh("s1");
-    await waitFor(() => frames().length > before);
-    expect(frames().at(-1)!.data).toBe(frames()[before - 1].data);
+    views.start({ t: "view.start", id: "s1", botId: "still" });
+    const first = await waitFor(() => video.pictures[0]);
+    await waitFor(() => video.calls.filter((c) => c === "again s1").length >= 2, 5000);
+    expect(video.pictures).toHaveLength(1);
+
+    // Someone joins: their offer is answered, and the newest picture is shown in their video.
+    const shown = video.calls.filter((c) => c === "again s1").length;
+    await views.offer({ t: "stream.offer", id: "sv1", sdp: "an offer", relay: null, view: "s1" }, []);
+    expect(sent.at(-1)).toEqual({ t: "stream.answer", id: "sv1", sdp: "the answer" });
+    await waitFor(() => video.calls.filter((c) => c === "again s1").length > shown);
+    // What makes the video has nothing of this view (it started anew): it is given the picture again.
+    video.kept.clear();
+    await views.offer({ t: "stream.offer", id: "sv2", sdp: "an offer", relay: null, view: "s1" }, []);
+    await waitFor(() => video.pictures.length === 2);
+    expect(video.pictures[1]?.data).toBe(first.data);
+    expect(video.pictures[1]?.n).toBeGreaterThan(first.n);
     views.stopAll();
   }, 30_000);
 
@@ -109,7 +184,7 @@ describe.skipIf(!chrome)("browser view", () => {
       () => {},
       () => bm,
     );
-    views.start({ t: "view.start", id: "g0", botId: "drag", source: "browser", maxWidth: 800, fps: 2 });
+    views.start({ t: "view.start", id: "g0", botId: "drag" });
     await views.input("g0", { kind: "move", x: 50, y: 50 });
     await views.input("g0", { kind: "down", x: 50, y: 50 });
     await views.input("g0", { kind: "move", x: 200, y: 55 });
@@ -131,17 +206,17 @@ describe.skipIf(!chrome)("browser view", () => {
     await bm.exec("sign", "navigate", { url: `http://127.0.0.1:${site.port}/sign-in` });
     const page = bm.activePage("sign")!;
     const sent: ComputerToServer[] = [];
+    const video = recorder();
     const views = new ViewManager(
-      (m) => {
-        sent.push(m);
-        if (m.t === "view.frame") views.ack(m.id, m.seq);
-      },
+      (m) => sent.push(m),
       () => bm,
+      undefined,
+      video.make,
     );
-    views.start({ t: "view.start", id: "p0", botId: "sign", source: "browser", maxWidth: 800, fps: 4 });
+    views.start({ t: "view.start", id: "p0", botId: "sign" });
     const fields = () => sent.flatMap((m) => (m.t === "view.focus" ? [m.field] : []));
     const copied = () => sent.flatMap((m) => (m.t === "view.copied" ? [m.text] : []));
-    await waitFor(() => sent.find((m) => m.t === "view.frame"));
+    await waitFor(() => video.pictures[0]);
     const click = async (x: number, y: number) => {
       await views.input("p0", { kind: "down", x, y });
       await views.input("p0", { kind: "up", x, y });
@@ -176,8 +251,10 @@ describe.skipIf(!chrome)("browser view", () => {
     const views = new ViewManager(
       () => {},
       () => bm,
+      undefined,
+      recorder().make,
     );
-    views.start({ t: "view.start", id: "h0", botId: "drag2", source: "browser", maxWidth: 800, fps: 2 });
+    views.start({ t: "view.start", id: "h0", botId: "drag2" });
     await views.input("h0", { kind: "down", x: 50, y: 50, mods: ["Shift"] });
     await views.input("h0", { kind: "move", x: 120, y: 50 });
     views.stop("h0");
@@ -188,22 +265,92 @@ describe.skipIf(!chrome)("browser view", () => {
     expect(await page.title()).toBe("a false");
   }, 30_000);
 
+  test("mouse and keyboard come with a viewer's video: they count only in control, and what is held is let go when control ends", async () => {
+    await bm.exec("drag3", "navigate", { url: `http://127.0.0.1:${site.port}/drag` });
+    const page = bm.activePage("drag3")!;
+    const where = () => page.locator("#where").textContent();
+    const sent: ComputerToServer[] = [];
+    const video = recorder();
+    const views = new ViewManager(
+      (m) => sent.push(m),
+      () => bm,
+      undefined,
+      video.make,
+    );
+    views.start({ t: "view.start", id: "c0", botId: "drag3" });
+    await waitFor(() => video.pictures[0]);
+    for (const id of ["one", "two"]) await views.offer({ t: "stream.offer", id, sdp: "an offer", relay: null, view: "c0" }, []);
+    const full = { width: 1440, height: 900 };
+    /** A drag of the box, said as a view says it: from where the box is, in a picture of this size. */
+    const drag = async (id: string, from: number, to: number, size = full) => {
+      const k = size.width / full.width;
+      video.says(id, withSize({ kind: "down", x: from * k, y: 50 * k }, size));
+      video.says(id, withSize({ kind: "move", x: to * k, y: 50 * k }, size));
+      video.says(id, withSize({ kind: "up", x: to * k, y: 50 * k }, size));
+      await Bun.sleep(400);
+    };
+    // Nobody is in control: what arrives is not applied, from whoever it comes.
+    await drag("one", 50, 200);
+    expect(await where()).toBe("not moved");
+    // One of them is: theirs counts, the other's still does not, and neither does what no video said.
+    views.control("one", true);
+    await drag("two", 50, 300);
+    await drag("nobody", 50, 300);
+    expect(await where()).toBe("not moved");
+    await drag("one", 50, 200);
+    expect(await where()).toBe("dropped at 200");
+    // Their video arrives at half the page's size: a place in it is the same place on the page.
+    await drag("one", 200, 400, { width: 720, height: 450 });
+    expect(await where()).toBe("dropped at 400");
+    // What is no input is dropped, and so is a place without the size it counts in.
+    video.says("one", "not json");
+    video.says("one", JSON.stringify({ kind: "run", command: "rm" }));
+    video.says("one", JSON.stringify({ kind: "down", x: 400, y: 50 }));
+    video.says("one", JSON.stringify({ kind: "move", x: 600, y: 50 }));
+    video.says("one", JSON.stringify({ kind: "up", x: 600, y: 50 }));
+    await Bun.sleep(300);
+    expect(await where()).toBe("dropped at 400");
+
+    // Control ends in the middle of a drag: the button is let go where it was, by this computer.
+    video.says("one", withSize({ kind: "down", x: 400, y: 50 }, full));
+    video.says("one", withSize({ kind: "move", x: 120, y: 50 }, full));
+    await Bun.sleep(300);
+    views.control("one", false);
+    await waitFor(async () => (await where()) === "dropped at 120");
+    await drag("one", 120, 500);
+    expect(await where()).toBe("dropped at 120");
+
+    // The other viewer takes over and leaves in the middle of a drag: let go again.
+    views.control("two", true);
+    video.says("two", withSize({ kind: "down", x: 120, y: 50 }, full));
+    video.says("two", withSize({ kind: "move", x: 260, y: 50 }, full));
+    await Bun.sleep(300);
+    views.endVideo("two");
+    await waitFor(async () => (await where()) === "dropped at 260");
+    expect(video.calls).toContain("end two");
+
+    // A video that ended on this computer is told to the server, which asks its viewer for a new one.
+    video.loses("one");
+    expect(sent.at(-1)).toEqual({ t: "stream.ended", id: "one", reason: "", again: true });
+    views.stopAll();
+  }, 30_000);
+
   test("what the page asks is said, not called stuck; the owner's answer reaches it", async () => {
     await bm.exec("ask", "navigate", { url: `http://127.0.0.1:${site.port}/ask` });
     const page = bm.activePage("ask")!;
     const sent: ComputerToServer[] = [];
+    const video = recorder();
     const views = new ViewManager(
-      (m) => {
-        sent.push(m);
-        if (m.t === "view.frame") views.ack(m.id, m.seq);
-      },
+      (m) => sent.push(m),
       () => bm,
+      undefined,
+      video.make,
     );
-    views.start({ t: "view.start", id: "a0", botId: "ask", source: "browser", maxWidth: 800, fps: 4 });
+    views.start({ t: "view.start", id: "a0", botId: "ask" });
     const states = () => sent.filter((m) => m.t === "view.state") as Extract<ComputerToServer, { t: "view.state" }>[];
-    await waitFor(() => sent.find((m) => m.t === "view.frame"));
+    await waitFor(() => video.pictures[0]);
     // Answers to nothing are dropped.
-    await views.input("a0", { kind: "dialog", accept: true });
+    views.dialog({ t: "view.dialog", id: "a0", accept: true });
     // The press opens the dialog and waits behind it; the answer does not wait for the press.
     void views.input("a0", { kind: "down", x: 100, y: 30 });
     void views.input("a0", { kind: "up", x: 100, y: 30 });
@@ -211,7 +358,7 @@ describe.skipIf(!chrome)("browser view", () => {
     expect(asked.dialog).toEqual({ type: "confirm", message: "Delete it?", site: `127.0.0.1:${site.port}` });
     await Bun.sleep(3500); // longer than a page may take to answer before it counts as stuck
     expect(states().some((s) => s.state === "not-responding")).toBe(false);
-    await views.input("a0", { kind: "dialog", accept: true });
+    views.dialog({ t: "view.dialog", id: "a0", accept: true });
     await waitFor(() => states().at(-1)!.state === "live");
     expect(await waitFor(async () => (await page.locator("#v").textContent()) === "said true")).toBe(true);
     expect(states().some((s) => s.state === "not-responding")).toBe(false);
@@ -222,16 +369,16 @@ describe.skipIf(!chrome)("browser view", () => {
     await bm.exec("pick", "navigate", { url: `http://127.0.0.1:${site.port}/pick` });
     const page = bm.activePage("pick")!;
     const sent: ComputerToServer[] = [];
+    const video = recorder();
     const views = new ViewManager(
-      (m) => {
-        sent.push(m);
-        if (m.t === "view.frame") views.ack(m.id, m.seq);
-      },
+      (m) => sent.push(m),
       () => bm,
+      undefined,
+      video.make,
     );
-    views.start({ t: "view.start", id: "p1", botId: "pick", source: "browser", maxWidth: 800, fps: 4 });
-    await waitFor(() => sent.find((m) => m.t === "view.frame"));
-    const frames = () => sent.filter((m) => m.t === "view.frame").length;
+    views.start({ t: "view.start", id: "p1", botId: "pick" });
+    await waitFor(() => video.pictures[0]);
+    const frames = () => video.pictures.length;
     const list = (await page.locator("#s").boundingBox())!;
     const press = async (x: number, y: number) => {
       await views.input("p1", { kind: "down", x, y });
@@ -258,16 +405,16 @@ describe.skipIf(!chrome)("browser view", () => {
     await bm.exec("stuck", "navigate", { url: `http://127.0.0.1:${site.port}/` });
     const page = bm.activePage("stuck")!;
     const sent: ComputerToServer[] = [];
+    const video = recorder();
     const views = new ViewManager(
-      (m) => {
-        sent.push(m);
-        if (m.t === "view.frame") views.ack(m.id, m.seq);
-      },
+      (m) => sent.push(m),
       () => bm,
+      undefined,
+      video.make,
     );
-    views.start({ t: "view.start", id: "k1", botId: "stuck", source: "browser", maxWidth: 800, fps: 2 });
+    views.start({ t: "view.start", id: "k1", botId: "stuck" });
     const states = () => sent.filter((m) => m.t === "view.state").map((m) => m.state);
-    await waitFor(() => sent.find((m) => m.t === "view.frame"));
+    await waitFor(() => video.pictures[0]);
     expect(states()).toEqual(["live"]);
 
     // The page's script loops for seven seconds: nothing on it answers meanwhile.
@@ -287,36 +434,38 @@ describe.skipIf(!chrome)("browser view", () => {
     views.stopAll();
   }, 40_000);
 
-  test("screencast frames, at most two unacknowledged, following the active tab", async () => {
+  test("pictures of the whole page, for the tab the bot is on; none once the view stopped", async () => {
     await bm.exec("b1", "navigate", { url: `http://127.0.0.1:${site.port}/` });
     const sent: ComputerToServer[] = [];
+    const video = recorder();
     const views = new ViewManager(
       (m) => sent.push(m),
       () => bm,
+      undefined,
+      video.make,
     );
-    views.start({ t: "view.start", id: "v1", botId: "b1", source: "browser", maxWidth: 800, fps: 4 });
-    const frames = () => sent.filter((m) => m.t === "view.frame") as Extract<ComputerToServer, { t: "view.frame" }>[];
-    const first = await waitFor(() => frames()[0]);
-    expect(first).toMatchObject({ id: "v1", seq: 1, mime: "image/jpeg" });
-    expect(first.width).toBeGreaterThan(0);
+    views.start({ t: "view.start", id: "v1", botId: "b1" });
+    const first = await waitFor(() => video.pictures[0]);
+    expect(first.view).toBe("v1");
     expect(first.data.startsWith("/9j/")).toBe(true);
+    // The page as it is: the video has the page's own size, and a place in it is that place on the page.
+    expect(jpegSize(first.data)).toEqual({ width: 1440, height: 900 });
 
-    // Without acknowledgements, changes on the page send no more than two frames.
-    for (let i = 0; i < 6; i++) {
+    // Each change of the page is a picture, numbered in the order they were taken.
+    const before = video.pictures.length;
+    for (let i = 0; i < 3; i++) {
       await bm.activePage("b1")!.click("button");
       await Bun.sleep(120);
     }
-    expect(frames().length).toBeLessThanOrEqual(2);
-    views.ack("v1", 2);
-    await waitFor(() => frames().length >= 3);
+    await waitFor(() => video.pictures.length > before);
+    expect(video.pictures.map((p) => p.n)).toEqual([...video.pictures.map((p) => p.n)].sort((a, b) => a - b));
 
-    // The bot switches to a new tab: the view follows.
-    const before = frames().length;
-    views.ack("v1", frames().length);
-    await bm.exec("b1", "new_tab", { url: `http://127.0.0.1:${site.port}/other` });
-    await waitFor(() => frames().length > before);
-    // A settled frame has the page's viewport as its size (the coordinates input uses).
-    expect(frames().at(-1)).toMatchObject({ width: 1440, height: 900 });
+    // The bot switches to a new tab: the view follows, and what was kept of the tab before goes first.
+    await bm.exec("b1", "new_tab", {});
+    await bm.exec("b1", "navigate", { url: `http://127.0.0.1:${site.port}/other` });
+    // (A picture of the new tab can come the moment the old one's is forgotten: the order is what counts.)
+    await waitFor(() => video.calls.includes("forget v1") && video.calls.lastIndexOf("picture v1") > video.calls.indexOf("forget v1"));
+    expect(jpegSize(video.pictures.at(-1)!.data)).toEqual({ width: 1440, height: 900 });
 
     // The owner takes over: a click at the button's place in the picture presses it.
     await bm.exec("b1", "switch_tab", { tab_id: "tab-1" });
@@ -327,10 +476,13 @@ describe.skipIf(!chrome)("browser view", () => {
     expect(Number(await page.locator("#n").textContent())).toBeGreaterThan(0);
 
     views.stop("v1");
-    const after = frames().length;
+    await Bun.sleep(300);
+    const after = video.pictures.length;
     await bm.exec("b1", "navigate", { url: `http://127.0.0.1:${site.port}/` });
     await Bun.sleep(500);
-    expect(frames().length).toBe(after);
+    expect(video.pictures.length).toBe(after);
+    // And nothing of it ever went to the server as a picture.
+    expect(sent.every((m) => m.t === "view.state")).toBe(true);
   }, 30_000);
 });
 
@@ -386,7 +538,7 @@ describe("browser view, with a fake tab", () => {
         },
       },
     };
-    return { calls, typed, page, bm: { pageOf: () => page, dialogOf: () => null } as unknown as BrowserManager };
+    return { calls, typed, page, bm: { pageOf: () => page, dialogOf: () => null, isOpen: () => true } as unknown as BrowserManager };
   }
 
   test("a screencast that could not start is started again", async () => {
@@ -403,34 +555,35 @@ describe("browser view, with a fake tab", () => {
       () => {},
       () => tab.bm,
       (line) => logged.push(line),
+      recorder().make,
     );
-    views.start({ t: "view.start", id: "r1", botId: "b", source: "browser", maxWidth: 1280, fps: 2 });
+    views.start({ t: "view.start", id: "r1", botId: "b" });
     await waitFor(() => tab.calls.filter((m) => m === "Page.startScreencast").length >= 2);
     expect(logged).toEqual(["live view: Target is busy"]);
     views.stopAll();
   });
 
-  test("after a tab switch, the picture of the tab before is not sent again", async () => {
+  test("after a tab switch, the picture of the tab before is not shown again", async () => {
     const one = fakeTab((method) => (method === "Page.captureScreenshot" ? { data: "T05F" } : {}));
     const two = fakeTab(() => new Promise(() => {})); // nothing of this tab yet
     let active: unknown = one.page;
-    const sent: ComputerToServer[] = [];
+    const video = recorder();
     const views = new ViewManager(
-      (m) => {
-        sent.push(m);
-        if (m.t === "view.frame") views.ack(m.id, m.seq);
-      },
-      () => ({ pageOf: () => active, dialogOf: () => null }) as unknown as BrowserManager,
+      () => {},
+      () => ({ pageOf: () => active, dialogOf: () => null, isOpen: () => true }) as unknown as BrowserManager,
       () => undefined,
+      video.make,
     );
-    views.start({ t: "view.start", id: "t1", botId: "b", source: "browser", maxWidth: 1280, fps: 4 });
-    await waitFor(() => sent.find((m) => m.t === "view.frame"));
+    views.start({ t: "view.start", id: "t1", botId: "b" });
+    await waitFor(() => video.pictures[0]);
     active = two.page;
-    await Bun.sleep(700);
-    const before = sent.filter((m) => m.t === "view.frame").length;
-    views.refresh("t1"); // someone joins now
-    await Bun.sleep(400);
-    expect(sent.filter((m) => m.t === "view.frame").length).toBe(before);
+    await waitFor(() => video.calls.includes("forget t1"));
+    expect(video.calls.lastIndexOf("picture t1")).toBeLessThan(video.calls.indexOf("forget t1"));
+    const before = video.pictures.length;
+    // Someone joins now: there is no picture of the new tab yet, and the old one is not theirs to see.
+    await views.offer({ t: "stream.offer", id: "sv", sdp: "an offer", relay: null, view: "t1" }, []);
+    await Bun.sleep(1300); // longer than a page that sits still waits to show its picture again
+    expect(video.pictures.length).toBe(before);
     views.stopAll();
   });
 
@@ -440,8 +593,9 @@ describe("browser view, with a fake tab", () => {
       () => {},
       () => tab.bm,
       () => undefined,
+      recorder().make,
     );
-    views.start({ t: "view.start", id: "g1", botId: "b", source: "browser", maxWidth: 1280, fps: 2 });
+    views.start({ t: "view.start", id: "g1", botId: "b" });
     void views.input("g1", { kind: "click", x: 1, y: 1 }); // still on its way while the drag arrives
     void views.input("g1", { kind: "down", x: 10, y: 10 });
     for (let x = 11; x <= 60; x++) void views.input("g1", { kind: "move", x, y: 10 });
@@ -469,8 +623,9 @@ describe("browser view, with a fake tab", () => {
       () => {},
       () => tab.bm,
       () => undefined,
+      recorder().make,
     );
-    views.start({ t: "view.start", id: "w1", botId: "b", source: "browser", maxWidth: 1280, fps: 2 });
+    views.start({ t: "view.start", id: "w1", botId: "b" });
     void views.input("w1", { kind: "click", x: 1, y: 1 });
     // A trackpad gesture: a hundred small steps while the click is still on its way.
     for (let i = 0; i < 100; i++) void views.input("w1", { kind: "scroll", x: 9, y: 9, dx: 0, dy: 3 });
@@ -479,20 +634,21 @@ describe("browser view, with a fake tab", () => {
     views.stopAll();
   });
 
-  test("no screencast frame: a screenshot is sent instead, so the view never just waits", async () => {
+  test("no screencast picture: a screenshot instead, so the view never just waits", async () => {
     const tab = fakeTab((method) => (method === "Page.captureScreenshot" ? { data: "U0hPVA==" } : {}));
-    const sent: ComputerToServer[] = [];
+    const video = recorder();
     const views = new ViewManager(
-      (m) => sent.push(m),
+      () => {},
       () => tab.bm,
       () => undefined,
+      video.make,
     );
-    views.start({ t: "view.start", id: "f1", botId: "b", source: "browser", maxWidth: 1280, fps: 2 });
-    const f = await waitFor(() => sent.find((m) => m.t === "view.frame"));
-    expect(f).toMatchObject({ mime: "image/jpeg", data: "U0hPVA==", width: 1280, height: 800 });
+    views.start({ t: "view.start", id: "f1", botId: "b" });
+    const f = await waitFor(() => video.pictures[0]);
+    expect(f).toMatchObject({ view: "f1", data: "U0hPVA==" });
     expect(tab.calls).toContain("Page.startScreencast");
     await Bun.sleep(1200);
-    expect(sent.filter((m) => m.t === "view.frame")).toHaveLength(1); // once, not at every look
+    expect(video.pictures).toHaveLength(1); // once, not at every look
     views.stopAll();
   });
 
@@ -502,8 +658,9 @@ describe("browser view, with a fake tab", () => {
       () => {},
       () => tab.bm,
       () => undefined,
+      recorder().make,
     );
-    views.start({ t: "view.start", id: "o1", botId: "b", source: "browser", maxWidth: 1280, fps: 2 });
+    views.start({ t: "view.start", id: "o1", botId: "b" });
     // As they arrive from the server: not awaited one by one.
     void views.input("o1", { kind: "click", x: 5, y: 6 });
     void views.input("o1", { kind: "type", text: "a" });

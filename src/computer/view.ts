@@ -1,13 +1,17 @@
-// Live view on the computer: frames of a bot's browser (Chrome's screencast),
-// sent over the one socket only while the
-// server asks. At most two frames are unacknowledged and no more than `fps`
-// go out a second; a frame that must wait is replaced by newer ones, so the
-// view never lags behind and nothing piles up.
+// Live view on the computer: a bot's browser, for its owner (the canvas's "Watching a bot
+// work" and "Live view as video" boards).
 //
-// A view must never just wait. Chrome sends a screencast frame only when the
-// page repaints, so a browser view runs a loop that ends every case in a
-// picture or a reason: it waits for the bot's browser to open, follows its
-// tabs, takes a screenshot when no frame comes, and asks the page a question
+// A view is of one tab of one bot's browser, or of wherever the bot is. While it is open the
+// computer says what there is to see (`view.state`) and gets the tab's pictures from Chrome's
+// screencast. The pictures never leave as pictures: they go into the video of whoever watches
+// (browser-video.ts), which goes straight to the owner's device or through the relay. What
+// the owner's mouse and keyboard say comes back on the same connection and is applied here,
+// only while the server says that viewer is in control.
+//
+// A view must never just wait. Chrome sends a screencast picture only when the page
+// repaints, so a view runs a loop that ends every case in a picture or a reason: it waits
+// for the bot's browser to open, follows its tabs, takes a screenshot when no picture comes,
+// shows the newest picture again while the page sits still, and asks the page a question
 // every two seconds to tell a page that is stuck from one that is still.
 
 import type { CDPSession, Page } from "playwright-core";
@@ -15,53 +19,42 @@ import type {
   ComputerToServer,
   FocusField,
   PageDialog,
-  ViewInputMessage,
+  StreamOfferMessage,
+  ViewDialogMessage,
   ViewStartMessage,
   ViewState,
   ViewTabMessage,
 } from "../shared/protocol.ts";
+import type { RelayIce } from "../shared/relay-ice.ts";
+import { sizedInput, type ViewInput } from "../shared/view-input.ts";
 import { type BrowserManager, VIEWPORT } from "./browser.ts";
+import { BrowserVideo } from "./browser-video.ts";
 import { focusedField, selectedText } from "./focus.ts";
 
-const MAX_IN_FLIGHT = 2;
-const MAX_FPS = 4;
-/**
- * While the owner uses the screen (input in the last few seconds) it has to feel like one:
- * more pictures a second, and more of them on their way at once.
- */
+/** The owner used the screen in the last few seconds: what their typing goes into is looked at. */
 const ACTING_MS = 4000;
-const ACTING_FPS = 12;
-const ACTING_IN_FLIGHT = 4;
-/** Acknowledgements can get lost; frames older than this count as delivered. */
-const ACK_WAIT_MS = 5000;
+/** How good the pictures are that become video. Text stays sharp; the video is as good as its pictures at most. */
+const QUALITY = 80;
+/** A page that sits still: its newest picture goes into the video again this often. */
+const AGAIN_MS = 1000;
 /** How often a browser view looks at the bot's browser. */
 const TICK_MS = 500;
 /** How often the page is asked whether it still answers, and how long it may take. */
 const ASK_EVERY_MS = 2000;
 const ANSWER_MS = 2500;
-/** No screencast frame this long after attaching: take a screenshot instead. */
+/** No screencast picture this long after attaching: take a screenshot instead. */
 const FIRST_FRAME_MS = 1500;
 /** Take over: how long one click or key may take, and how many may wait. */
 const INPUT_MS = 5000;
 const MAX_QUEUED_INPUTS = 30;
 
-interface Frame {
-  mime: "image/jpeg";
-  data: string;
-  width: number;
-  height: number;
-}
-
 interface Stream {
   msg: ViewStartMessage;
-  seq: number;
-  acked: number;
-  lastSent: number;
-  /** The newest frame that had to wait. */
-  waiting: Frame | null;
-  timer: ReturnType<typeof setTimeout> | null;
-  /** The newest picture, sent again when a viewer joins or missed it. */
-  last: Frame | null;
+  /** The newest picture of the tab (a JPEG, base64), for the video of whoever joins; and how many there were. */
+  last: string | null;
+  n: number;
+  /** When a picture last went into the video. */
+  shownAt: number;
   /** What was last said about the picture (null: nothing yet), and what the page asks. */
   state: ViewState | null;
   dialog: PageDialog | null;
@@ -76,7 +69,7 @@ interface Stream {
   /** When the owner last did something, and the keys they hold with a press. */
   actedAt: number;
   mods: string[];
-  /** The button they hold down, and where: let go when the view ends. */
+  /** The button they hold down, and where: let go when control ends. */
   down: { x: number; y: number; button: "left" | "right" } | null;
   /** What their typing goes into, as last told. */
   field: FocusField;
@@ -85,7 +78,12 @@ interface Stream {
   stop(): void;
 }
 
-type ViewInput = ViewInputMessage["input"];
+/** Someone who watches: which view their video shows, and whether their mouse and keyboard count. */
+interface Viewer {
+  botId: string;
+  view: string;
+  control: boolean;
+}
 
 /** No answer in time. */
 class Late extends Error {}
@@ -101,25 +99,36 @@ function within<T>(work: Promise<T>, ms: number): Promise<T> {
 
 const text = (err: unknown) => (err instanceof Error ? err.message.split("\n")[0] : String(err));
 
+/** What makes the video of a bot's browser (browser-video.ts). */
+export type VideoMaker = Pick<BrowserVideo, "offer" | "point" | "frame" | "again" | "forget" | "end" | "stopAll">;
+
 export class ViewManager {
   private streams = new Map<string, Stream>();
+  private viewers = new Map<string, Viewer>();
+  /** The video of each bot's browser, made in that browser. */
+  private video: VideoMaker;
 
   constructor(
     private send: (msg: ComputerToServer) => void,
     private browser: () => BrowserManager | undefined,
     private log: (line: string) => void = () => {},
-  ) {}
+    /** Tests put a stand-in here: `said` is what a viewer's connection says, `lost` that its video ended. */
+    video: (said: (id: string, text: string) => void, lost: (id: string) => void) => VideoMaker = (said, lost) =>
+      new BrowserVideo(browser, said, lost, log),
+  ) {
+    this.video = video(
+      (id, said) => this.said(id, said),
+      (id) => this.lost(id),
+    );
+  }
 
   start(msg: ViewStartMessage) {
     this.stop(msg.id);
     const st: Stream = {
       msg,
-      seq: 0,
-      acked: 0,
-      lastSent: 0,
-      waiting: null,
-      timer: null,
       last: null,
+      n: 0,
+      shownAt: 0,
       state: null,
       dialog: null,
       inputs: Promise.resolve(),
@@ -134,9 +143,7 @@ export class ViewManager {
     };
     this.streams.set(msg.id, st);
     try {
-      // A desktop is shown as video, by the programs made for it (screen-stream.ts), never as pictures.
-      if (msg.source === "desktop") this.end(st, "A desktop is shown as video.");
-      else this.browserStream(st);
+      this.browserStream(st);
     } catch (err) {
       this.end(st, `The view could not start: ${text(err)}`);
     }
@@ -146,32 +153,134 @@ export class ViewManager {
     const st = this.streams.get(id);
     if (!st) return;
     this.streams.delete(id);
-    if (st.timer) clearTimeout(st.timer);
     st.stop();
-    // Whoever left may have had a button or keys down; the bot must not go on with them held.
+    this.video.forget(st.msg.botId, id, Number.MAX_SAFE_INTEGER);
+    this.letGo(st);
+  }
+
+  /**
+   * Whoever was in control may have had a button or keys down; the bot must not go on with
+   * them held. Done here, where they are held: a release sent from elsewhere can come too late.
+   */
+  private letGo(st: Stream) {
     void st.inputs.then(() => {
       if (st.down) return within(this.apply(st, { kind: "up", ...st.down }), INPUT_MS).catch(() => {});
     });
   }
 
-  ack(id: string, seq: number) {
-    const st = this.streams.get(id);
-    if (!st) return;
-    st.acked = Math.max(st.acked, seq);
-    this.flush(st);
+  // ---------- the video of whoever watches ----------
+
+  /**
+   * A viewer asks for the video of a view. While the bot's browser is not open there is
+   * nothing to make it with and nothing to answer: the view says so (`view.state`), and the
+   * server asks again once it is open.
+   */
+  async offer(msg: StreamOfferMessage, ice: RelayIce[]) {
+    const id = String(msg.id);
+    const st = this.streams.get(String(msg.view));
+    const failed = (reason: string) => this.send({ t: "stream.ended", id, reason: reason.slice(0, 300), again: true });
+    if (!st) return failed("The view is over.");
+    if (typeof msg.sdp !== "string" || msg.sdp.length > 100_000)
+      return failed("The view asked in a way this computer does not understand.");
+    const botId = st.msg.botId;
+    if (!this.browser()?.isOpen(botId)) return;
+    this.endVideo(id);
+    const viewer: Viewer = { botId, view: st.msg.id, control: false };
+    this.viewers.set(id, viewer);
+    try {
+      const sdp = await this.video.offer(botId, id, viewer.view, msg.sdp, ice);
+      // Left, or asked again, while the answer was made.
+      if (this.viewers.get(id) !== viewer) return;
+      this.send({ t: "stream.answer", id, sdp });
+      const now = this.streams.get(viewer.view);
+      if (now) void this.show(now);
+    } catch (err) {
+      if (this.viewers.get(id) !== viewer) return;
+      this.viewers.delete(id);
+      // A browser that closed meanwhile is no failure: the view says that it is not open.
+      if (!this.browser()?.isOpen(botId)) return;
+      this.log(`browser video: ${text(err)}`);
+      failed(`The picture could not start: ${text(err)}`);
+    }
   }
 
-  /** A viewer joined or missed the newest picture: send it again. */
-  refresh(id: string) {
-    const st = this.streams.get(id);
-    if (st) st.look = true;
-    if (st?.last) this.offer(st, st.last);
+  /** The viewer looks at another view of the same browser: their video shows it, and control goes along. */
+  point(id: string, view: string) {
+    const viewer = this.viewers.get(id);
+    const to = this.streams.get(view);
+    if (!viewer || !to || to.msg.botId !== viewer.botId || viewer.view === view) return;
+    const from = this.streams.get(viewer.view);
+    if (viewer.control && from) this.letGo(from);
+    viewer.view = view;
+    this.video.point(id, view);
+    if (viewer.control) to.look = true;
+    void this.show(to);
+  }
+
+  /** The server says whose mouse and keyboard count. */
+  control(id: string, on: boolean) {
+    const viewer = this.viewers.get(id);
+    if (!viewer || viewer.control === on) return;
+    viewer.control = on;
+    const st = this.streams.get(viewer.view);
+    if (!st) return;
+    if (on) st.look = true;
+    else this.letGo(st);
+  }
+
+  /** The viewer left. */
+  endVideo(id: string) {
+    const viewer = this.viewers.get(id);
+    if (!viewer) return;
+    this.viewers.delete(id);
+    const st = this.streams.get(viewer.view);
+    if (viewer.control && st) this.letGo(st);
+    this.video.end(id);
+  }
+
+  /** What arrived on a viewer's connection: applied only for whoever is in control, and only if it is input. */
+  private said(id: string, said: string) {
+    const viewer = this.viewers.get(id);
+    if (!viewer?.control) return;
+    const st = this.streams.get(viewer.view);
+    if (!st) return;
+    const page = this.browser()?.pageOf(st.msg.botId, st.msg.tab);
+    const input = sizedInput(said, page?.viewportSize() ?? VIEWPORT);
+    if (input) void this.input(st.msg.id, input);
+  }
+
+  /**
+   * A viewer's video ended on this computer (its connection broke, or the bot's browser went
+   * with the page that made it): the server hears it, and the viewer asks again.
+   */
+  private lost(id: string) {
+    const viewer = this.viewers.get(id);
+    if (!viewer) return;
+    this.viewers.delete(id);
+    const st = this.streams.get(viewer.view);
+    if (viewer.control && st) this.letGo(st);
+    this.send({ t: "stream.ended", id, reason: "", again: true });
+  }
+
+  /** Whoever watches this view gets its newest picture (a viewer joined; the page sits still). */
+  private async show(st: Stream) {
+    st.shownAt = Date.now();
+    const { botId, id } = st.msg;
+    if ((await this.video.again(botId, id)) || !st.last || !this.streams.has(id)) return;
+    await this.video.frame(botId, id, ++st.n, st.last);
+  }
+
+  /** A new picture of the tab: kept for whoever joins, and into the video of whoever watches. */
+  private picture(st: Stream, data: string): Promise<void> {
+    st.last = data;
+    st.shownAt = Date.now();
+    return this.video.frame(st.msg.botId, st.msg.id, ++st.n, data);
   }
 
   /** The owner, in control, opens or closes a tab, or sends the one they look at somewhere. */
   async tab(msg: ViewTabMessage) {
     const st = this.streams.get(msg.id);
-    if (st?.msg.source !== "browser") return;
+    if (!st) return;
     st.actedAt = Date.now();
     const tab = msg.action === "close" ? msg.tab : st.msg.tab;
     await this.browser()
@@ -179,12 +288,26 @@ export class ViewManager {
       .catch((err) => this.log(`live view tab: ${text(err)}`));
   }
 
+  /** The owner, in control, answers what the page asks. Not in turn: what they did before may be waiting for this very answer. */
+  dialog(msg: ViewDialogMessage) {
+    const st = this.streams.get(msg.id);
+    if (!st) return;
+    st.actedAt = Date.now();
+    const answer = typeof msg.text === "string" ? msg.text.slice(0, 2000) : undefined;
+    // An answer to nothing is dropped where the dialogs are known.
+    void this.browser()
+      ?.answerDialog(st.msg.botId, msg.accept === true, answer, st.msg.tab)
+      .catch((err) => this.log(`live view dialog: ${text(err)}`));
+  }
+
   stopAll() {
     for (const id of [...this.streams.keys()]) this.stop(id);
+    this.viewers.clear();
+    this.video.stopAll();
   }
 
   /**
-   * The owner took over: their input goes to the bot's tab or the desktop, one
+   * The owner took over: their input goes to the bot's tab, one
    * after another (a click, then typing, must land in that order). Nothing is
    * sent to a page that is stuck, and input far ahead of a slow page is dropped.
    * Scrolling and pointer moves that wait are folded together (a trackpad or a drag sends
@@ -193,13 +316,6 @@ export class ViewManager {
    */
   input(id: string, input: ViewInput): Promise<void> {
     const st = this.streams.get(id);
-    if (st && input.kind === "dialog") {
-      // Not in turn: what the owner did before may be waiting for this very answer.
-      if (st.state !== "dialog") return Promise.resolve();
-      st.actedAt = Date.now();
-      const answer = this.browser()?.answerDialog(st.msg.botId, input.accept, input.text, st.msg.tab) ?? Promise.resolve();
-      return answer.catch((err) => this.log(`live view input: ${text(err)}`));
-    }
     if (!st || (st.state !== null && st.state !== "live")) return Promise.resolve();
     st.actedAt = Date.now();
     const tail = st.tail;
@@ -293,8 +409,7 @@ export class ViewManager {
     const attach = async (p: Page) => {
       detach();
       // The picture of the tab before is not a picture of this one.
-      st.last = null;
-      st.waiting = null;
+      this.forget(st);
       const session = await within(p.context().newCDPSession(p), ANSWER_MS);
       if (!this.streams.has(st.msg.id)) return void session.detach().catch(() => {});
       cdp = session;
@@ -305,28 +420,20 @@ export class ViewManager {
       session.on(
         "Page.screencastFrame",
         (f: { data: string; sessionId: number; metadata: { deviceWidth: number; deviceHeight: number } }) => {
-          void session.send("Page.screencastFrameAck", { sessionId: f.sessionId }).catch(() => {});
-          // Frames from the middle of a navigation can come without a size; skip them.
-          if (cdp !== session || !(f.metadata.deviceWidth > 0 && f.metadata.deviceHeight > 0)) return;
+          // Chrome sends the next picture once this one is acknowledged: that is done when the
+          // video has taken it, so a computer that makes video slowly gets fewer pictures and
+          // none pile up.
+          const ack = () => void session.send("Page.screencastFrameAck", { sessionId: f.sessionId }).catch(() => {});
+          // Pictures from the middle of a navigation can come without a size; skip them.
+          if (cdp !== session || !(f.metadata.deviceWidth > 0 && f.metadata.deviceHeight > 0)) return ack();
           frames++;
-          // Width and height are the page's viewport: the coordinates input uses.
-          this.offer(st, {
-            mime: "image/jpeg",
-            data: f.data,
-            width: Math.round(f.metadata.deviceWidth),
-            height: Math.round(f.metadata.deviceHeight),
-          });
+          void this.picture(st, f.data).then(ack, ack);
         },
       );
       try {
         await within(
-          session.send("Page.startScreencast", {
-            format: "jpeg",
-            quality: 60,
-            maxWidth: st.msg.maxWidth,
-            maxHeight: st.msg.maxWidth,
-            everyNthFrame: 1,
-          }),
+          // The page as it is, every picture of it: the video has the page's own size.
+          session.send("Page.startScreencast", { format: "jpeg", quality: QUALITY, everyNthFrame: 1 }),
           ANSWER_MS,
         );
       } catch (err) {
@@ -348,12 +455,11 @@ export class ViewManager {
     };
 
     /** The screencast sent nothing (it only sends when the page repaints): a screenshot. */
-    const snapshot = async (session: CDPSession, p: Page) => {
-      const shot = await within(session.send("Page.captureScreenshot", { format: "jpeg", quality: 60 }), ANSWER_MS);
+    const snapshot = async (session: CDPSession) => {
+      const shot = await within(session.send("Page.captureScreenshot", { format: "jpeg", quality: QUALITY }), ANSWER_MS);
       if (cdp !== session) return;
-      const size = p.viewportSize() ?? VIEWPORT;
       frames++;
-      this.offer(st, { mime: "image/jpeg", data: shot.data, width: size.width, height: size.height });
+      await this.picture(st, shot.data);
     };
 
     const tick = async () => {
@@ -366,14 +472,14 @@ export class ViewManager {
           // Not open yet, or closed: the view waits for it. (Of a tab that closed the server
           // hears too, and moves whoever looked at it back to the bot's.)
           detach();
-          st.last = null;
-          st.waiting = null;
+          this.forget(st);
           return this.say(st, "no-browser");
         }
         // The page asks something and stands still: no picture, no answer, until it is answered.
         const dialog = bm.dialogOf(st.msg.botId, st.msg.tab);
         if (dialog) {
           if (open) asked = Date.now(); // a question asked before is answered only after it
+          this.still(st);
           return this.say(st, "dialog", dialog);
         }
         // Without a tab of its own the view follows the bot to whatever tab it switches to.
@@ -403,8 +509,9 @@ export class ViewManager {
         }
         if (frames === 0 && Date.now() - attachedAt > FIRST_FRAME_MS) {
           attachedAt = Date.now(); // if this fails too, try again after the same wait
-          await snapshot(session, now);
+          await snapshot(session);
         }
+        this.still(st);
         lastError = "";
       } catch (err) {
         // Tried again at the next tick; the same trouble is logged once.
@@ -424,44 +531,24 @@ export class ViewManager {
     };
   }
 
-  // ---------- pacing ----------
-
-  /** A new frame: sent now if allowed, otherwise kept (replacing any older waiting one). */
-  private offer(st: Stream, frame: Frame) {
-    st.last = frame;
-    st.waiting = frame;
-    this.flush(st);
-  }
-
   /** The owner is using the screen right now. */
   private acting(st: Stream): boolean {
     return Date.now() - st.actedAt < ACTING_MS;
   }
 
-  /** Whether as many frames as allowed still wait for their acknowledgement. */
-  private full(st: Stream): boolean {
-    if (st.seq - st.acked < (this.acting(st) ? ACTING_IN_FLIGHT : MAX_IN_FLIGHT)) return false;
-    if (Date.now() - st.lastSent < ACK_WAIT_MS) return true;
-    // Acknowledgements that never come must not stop the view for good.
-    st.acked = st.seq;
-    return false;
+  /**
+   * A page that sits still sends no picture. Its newest one goes into the video again now and
+   * then: a viewer whose video lost something on the way can only be mended with a picture.
+   */
+  private still(st: Stream) {
+    if (st.last && Date.now() - st.shownAt >= AGAIN_MS) void this.show(st);
   }
 
-  private flush(st: Stream) {
-    if (!st.waiting || !this.streams.has(st.msg.id) || this.full(st)) return;
-    const gap = 1000 / (this.acting(st) ? ACTING_FPS : Math.min(MAX_FPS, Math.max(0.2, st.msg.fps)));
-    const wait = st.lastSent + gap - Date.now();
-    if (wait > 0) {
-      st.timer ??= setTimeout(() => {
-        st.timer = null;
-        this.flush(st);
-      }, wait);
-      return;
-    }
-    const f = st.waiting;
-    st.waiting = null;
-    st.lastSent = Date.now();
-    this.send({ t: "view.frame", id: st.msg.id, seq: ++st.seq, mime: f.mime, data: f.data, width: f.width, height: f.height });
+  /** The view shows another tab from now on, or none: what was kept of the one before goes. */
+  private forget(st: Stream) {
+    if (st.last === null) return;
+    st.last = null;
+    this.video.forget(st.msg.botId, st.msg.id, ++st.n);
   }
 
   /** Tells the server what the view shows now, when that changes. */

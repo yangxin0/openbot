@@ -1,6 +1,6 @@
 import { type FormEvent, type KeyboardEvent, type MouseEvent, useEffect, useRef, useState, type WheelEvent } from "react";
 import type { ApprovalDTO, BotDTO, ComputerDTO } from "../../shared/api.ts";
-import type { BrowserTab, FocusField, PageDialog, Part, ViewState } from "../../shared/protocol.ts";
+import type { BrowserTab, FocusField, PageDialog, Part, RelaySide, ViewState } from "../../shared/protocol.ts";
 import { api, errorText } from "../api.ts";
 import { readableUrl, siteMark, tabNeed, tabTitle, typedUrl } from "../computer-parts.ts";
 import { Icon } from "../icons.tsx";
@@ -14,18 +14,12 @@ type Source = "browser" | "desktop";
 /** connecting: the first try; lost: the view ended or broke and is tried again; ended: for good. */
 type Phase = "connecting" | "open" | "lost" | "ended";
 
-interface Frame {
-  src: string;
-  width: number;
-  height: number;
-}
-
 /** Where the pointer is goes out at most this often. */
 const MOVE_MS = 40;
 /** One wheel message at most this often, and no more scrolling in one than the server takes. */
 const WHEEL_MS = 60;
 const MAX_WHEEL = 5000;
-/** The server takes this much text at a time; a paste longer than a few of these is cut. */
+/** The other side takes this much text at a time; a paste longer than a few of these is cut. */
 const TEXT_CHUNK = 2000;
 const MAX_PASTE = 20_000;
 
@@ -33,6 +27,8 @@ const NO_INPUT = "This computer does not let OpenBot use its mouse and keyboard.
 
 /** A picture that does not come this long is waited for with words. */
 const SLOW_MS = 700;
+/** Told that the video shows the tab asked for, the view is live with the next picture, or after this long. */
+const PICTURED_MS = 150;
 const PART_NAMES: [Part, string][] = [
   ["desktop", "Desktop"],
   ["browser", "Browser"],
@@ -48,6 +44,10 @@ const PART_NAMES: [Part, string][] = [
  * canvas's "Watching a bot work" board): a picture that is not live stays,
  * dimmed, under the reason, and the view comes back by itself after a lost
  * connection, a restarted browser or a computer that reconnects.
+ *
+ * The picture is video, for a browser and for a desktop alike (the canvas's "Live view as
+ * video" board): it comes from the computer itself or through the server's relay, and your
+ * mouse and keyboard go back the same way.
  */
 export function LiveView({
   bot,
@@ -92,10 +92,11 @@ export function LiveView({
   const [word, setWord] = useState("");
   /** What your typing goes into on the page. */
   const [field, setField] = useState<FocusField>("none");
-  const [frame, setFrame] = useState<Frame | null>(null);
-  /** A desktop is video: what the computer sends, and this device's side of the connection it comes on. */
+  /** The video: what the computer sends, and this device's side of the connection it comes on. */
   const [video, setVideo] = useState<MediaStream | null>(null);
   const rtc = useRef<ScreenVideo | null>(null);
+  /** The view of the browser you are on (a tab's, or the bot's own): the video says when it shows that one. */
+  const viewNow = useRef("");
   /** When the server was last told that you still use the screen (your input does not pass through it). */
   const toldActive = useRef(0);
   /** A picture arrived since this connection started (an older one is not live). */
@@ -112,7 +113,7 @@ export function LiveView({
   /** Wheel movement not sent yet. */
   const scroll = useRef<{ x: number; y: number; dx: number; dy: number } | null>(null);
   /** The picture, and where the pointer went on it since the last move was sent. */
-  const picture = useRef<HTMLImageElement | HTMLVideoElement | null>(null);
+  const picture = useRef<HTMLVideoElement | null>(null);
   const moved = useRef<{ x: number; y: number } | null>(null);
   /** Ends a drag that is still going when the view closes. */
   const letGo = useRef<(() => void) | null>(null);
@@ -128,7 +129,6 @@ export function LiveView({
   }, []);
 
   useEffect(() => {
-    setFrame(null);
     setVideo(null);
     setFresh(false);
     setPhase("connecting");
@@ -149,42 +149,76 @@ export function LiveView({
       ws.current = socket;
       // The server said that waiting will not help.
       let final = false;
+      /**
+       * The view your video shows, as the computer's end last said on the video's own connection.
+       * That word and the server's (which view you are on now) come two ways and in any order:
+       * the picture is live once they name the same view.
+       */
+      let shown = "";
+      let waits = 0;
+      const match = () => {
+        const mine = ++waits;
+        if (shown !== viewNow.current) return;
+        // Live with the next picture (the one that was announced is still on its way), or in a moment.
+        const live = () => mine === waits && ws.current === socket && setFresh(true);
+        const el = picture.current as (HTMLVideoElement & { requestVideoFrameCallback?: (f: () => void) => void }) | null;
+        el?.requestVideoFrameCallback?.(live);
+        setTimeout(live, PICTURED_MS);
+      };
+      /** The video comes from the computer itself: this device offers, the computer answers. */
+      const watch = (v: { relay?: RelaySide | null; relayOnly?: boolean }) => {
+        rtc.current?.close();
+        rtc.current = watchScreen({
+          source,
+          relay: v.relay ?? null,
+          relayOnly: v.relayOnly === true,
+          offer: (sdp) => socket.readyState === WebSocket.OPEN && socket.send(JSON.stringify({ type: "offer", sdp })),
+          onVideo: setVideo,
+          // No way to the computer, or it broke: the view starts again by itself, as after any lost connection.
+          onLost: () => socket.close(),
+          onPictured: (view) => {
+            if (ws.current !== socket) return;
+            shown = view;
+            match();
+          },
+        });
+      };
       socket.onmessage = (ev) => {
         const m = JSON.parse(String(ev.data));
         if (m.type === "started") {
           tries = 0;
           tabNow.current = m.tab ?? null;
+          viewNow.current = String(m.view ?? "");
           setTab(tabNow.current);
           setPhase("open");
           setState("live");
           setDialogAsks(null);
           setFresh(false);
           setReason("");
-          // A desktop comes as video, from the computer itself: this device offers, the computer answers.
-          rtc.current?.close();
-          rtc.current = m.video
-            ? watchScreen({
-                relay: m.video.relay ?? null,
-                relayOnly: m.video.relayOnly === true,
-                offer: (sdp) => socket.readyState === WebSocket.OPEN && socket.send(JSON.stringify({ type: "offer", sdp })),
-                onVideo: setVideo,
-                // No way to the computer, or it broke: the view starts again by itself, as after any lost connection.
-                onLost: () => socket.close(),
-              })
-            : null;
+          // Without a video of its own it is another tab of the same browser: the video you have shows it next
+          // (or does already: the computer may have been told before this device was).
+          if (m.video) {
+            shown = "";
+            watch(m.video);
+          } else match();
           if (takeAtOnce.current) socket.send(JSON.stringify({ type: "control", take: true }));
           takeAtOnce.current = false;
+        } else if (m.type === "video") {
+          // The video ended on the computer (its browser closed and opened again, say): a new one.
+          setFresh(false);
+          shown = "";
+          waits++;
+          watch(m);
         } else if (m.type === "answer") {
           rtc.current?.answer(String(m.sdp));
-        } else if (m.type === "frame") {
-          setFrame({ src: `data:${m.mime};base64,${m.data}`, width: m.width, height: m.height });
-          setFresh(true);
         } else if (m.type === "state") {
           setState(m.state);
           setDialogAsks(m.dialog ?? null);
-          // A browser that closed has no picture any more; the next one is a first picture again.
+          // A browser that closed has no picture any more, and its video went with it; the next one is a first picture again.
           if (m.state === "no-browser") {
-            setFrame(null);
+            rtc.current?.close();
+            rtc.current = null;
+            setVideo(null);
             setFresh(false);
           }
         } else if (m.type === "control") {
@@ -271,22 +305,19 @@ export function LiveView({
   }, [control.you, answering, secret]);
 
   const send = (msg: unknown) => ws.current?.readyState === WebSocket.OPEN && ws.current.send(JSON.stringify(msg));
-  /** The picture's own size, in which a place on it is counted: a video says its own. */
+  /** The picture's own size, in which a place on it is counted. */
   const sizeNow = () => {
     const el = picture.current;
-    if (el instanceof HTMLVideoElement) return el.videoWidth > 0 ? { width: el.videoWidth, height: el.videoHeight } : null;
-    return frame ? { width: frame.width, height: frame.height } : null;
+    return el && el.videoWidth > 0 ? { width: el.videoWidth, height: el.videoHeight } : null;
   };
   /**
-   * Your mouse and keyboard while in control. With a desktop's video they go the way the video
-   * came, straight to the computer; the server is only told now and then that you are still at
-   * it, so that control is not taken back from someone who is using it. Otherwise they go
-   * through the server.
+   * Your mouse and keyboard while in control. They go the way the video came, straight to the
+   * computer; the server is only told now and then that you are still at it, so that control
+   * is not taken back from someone who is using it.
    */
   const act = (input: ScreenInput) => {
     const size = sizeNow();
-    if (!rtc.current) return void send({ type: "input", input });
-    if (!size) return;
+    if (!rtc.current || !size) return;
     rtc.current.input(input, size);
     if (Date.now() - toldActive.current > 15_000) {
       toldActive.current = Date.now();
@@ -521,20 +552,6 @@ export function LiveView({
                   onLoadedData={() => setFresh(true)}
                   onMouseDown={press}
                   onMouseMove={hover}
-                  onContextMenu={(e) => control.you && e.preventDefault()}
-                  onWheel={wheel}
-                />
-              ) : frame ? (
-                <img
-                  ref={(el) => {
-                    picture.current = el;
-                  }}
-                  className={live ? undefined : "stale"}
-                  src={frame.src}
-                  alt={`${bot.name}'s ${source}`}
-                  draggable={false}
-                  onMouseDown={press}
-                  onMouseMove={hover}
                   // The right button goes to the other screen; this one's menu stays away.
                   onContextMenu={(e) => control.you && e.preventDefault()}
                   onWheel={wheel}
@@ -546,13 +563,11 @@ export function LiveView({
                   dialog={asks}
                   botName={bot.name}
                   inControl={control.you}
-                  onAnswer={(accept, text) =>
-                    send({ type: "input", input: { kind: "dialog", accept, ...(text === undefined ? {} : { text }) } })
-                  }
+                  onAnswer={(accept, text) => send({ type: "dialog", accept, ...(text === undefined ? {} : { text }) })}
                 />
               ) : null}
               {note ? (
-                <div className={frame || video ? "live-note" : "live-empty"} role="status">
+                <div className={video ? "live-note" : "live-empty"} role="status">
                   {note}
                 </div>
               ) : null}

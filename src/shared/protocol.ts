@@ -273,19 +273,7 @@ export interface BrowserTabsMessage {
   tabs: BrowserTab[] | null;
 }
 
-/** One frame of a live view. */
-export interface ViewFrameMessage {
-  t: "view.frame";
-  id: string;
-  seq: number;
-  mime: "image/jpeg" | "image/png";
-  /** base64 */
-  data: string;
-  width: number;
-  height: number;
-}
-
-/** The computer ended a live view for good (capture keeps failing, nothing it may show). */
+/** The computer ended a live view for good (it has no browser, the view could not start). */
 export interface ViewEndMessage {
   t: "view.end";
   id: string;
@@ -293,9 +281,9 @@ export interface ViewEndMessage {
 }
 
 /**
- * Why a live view has a picture or not: "live", "no-browser" (the bot's browser is not open;
- * the view waits for it), "not-responding" (the page does not answer; the view keeps asking) or
- * "dialog" (the page asks something and stands still until it is answered).
+ * What a view of a bot's browser shows: "live" (the page, as video), "no-browser" (the bot's
+ * browser is not open; the view waits for it), "not-responding" (the page does not answer; the
+ * view keeps asking) or "dialog" (the page asks something and stands still until it is answered).
  */
 export type ViewState = "live" | "no-browser" | "not-responding" | "dialog";
 
@@ -335,19 +323,19 @@ export interface RelaySide {
   credential: string;
 }
 
-/** The computer answers a view's offer: the desktop's video is on its way. */
+/** The computer answers a view's offer: the video is on its way. */
 export interface StreamAnswerMessage {
   t: "stream.answer";
   id: string;
   sdp: string;
 }
 
-/** The desktop's video could not start for a view, or stopped on the computer. */
+/** The video could not start for a viewer, or stopped on the computer. */
 export interface StreamEndedMessage {
   t: "stream.ended";
   id: string;
   reason: string;
-  /** Asking again can help (the programs stopped by themselves and start again when asked). */
+  /** Asking again can help (what makes the video stopped by itself and starts again when asked). */
   again?: boolean;
 }
 
@@ -360,7 +348,6 @@ export type ComputerToServer =
   | ApprovalRequestMessage
   | AgentStepsMessage
   | BrowserTabsMessage
-  | ViewFrameMessage
   | ViewEndMessage
   | ViewStateMessage
   | ViewFocusMessage
@@ -402,16 +389,17 @@ export interface ToolCancelMessage {
   id: string;
 }
 
-/** Start sending frames of a bot's browser or the desktop; at most `fps` a second, no wider than maxWidth. */
+/**
+ * Someone looks at a bot's browser: the computer says what there is to see (`view.state`) for as
+ * long as the view is open, and has the pictures of that tab ready for the video of whoever
+ * watches (`stream.offer` with this view).
+ */
 export interface ViewStartMessage {
   t: "view.start";
   id: string;
   botId: string;
-  source: "browser" | "desktop";
   /** Show this tab of the browser, wherever the bot is; without it the view follows the bot. */
   tab?: string;
-  maxWidth: number;
-  fps: number;
 }
 
 /** Look again at what this computer can do; its agents too (one not downloaded yet only when named). */
@@ -443,39 +431,13 @@ export interface ViewTabMessage {
   url?: string;
 }
 
-/** The server passed frame `seq` on; the computer keeps at most two frames unacknowledged. */
-export interface ViewAckMessage {
-  t: "view.ack";
+/** The owner, in control, answers what the page asks with a dialog of its own (the state "dialog"). */
+export interface ViewDialogMessage {
+  t: "view.dialog";
   id: string;
-  seq: number;
-}
-
-/** Send the newest picture again: a viewer joined, or one missed it. */
-export interface ViewRefreshMessage {
-  t: "view.refresh";
-  id: string;
-}
-
-/**
- * The owner's mouse or keyboard in the view (take over), sent as it happens so the other
- * screen can be used like one's own: where the pointer is (`move`), each press (`down`) and
- * release (`up`) of a button, with `count` 2 for the second press of a double click and
- * `mods` for Shift, Control, Alt or Meta held with it. `click` is a whole press and release
- * in one (a tap).
- */
-export interface ViewInputMessage {
-  t: "view.input";
-  id: string;
-  input:
-    | { kind: "click"; x: number; y: number; button?: "left" | "right"; count?: number }
-    | { kind: "down"; x: number; y: number; button?: "left" | "right"; count?: number; mods?: string[] }
-    | { kind: "up"; x: number; y: number; button?: "left" | "right"; count?: number }
-    | { kind: "move"; x: number; y: number }
-    | { kind: "scroll"; x: number; y: number; dx: number; dy: number }
-    | { kind: "type"; text: string }
-    | { kind: "key"; key: string }
-    /** The answer to what the page asks; only with the state "dialog". */
-    | { kind: "dialog"; accept: boolean; text?: string };
+  accept: boolean;
+  /** What they typed, for a prompt. */
+  text?: string;
 }
 
 export type ServerToComputer =
@@ -487,26 +449,46 @@ export type ServerToComputer =
   | CheckMessage
   | ViewStartMessage
   | ViewStopMessage
-  | ViewAckMessage
-  | ViewRefreshMessage
   | ViewTabMessage
+  | ViewDialogMessage
   | BrowserControlMessage
-  | ViewInputMessage
   | StreamOfferMessage
+  | StreamViewMessage
+  | StreamControlMessage
   | StreamEndMessage;
 
 /**
- * A view asks for the video of this computer's desktop: its offer (what it can receive, and
- * every address it has), and this side's names for the relay.
+ * A viewer asks for video: its offer (what it can receive, and every address it has), and this
+ * side's names for the relay. With `view` it is the video of that view of a bot's browser, made
+ * by the bot's browser itself; without, the video of this computer's desktop.
  */
 export interface StreamOfferMessage {
   t: "stream.offer";
   id: string;
   sdp: string;
   relay: RelaySide | null;
+  view?: string;
 }
 
-/** The view left: its stream ends. */
+/** A viewer of a bot's browser looks at another of its views (another tab): its video shows that one from now on. */
+export interface StreamViewMessage {
+  t: "stream.view";
+  id: string;
+  view: string;
+}
+
+/**
+ * This viewer is in control of a bot's browser, or no longer: only while it is does the
+ * computer apply the mouse and keyboard that arrive with its video. What it held down is let go
+ * when control ends.
+ */
+export interface StreamControlMessage {
+  t: "stream.control";
+  id: string;
+  on: boolean;
+}
+
+/** The viewer left: its video ends. */
 export interface StreamEndMessage {
   t: "stream.end";
   id: string;

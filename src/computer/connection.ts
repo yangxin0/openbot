@@ -43,7 +43,7 @@ export class Connection {
   acp: AcpManager | undefined;
   private browserNow: BrowserManager | undefined;
   desktop: Desktop | undefined;
-  /** Live views of the browser or desktop, while the server asks for them. */
+  /** Live views of bots' browsers, while the server asks for them. */
   readonly views = new ViewManager(
     (msg) => this.send(msg),
     () => this.browser,
@@ -157,9 +157,11 @@ export class Connection {
     for (const id of ids) this.send({ t: "stream.ended", id, reason, again: true });
   }
 
-  /** A view asks for this desktop as video: the answer, or why there is none. */
+  /** A view asks for video: of a bot's browser (made in that browser), or of this desktop. The answer, or why there is none. */
   private async streamOffer(msg: StreamOfferMessage) {
     const id = String(msg.id);
+    // The relay is on the host this computer reaches the server at.
+    if (msg.view !== undefined) return this.views.offer(msg, relayIce(new URL(this.config.server).hostname, msg.relay ?? null));
     const desktop = this.capabilities.desktop;
     try {
       if (!this.screen || !desktop?.screen) throw new Error("This computer cannot show its desktop as video.");
@@ -201,7 +203,14 @@ export class Connection {
         void this.streamOffer(msg);
         return;
       case "stream.end":
+        this.views.endVideo(String(msg.id));
         void this.screen?.end(String(msg.id));
+        return;
+      case "stream.view":
+        this.views.point(String(msg.id), String(msg.view));
+        return;
+      case "stream.control":
+        this.views.control(String(msg.id), msg.on === true);
         return;
       case "view.start":
         this.views.start(msg);
@@ -209,20 +218,14 @@ export class Connection {
       case "view.stop":
         this.views.stop(msg.id);
         return;
-      case "view.ack":
-        this.views.ack(msg.id, Number(msg.seq) || 0);
-        return;
-      case "view.refresh":
-        this.views.refresh(msg.id);
-        return;
       case "view.tab":
         void this.views.tab(msg);
         return;
       case "browser.control":
         this.browser?.control(msg.botId, msg.on === true);
         return;
-      case "view.input":
-        void this.views.input(msg.id, msg.input);
+      case "view.dialog":
+        this.views.dialog(msg);
         return;
       case "approval.response": {
         const resolve = this.approvals.get(msg.id);

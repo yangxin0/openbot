@@ -1,16 +1,16 @@
-// The live screen view: a bot's owner watches its browser or desktop. The
-// computer sends frames over its one socket, only while someone watches; the
-// server passes them to each viewer's own WebSocket and keeps none.
+// The live view: a bot's owner watches its browser, or the desktop of its computer, and can
+// take it over (the canvas's "Watching a bot work" and "Live view as video" boards).
 //
-// Nothing is ever queued: the computer keeps at most a couple of frames
-// unacknowledged, and a viewer that falls behind simply misses frames.
+// What they see is video, and it does not pass through here: it goes from the computer to the
+// viewer itself, or through the relay, and their mouse and keyboard go back the same way. The
+// server introduces the two (a viewer's offer, the computer's answer, each side's own name for
+// the relay) and decides everything else: who may watch, who is in control, and when control
+// ends.
 //
-// A viewer is never left waiting without a reason. The computer sends a
-// frame only when the picture changes, so whoever joins a running view, or
-// missed the newest frame, gets it sent again; the computer's word on why
-// there is no picture (`view.state`) is passed on and told to who joins; a
-// computer that says nothing ends the view; and every ending says whether
-// trying again can help (`again`), which the page then does by itself.
+// A viewer is never left waiting without a reason. The computer's word on why a browser has
+// a picture or not (`view.state`) is passed on and told to who joins; a computer that says
+// nothing ends the view; and every ending says whether trying again can help (`again`), which
+// the page then does by itself.
 
 import type { ServerWebSocket } from "bun";
 import type {
@@ -24,7 +24,6 @@ import type {
   ViewCopiedMessage,
   ViewEndMessage,
   ViewFocusMessage,
-  ViewFrameMessage,
   ViewState,
   ViewStateMessage,
 } from "../shared/protocol.ts";
@@ -46,25 +45,22 @@ export interface ViewerSocketData {
   tab: string | null;
 }
 
-/** A viewer with more than this waiting to be sent misses frames. */
-const MAX_VIEWER_BUFFER = 1_000_000;
-const MAX_FRAME_CHARS = 3_000_000;
-/** A computer that sends neither a frame nor a word this long after `view.start` is not answering. */
+/** A computer that says nothing this long after `view.start` is not answering. */
 const SILENCE_MS = 10_000;
-/** How often viewers that missed a frame are looked at again. */
-const CATCH_UP_MS = 1000;
 /** Control without a key or a move goes back to the bot after this long. */
 const CONTROL_IDLE_MS = 5 * 60_000;
 const MAX_COPY = 100_000;
 /** A computer that does not answer a view's offer this long is not answering. */
 const ANSWER_MS = 20_000;
 const MAX_OFFER_CHARS = 100_000;
+/** A viewer whose video ended on the computer is not asked for a new one more often than this. */
+const RENEW_MS = 1000;
 
 export interface ViewTimes {
   silenceMs: number;
-  catchUpMs: number;
   controlIdleMs?: number;
   answerMs?: number;
+  renewMs?: number;
 }
 const STATES: ViewState[] = ["live", "no-browser", "not-responding", "dialog"];
 const DIALOGS: PageDialog["type"][] = ["alert", "confirm", "prompt", "beforeunload"];
@@ -85,41 +81,39 @@ interface Stream {
   viewers: Set<ServerWebSocket<ViewerSocketData>>;
   /** The viewer who took over the mouse and keyboard; the bot waits meanwhile. */
   controller: ServerWebSocket<ViewerSocketData> | null;
-  /** A mouse button the controller holds down (a drag), and where: let go when control ends. */
-  held: { x: number; y: number; button: "left" | "right" } | null;
   /** Runs out when the controller does nothing. */
   idle: ReturnType<typeof setTimeout> | null;
   /** What the controller's typing goes into. */
   field: FocusField;
-  /** What the computer last said about the picture; told to viewers who join. */
+  /** What the computer last said about a browser's picture; told to viewers who join. */
   state: ViewState;
   /** With the state "dialog": what the page asks. */
   dialog: PageDialog | null;
-  /** Viewers that missed the newest frame; it is asked for again once they keep up. */
-  behind: Set<ServerWebSocket<ViewerSocketData>>;
-  catchUp: ReturnType<typeof setTimeout> | null;
   /** Runs out when the computer never answers `view.start`. */
   silence: ReturnType<typeof setTimeout> | null;
-  sent: number;
-  dropped: number;
 }
 
 /**
- * A desktop is watched as video that goes from the computer to the viewer itself, or through
- * the relay (the canvas's "Live view as video" board). The server only passes on the viewer's
- * offer and the computer's answer, and gives each side its own name for the relay.
+ * Each viewer has a video of their own, made on the computer: a desktop's by the programs that
+ * ship with OpenBot, a browser's by that browser. The server only passes on the viewer's offer
+ * and the computer's answer, and gives each side its own name for the relay.
  */
 interface Video {
   id: string;
   ws: ServerWebSocket<ViewerSocketData>;
   computerId: string;
+  /** The browser stream it shows (the viewer may move to another tab's); null for a desktop. */
+  view: string | null;
   /** Runs out when the computer does not answer the offer. */
   waiting: ReturnType<typeof setTimeout> | null;
+  at: number;
 }
 
 export class Views {
   private streams = new Map<string, Stream>();
   private videos = new Map<string, Video>();
+  /** Viewers who get a new video in a moment (theirs ended on the computer). */
+  private renewing = new Map<ServerWebSocket<ViewerSocketData>, ReturnType<typeof setTimeout>>();
   /** Forbid a viewer every direct way to the computer, so its video goes through the relay (tests). */
   relayOnly = false;
   /** Told when the owner takes a bot's browser: what the server knew about its page is old. */
@@ -128,7 +122,7 @@ export class Views {
   constructor(
     private store: Store,
     private hub: Hub,
-    private times: ViewTimes = { silenceMs: SILENCE_MS, catchUpMs: CATCH_UP_MS },
+    private times: ViewTimes = { silenceMs: SILENCE_MS },
     private relay: () => Relay | null = () => null,
   ) {
     hub.views = this;
@@ -158,64 +152,60 @@ export class Views {
     this.join(ws, bot.computer_id);
   }
 
-  /** Puts a viewer on the stream of what they look at, starting it when nobody else looks at it. */
-  private join(ws: ServerWebSocket<ViewerSocketData>, computerId: string): Stream {
+  /**
+   * Puts a viewer on the stream of what they look at, starting it when nobody else looks at it.
+   * `video`: they get a video of their own (not when they only move to another tab: their
+   * video goes along).
+   */
+  private join(ws: ServerWebSocket<ViewerSocketData>, computerId: string, video = true): Stream {
     const { botId, source, tab } = ws.data;
-    const started = JSON.stringify({
-      type: "started",
-      source,
-      tab,
-      ...(source === "desktop" ? { video: this.videoFor(ws, computerId) } : {}),
-    });
     const held = this.screen(source, computerId, botId).some((s) => s.controller !== null && s.controller !== ws);
-    const running = this.screen(source, computerId, botId).find((s) => s.tab === tab);
-    if (running) {
-      // Joining a view that runs: say where it stands, and ask for the picture again
-      // (the computer sends one only when it changes).
-      running.viewers.add(ws);
-      ws.send(started);
-      if (running.state !== "live") ws.send(stateOf(running));
-      if (held) ws.send(JSON.stringify({ type: "control", you: false, held: true }));
-      if (source !== "desktop") this.hub.sendTo(running.computerId, { t: "view.refresh", id: running.id });
-      return running;
+    let stream = this.screen(source, computerId, botId).find((s) => s.tab === tab);
+    const running = stream !== undefined;
+    if (stream) stream.viewers.add(ws);
+    else {
+      stream = {
+        id: newId("view"),
+        botId,
+        computerId,
+        source,
+        tab,
+        viewers: new Set([ws]),
+        controller: null,
+        idle: null,
+        field: "none",
+        state: "live",
+        dialog: null,
+        silence: null,
+      };
+      this.streams.set(stream.id, stream);
+      // A desktop's video is asked for by each viewer's own offer; nothing starts on the computer before.
+      if (source === "browser") {
+        const s = stream;
+        s.silence = setTimeout(() => this.endStream(s, "The computer is not answering.", true), this.times.silenceMs);
+        s.silence.unref?.();
+        this.hub.sendTo(computerId, { t: "view.start", id: s.id, botId, ...(tab ? { tab } : {}) });
+      }
     }
-    const stream: Stream = {
-      id: newId("view"),
-      botId,
-      computerId,
-      source,
-      tab,
-      viewers: new Set([ws]),
-      controller: null,
-      held: null,
-      idle: null,
-      field: "none",
-      state: "live",
-      dialog: null,
-      behind: new Set(),
-      catchUp: null,
-      silence: null,
-      sent: 0,
-      dropped: 0,
-    };
-    this.streams.set(stream.id, stream);
-    // A desktop's video is asked for by each viewer's own offer; nothing starts on the computer before.
-    if (source !== "desktop") {
-      stream.silence = setTimeout(() => this.endStream(stream, "The computer is not answering.", true), this.times.silenceMs);
-      stream.silence.unref?.();
-      this.hub.sendTo(computerId, { t: "view.start", id: stream.id, botId, source, ...(tab ? { tab } : {}), maxWidth: 1280, fps: 2 });
-    }
-    ws.send(started);
+    // A browser that is not open has nothing to make a video with; the viewer is asked for an offer when it is.
+    const own = video && stream.state !== "no-browser" ? { video: this.videoFor(ws, stream) } : {};
+    ws.send(JSON.stringify({ type: "started", source, tab, view: stream.id, ...own }));
+    // Joining a view that runs: say where it stands.
+    if (running && stream.state !== "live") ws.send(stateOf(stream));
     if (held) ws.send(JSON.stringify({ type: "control", you: false, held: true }));
     return stream;
   }
 
-  /** A viewer of a desktop gets a video of its own: its id, and this viewer's name for the relay. */
-  private videoFor(ws: ServerWebSocket<ViewerSocketData>, computerId: string): { relay: RelaySide | null; relayOnly?: boolean } {
+  /** A viewer gets a video of their own: its id, and this viewer's name for the relay. */
+  private videoFor(ws: ServerWebSocket<ViewerSocketData>, s: Stream): { relay: RelaySide | null; relayOnly?: boolean } {
     this.endVideo(ws);
     const id = newId("sv");
-    this.videos.set(id, { id, ws, computerId, waiting: null });
+    this.videos.set(id, { id, ws, computerId: s.computerId, view: s.source === "browser" ? s.id : null, waiting: null, at: Date.now() });
     return { relay: this.side(id), ...(this.relayOnly ? { relayOnly: true } : {}) };
+  }
+
+  private videoOf(ws: ServerWebSocket<ViewerSocketData>): Video | undefined {
+    return [...this.videos.values()].find((v) => v.ws === ws);
   }
 
   /** One side's own name for the relay; the two sides of a video reach each other there and nobody else. */
@@ -224,14 +214,25 @@ export class Views {
     return relay ? { port: relay.port, ...relay.grant(id) } : null;
   }
 
-  /** A viewer's offer for its desktop video goes to the computer, which answers it or says why not. */
+  /** A viewer's offer for its video goes to the computer, which answers it or says why not. */
   private offer(ws: ServerWebSocket<ViewerSocketData>, sdp: unknown) {
-    const video = [...this.videos.values()].find((v) => v.ws === ws);
+    const video = this.videoOf(ws);
     if (!video || typeof sdp !== "string" || sdp.length === 0 || sdp.length > MAX_OFFER_CHARS) return;
     if (video.waiting) clearTimeout(video.waiting);
+    // (A browser that is not open answers no offer, and that is not silence: its viewers' videos,
+    // and this wait with them, end the moment the computer says that it is closed.)
     video.waiting = setTimeout(() => this.endViewer(ws, "The computer is not answering.", true), this.times.answerMs ?? ANSWER_MS);
     video.waiting.unref?.();
-    this.hub.sendTo(video.computerId, { t: "stream.offer", id: video.id, sdp, relay: this.side(video.id) });
+    this.hub.sendTo(video.computerId, {
+      t: "stream.offer",
+      id: video.id,
+      sdp,
+      relay: this.side(video.id),
+      ...(video.view !== null ? { view: video.view } : {}),
+    });
+    // In control already (their video was made anew): this one's mouse and keyboard count.
+    if (video.view !== null && this.streams.get(video.view)?.controller === ws)
+      this.hub.sendTo(video.computerId, { t: "stream.control", id: video.id, on: true });
   }
 
   /** The computer answered a viewer's offer: the video is on its way to that viewer. */
@@ -243,15 +244,39 @@ export class Views {
     video.ws.send(JSON.stringify({ type: "answer", sdp: msg.sdp }));
   }
 
-  /** The computer has no video for a viewer (it could not start, or stopped): the viewer hears why. */
+  /**
+   * The computer has no video for a viewer (it could not start, or stopped). With a reason the
+   * viewer hears it. Without one it is a browser's video that went with its connection or with
+   * the browser itself, which is no trouble to speak of: the viewer is asked for a new offer.
+   */
   streamEnded(computerId: string, msg: StreamEndedMessage) {
     const video = this.videos.get(String(msg.id));
     if (video?.computerId !== computerId) return;
-    this.endViewer(video.ws, String(msg.reason ?? "The view ended.").slice(0, 300), msg.again === true);
+    const reason = String(msg.reason ?? "").slice(0, 300);
+    const s = video.view !== null ? this.streams.get(video.view) : undefined;
+    if (!s || reason || msg.again !== true) return this.endViewer(video.ws, reason || "The view ended.", msg.again === true);
+    const wait = Math.max(0, video.at + (this.times.renewMs ?? RENEW_MS) - Date.now());
+    this.endVideo(video.ws);
+    const ws = video.ws;
+    const timer = setTimeout(() => {
+      this.renewing.delete(ws);
+      const now = this.streamOf(ws);
+      if (now?.source === "browser" && now.state !== "no-browser" && !this.videoOf(ws)) this.renew(ws, now);
+    }, wait);
+    timer.unref?.();
+    this.renewing.set(ws, timer);
   }
 
-  /** A viewer's video is over: the computer ends its stream, and its names for the relay stop working. */
+  /** Asks a viewer for a new offer: a new video of their own. */
+  private renew(ws: ServerWebSocket<ViewerSocketData>, s: Stream) {
+    ws.send(JSON.stringify({ type: "video", ...this.videoFor(ws, s) }));
+  }
+
+  /** A viewer's video is over: the computer ends it, and its names for the relay stop working. */
   private endVideo(ws: ServerWebSocket<ViewerSocketData>) {
+    const timer = this.renewing.get(ws);
+    if (timer) clearTimeout(timer);
+    this.renewing.delete(ws);
     for (const video of [...this.videos.values()]) {
       if (video.ws !== ws) continue;
       this.videos.delete(video.id);
@@ -288,13 +313,18 @@ export class Views {
     if (mine) this.release(s);
     this.leave(s, ws);
     ws.data.tab = tab;
-    const next = this.join(ws, s.computerId);
+    const next = this.join(ws, s.computerId, false);
+    // Their video goes along too: the computer shows the other tab in it, with nothing to connect anew.
+    const video = this.videoOf(ws);
+    if (video) {
+      video.view = next.id;
+      this.hub.sendTo(next.computerId, { t: "stream.view", id: video.id, view: next.id });
+    } else if (next.state !== "no-browser" && !this.renewing.has(ws)) this.renew(ws, next);
     if (!mine) return;
     next.controller = ws;
     this.used(next);
     ws.send(JSON.stringify({ type: "control", you: true, held: true }));
     ws.send(JSON.stringify({ type: "focus", field: next.field }));
-    this.hub.sendTo(next.computerId, { t: "view.refresh", id: next.id });
   }
 
   /** A bot's tabs changed: nobody is left looking at one that closed, and a new one opened by whoever is in control is theirs. */
@@ -313,60 +343,20 @@ export class Views {
 
   private leave(s: Stream, ws: ServerWebSocket<ViewerSocketData>) {
     s.viewers.delete(ws);
-    s.behind.delete(ws);
     if (s.viewers.size > 0) return;
-    // The last viewer left: the computer stops capturing. (A desktop's video ended with its viewer.)
+    // The last viewer left: the computer stops looking at that tab. (A desktop has nothing to stop: its video ended with its viewer.)
     this.forget(s);
-    if (s.source !== "desktop") this.hub.sendTo(s.computerId, { t: "view.stop", id: s.id });
+    if (s.source === "browser") this.hub.sendTo(s.computerId, { t: "view.stop", id: s.id });
   }
 
   close(ws: ServerWebSocket<ViewerSocketData>) {
-    this.endVideo(ws);
     for (const s of [...this.streams.values()]) {
       if (!s.viewers.has(ws)) continue;
       // Leaving gives control back.
       if (s.controller === ws) this.setController(s, null);
       this.leave(s, ws);
     }
-  }
-
-  /** A frame from the computer: passed to every viewer that keeps up, then acknowledged. */
-  frame(computerId: string, msg: ViewFrameMessage) {
-    const s = this.streams.get(String(msg.id));
-    if (!s || s.computerId !== computerId) {
-      // A stream nobody watches any more.
-      this.hub.sendTo(computerId, { t: "view.stop", id: String(msg.id) });
-      return;
-    }
-    this.heard(s);
-    const seq = Number(msg.seq) || 0;
-    const mime = msg.mime === "image/png" ? "image/png" : "image/jpeg";
-    if (typeof msg.data !== "string" || msg.data.length > MAX_FRAME_CHARS) {
-      // Not passed on, but acknowledged: the computer stops sending while frames are unacknowledged.
-      s.dropped++;
-      this.hub.sendTo(computerId, { t: "view.ack", id: s.id, seq });
-      return;
-    }
-    const out = JSON.stringify({
-      type: "frame",
-      seq,
-      mime,
-      width: Number(msg.width) || 0,
-      height: Number(msg.height) || 0,
-      data: msg.data,
-    });
-    for (const v of s.viewers) {
-      if (v.getBufferedAmount() > MAX_VIEWER_BUFFER) {
-        s.dropped++;
-        s.behind.add(v);
-        continue;
-      }
-      v.send(out);
-      s.behind.delete(v);
-      s.sent++;
-    }
-    if (s.behind.size > 0 && !s.catchUp) this.later(s);
-    this.hub.sendTo(computerId, { t: "view.ack", id: s.id, seq });
+    this.endVideo(ws);
   }
 
   /** The computer says why a view has a picture or not (the browser is not open, the page is stuck). */
@@ -374,12 +364,17 @@ export class Views {
     const s = this.streams.get(String(msg.id));
     if (!s || s.computerId !== computerId || !STATES.includes(msg.state)) return;
     this.heard(s);
+    const was = s.state;
     s.state = msg.state;
     s.dialog = msg.state === "dialog" ? cleanDialog(msg.dialog) : null;
     for (const v of s.viewers) v.send(stateOf(s));
+    // A browser makes its own video: it goes when the browser closes, and whoever watches is
+    // asked for a new offer when it is open again.
+    if (msg.state === "no-browser" && was !== "no-browser") for (const v of s.viewers) this.endVideo(v);
+    else if (was === "no-browser" && msg.state !== "no-browser") for (const v of s.viewers) this.renew(v, s);
   }
 
-  /** The computer ended a stream for good (it may not show the screen, capture keeps failing). */
+  /** The computer ended a stream for good (it has no browser, the view could not start). */
   ended(computerId: string, msg: ViewEndMessage) {
     const s = this.streams.get(String(msg.id));
     if (!s || s.computerId !== computerId) return;
@@ -432,8 +427,9 @@ export class Views {
   }
 
   /**
-   * A message from a viewer: take or give back control, or input while in
-   * control (clicks, scrolling, typing, keys in the frame's coordinates).
+   * A message from a viewer: their offer for the video, taking or giving back control, tabs,
+   * the answer to what a page asks. Their mouse and keyboard do not come here: they go with
+   * the video, and the viewer only says now and then that they are still in use (`active`).
    */
   message(ws: ServerWebSocket<ViewerSocketData>, raw: string | Buffer) {
     const s = this.streamOf(ws);
@@ -445,8 +441,7 @@ export class Views {
     }
     if (!s || !msg || typeof msg !== "object") return;
     if (msg.type === "offer") return void this.offer(ws, msg.sdp);
-    // In control of a desktop, mouse and keyboard go with the video, not through here: the viewer
-    // says that they are still in use, so the five quiet minutes count from the last of them.
+    // The five quiet minutes count from the last time the controller said so.
     if (msg.type === "active") return void (s.controller === ws && this.used(s));
     if (msg.type === "control") {
       // Control of a desktop that takes no input would only make the bots wait.
@@ -461,7 +456,8 @@ export class Views {
       if (tab === null || this.isTab(s.botId, tab)) this.look(ws, tab);
       return;
     }
-    if (s.source === "browser" && s.controller === ws && typeof msg.type === "string" && msg.type.startsWith("tab.")) {
+    if (s.source !== "browser" || s.controller !== ws || typeof msg.type !== "string") return;
+    if (msg.type.startsWith("tab.")) {
       this.used(s);
       const to = (action: "new" | "close" | "go", more: object = {}) =>
         this.hub.sendTo(s.computerId, { t: "view.tab", id: s.id, action, ...more });
@@ -470,14 +466,12 @@ export class Views {
       else if (msg.type === "tab.go" && typeof msg.url === "string" && msg.url.length <= 2000) to("go", { url: msg.url });
       return;
     }
-    if (msg.type !== "input" || s.controller !== ws || s.source === "desktop") return;
-    const input = cleanInput(msg.input);
-    if (!input) return;
-    this.used(s);
-    if (input.kind === "down") s.held = { x: input.x, y: input.y, button: input.button ?? "left" };
-    else if (input.kind === "up") s.held = null;
-    else if (input.kind === "move" && s.held) s.held = { ...s.held, x: input.x, y: input.y };
-    this.hub.sendTo(s.computerId, { t: "view.input", id: s.id, input });
+    // What a page asks with a dialog of its own is answered by whoever is in control.
+    if (msg.type === "dialog" && typeof msg.accept === "boolean") {
+      this.used(s);
+      const text = typeof msg.text === "string" ? { text: msg.text.slice(0, 2000) } : {};
+      this.hub.sendTo(s.computerId, { t: "view.dialog", id: s.id, accept: msg.accept, ...text });
+    }
   }
 
   /**
@@ -518,13 +512,8 @@ export class Views {
     s.idle.unref?.();
   }
 
-  /**
-   * Whoever had control may have left in the middle of a drag: the button is let go, or the
-   * bot would go on with a mouse that is still pressed.
-   */
+  /** Control ends here. (What its holder held down is let go by the computer, where it is held.) */
   private release(s: Stream) {
-    if (s.held && s.source !== "desktop") this.hub.sendTo(s.computerId, { t: "view.input", id: s.id, input: { kind: "up", ...s.held } });
-    s.held = null;
     s.controller = null;
     if (s.idle) clearTimeout(s.idle);
     s.idle = null;
@@ -537,21 +526,21 @@ export class Views {
     if (ws) {
       this.used(s);
       ws.send(JSON.stringify({ type: "focus", field: s.field }));
-      // The computer looks at what the keyboard goes to while someone acts, and when asked.
-      if (s.source !== "desktop") this.hub.sendTo(s.computerId, { t: "view.refresh", id: s.id });
     }
     for (const x of this.screen(s.source, s.computerId, s.botId))
       for (const v of x.viewers) v.send(JSON.stringify({ type: "control", you: v === ws, held: ws !== null }));
-    // The computer tells the bot what its owner changed in its browser.
-    if (s.source === "browser" && Boolean(ws) !== Boolean(before))
-      this.hub.sendTo(s.computerId, { t: "browser.control", botId: s.botId, on: ws !== null });
+    if (s.source === "browser") {
+      // The computer applies the mouse and keyboard that come with the video of whoever is in control, and of nobody else.
+      const tell = (who: ServerWebSocket<ViewerSocketData> | null, on: boolean) => {
+        const video = who ? this.videoOf(who) : undefined;
+        if (video) this.hub.sendTo(s.computerId, { t: "stream.control", id: video.id, on });
+      };
+      if (before !== ws) tell(before, false);
+      tell(ws, true);
+      // The computer tells the bot what its owner changed in its browser.
+      if (Boolean(ws) !== Boolean(before)) this.hub.sendTo(s.computerId, { t: "browser.control", botId: s.botId, on: ws !== null });
+    }
     if (ws) this.taken?.(s.botId, s.source);
-  }
-
-  /** How many frames went out and how many viewers missed (tests and logs). */
-  stats(botId: string): { sent: number; dropped: number } | null {
-    const s = [...this.streams.values()].find((x) => x.botId === botId);
-    return s ? { sent: s.sent, dropped: s.dropped } : null;
   }
 
   /** The computer answered `view.start`. */
@@ -560,33 +549,9 @@ export class Views {
     s.silence = null;
   }
 
-  /**
-   * A viewer that missed a frame may have missed the last one for a long time (a page
-   * that sits still sends no more): once it keeps up again, the picture is asked for again.
-   */
-  private catchUp(s: Stream) {
-    s.catchUp = null;
-    if (!this.streams.has(s.id)) return;
-    let ready = false;
-    for (const v of s.behind) {
-      if (v.getBufferedAmount() > MAX_VIEWER_BUFFER) continue;
-      s.behind.delete(v);
-      ready = true;
-    }
-    if (ready) this.hub.sendTo(s.computerId, { t: "view.refresh", id: s.id });
-    if (s.behind.size > 0) this.later(s);
-  }
-
-  private later(s: Stream) {
-    s.catchUp = setTimeout(() => this.catchUp(s), this.times.catchUpMs);
-    s.catchUp.unref?.();
-  }
-
   private forget(s: Stream) {
     this.streams.delete(s.id);
     this.heard(s);
-    if (s.catchUp) clearTimeout(s.catchUp);
-    s.catchUp = null;
     if (s.idle) clearTimeout(s.idle);
     s.idle = null;
   }
@@ -616,47 +581,4 @@ function cleanDialog(raw: unknown): PageDialog {
     ...(type === "prompt" ? { value: str(d.value, 2000) } : {}),
     ...(d.site ? { site: str(d.site, 200) } : {}),
   };
-}
-
-type ViewInput = import("../shared/protocol.ts").ViewInputMessage["input"];
-const MODS = ["Control", "Meta", "Alt", "Shift"];
-const KEY = /^(?:(?:Control|Meta|Alt|Shift)\+){0,4}(?:[A-Za-z][A-Za-z0-9]{1,20}|[\x21-\x7e])$/;
-
-/** Checks a viewer's input before it reaches the computer. */
-export function cleanInput(raw: any): ViewInput | null {
-  const n = (v: unknown, max = 20_000) => (typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= max ? v : null);
-  if (!raw || typeof raw !== "object") return null;
-  switch (raw.kind) {
-    case "click":
-    case "down":
-    case "up":
-    case "move": {
-      const x = n(raw.x);
-      const y = n(raw.y);
-      if (x === null || y === null || x < 0 || y < 0) return null;
-      if (raw.kind === "move") return { kind: "move", x, y };
-      const button = raw.button === "right" ? "right" : "left";
-      // The second press of a double click (or the third of a triple) says so.
-      const count = raw.count === 2 || raw.count === 3 ? { count: raw.count as number } : {};
-      if (raw.kind !== "down") return { kind: raw.kind, x, y, button, ...count };
-      const mods = Array.isArray(raw.mods) ? MODS.filter((m) => raw.mods.includes(m)) : [];
-      return { kind: "down", x, y, button, ...count, ...(mods.length ? { mods } : {}) };
-    }
-    case "scroll": {
-      const [x, y, dx, dy] = [n(raw.x), n(raw.y), n(raw.dx, 5000), n(raw.dy, 5000)];
-      if (x === null || y === null || x < 0 || y < 0 || dx === null || dy === null) return null;
-      return { kind: "scroll", x, y, dx, dy };
-    }
-    case "dialog":
-      if (typeof raw.accept !== "boolean") return null;
-      return { kind: "dialog", accept: raw.accept, ...(typeof raw.text === "string" ? { text: raw.text.slice(0, 2000) } : {}) };
-    case "type":
-      return typeof raw.text === "string" && raw.text.length > 0 && raw.text.length <= 2000 ? { kind: "type", text: raw.text } : null;
-    case "key":
-      // Modifiers, then one key: a named one (Enter, ArrowUp, F5) or one printable character,
-      // so shortcuts with punctuation (Control+/, Meta+=) pass too.
-      return typeof raw.key === "string" && KEY.test(raw.key) ? { kind: "key", key: raw.key } : null;
-    default:
-      return null;
-  }
 }

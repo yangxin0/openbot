@@ -9,6 +9,7 @@ import { loadConfig } from "../src/server/config.ts";
 import { webRoutes } from "../src/server/web.ts";
 import type { BotDTO, MessageDTO } from "../src/shared/api.ts";
 import { PROTOCOL_VERSION, type ServerToComputer } from "../src/shared/protocol.ts";
+import { browserInputs, playBrowser, type VideoPeer, videoPeer } from "./fixtures/video-peer.ts";
 
 const chrome = detectBrowser(null, realEnv());
 let app: App;
@@ -17,7 +18,8 @@ let page: Page;
 let computer: WebSocket;
 let bot: BotDTO;
 let cookie = "";
-let picture = "";
+/** The computer's end of each viewer's video: where the bot's own browser would be. */
+let peer: VideoPeer;
 const toComputer: ServerToComputer[] = [];
 
 async function waitFor<T>(fn: () => Promise<T | undefined | null | false> | T | undefined | null | false, ms = 8000): Promise<T> {
@@ -47,11 +49,10 @@ const results = async () =>
   ((await api("GET", `/api/bots/${bot.id}/messages`)).messages as MessageDTO[])
     .flatMap((m) => m.content)
     .filter((b: any) => b.type === "tool_result") as any[];
-/** The computer answers the newest view with one picture. */
+/** The view opened after `before` others shows its video. */
 async function pictured(before: number) {
   const start = await waitFor(() => starts()[before]);
-  computer.send(JSON.stringify({ t: "view.frame", id: start.id, seq: 1, mime: "image/jpeg", data: picture, width: 1280, height: 800 }));
-  await page.locator(".live-screen img:not(.stale)").waitFor();
+  await page.locator(".live-screen video:not(.stale)").waitFor({ timeout: 20_000 });
   return start;
 }
 
@@ -64,10 +65,22 @@ beforeAll(async () => {
   await api("POST", "/api/users", { username: "owner", password: "password123" });
   const { code } = await api("POST", "/api/pairing-codes", {});
   const enrolled = await api("POST", "/api/computers", { code });
+  // Loopback addresses are left out of WebRTC unless asked for, and a test machine may have no other.
+  browser = await chromium.launch({
+    executablePath: chrome.executable,
+    headless: true,
+    args: ["--allow-loopback-in-peer-connection", "--autoplay-policy=no-user-gesture-required"],
+  });
+  peer = await videoPeer(browser);
   computer = new WebSocket(`${app.url.replace("http", "ws")}/api/computer/ws`, {
     headers: { authorization: `Bearer ${enrolled.token}` },
   } as any);
-  computer.onmessage = (ev) => toComputer.push(JSON.parse(String(ev.data)));
+  const play = playBrowser(peer, (m) => computer.send(JSON.stringify(m)));
+  computer.onmessage = (ev) => {
+    const msg = JSON.parse(String(ev.data)) as ServerToComputer;
+    toComputer.push(msg);
+    void play(msg);
+  };
   await new Promise((r) => (computer.onopen = r));
   computer.send(
     JSON.stringify({
@@ -88,10 +101,6 @@ beforeAll(async () => {
   );
   await waitFor(() => toComputer.some((m) => m.t === "welcome"));
   bot = await api("POST", "/api/bots", { name: "Pal", computerId: enrolled.computerId });
-  browser = await chromium.launch({ executablePath: chrome.executable, headless: true });
-  const blank = await browser.newPage({ viewport: { width: 1280, height: 800 } });
-  picture = (await blank.screenshot({ type: "jpeg", quality: 50 })).toString("base64");
-  await blank.close();
   const ctx = await browser.newContext({ viewport: { width: 1240, height: 800 } });
   await ctx.addCookies([{ name: cookie.split("=")[0], value: cookie.split("=")[1], url: app.url }]);
   page = await ctx.newPage();
@@ -106,8 +115,11 @@ afterAll(async () => {
 }, 15_000);
 
 describe.skipIf(!chrome)("what the page asks", () => {
-  const inputs = () =>
-    (toComputer.filter((m) => m.t === "view.input") as Extract<ServerToComputer, { t: "view.input" }>[]).map((m) => m.input);
+  /** The answers that reached the computer: they go through the server, which says who may answer. */
+  const answers = () =>
+    (toComputer.filter((m) => m.t === "view.dialog") as Extract<ServerToComputer, { t: "view.dialog" }>[]).map(
+      ({ t: _t, id: _id, ...a }) => a,
+    );
 
   test("it is shown over the dimmed picture; in control, you answer it", async () => {
     const before = starts().length;
@@ -119,26 +131,22 @@ describe.skipIf(!chrome)("what the page asks", () => {
     const box = page.locator(".live-ask");
     await box.waitFor();
     expect(await box.textContent()).toBe("shop.example asksDelete the draft?Pal answers it, or take control to answer it yourself.");
-    expect(await page.locator(".live-screen img.stale").count()).toBe(1);
+    expect(await page.locator(".live-screen video.stale").count()).toBe(1);
     // Control can be taken though there is no live picture: that is how it is answered.
     await page.getByRole("button", { name: "Take control" }).click();
     await box.getByRole("button", { name: "Cancel" }).click();
-    await waitFor(() => inputs().length === 1);
+    await waitFor(() => answers().length === 1);
     ask({ type: "prompt", message: "Name?", value: "Draft" });
     await box.getByLabel("Your answer").fill("Final");
     await page.keyboard.press("Enter");
-    await waitFor(() => inputs().length === 2);
+    await waitFor(() => answers().length === 2);
     ask({ type: "alert", message: "Saved" });
     await box.getByText("Saved").waitFor();
     expect(await box.getByRole("button", { name: "Cancel" }).count()).toBe(0);
     await waitFor(async () => (await page.evaluate(() => document.activeElement?.textContent)) === "OK");
     await page.keyboard.press("Enter");
-    await waitFor(() => inputs().length === 3);
-    expect(inputs()).toEqual([
-      { kind: "dialog", accept: false },
-      { kind: "dialog", accept: true, text: "Final" },
-      { kind: "dialog", accept: true },
-    ]);
+    await waitFor(() => answers().length === 3);
+    expect(answers()).toEqual([{ accept: false }, { accept: true, text: "Final" }, { accept: true }]);
     computer.send(JSON.stringify({ t: "view.state", id: start.id, state: "live" }));
     await box.waitFor({ state: "detached" });
     // The keyboard is the screen's again.
@@ -160,14 +168,16 @@ describe.skipIf(!chrome)("in control of a page", () => {
     say({ t: "view.focus", field: "password" });
     await page.locator("input.live-keys[type=password]:focus").waitFor({ state: "attached" });
     expect(await hint()).toBe("You are in a password field. What you type goes to the page only.");
-    const from = toComputer.length;
+    const from = (await browserInputs(peer)).length;
     await page.keyboard.type("hunter2");
-    const typed = () =>
-      toComputer
+    const typed = async () =>
+      (await browserInputs(peer))
         .slice(from)
-        .map((m) => (m.t === "view.input" && m.input.kind === "type" ? m.input.text : ""))
+        .map((i) => (i.kind === "type" ? i.text : ""))
         .join("");
-    await waitFor(() => typed() === "hunter2");
+    await waitFor(async () => (await typed()) === "hunter2");
+    // It went with the video to the computer, and never to the server.
+    expect(JSON.stringify(toComputer)).not.toContain("hunter2");
     // Nothing of it stays here.
     expect(await page.locator(".live-keys").inputValue()).toBe("");
     say({ t: "view.focus", field: "text" });
@@ -195,17 +205,17 @@ describe.skipIf(!chrome)("in control of a page", () => {
     await phone.locator(".nameplate").click();
     const before = starts().length;
     await phone.locator(".side-panel button", { hasText: "Watch" }).click();
-    const start = await waitFor(() => starts()[before]);
-    computer.send(JSON.stringify({ t: "view.frame", id: start.id, seq: 1, mime: "image/jpeg", data: picture, width: 1280, height: 800 }));
+    await waitFor(() => starts()[before]);
+    await phone.locator(".live-screen video:not(.stale)").waitFor({ timeout: 20_000 });
     await phone.getByRole("button", { name: "Take control" }).click();
     const typeHere = phone.getByLabel("Type here");
     await typeHere.tap();
-    const from = toComputer.length;
+    const from = (await browserInputs(peer)).length;
     await phone.keyboard.type("hi");
     await phone.keyboard.press("Enter");
-    const got = () => toComputer.slice(from).flatMap((m) => (m.t === "view.input" ? [m.input] : []));
-    await waitFor(() => got().length === 3);
-    expect(got()).toEqual([
+    const got = async () => (await browserInputs(peer)).slice(from) as object[];
+    await waitFor(async () => (await got()).length === 3);
+    expect(await got()).toEqual([
       { kind: "type", text: "h" },
       { kind: "type", text: "i" },
       { kind: "key", key: "Enter" },

@@ -91,15 +91,12 @@ describe.skipIf(!chrome)("a bot's tabs", () => {
     await three("t3");
     const sent: ComputerToServer[] = [];
     const views = new ViewManager(
-      (m) => {
-        sent.push(m);
-        if (m.t === "view.frame") views.ack(m.id, m.seq);
-      },
+      (m) => sent.push(m),
       () => bm,
       () => undefined,
     );
-    views.start({ t: "view.start", id: "v", botId: "t3", source: "browser", tab: "tab-1", maxWidth: 800, fps: 4 });
-    await waitFor(() => sent.find((m) => m.t === "view.frame"));
+    views.start({ t: "view.start", id: "v", botId: "t3", tab: "tab-1" });
+    await waitFor(() => sent.find((m) => m.t === "view.state" && m.state === "live"));
     bm.control("t3", true);
     await views.input("v", { kind: "down", x: 20, y: 80 });
     await views.input("v", { kind: "up", x: 20, y: 80 });

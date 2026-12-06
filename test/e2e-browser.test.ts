@@ -1,18 +1,24 @@
 // End to end: a real computer agent drives a real (headless) browser for a bot.
 // The mock model uses the browser function tool; clicking asks for approval
-// per site, and "always on this site" is remembered.
+// per site, and "always on this site" is remembered. Its owner watches it as video that the
+// bot's own browser makes: the offer and the answer pass the real server, the video does not.
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Subprocess } from "bun";
+import { type Browser, chromium } from "playwright-core";
 import { detectBrowser, realEnv } from "../src/computer/capabilities.ts";
 import { type App, startApp } from "../src/server/app.ts";
 import { loadConfig } from "../src/server/config.ts";
 import type { ApprovalDTO, BotDTO, ComputerDTO, MessageDTO } from "../src/shared/api.ts";
+import { watchThrough } from "./fixtures/video-peer.ts";
 
-const hasBrowser = detectBrowser(null, realEnv()) !== null;
+const chrome = detectBrowser(null, realEnv());
+const hasBrowser = chrome !== null;
+/** The owner's device: a Chrome whose pages watch as the web app does. */
+let viewers: Browser;
 let app: App;
 let site: ReturnType<typeof Bun.serve>;
 let dir: string;
@@ -98,10 +104,12 @@ beforeAll(async () => {
     stderr: "ignore",
     env: { ...process.env, OPENBOT_CHECK_AGENTS: "off" },
   });
+  viewers = await chromium.launch({ executablePath: chrome?.executable, headless: true });
 });
 
 afterAll(async () => {
   if (!hasBrowser) return;
+  await viewers?.close();
   agent?.kill("SIGTERM");
   await app.stop();
   site.stop(true);
@@ -134,56 +142,44 @@ describe.skipIf(!hasBrowser)("browser end to end", () => {
     await step(bot, `/browse left_click {"target":{"type":"ref","ref":"${ref}"}}`);
     expect(await step(bot, "/browse get_page_text {}")).toMatch(/Counter\s+2\s+Add one/);
 
-    // The owner watches the bot's browser: real frames from the agent's Chrome.
-    const got: any[] = [];
-    const view = new WebSocket(`${app.url.replace("http", "ws")}/api/bots/${bot.id}/view?source=browser`, {
-      headers: { cookie, origin: app.url },
-    } as any);
-    view.onmessage = (ev) => got.push(JSON.parse(String(ev.data)));
-    const first = await waitFor("a live-view frame", async () => got.find((m) => m.type === "frame"));
-    expect(first).toMatchObject({ mime: "image/jpeg", width: 1440 });
-    // The very first frame can come before Chrome applied the viewport; a change on the page
-    // sends new frames, and a settled one has the page's viewport as its size.
-    if (first.height !== 900) await step(bot, `/browse left_click {"target":{"type":"ref","ref":"${ref}"}}`);
-    const frame = await waitFor("a settled live-view frame", async () =>
-      got.find((m) => m.type === "frame" && m.width === 1440 && m.height === 900),
-    );
-    expect(frame.data.startsWith("/9j/")).toBe(true);
+    // The owner watches the bot's browser: real video, made by the agent's Chrome of its own page,
+    // at the page's own size. Nothing of the picture passes the server.
+    const view = watchThrough(app.url, cookie, bot.id, viewers);
+    const seen = await waitFor("the page as video", async () => view.look());
+    expect(seen).toEqual({ width: 1440, height: 900, colour: "white" });
+    expect(view.got.map((m) => m.type).sort()).toEqual(["answer", "started", "state"]);
     view.close();
   }, 90_000);
 
   test("a view opened before the bot's browser waits for it; a second device gets the picture at once", async () => {
     const computer = ((await api("GET", "/api/computers")).body as ComputerDTO[])[0];
     const bot = (await api("POST", "/api/bots", { name: "Late", computerId: computer.id, workspace: join(dir, "ws") })).body as BotDTO;
-    const watch = () => {
-      const got: any[] = [];
-      const ws = new WebSocket(`${app.url.replace("http", "ws")}/api/bots/${bot.id}/view?source=browser`, {
-        headers: { cookie, origin: app.url },
-      } as any);
-      ws.onmessage = (ev) => got.push(JSON.parse(String(ev.data)));
-      return { ws, got };
-    };
 
     // Nothing to see yet: the view says so and stays open.
-    const first = watch();
+    const first = watchThrough(app.url, cookie, bot.id, viewers);
     await waitFor("the reason there is no picture", async () => first.got.find((m) => m.type === "state"));
     expect(first.got.slice(0, 2)).toEqual([
-      { type: "started", source: "browser", tab: null },
+      { type: "started", source: "browser", tab: null, view: expect.any(String), video: { relay: expect.anything() } },
       { type: "state", state: "no-browser" },
     ]);
 
-    // The bot opens its browser: the same view goes live by itself.
+    // The bot opens its browser: the same view goes live by itself, with a video made then.
     await step(bot, `/browse navigate {"url":"http://127.0.0.1:${site.port}/"}`);
-    await waitFor("the first picture", async () => first.got.find((m) => m.type === "frame"));
+    expect(await waitFor("the first picture", async () => first.look())).toMatchObject({ width: 1440, height: 900 });
     expect(first.got.filter((m) => m.type === "state").at(-1)).toEqual({ type: "state", state: "live" });
+    expect(first.got.filter((m) => m.type === "video")).toHaveLength(1);
     expect(first.got.some((m) => m.type === "end")).toBe(false);
 
-    // The page sits still now, so no new frames come; who joins gets the picture anyway.
+    // The page sits still now, so nothing new comes of it; who joins gets its picture anyway,
+    // in a video of their own, and the first one's goes on.
     await Bun.sleep(1500);
-    const second = watch();
-    const joined = await waitFor("the picture for the second viewer", async () => second.got.find((m) => m.type === "frame"), 5000);
-    expect(joined).toMatchObject({ mime: "image/jpeg", width: 1440, height: 900 });
-    first.ws.close();
-    second.ws.close();
+    const second = watchThrough(app.url, cookie, bot.id, viewers);
+    expect(await waitFor("the picture for the second viewer", async () => second.look(), 15_000)).toMatchObject({
+      width: 1440,
+      height: 900,
+    });
+    expect(await first.viewer()?.state()).toBe("connected");
+    first.close();
+    second.close();
   }, 90_000);
 });

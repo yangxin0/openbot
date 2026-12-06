@@ -12,6 +12,7 @@
 // to Playwright's AI snapshot refs (aria-ref=e5), which stay stable for an
 // element until the page navigates.
 
+import { randomUUID } from "node:crypto";
 import { readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import { chmod, mkdir, stat } from "node:fs/promises";
 import { basename, join } from "node:path";
@@ -58,6 +59,8 @@ const TABS_MS = 150;
 const CHECK_AGAIN_MS = 3000;
 /** How often Chrome is asked for its tabs' titles. */
 const TITLES_MS = 1000;
+/** Chrome's own setting for video it sends: no waiting at the receiver before a picture is shown. */
+const SHOW_AT_ONCE = "WebRTC-ForceSendPlayoutDelay/min_ms:0,max_ms:0/";
 const MAX_TAB_TITLE = 200;
 const MAX_TAB_URL = 2000;
 /** A download that ends this soon after the action that began it is reported with it. */
@@ -126,6 +129,12 @@ interface Session {
   pid: number | null;
   tabs: Map<string, Page>;
   ids: Map<Page, string>;
+  /**
+   * A page of OpenBot's own in this browser is opened at an address only OpenBot knows, so it
+   * is known the moment it appears and is never one of the bot's tabs (`ownPage`).
+   */
+  ownMark: string;
+  ownCame: ((page: Page) => void) | null;
   active: string | null;
   nextTab: number;
   /** Tabs opened since the last result (reported as tab_opened). */
@@ -228,7 +237,14 @@ export class BrowserManager {
   constructor(
     private cap: BrowserCapability | null,
     private home: string,
-    private opts: { headless?: boolean; answerMs?: number; maxDownloadBytes?: number; budgetMs?: number } = {},
+    private opts: {
+      headless?: boolean;
+      answerMs?: number;
+      maxDownloadBytes?: number;
+      budgetMs?: number;
+      /** A view's video may also go by this computer's loopback address (tests on a machine without a network). */
+      loopback?: boolean;
+    } = {},
   ) {
     this.sweeper = setInterval(() => this.closeIdle(), 60_000);
     this.sweeper.unref?.();
@@ -512,6 +528,35 @@ export class BrowserManager {
     return page ?? null;
   }
 
+  /** Whether a bot's browser is open right now. */
+  isOpen(botId: string): boolean {
+    return this.sessions.has(botId);
+  }
+
+  /**
+   * A page of OpenBot's own in a bot's browser, or null when that browser is not open. It is
+   * no tab: the bot cannot reach it, it is in no list, and nothing ever counts it. It starts
+   * empty; whoever asked for it decides what it may load. It goes when the browser goes.
+   */
+  async ownPage(botId: string): Promise<Page | null> {
+    const s = this.sessions.get(botId);
+    const [cdp] = s ? s.cdp.values() : [];
+    if (!s || !cdp || s.ownCame) return null;
+    try {
+      const came = new Promise<Page>((resolve) => {
+        s.ownCame = resolve;
+      });
+      // In the background: in a browser with a window it would otherwise come to the front,
+      // over the bot's page. (A hidden browser shows no difference, so no test can tell.)
+      await cdp.send("Target.createTarget", { url: s.ownMark, background: true });
+      return await Promise.race([came, Bun.sleep(this.opts.answerMs ?? ANSWER_MS).then(() => null)]);
+    } catch {
+      return null;
+    } finally {
+      s.ownCame = null;
+    }
+  }
+
   /** Every open browser's tabs, for an owner (a server that has just connected knows none). */
   allTabs(): { botId: string; tabs: BrowserTab[] }[] {
     return [...this.sessions].map(([botId, s]) => ({ botId, tabs: this.tabList(s) }));
@@ -684,6 +729,12 @@ export class BrowserManager {
           "--disable-blink-features=AutomationControlled",
           // The user agent everywhere at once: pages, frames, workers and service workers.
           ...(known ? [`--user-agent=${known.userAgent}`] : []),
+          // Video this browser sends (its own pages, for whoever watches the bot: browser-video.ts)
+          // says that it is to be shown as it arrives. Without it the viewer's browser holds every
+          // picture back to smooth them: measured, 130 ms from a click to the changed picture
+          // instead of 33.
+          `--force-fieldtrials=${SHOW_AT_ONCE}`,
+          ...(this.opts.loopback ? ["--allow-loopback-in-peer-connection"] : []),
         ],
       });
       // Learned (in a tab of this very browser) before the bot's tabs are counted.
@@ -695,6 +746,8 @@ export class BrowserManager {
         pid: holderOf(profile),
         tabs: new Map(),
         ids: new Map(),
+        ownMark: `about:blank#${randomUUID()}`,
+        ownCame: null,
         active: null,
         nextTab: 1,
         opened: [],
@@ -724,7 +777,11 @@ export class BrowserManager {
       // and nobody knew that it had asked.
       context.on("dialog", (dialog) => this.dialogOpened(s, dialog));
       for (const page of context.pages()) this.register(s, page, false);
-      context.on("page", (page) => this.register(s, page, true));
+      context.on("page", (page) => {
+        // Ours, not a tab: no site can open a page at that address, because none knows it.
+        if (page.url() === s.ownMark && s.ownCame) return s.ownCame(page);
+        this.register(s, page, true);
+      });
       context.on("close", () => {
         if (this.sessions.get(botId) === s) this.sessions.delete(botId);
         // Not when another browser of this bot took its place.

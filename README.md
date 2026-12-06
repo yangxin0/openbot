@@ -391,10 +391,16 @@ Click **+** and **Create a bot**: give it a name and pick its picture, a machine
 use, or on one that is online; click its name in the chat to see its details, where you can
 move it to another computer at any time. Then tell it what to do.
 
-## Watching a computer's desktop
+## Watching a bot's browser and a computer's desktop
 
-The live view of a desktop is video, sent straight from the computer to your device, or through
-the server's relay when the two find no direct way. Two programs make it. They ship with the
+The live view is video, sent straight from the computer to your device, or through the server's
+relay when the two find no direct way; your mouse and keyboard go back the same way while you
+are in control. No picture of a screen passes the server.
+
+A bot's browser stays hidden and makes the video of its page itself: the browser has the video
+encoder and the connection, so nothing else runs for it.
+
+A desktop's video is made by two programs. They ship with the
 Mac app, unchanged, and run only while you watch: [Sunshine](https://github.com/LizardByte/Sunshine)
 captures the screen and encodes it with the system's own video encoder, and
 [Moonlight Web](https://github.com/MrCreativ3001/moonlight-web-stream) sends it to the view. Both

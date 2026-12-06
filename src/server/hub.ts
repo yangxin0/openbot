@@ -151,9 +151,6 @@ export class Hub {
       case "stream.ended":
         this.views?.streamEnded(ws.data.computerId, msg);
         return;
-      case "view.frame":
-        this.views?.frame(ws.data.computerId, msg);
-        return;
       case "view.end":
         this.views?.ended(ws.data.computerId, msg);
         return;

@@ -27,6 +27,8 @@ export interface FakeComputer {
   got: any[];
   /** How a tool call ends; undefined leaves it running. */
   onCall: (call: ToolCallMessage) => { text: string; picture?: string; isError?: boolean; meta?: { url?: string } } | undefined;
+  /** Hears everything the server sends the computer (a test that shows video answers offers here: video-peer.ts). */
+  heard: ((msg: any) => void) | null;
   api(method: string, path: string, body?: unknown): Promise<{ status: number; body: any }>;
   bot(name: string, over?: object): Promise<BotDTO>;
   send(msg: object): void;
@@ -83,6 +85,7 @@ export async function fakeComputer(opts: StartOptions = {}): Promise<FakeCompute
     events: [],
     got: [],
     onCall: (call) => ({ text: `${call.tool} done` }),
+    heard: null,
     api,
     bot: async (name, over = {}) => (await api("POST", "/api/bots", { name, computerId: enrolled.computerId, ...over })).body,
     send: (msg) => ws.send(JSON.stringify(msg)),
@@ -93,6 +96,7 @@ export async function fakeComputer(opts: StartOptions = {}): Promise<FakeCompute
       ws.onmessage = (ev) => {
         const m = JSON.parse(String(ev.data));
         f.got.push(m);
+        f.heard?.(m);
         if (m.t !== "tool.call") return;
         const r = f.onCall(m);
         if (!r) return;

@@ -256,7 +256,7 @@ describe.skipIf(!chrome)("a desktop in the Watch dialog", () => {
     const said = (await page.evaluate(() => (window as any).said)) as { type: string }[];
     expect(said.some((m) => m.type === "input")).toBe(false);
     expect(said.filter((m) => m.type === "active")).toHaveLength(1);
-    expect(toComputer.some((m) => m.t === "view.input")).toBe(false);
+    expect(toComputer.some((m) => (m.t as string) === "view.input")).toBe(false);
     expect(app.views.controlled(botId, "desktop")).toBe(true);
 
     // Giving back: the bot may use the desktop again, and your mouse on the picture is sent nowhere.

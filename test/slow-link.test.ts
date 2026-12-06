@@ -7,6 +7,8 @@ import { detectBrowser, realEnv } from "../src/computer/capabilities.ts";
 import { type App, startApp } from "../src/server/app.ts";
 import { loadConfig } from "../src/server/config.ts";
 import { webRoutes } from "../src/server/web.ts";
+import { PROTOCOL_VERSION, type ServerToComputer } from "../src/shared/protocol.ts";
+import { playBrowser, videoPeer } from "./fixtures/video-peer.ts";
 import { FAST, RELAYED, type SlowLink, slowLink } from "./slow-link.ts";
 
 const chrome = detectBrowser(null, realEnv());
@@ -305,4 +307,81 @@ describe.skipIf(!chrome)("the app on the developer's link", () => {
       await browser.close();
     }
   }, 90_000);
+
+  test("watching a bot's browser: only an offer and an answer cross the link, and nothing of the picture", async () => {
+    // A computer with a bot's browser open. Its video goes to the device itself, not by the
+    // link to the server: here over this machine's own addresses, as on one network.
+    const { code } = await call("POST", "/api/pairing-codes", {});
+    const enrolled = await call("POST", "/api/computers", { code });
+    const browser = await chromium.launch({
+      executablePath: chrome!.executable,
+      headless: true,
+      args: ["--allow-loopback-in-peer-connection", "--autoplay-policy=no-user-gesture-required"],
+    });
+    const peer = await videoPeer(browser);
+    const computer = new WebSocket(`${app.url.replace("http", "ws")}/api/computer/ws`, {
+      headers: { authorization: `Bearer ${enrolled.token}` },
+    } as any);
+    const heard: ServerToComputer[] = [];
+    const play = playBrowser(peer, (m) => computer.send(JSON.stringify(m)));
+    computer.onmessage = (ev) => {
+      const msg = JSON.parse(String(ev.data)) as ServerToComputer;
+      heard.push(msg);
+      void play(msg);
+    };
+    try {
+      await new Promise((r) => (computer.onopen = r));
+      const info = {
+        hostname: "box",
+        platform: "linux",
+        arch: "x64",
+        release: "6",
+        username: "u",
+        homedir: "/home/u",
+        shell: "/bin/sh",
+        agentVersion: "t",
+      };
+      const capabilities = { tools: ["shell"], acp: [], browser: { engine: "chrome", executable: "/x" }, desktop: null, view: true };
+      computer.send(JSON.stringify({ t: "hello", protocol: PROTOCOL_VERSION, info, capabilities }));
+      for (let i = 0; i < 200 && !heard.some((m) => m.t === "welcome"); i++) await Bun.sleep(20);
+      const bot = await call("POST", "/api/bots", { name: "Watched", computerId: enrolled.computerId });
+
+      const ctx = await browser.newContext({ viewport: { width: 1100, height: 760 } });
+      const [name, value] = cookie.split("=");
+      await ctx.addCookies([{ name, value, url: link.url }]);
+      const page = await ctx.newPage();
+      link.set(FAST);
+      await page.goto(`${link.url}/#/bots/${bot.id}`);
+      await page.locator(".nameplate").click();
+      const watch = page.locator(".side-panel button", { hasText: "Watch" }).first();
+      await watch.waitFor();
+      await page.waitForTimeout(500);
+      link.set(RELAYED);
+      link.reset();
+
+      const since = performance.now();
+      await watch.click();
+      await page.locator(".live-screen video:not(.stale)").waitFor({ timeout: 40_000 });
+      const seconds = (performance.now() - since) / 1000;
+      const opened = { down: link.bytes.down, up: link.bytes.up };
+      // Watching on: the picture moves all the time, and none of it is on this link.
+      await page.waitForTimeout(4000);
+      const watching = { down: link.bytes.down - opened.down, up: link.bytes.up - opened.up };
+      if (process.env.OPENBOT_TEST_NUMBERS)
+        console.log(
+          `a bot's browser, live ${seconds.toFixed(1)} s after the click: ${opened.down} B down, ${opened.up} B up (${link.secondsFor(opened.down + opened.up).toFixed(1)} s of the link); four seconds of watching: ${watching.down} B down, ${watching.up} B up`,
+        );
+      // What crossed: the view's own socket with the offer and the answer, and the lists the
+      // dialog shows. A single picture of this page was 100 KB and more, each one of them.
+      expect(opened.down + opened.up).toBeLessThan(30_000);
+      expect(seconds).toBeLessThan(15);
+      // Signs of life at most.
+      expect(watching.down + watching.up).toBeLessThan(1500);
+      expect(await peer.connected()).toBe(1);
+    } finally {
+      link.set(FAST);
+      computer.close();
+      await browser.close();
+    }
+  }, 120_000);
 });

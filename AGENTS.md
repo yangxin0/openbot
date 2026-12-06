@@ -36,6 +36,7 @@ src/server/      the OpenBot server (Bun)
 src/computer/    the computer agent (runs on each of the user's computers)
   capabilities.ts  what this computer offers (ACP agents, browser, desktop)
   acp.ts         ACP client for coding agents; browser.ts: Playwright
+  browser-video.ts  a bot's browser as video for whoever watches, made in that browser
   screen-stream.ts  starts the two programs that make this desktop's video (Sunshine,
                  Moonlight Web), pairs them and answers a view's offer
   agents.ts      how each coding agent really stands; agent-commands.ts: `agents ...`
@@ -192,8 +193,9 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   turns them into the page's). Never give a model a bigger picture than it is told about: it
   makes the picture smaller itself and then points beside what it means. Pictures, and parts of
   them (`zoom`), are of what is in view: Chrome's clip counts from the top of the document, so
-  where the page is scrolled to is asked first. The live view's frames say the page's size, which
-  a viewer's pointer is mapped to, and are at most 1280 wide.
+  where the page is scrolled to is asked first. Whoever watches gets the page at its own size, as
+  video; a place they point at is said with the size of the picture it counts in (a video may
+  arrive smaller) and is that place on the page (`sizedInput`).
 - What a page asks with a dialog of its own (alert, confirm, prompt, leaving) is never answered
   behind anyone's back: it stays open, the bot is told with its next result and answers with
   `browser_dialog` (OK needs the browser permission), or its owner answers it in the view
@@ -253,16 +255,41 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   devices show the command. The agent takes the PATH of a login shell (`login-path.ts`).
 - Tabs: the computer tells every tab of each bot's browser when they change (`browser.tabs`);
   the server keeps the newest list in memory, vault values hidden. Each tab somebody looks at is
-  a view stream of its own, and the bot stays on its own tab; control is of the whole browser,
-  one person at a time, and goes along from tab to tab. Giving it back tells the bot what changed.
+  a view of its own, and the bot stays on its own tab; control is of the whole browser,
+  one person at a time, and goes along from tab to tab, as does the viewer's video. Giving it back tells the bot what changed.
 - A `code_agent` call is a task its owner can follow (`agent-runs.ts`): structured steps while it
   runs (`agent.steps`), the last twenty kept. What the agent asks is an approval with the same
   tool use. Stopping an agent ends its call and its questions, not the bot.
-- Live view of a bot's browser (`views.ts` on the server, `view.ts` on the computer), until it
-  is video too: frames only while an owner watches, over the computer's one socket; at most
-  two unacknowledged, newest wins, slow viewers miss frames; the server keeps none. One viewer
-  at a time may take over; the bot's browser or computer tool calls wait until control is
-  given back.
+- Live view of a bot's browser (`views.ts` on the server; `view.ts` and `browser-video.ts` on
+  the computer): a view is of one tab, or of wherever the bot is, and while it is open the
+  computer says what there is to see (`view.state`) and has that tab's pictures ready. Each
+  viewer has a video of their own (`started.video`, `stream.offer` with the view, the answer
+  back), as for a desktop. The pictures never leave the computer as pictures and nothing of
+  them passes the server. A viewer who looks at another tab keeps their video: the computer
+  shows the other tab in it (`stream.view`) and says so on the video's own connection, and
+  the view is live when that word and the server's name the same view, whichever comes first.
+  A video goes with its browser: when that closes, viewers are told why there is no picture,
+  and they are asked for a new offer when it is open again (`video`), also when it was only
+  started again (`stream.ended` without a reason). One viewer at a time may take over; the
+  bot's browser tool calls wait until control is given back.
+- A bot's browser makes its own video (`browser-video.ts`; measured, LESSONS.md, Libraries).
+  It stays hidden, so its page can only be had as pictures (Chrome's screencast); Chrome has
+  the video encoder and the connection, and it is already running, so nothing else is started
+  and nothing else has to be on the computer. A page of OpenBot's own in that browser
+  (`ownPage`: opened at an address only OpenBot knows, so it is known the moment it appears;
+  no tab, in no list, out of the bot's reach) holds one connection per viewer. It is answered
+  by the agent and never fetched from anywhere, whatever else it asks for is refused, and it
+  goes 30 s after its last viewer. The agent gives it each picture and asks Chrome for the
+  next only when that one was taken, so none pile up; a page that sits still has its newest
+  picture shown again every second, because a video that lost something can only be mended
+  with a picture, and a viewer who connects is shown it several times in the first moments
+  (a lone first picture never arrives). Three things it needs, each measured: the browser starts with Chrome's
+  setting that its video is to be shown as it arrives (otherwise the viewer's browser holds
+  pictures back, 130 ms instead of 33 from a click to the changed picture); the offer is told
+  where the sender starts (`startingAt`; otherwise a first picture of a page of text takes two
+  seconds); and the page may use the microphone, which it never opens (only then does Chrome
+  offer every address of the computer and not just the one its traffic leaves by, which with
+  a VPN or a proxy tool is that tool's: learned from OpenUU). AV1 where both sides have it.
 - Live view of a desktop (`views.ts`; `screen-video.ts` and `LiveView.tsx` in the web app): the
   server tells each viewer that it is video and gives it its own name for the relay
   (`started.video`); the view offers once it knows all its own addresses, the server passes
@@ -273,13 +300,13 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   cannot be shown. Nothing of a desktop is ever sent as pictures.
 - The live view is video, and only video (the canvas's "Live view as video" board, decided
   6 Dec 2026): direct, or through the relay. Single pictures are not suitable for it, not as a
-  first picture and not as a fallback; a view with no way to its computer says why. The
-  picture path that exists (below) goes when the video view is built, with nothing kept
-  beside it. A desktop's video is made by two programs that ship inside OpenBot and run only
-  while someone watches: Sunshine captures the screen, encodes it with the system's own video
-  encoder and applies the mouse and keyboard; Moonlight Web sends that to the view over
-  WebRTC (its stream is asked for with an offer over HTTP and answered: WHEP). OpenBot's own
-  view shows it; a page served by a computer never runs in the app.
+  first picture and not as a fallback; a view with no way to its computer says why. No picture
+  of a screen ever goes to the server or to an app. A desktop's video is made by two programs
+  that ship inside OpenBot and run only while someone watches: Sunshine captures the screen,
+  encodes it with the system's own video encoder and applies the mouse and keyboard;
+  Moonlight Web sends that to the view over WebRTC (its stream is asked for with an offer
+  over HTTP and answered: WHEP). A bot's browser makes its own (above). OpenBot's own view
+  shows both (`screen-video.ts`); a page served by a computer never runs in the app.
 - The desktop's video on the computer (`screen-stream.ts`): the two programs are the ones
   their makers publish, named with their checksums in `stream-runtime.lock.json`, fetched by
   `scripts/stream-runtime.ts` and packed beside the agent (`stream-runtime`, or the folder
@@ -300,13 +327,7 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   What is needed ships with OpenBot. Three things still break this and are planned: bots'
   browser is the Chrome, Edge or Chromium found on the computer; the Mac's input helper is
   compiled on first use (`swiftc`); a Linux desktop needs xdotool and ImageMagick.
-- A computer's end of its links is a hidden Chrome of its own, the engine (`link.ts`): Chrome
-  has the connection and the video encoder, the agent has not. It is no bot's browser. Its
-  one page is answered by the agent and never fetched from anywhere, whatever else it asks
-  for is refused, and it runs only while a device is connected, and 30 s more. The page may
-  use the microphone, which it never opens: only then does Chrome offer every address of the
-  computer. Otherwise it offers the one its traffic leaves by, which with a VPN or a proxy
-  tool is that tool's, and the local network stays hidden (learned from OpenUU).
+
 - The relay (`relay.ts`; the canvas's "Live view as video" board) is how a live view's video,
   mouse and keyboard travel when the owner's device and the computer find no direct way: one
   UDP port (`OPENBOT_RELAY_PORT`; the web port's number unless set, `off` for none) that both
@@ -323,12 +344,13 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   server, and a server whose relay cannot start (the port is taken) runs without it: a view
   then needs a direct way.
 - A view never just waits (the canvas's "Watching a bot work" board): it shows a live picture
-  or says why there is none. Chrome sends a frame only when the page repaints, so the computer
-  keeps the newest picture and sends it again for whoever joins or missed it (`view.refresh`),
-  takes a screenshot when no frame comes, and says what the view shows (`view.state`: the
-  bot's browser is not open, the page does not answer), staying open through both. Every
-  ending says whether trying again can help (`again`); the page then reconnects by itself and
-  keeps the last picture, dimmed. Input in control is applied in order, never to a stuck page.
+  or says why there is none. Chrome sends a picture only when the page repaints, so the
+  computer keeps the newest one for whoever joins, takes a screenshot when none comes, shows
+  it again while the page sits still, and says what the view shows (`view.state`: the bot's
+  browser is not open, the page does not answer, it asks something), staying open through
+  all of them. Every ending says whether trying again can help (`again`); the page then
+  reconnects by itself and keeps the last picture, dimmed. Input in control is applied in
+  order, never to a stuck page.
 - Taking over changes what an approval is about. A tool call waits for a screen the owner
   holds before its approval is decided, never after; what the server knew of the bot's
   browser (its address, for per-site approvals) is dropped the moment the owner takes it, and
@@ -337,12 +359,16 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
 - A bot has its own browser, a computer has one desktop: whoever watches it through any of
   its bots has a video of their own, and one of them at a time is in control, which makes
   every one of its bots' desktop actions wait. In control, mouse and keyboard go with the
-  video, straight to the computer, in the packets Sunshine takes (`stream-input.ts`, with the
-  bytes of the protocol's own tests): where the pointer is may be lost on the way, everything
-  else arrives and in order, and a click is sent after the place it is at. The view sends them
-  only while the server says it is in control, and tells the server now and then that it is
-  still at it (`active`), from which the five quiet minutes count. A desktop that takes no
-  input can be watched, not taken.
+  video, straight to the computer: where the pointer is may be lost on the way, everything
+  else arrives and in order, and a click is sent after the place it is at. A desktop's go in
+  the packets Sunshine takes (`stream-input.ts`, with the bytes of the protocol's own tests),
+  and the view sends them only while the server says it is in control. A browser's go in
+  OpenBot's own words (`shared/view-input.ts`) to the agent, which checks them itself (the
+  server never sees them) and applies only those of the viewer the server says is in control
+  (`stream.control`). The view tells the server now and then that it is still at it
+  (`active`), from which the five quiet minutes count. A desktop that takes no input can be
+  watched, not taken. What a page asks with a dialog of its own is answered through the
+  server (`view.dialog`), which says who may.
 - A view ends with what it depends on: the viewer's session (signing a device out), the bot
   (moved or deleted) and the computer (removed).
 - In control the picture is a screen you use like your own. The mouse goes to it as it
@@ -350,11 +376,12 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   click count and the keys held), so a drag, a double click and a press that is held are
   what they would be anywhere; never a "click" made up afterwards. Moves that wait are
   folded together, a release is never dropped, and a button held when control ends is let
-  go. Pictures come faster while the owner acts. Dropdown lists are drawn inside the page
+  go. Dropdown lists are drawn inside the page
   (a headless browser draws no windows), so they show in the picture and in bots'
   screenshots.
-- Control ends cleanly: what is held down is let go (by the server, and by the computer when
-  the view stops first), and five minutes without input give it back. Only whoever is in
+- Control ends cleanly: what is held down is let go by the computer, where it is held
+  (control went to someone else, the viewer left, their video ended, they moved to another
+  tab), and five minutes without input give it back. Only whoever is in
   control is told what their typing goes into (`view.focus`; a password field puts their
   keyboard in password mode) and gets the text they copied (`view.copied`; never out of a
   password field). Neither is stored or logged. A touch screen has a field to type in.

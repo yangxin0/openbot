@@ -1,27 +1,27 @@
-// A desktop watched as video (the canvas's "Live view as video" board): this device's side of
-// the connection. The video comes from the computer itself, directly when the two find a way
-// to each other, otherwise through the server's relay; mouse and keyboard go back the same
-// way, on two channels of the same connection. The server only passes on this side's offer
-// and the computer's answer.
+// A screen watched as video (the canvas's "Live view as video" board): this device's side of
+// the connection, for a computer's desktop and for a bot's browser alike. The video comes from
+// the computer itself, directly when the two find a way to each other, otherwise through the
+// server's relay; mouse and keyboard go back the same way, on two channels of the same
+// connection. The server only passes on this side's offer and the computer's answer.
 //
 // The offer is sent once this side knows all its own addresses, its place in the relay among
 // them: the other side learns addresses only from the offer, and the relay hands data only
 // between two sides that know each other's place.
+//
+// What the two channels carry depends on who takes it. A desktop's input is applied by
+// Sunshine, in its own packets (stream-input.ts). A browser's is applied by OpenBot's agent,
+// in OpenBot's own words (shared/view-input.ts).
 
 import type { RelaySide } from "../shared/protocol.ts";
 import { relayIce } from "../shared/relay-ice.ts";
+import { KEYS_CHANNEL, POINTER_CHANNEL, picturedView, type ViewInput, withSize } from "../shared/view-input.ts";
 import { keyStroke, modifierKeys, mouseButton, pointerAt, textPackets, wheel, wheelAcross, wheelAmount } from "./stream-input.ts";
 
 /** How long this side may take to find its own addresses before it offers what it has. */
 const GATHER_MS = 2000;
 
 /** What the view sends while its owner is in control, in the picture's own coordinates. */
-export type ScreenInput =
-  | { kind: "move"; x: number; y: number }
-  | { kind: "down" | "up" | "click"; x: number; y: number; button?: "left" | "right"; count?: number; mods?: string[] }
-  | { kind: "scroll"; x: number; y: number; dx: number; dy: number }
-  | { kind: "key"; key: string }
-  | { kind: "type"; text: string };
+export type ScreenInput = ViewInput;
 
 export interface ScreenVideo {
   /** The computer's answer to this side's offer. */
@@ -32,6 +32,8 @@ export interface ScreenVideo {
 }
 
 export interface ScreenVideoOptions {
+  /** Whose screen it is: that decides what takes the mouse and keyboard on the other side. */
+  source: "browser" | "desktop";
   relay: RelaySide | null;
   /** Forbid every direct way (tests). */
   relayOnly?: boolean;
@@ -41,6 +43,8 @@ export interface ScreenVideoOptions {
   onVideo: (stream: MediaStream) => void;
   /** The connection could not be made, or broke for good. */
   onLost: () => void;
+  /** A browser's video shows this view (this tab) now: said once each time it changes. */
+  onPictured?: (view: string) => void;
 }
 
 export function watchScreen(opts: ScreenVideoOptions): ScreenVideo {
@@ -52,10 +56,15 @@ export function watchScreen(opts: ScreenVideoOptions): ScreenVideo {
   // What the other side sends: video, and sound (asked for because the other side expects it; the view plays none).
   pc.addTransceiver("video", { direction: "recvonly" });
   pc.addTransceiver("audio", { direction: "recvonly" });
+  const browser = opts.source === "browser";
   // Where the pointer is may be lost on the way: the next place is already coming.
-  const pointer = pc.createDataChannel("moonlight.control.pointer", { ordered: false, maxRetransmits: 0 });
+  const pointer = pc.createDataChannel(browser ? POINTER_CHANNEL : "moonlight.control.pointer", { ordered: false, maxRetransmits: 0 });
   // Everything else arrives, and in order: a button that went down comes up, a click lands where the pointer was put.
-  const keys = pc.createDataChannel("moonlight.control.keys");
+  const keys = pc.createDataChannel(browser ? KEYS_CHANNEL : "moonlight.control.keys");
+  keys.onmessage = (e) => {
+    const view = browser ? picturedView(e.data) : null;
+    if (view !== null && !closed) opts.onPictured?.(view);
+  };
   /** The modifiers that went down with a press, let go with its release. */
   let held: string[] = [];
 
@@ -90,6 +99,12 @@ export function watchScreen(opts: ScreenVideoOptions): ScreenVideo {
     },
     input(input, size) {
       if (closed) return;
+      if (browser) {
+        // The agent on the other side takes it as it is said here, with the size its place counts in.
+        const channel = input.kind === "move" ? pointer : keys;
+        if (channel.readyState === "open") channel.send(withSize(input, size));
+        return;
+      }
       const here = "x" in input ? pointerAt(input.x, input.y, size.width, size.height) : null;
       if (input.kind === "move") {
         if (here && pointer.readyState === "open") pointer.send(here as Uint8Array<ArrayBuffer>);

@@ -5,6 +5,25 @@ something new. Newest first.
 
 ## How to work
 
+- **When no reference has the thing, say so, with what each does instead, and measure your own
+  idea before building on it.** For a bot's hidden browser as video I read the three projects
+  again: OpenBot-NC and OpenMausBot both show it to another device as single JPEG pictures
+  (the way already ruled out here), and OpenUU makes real video only of real windows on a
+  screen. None had what was asked for. Their ideas still decided the design: input that needs
+  no focus and no window (NC, OpenMausBot), real video from the encoder the computer has, and
+  every address offered (OpenUU). The one new part, the bot's own Chrome turning its page's
+  pictures into video, was tried alone first, with numbers, and three of its four surprises
+  (see Libraries) would have cost days inside the product.
+- **A fault seen in my own test rig is the rig's until the product shows it.** In that trial
+  the page came out 1440 × 813, its bottom strip missing. It looked like a fault bots and
+  their owners had lived with. Before writing a word about it I ran the product's own browser
+  manager on the same page, across two starts: whole, 1440 × 900, both times. My rig had
+  used a new browser's first page before it was ever sent anywhere. A trial script is not
+  the product: when it shows a fault, show the same fault with the product's own code first.
+- **A rule outlives the file it is about.** Step 135 removed the hidden Chrome of the first
+  design and its file, and the rule about it stayed in AGENTS.md for two steps, describing
+  code that no longer existed. Nothing checks prose. When a file goes, search the rules and
+  the README for its name in the same commit.
 - **Two opposite mistakes with references: not reading them, and copying one.** For the live
   view as video I invented a pipeline (a hidden Chrome fed with screenshots) and built two
   plan steps on it, with three projects of the developer's at hand that solve the same thing:
@@ -225,6 +244,25 @@ developer saw it.
 
 ## Live view
 
+- **A lone first picture never arrives.** Written into a video the moment its connection
+  stands, one picture did not show at the viewer in ten seconds, four times of four; a second
+  one a little later brings it. On a page that sat still, the view stayed empty for two
+  seconds, until the picture was shown again for another reason. I found it only because a
+  safeguard ("the first picture needs no change of the page") had no test: the test I then
+  wrote failed on correct-looking code. Now the first picture is shown four times in the
+  first 700 ms (0.85 s to the first picture instead of 2.0). Once pictures flow, a single
+  change does arrive by itself (56 ms). Measure the still case, not only the moving one: most
+  pages sit still when a view opens.
+- **Two words about one change, sent two ways, arrive in either order.** When a viewer moves
+  to another tab, the server tells their device ("you are on this view now") and the computer
+  says on the video's own connection ("your video shows this view now"). I wrote the view to
+  take the computer's word only for the view the server had already named, and dropped it
+  otherwise. With a computer next door and a server far away the computer's word is first,
+  and the view would have said "Waiting for the first picture…" for good, with the picture
+  right there. A page test met it by chance (a tab closing), not my reading of the code. Now
+  either word is kept and they are compared whenever one arrives, and a test holds the
+  server's word back on purpose. Whatever is told by two ways must work in both orders, and
+  gets a test for the order that does not happen on one machine.
 - **What I start must end with me, whatever ends me, and a stand-in ends faster than the real
   thing.** After a run of the whole chain with the real programs, `pgrep` still showed
   Sunshine and Moonlight Web: the agent had told them to stop and left 0.3 s later, and
@@ -423,6 +461,20 @@ developer saw it.
 
 ## Tests
 
+- **A check that passes when the thing it guards is taken out is no check, however right it
+  reads.** Eight of 49 deliberate breaks of the browser's video passed every test. "The
+  viewer holds nothing back" was measured on a page that sat still, where there is little to
+  hold back; it needed a page that moves, and a steady stretch of it (0.5 ms with the
+  setting, 21 to 46 without). "A place is said with its size" passed because the test's video
+  was as big as the page, so the numbers were the same without the size. "Not renewed at
+  once" looked at the same instant the code runs in. Two guards were not needed at all and
+  went. And one break could not be told by any test in a hidden browser, which the code now
+  says. Break every safeguard before believing a single assertion about it.
+- **Counting after a step races with the step.** "After the tab switch, a new picture comes"
+  took the count once the old picture was forgotten and waited for one more. The new tab's
+  picture often came in the same instant, before the count: nothing more came, and the test
+  failed two runs in five, in the middle of a run about something else. Ask for the order
+  (a picture after the forgetting), not for a count taken at some moment.
 - **A click in a test moves the pointer across whatever lies on the way.** "After giving
   control back, nothing more is sent" counted one packet too many: on its way to the "Give
   back" button Playwright's pointer crossed the picture, still in control, and that move
@@ -475,6 +527,8 @@ developer saw it.
   leave behind (a section made in the first one), so alone they fail with or without the break.
   I had written "all thirteen caught". Run the unbroken code the same way first, or run the
   whole file; then the three were caught for real, each by the test that should.
+  I did it again on 6 Dec (`-t "the view"` without the test before it that opens the tabs):
+  four red tests that said nothing. A file whose tests build on each other is run whole.
 - **A shell helper of mine did not run the tests it named.** `bun test $tests` in zsh passes
   "file -t name" as one word (the lesson about zsh further down), so three of eight deliberate
   breaks "passed" with no test run at all. The summary line was empty, which I nearly read as
@@ -741,6 +795,37 @@ developer saw it.
 
 ## Libraries
 
+- **Chrome sending video to Chrome, as measured** (Chrome 158 on the developer's Mac, a page
+  of text 1440 × 900 that changes 60 times a second, made into video by the same hidden
+  Chrome that shows it; 6 Dec 2026). It works: 59 pictures a second arrive, none dropped. Four
+  things were not as I assumed:
+  - The receiving Chrome holds every picture back to smooth them, about 70 ms, also with
+    `jitterBufferTarget = 0`: from a click to the changed picture 130 ms. Only the sender can
+    turn that off (it marks its video "show at once"), and Chrome's sender does so only when
+    started with `--force-fieldtrials=WebRTC-ForceSendPlayoutDelay/min_ms:0,max_ms:0/`. Then
+    2 ms of waiting and 33 ms from the click. (Moonlight Web's sender marks its video itself,
+    which is why a desktop never showed this.)
+  - A sender starts at 300 kbit/s until it has measured the way. The first picture of a page
+    of text is some 100 KB: it took 2.5 s to arrive, on a computer with several addresses,
+    where the measuring kept starting over. `x-google-start-bitrate=2000` in the words of
+    each video codec, written into the offer the sender is given: 0.5 s.
+  - Which codec a sender uses is not set with `setCodecPreferences` on the answering side
+    (nothing changed); `sender.setParameters` with `encodings[0].codec` does it. AV1 needed
+    0.48 Mbit/s where VP8 needed 1.2, with the same delay and the same work.
+  - A page gets one hidden name for the address its traffic leaves by; one that may use the
+    microphone (granted by the agent, never opened) gets every address as it is. Looking for
+    them takes 120 ms instead of 6.
+  The cost: the pictures are JPEGs of 470 KB each (quality 80), and the bot's Chrome used
+  1.4 processor cores while the page kept changing; a page that sits still costs nothing.
+  A page's own statistics do not say which encoder is used (`encoderImplementation` is kept
+  from pages).
+- **Playwright puts every page of a browser into the one context, whoever made it.** A page
+  of one's own in a bot's browser arrives as a new "page" like any tab a site opens, and
+  nothing at that moment says which it is. Opened with `Target.createTarget` at
+  `about:blank#<a secret>`, it reports that address at once, and no site can open one like
+  it. In a hidden browser the bot's own page stays in front and in focus either way, with
+  `background: true` or without: I had written that the setting did it, and taking it out
+  changed nothing a test could see.
 - **A video encoder refuses a picture size without a word.** Asked for the Mac's screen shape
   at 1920 × 1248, Sunshine connected, the view connected, and no picture ever came; its log
   said "Encoder did not produce IDR frame when requested" once a second. The system's H.264
