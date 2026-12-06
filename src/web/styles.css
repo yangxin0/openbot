@@ -5256,7 +5256,7 @@ button.file-card:hover:not(:disabled) {
     flex: 0 0 150px;
   }
 
-  .live-frame:has(.live-tabs) .live-screen img {
+  .live-frame:has(.live-tabs) .live-screen :is(img, video) {
     align-self: start;
   }
 
@@ -5293,7 +5293,7 @@ button.file-card:hover:not(:disabled) {
   grid-area: 1 / 1;
 }
 
-.live-screen img {
+.live-screen :is(img, video) {
   display: block;
   max-width: 100%;
   max-height: 100%;
@@ -5303,7 +5303,7 @@ button.file-card:hover:not(:disabled) {
 }
 
 /* Not live any more: the last picture stays, dimmed, under the reason. */
-.live-screen img.stale {
+.live-screen :is(img, video).stale {
   opacity: 0.3;
 }
 
@@ -5526,7 +5526,7 @@ button.file-card:hover:not(:disabled) {
     transition: none;
   }
 
-  .live-screen img {
+  .live-screen :is(img, video) {
     transition: none;
   }
 }

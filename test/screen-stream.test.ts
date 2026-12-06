@@ -247,7 +247,8 @@ describe.skipIf(!hasOpenssl)("the agent and a view's offer", () => {
     await waitFor(() => asked(home).at(-1).ended === 1);
     // Programs that stop by themselves: the server hears which view lost its video.
     conn.streamsEnded(["view-7"], "The program that shows this desktop stopped.");
-    expect(sent.at(-1)).toEqual({ t: "stream.ended", id: "view-7", reason: "The program that shows this desktop stopped." });
+    // The programs start again when asked, so the view may try again.
+    expect(sent.at(-1)).toEqual({ t: "stream.ended", id: "view-7", reason: "The program that shows this desktop stopped.", again: true });
   }, 30_000);
 
   test("it says why when it cannot: no programs, a screen it may not see, an offer that is none, programs that fail", async () => {

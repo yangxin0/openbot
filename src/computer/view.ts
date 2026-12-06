@@ -1,5 +1,5 @@
-// Live view on the computer: frames of a bot's browser (Chrome's screencast)
-// or of the desktop (captures), sent over the one socket only while the
+// Live view on the computer: frames of a bot's browser (Chrome's screencast),
+// sent over the one socket only while the
 // server asks. At most two frames are unacknowledged and no more than `fps`
 // go out a second; a frame that must wait is replaced by newer ones, so the
 // view never lags behind and nothing piles up.
@@ -21,12 +21,10 @@ import type {
   ViewTabMessage,
 } from "../shared/protocol.ts";
 import { type BrowserManager, VIEWPORT } from "./browser.ts";
-import type { Desktop } from "./desktop.ts";
 import { focusedField, selectedText } from "./focus.ts";
 
 const MAX_IN_FLIGHT = 2;
 const MAX_FPS = 4;
-const MAX_DESKTOP_FPS = 2;
 /**
  * While the owner uses the screen (input in the last few seconds) it has to feel like one:
  * more pictures a second, and more of them on their way at once.
@@ -34,7 +32,6 @@ const MAX_DESKTOP_FPS = 2;
 const ACTING_MS = 4000;
 const ACTING_FPS = 12;
 const ACTING_IN_FLIGHT = 4;
-const ACTING_DESKTOP_MS = 160;
 /** Acknowledgements can get lost; frames older than this count as delivered. */
 const ACK_WAIT_MS = 5000;
 /** How often a browser view looks at the bot's browser. */
@@ -44,8 +41,6 @@ const ASK_EVERY_MS = 2000;
 const ANSWER_MS = 2500;
 /** No screencast frame this long after attaching: take a screenshot instead. */
 const FIRST_FRAME_MS = 1500;
-/** Desktop captures that may fail in a row before the view ends. */
-const MAX_FAILED_CAPTURES = 3;
 /** Take over: how long one click or key may take, and how many may wait. */
 const INPUT_MS = 5000;
 const MAX_QUEUED_INPUTS = 30;
@@ -112,7 +107,6 @@ export class ViewManager {
   constructor(
     private send: (msg: ComputerToServer) => void,
     private browser: () => BrowserManager | undefined,
-    private desktop: () => Desktop | undefined,
     private log: (line: string) => void = () => {},
   ) {}
 
@@ -140,7 +134,8 @@ export class ViewManager {
     };
     this.streams.set(msg.id, st);
     try {
-      if (msg.source === "desktop") this.desktopStream(st);
+      // A desktop is shown as video, by the programs made for it (screen-stream.ts), never as pictures.
+      if (msg.source === "desktop") this.end(st, "A desktop is shown as video.");
       else this.browserStream(st);
     } catch (err) {
       this.end(st, `The view could not start: ${text(err)}`);
@@ -239,7 +234,6 @@ export class ViewManager {
     if (input.kind === "down") st.down = { x: input.x, y: input.y, button: input.button ?? "left" };
     else if (input.kind === "up") st.down = null;
     else if (input.kind === "move" && st.down) st.down = { ...st.down, x: input.x, y: input.y };
-    if (st.msg.source === "desktop") return void (await this.desktop()?.control(input));
     const page = this.browser()?.pageOf(st.msg.botId, st.msg.tab);
     if (!page) return;
     if (input.kind === "click") {
@@ -427,33 +421,6 @@ export class ViewManager {
     st.stop = () => {
       clearInterval(timer);
       detach();
-    };
-  }
-
-  private desktopStream(st: Stream) {
-    const d = this.desktop();
-    if (!d?.canView) return this.end(st, "This computer does not let OpenBot see its screen.");
-    let failed = 0;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const every = 1000 / Math.min(MAX_DESKTOP_FPS, Math.max(0.2, st.msg.fps));
-    // One capture after another, sooner while the owner uses the screen.
-    const tick = async () => {
-      timer = null;
-      if (!this.streams.has(st.msg.id)) return;
-      if (!this.full(st)) {
-        try {
-          this.offer(st, await d.frame(st.msg.maxWidth));
-          failed = 0;
-        } catch (err) {
-          // One failed capture (the screen was locking, say) is not the end.
-          if (++failed >= MAX_FAILED_CAPTURES) return this.end(st, `Could not capture the screen: ${text(err)}`);
-        }
-      }
-      if (this.streams.has(st.msg.id)) timer = setTimeout(tick, this.acting(st) ? Math.min(every, ACTING_DESKTOP_MS) : every);
-    };
-    void tick();
-    st.stop = () => {
-      if (timer) clearTimeout(timer);
     };
   }
 

@@ -258,10 +258,19 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
 - A `code_agent` call is a task its owner can follow (`agent-runs.ts`): structured steps while it
   runs (`agent.steps`), the last twenty kept. What the agent asks is an approval with the same
   tool use. Stopping an agent ends its call and its questions, not the bot.
-- Live view (`views.ts` on the server, `view.ts` on the computer): frames only while an owner
-  watches, over the computer's one socket; at most two unacknowledged, newest wins, slow
-  viewers miss frames; the server keeps none. One viewer at a time may take over; the bot's
-  browser or computer tool calls wait until control is given back.
+- Live view of a bot's browser (`views.ts` on the server, `view.ts` on the computer), until it
+  is video too: frames only while an owner watches, over the computer's one socket; at most
+  two unacknowledged, newest wins, slow viewers miss frames; the server keeps none. One viewer
+  at a time may take over; the bot's browser or computer tool calls wait until control is
+  given back.
+- Live view of a desktop (`views.ts`; `screen-video.ts` and `LiveView.tsx` in the web app): the
+  server tells each viewer that it is video and gives it its own name for the relay
+  (`started.video`); the view offers once it knows all its own addresses, the server passes
+  the offer to the computer (`stream.offer`) and the answer back, and the video plays in the
+  picture's place, with nothing held back to smooth it. A computer with no video for a viewer
+  says why (`stream.ended`), and whether asking again can help; one that does not answer an
+  offer in 20 s is not waited for. A computer without the two programs says that its desktop
+  cannot be shown. Nothing of a desktop is ever sent as pictures.
 - The live view is video, and only video (the canvas's "Live view as video" board, decided
   6 Dec 2026): direct, or through the relay. Single pictures are not suitable for it, not as a
   first picture and not as a fallback; a view with no way to its computer says why. The
@@ -323,10 +332,15 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   browser (its address, for per-site approvals) is dropped the moment the owner takes it, and
   the computer is asked where the browser is (`list_tabs`) before the next decision. If that
   fails the site is unknown and the action needs a card.
-- A bot has its own browser, a computer has one desktop: the desktop views of all its bots
-  are one stream with one person in control, and that control makes every one of its bots'
-  desktop actions wait. On the computer the owner's input takes its turn in the desktop's
-  queue (`wait` holds no turn); a desktop that takes no input can be watched, not taken.
+- A bot has its own browser, a computer has one desktop: whoever watches it through any of
+  its bots has a video of their own, and one of them at a time is in control, which makes
+  every one of its bots' desktop actions wait. In control, mouse and keyboard go with the
+  video, straight to the computer, in the packets Sunshine takes (`stream-input.ts`, with the
+  bytes of the protocol's own tests): where the pointer is may be lost on the way, everything
+  else arrives and in order, and a click is sent after the place it is at. The view sends them
+  only while the server says it is in control, and tells the server now and then that it is
+  still at it (`active`), from which the five quiet minutes count. A desktop that takes no
+  input can be watched, not taken.
 - A view ends with what it depends on: the viewer's session (signing a device out), the bot
   (moved or deleted) and the computer (removed).
 - In control the picture is a screen you use like your own. The mouse goes to it as it

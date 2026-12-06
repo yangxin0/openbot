@@ -347,6 +347,8 @@ export interface StreamEndedMessage {
   t: "stream.ended";
   id: string;
   reason: string;
+  /** Asking again can help (the programs stopped by themselves and start again when asked). */
+  again?: boolean;
 }
 
 export type ComputerToServer =

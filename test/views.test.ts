@@ -437,7 +437,10 @@ describe("taking over", () => {
 
 describe("the relay alone", () => {
   /** Views over a hub that only records what would go to the computer, with short waits. */
-  function relay(desktop: { screen: boolean; input: boolean } | null = null, times: { controlIdleMs?: number } = {}) {
+  function relay(
+    desktop: { screen: boolean; input: boolean; stream?: boolean } | null = null,
+    times: { controlIdleMs?: number; answerMs?: number } = {},
+  ) {
     const store = new Store(":memory:");
     const sent: ServerToComputer[] = [];
     const hub = { views: null, isOnline: () => true, sendTo: (_c: string, m: ServerToComputer) => sent.push(m) } as unknown as Hub;
@@ -447,8 +450,10 @@ describe("the relay alone", () => {
       tools: [],
       acp: [],
       browser: { engine: "chrome", executable: "/x" },
-      desktop: desktop ? { driver: "macos", width: 1512, height: 982, scale: 2, ...desktop } : null,
+      desktop: desktop ? { driver: "macos", width: 1512, height: 982, scale: 2, screen: desktop.screen, input: desktop.input } : null,
       view: true,
+      // The programs that make a desktop's video are on this computer, unless a test says otherwise.
+      stream: desktop !== null && desktop.stream !== false,
     });
     const addBot = (name: string) =>
       store.createBot({
@@ -464,7 +469,17 @@ describe("the relay alone", () => {
         perm_write: "ask",
       });
     const b = addBot("B");
-    const views = new Views(store, hub, { silenceMs: 60, catchUpMs: 30, ...times });
+    // A stand-in for the relay: it writes down the names it gave out and took back.
+    const names = { given: [] as string[], revoked: [] as string[] };
+    const fakeRelay = {
+      port: 4321,
+      grant: (view: string) => {
+        names.given.push(view);
+        return { username: `${view}:${names.given.length}`, credential: "pw" };
+      },
+      revoke: (view: string) => void names.revoked.push(view),
+    } as unknown as import("../src/server/relay.ts").Relay;
+    const views = new Views(store, hub, { silenceMs: 60, catchUpMs: 30, ...times }, () => fakeRelay);
     const socket = (buffered = 0, botId = b.id, source = "browser") => ({
       data: { kind: "viewer", userId: user.id, session: "s", botId, source },
       got: [] as any[],
@@ -483,7 +498,7 @@ describe("the relay alone", () => {
     const frame = (id: string, seq: number, data = "AAAA") =>
       views.frame(c.id, { t: "view.frame", id, seq, mime: "image/jpeg", data, width: 1, height: 1 });
     const startId = () => (sent.find((m) => m.t === "view.start") as { id: string }).id;
-    return { store, sent, views, socket, frame, startId, addBot, botId: b.id, computerId: c.id };
+    return { store, sent, views, socket, frame, startId, addBot, names, botId: b.id, computerId: c.id };
   }
 
   test("what the page asks is passed on, checked, and told to who joins", () => {
@@ -548,16 +563,22 @@ describe("the relay alone", () => {
     expect(of(b, "focus")).toEqual([{ type: "focus", field: "password" }]);
   });
 
-  test("a computer has one desktop: its bots' viewers share one stream and one control", () => {
+  test("a computer has one desktop: its bots' viewers share one control, and each has a video of its own", () => {
     const r = relay({ screen: true, input: true });
     const other = r.addBot("C").id;
     const a = r.socket(0, r.botId, "desktop");
     const b = r.socket(0, other, "desktop");
     r.views.open(a as any);
     r.views.open(b as any);
-    expect(r.sent.filter((m) => m.t === "view.start")).toHaveLength(1); // one capture
-    r.frame(r.startId(), 1);
-    expect(b.got.some((m) => m.type === "frame")).toBe(true);
+    // A desktop is video: nothing is captured as pictures, and nothing starts before a viewer asks.
+    expect(r.sent).toEqual([]);
+    const [va, vb] = [a.got[0], b.got[0]];
+    expect(va).toEqual({
+      type: "started",
+      source: "desktop",
+      video: { relay: { port: 4321, username: expect.any(String), credential: "pw" } },
+    });
+    expect(va.video.relay.username).not.toBe(vb.video.relay.username);
 
     const take = JSON.stringify({ type: "control", take: true });
     r.views.message(a as any, take);
@@ -573,9 +594,143 @@ describe("the relay alone", () => {
     expect(a.closed).toBe(true);
     expect(b.closed).toBe(false);
     expect(r.views.controlled(other, "desktop")).toBe(false);
-    expect(r.sent.some((m) => m.t === "view.stop")).toBe(false);
+    expect(r.sent.filter((m) => m.t === "stream.end")).toHaveLength(1);
     r.views.close(b as any);
-    expect(r.sent.at(-1)).toEqual({ t: "view.stop", id: r.startId() });
+    expect(r.sent.filter((m) => m.t === "stream.end")).toHaveLength(2);
+    expect(r.sent.some((m) => m.t === "view.start" || m.t === "view.stop")).toBe(false);
+    r.store.close();
+  });
+
+  test("a viewer's offer goes to the computer and the answer comes back, each side with its own name for the relay", () => {
+    const r = relay({ screen: true, input: true });
+    const v = r.socket(0, r.botId, "desktop");
+    const w = r.socket(0, r.botId, "desktop");
+    r.views.open(v as any);
+    r.views.open(w as any);
+    const say = (who: unknown, m: unknown) => r.views.message(who as any, typeof m === "string" ? m : JSON.stringify(m));
+    say(v, { type: "offer", sdp: "v=0 the offer" });
+    const offer = r.sent.at(-1) as Extract<ServerToComputer, { t: "stream.offer" }>;
+    expect(offer).toEqual({
+      t: "stream.offer",
+      id: expect.stringMatching(/^sv_/),
+      sdp: "v=0 the offer",
+      relay: { port: 4321, username: expect.any(String), credential: "pw" },
+    });
+    // The two names belong to this one video, and are not the same.
+    expect(offer.relay?.username.startsWith(`${offer.id}:`)).toBe(true);
+    expect(v.got[0].video.relay.username.startsWith(`${offer.id}:`)).toBe(true);
+    expect(offer.relay?.username).not.toBe(v.got[0].video.relay.username);
+
+    // Not passed on: no text, nothing at all, far too much.
+    for (const bad of [
+      { type: "offer", sdp: 7 },
+      { type: "offer" },
+      { type: "offer", sdp: "" },
+      { type: "offer", sdp: "x".repeat(100_001) },
+    ])
+      say(v, bad);
+    expect(r.sent.filter((m) => m.t === "stream.offer")).toHaveLength(1);
+
+    // Another computer cannot answer for this one, and an answer reaches the viewer that asked alone.
+    r.views.streamAnswer("computer_other", { t: "stream.answer", id: offer.id, sdp: "not mine" });
+    r.views.streamAnswer(r.computerId, { t: "stream.answer", id: "sv_unknown", sdp: "for nobody" });
+    r.views.streamAnswer(r.computerId, { t: "stream.answer", id: offer.id, sdp: "v=0 the answer" });
+    expect(v.got.filter((m) => m.type === "answer")).toEqual([{ type: "answer", sdp: "v=0 the answer" }]);
+    expect(w.got.some((m) => m.type === "answer")).toBe(false);
+
+    // Leaving ends that viewer's stream on the computer, and its names for the relay stop working.
+    r.views.close(v as any);
+    expect(r.sent.at(-1)).toEqual({ t: "stream.end", id: offer.id });
+    expect(r.names.revoked).toEqual([offer.id]);
+    expect(w.closed).toBe(false);
+    r.views.close(w as any);
+    r.store.close();
+  });
+
+  test("a computer with no video for a viewer says why, and one that never answers is not waited for", async () => {
+    const r = relay({ screen: true, input: true }, { answerMs: 60 });
+    const v = r.socket(0, r.botId, "desktop");
+    r.views.open(v as any);
+    r.views.message(v as any, JSON.stringify({ type: "offer", sdp: "v=0" }));
+    const id = (r.sent.at(-1) as { id: string }).id;
+    r.views.streamEnded("computer_other", { t: "stream.ended", id, reason: "not mine" });
+    expect(v.closed).toBe(false);
+    r.views.streamEnded(r.computerId, { t: "stream.ended", id, reason: "The programs that show this desktop could not start: no ports" });
+    expect(v.got.at(-1)).toEqual({ type: "end", reason: "The programs that show this desktop could not start: no ports", again: false });
+    expect(v.closed).toBe(true);
+    expect(r.names.revoked).toEqual([id]);
+
+    // Programs that stopped by themselves start again when asked: the view may try again.
+    const w = r.socket(0, r.botId, "desktop");
+    r.views.open(w as any);
+    r.views.message(w as any, JSON.stringify({ type: "offer", sdp: "v=0" }));
+    r.views.streamEnded(r.computerId, {
+      t: "stream.ended",
+      id: (r.sent.at(-1) as { id: string }).id,
+      reason: "The program that shows this desktop stopped.",
+      again: true,
+    });
+    expect(w.got.at(-1)).toEqual({ type: "end", reason: "The program that shows this desktop stopped.", again: true });
+
+    const silent = r.socket(0, r.botId, "desktop");
+    r.views.open(silent as any);
+    r.views.message(silent as any, JSON.stringify({ type: "offer", sdp: "v=0" }));
+    await Bun.sleep(120);
+    expect(silent.got.at(-1)).toEqual({ type: "end", reason: "The computer is not answering.", again: true });
+    expect(silent.closed).toBe(true);
+
+    // An answer in time is not followed by that ending.
+    const fine = r.socket(0, r.botId, "desktop");
+    r.views.open(fine as any);
+    r.views.message(fine as any, JSON.stringify({ type: "offer", sdp: "v=0" }));
+    r.views.streamAnswer(r.computerId, { t: "stream.answer", id: (r.sent.at(-1) as { id: string }).id, sdp: "v=0 a" });
+    await Bun.sleep(120);
+    expect(fine.closed).toBe(false);
+    r.views.close(fine as any);
+    r.store.close();
+  });
+
+  test("a computer without the programs that make the video says so; its desktop is never shown as pictures", () => {
+    const r = relay({ screen: true, input: true, stream: false });
+    const v = r.socket(0, r.botId, "desktop");
+    r.views.open(v as any);
+    expect(v.got).toEqual([{ type: "end", reason: "This computer cannot show its desktop as video.", again: false }]);
+    expect(v.closed).toBe(true);
+    expect(r.sent).toEqual([]);
+    r.store.close();
+  });
+
+  test("in control of a desktop, input goes with the video: the server only hears that the viewer is still at it", async () => {
+    const r = relay({ screen: true, input: true }, { controlIdleMs: 150 });
+    const v = r.socket(0, r.botId, "desktop");
+    r.views.open(v as any);
+    const say = (m: unknown) => r.views.message(v as any, JSON.stringify(m));
+    say({ type: "control", take: true });
+    say({ type: "input", input: { kind: "down", x: 10, y: 10 } });
+    say({ type: "input", input: { kind: "key", key: "Enter" } });
+    expect(r.sent.some((m) => m.t === "view.input")).toBe(false);
+    // While they say they are at it, control stays; once they stop, it goes back as before.
+    for (let i = 0; i < 4; i++) {
+      await Bun.sleep(80);
+      say({ type: "active" });
+    }
+    expect(r.views.controlled(r.botId, "desktop")).toBe(true);
+    await Bun.sleep(250);
+    expect(r.views.controlled(r.botId, "desktop")).toBe(false);
+    expect(v.got.some((m) => m.type === "idle")).toBe(true);
+    // Giving back sends nothing to the computer: there is no button of theirs for it to let go.
+    expect(r.sent.some((m) => m.t === "view.input" || m.t === "view.refresh")).toBe(false);
+    // Someone who is not in control keeps nobody's control alive.
+    const other = r.socket(0, r.botId, "desktop");
+    r.views.open(other as any);
+    say({ type: "control", take: true });
+    for (let i = 0; i < 4; i++) {
+      await Bun.sleep(80);
+      r.views.message(other as any, JSON.stringify({ type: "active" }));
+    }
+    expect(r.views.controlled(r.botId, "desktop")).toBe(false);
+    r.views.close(v as any);
+    r.views.close(other as any);
     r.store.close();
   });
 

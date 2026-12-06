@@ -3,13 +3,12 @@
 // frames, newest wins), and never just waiting: a view says why it has no
 // picture (the browser is not open, the page is stuck) and comes back.
 
-import { afterAll, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BrowserManager } from "../src/computer/browser.ts";
 import { detectBrowser, realEnv } from "../src/computer/capabilities.ts";
-import { type Button, Desktop, type InputDriver, type Point, parseCombo } from "../src/computer/desktop.ts";
 import { ViewManager } from "../src/computer/view.ts";
 import type { ComputerToServer } from "../src/shared/protocol.ts";
 
@@ -69,7 +68,6 @@ describe.skipIf(!chrome)("browser view", () => {
     const views = new ViewManager(
       (m) => sent.push(m),
       () => bm,
-      () => undefined,
     );
     views.start({ t: "view.start", id: "v0", botId: "late", source: "browser", maxWidth: 800, fps: 2 });
     expect(await waitFor(() => sent[0])).toEqual({ t: "view.state", id: "v0", state: "no-browser" });
@@ -92,7 +90,6 @@ describe.skipIf(!chrome)("browser view", () => {
         if (m.t === "view.frame") views.ack(m.id, m.seq);
       },
       () => bm,
-      () => undefined,
     );
     views.start({ t: "view.start", id: "s1", botId: "still", source: "browser", maxWidth: 800, fps: 4 });
     const frames = () => sent.filter((m) => m.t === "view.frame") as Extract<ComputerToServer, { t: "view.frame" }>[];
@@ -111,7 +108,6 @@ describe.skipIf(!chrome)("browser view", () => {
     const views = new ViewManager(
       () => {},
       () => bm,
-      () => undefined,
     );
     views.start({ t: "view.start", id: "g0", botId: "drag", source: "browser", maxWidth: 800, fps: 2 });
     await views.input("g0", { kind: "move", x: 50, y: 50 });
@@ -141,7 +137,6 @@ describe.skipIf(!chrome)("browser view", () => {
         if (m.t === "view.frame") views.ack(m.id, m.seq);
       },
       () => bm,
-      () => undefined,
     );
     views.start({ t: "view.start", id: "p0", botId: "sign", source: "browser", maxWidth: 800, fps: 4 });
     const fields = () => sent.flatMap((m) => (m.t === "view.focus" ? [m.field] : []));
@@ -181,7 +176,6 @@ describe.skipIf(!chrome)("browser view", () => {
     const views = new ViewManager(
       () => {},
       () => bm,
-      () => undefined,
     );
     views.start({ t: "view.start", id: "h0", botId: "drag2", source: "browser", maxWidth: 800, fps: 2 });
     await views.input("h0", { kind: "down", x: 50, y: 50, mods: ["Shift"] });
@@ -204,7 +198,6 @@ describe.skipIf(!chrome)("browser view", () => {
         if (m.t === "view.frame") views.ack(m.id, m.seq);
       },
       () => bm,
-      () => undefined,
     );
     views.start({ t: "view.start", id: "a0", botId: "ask", source: "browser", maxWidth: 800, fps: 4 });
     const states = () => sent.filter((m) => m.t === "view.state") as Extract<ComputerToServer, { t: "view.state" }>[];
@@ -235,7 +228,6 @@ describe.skipIf(!chrome)("browser view", () => {
         if (m.t === "view.frame") views.ack(m.id, m.seq);
       },
       () => bm,
-      () => undefined,
     );
     views.start({ t: "view.start", id: "p1", botId: "pick", source: "browser", maxWidth: 800, fps: 4 });
     await waitFor(() => sent.find((m) => m.t === "view.frame"));
@@ -272,7 +264,6 @@ describe.skipIf(!chrome)("browser view", () => {
         if (m.t === "view.frame") views.ack(m.id, m.seq);
       },
       () => bm,
-      () => undefined,
     );
     views.start({ t: "view.start", id: "k1", botId: "stuck", source: "browser", maxWidth: 800, fps: 2 });
     const states = () => sent.filter((m) => m.t === "view.state").map((m) => m.state);
@@ -302,7 +293,6 @@ describe.skipIf(!chrome)("browser view", () => {
     const views = new ViewManager(
       (m) => sent.push(m),
       () => bm,
-      () => undefined,
     );
     views.start({ t: "view.start", id: "v1", botId: "b1", source: "browser", maxWidth: 800, fps: 4 });
     const frames = () => sent.filter((m) => m.t === "view.frame") as Extract<ComputerToServer, { t: "view.frame" }>[];
@@ -412,7 +402,6 @@ describe("browser view, with a fake tab", () => {
     const views = new ViewManager(
       () => {},
       () => tab.bm,
-      () => undefined,
       (line) => logged.push(line),
     );
     views.start({ t: "view.start", id: "r1", botId: "b", source: "browser", maxWidth: 1280, fps: 2 });
@@ -521,279 +510,5 @@ describe("browser view, with a fake tab", () => {
     await views.input("o1", { kind: "key", key: "Enter" });
     expect(tab.typed).toEqual(["click 5,6", "type a", "key Enter"]);
     views.stopAll();
-  });
-});
-
-describe("desktop view", () => {
-  class Driver implements InputDriver {
-    resized: string[] = [];
-    async capture() {
-      return "/tmp/shot.png";
-    }
-    async resize(_p: string, w: number, h: number, format: "png" | "jpeg" = "png") {
-      this.resized.push(`${w}x${h} ${format}`);
-      return Buffer.from([0xff, 0xd8, 0xff]);
-    }
-    async crop() {
-      return Buffer.alloc(0);
-    }
-    async cleanup() {}
-    async position(): Promise<Point> {
-      return { x: 0, y: 0 };
-    }
-    async move(_p: Point) {}
-    async click(_p: Point, _b: Button, _count?: number) {}
-    async button(_p: Point, _b: Button, _down: boolean) {}
-    async drag() {}
-    async scroll(_p: Point, _dx: number, _dy: number, _m: string[]) {}
-    async type(_t: string) {}
-    async key(_k: string[], _d: boolean | "press") {}
-  }
-
-  test("captures as JPEG at the view's width, with the screen size for input", async () => {
-    const driver = new Driver();
-    const desktop = new Desktop({ driver: "macos", width: 1512, height: 982, scale: 2, screen: true, input: true }, driver);
-    const sent: ComputerToServer[] = [];
-    const views = new ViewManager(
-      (m) => sent.push(m),
-      () => undefined,
-      () => desktop,
-    );
-    views.start({ t: "view.start", id: "d1", botId: "b1", source: "desktop", maxWidth: 756, fps: 2 });
-    const f = await waitFor(() => sent.find((m) => m.t === "view.frame"));
-    expect(f).toMatchObject({ mime: "image/jpeg", width: 1512, height: 982, data: Buffer.from([0xff, 0xd8, 0xff]).toString("base64") });
-    expect(driver.resized[0]).toBe("756x491 jpeg");
-    // No acknowledgements: it stops at two.
-    await Bun.sleep(1600);
-    expect(sent.filter((m) => m.t === "view.frame").length).toBe(2);
-    views.stopAll();
-  });
-
-  test("taking over the desktop: clicks, scrolling in lines, keys by name", async () => {
-    const log: string[] = [];
-    const driver = new Driver();
-    driver.click = async (p: Point, b: Button) => {
-      log.push(`click ${b} ${p.x},${p.y}`);
-    };
-    driver.scroll = async (p: Point, dx: number, dy: number) => {
-      log.push(`scroll ${dx},${dy} at ${p.x},${p.y}`);
-    };
-    driver.key = async (keys: string[]) => {
-      log.push(`key ${keys.join("+")}`);
-    };
-    driver.type = async (t: string) => {
-      log.push(`type ${t}`);
-    };
-    const desktop = new Desktop({ driver: "macos", width: 1512, height: 982, scale: 2, screen: true, input: true }, driver);
-    const views = new ViewManager(
-      () => {},
-      () => undefined,
-      () => desktop,
-    );
-    views.start({ t: "view.start", id: "d3", botId: "b", source: "desktop", maxWidth: 800, fps: 1 });
-    await views.input("d3", { kind: "click", x: 700, y: 400, button: "right" });
-    await views.input("d3", { kind: "scroll", x: 10, y: 10, dx: 0, dy: 250 });
-    await views.input("d3", { kind: "key", key: "Control+a" });
-    await views.input("d3", { kind: "type", text: "hi" });
-    views.stopAll();
-    expect(log).toEqual(["click right 700,400", "scroll 0,3 at 10,10", "key ctrl+a", "type hi"]);
-  });
-
-  test("a trackpad's small steps add up to lines instead of each counting as one", async () => {
-    const lines: number[] = [];
-    const driver = new Driver();
-    driver.scroll = async (_p: Point, _dx: number, dy: number) => {
-      lines.push(dy);
-    };
-    const desktop = new Desktop({ driver: "macos", width: 1512, height: 982, scale: 2, screen: true, input: true }, driver);
-    // 240 pixels in steps of 3: about two lines, not eighty.
-    for (let i = 0; i < 80; i++) await desktop.control({ kind: "scroll", x: 10, y: 10, dx: 0, dy: 3 });
-    expect(lines.reduce((a, b) => a + b, 0)).toBe(2);
-    expect(lines.length).toBeLessThanOrEqual(3);
-  });
-
-  test("the owner's input takes its turn with a bot's action; waiting too long, it is dropped", async () => {
-    const log: string[] = [];
-    // The bot's click is held until the test lets it finish.
-    let held: Promise<void> | null = null;
-    let release = () => {};
-    const hold = () => {
-      held = new Promise<void>((r) => {
-        release = () => {
-          held = null;
-          r();
-        };
-      });
-    };
-    const driver = new Driver();
-    driver.click = async () => {
-      if (held) await held;
-      log.push("click");
-    };
-    driver.type = async (t: string) => {
-      log.push(`type ${t}`);
-    };
-    const desktop = new Desktop({ driver: "macos", width: 1512, height: 982, scale: 2, screen: true, input: true }, driver);
-    hold();
-    const bot = desktop.exec("left_click", { coordinate: [1, 1] });
-    await Bun.sleep(30);
-    const typing = desktop.control({ kind: "type", text: "a" });
-    await Bun.sleep(30);
-    expect(log).toEqual([]); // not in between
-    release();
-    await Promise.all([bot, typing]);
-    expect(log).toEqual(["click", "type a"]);
-
-    // Four seconds behind a bot's action (by the clock the desktop reads): too late to be wanted.
-    hold();
-    const slow = desktop.exec("left_click", { coordinate: [1, 1] });
-    await Bun.sleep(30);
-    const late = desktop.control({ kind: "type", text: "b" });
-    setSystemTime(new Date(Date.now() + 4000));
-    try {
-      release();
-      await Promise.all([slow, late]);
-    } finally {
-      setSystemTime();
-    }
-    expect(log).toEqual(["click", "type a", "click"]);
-
-    // A bot that only waits holds nobody up.
-    const waiting = desktop.exec("wait", { duration: 2 });
-    const started = Date.now();
-    await desktop.control({ kind: "type", text: "c" });
-    expect(Date.now() - started).toBeLessThan(500);
-    expect(log.at(-1)).toBe("type c");
-    await waiting;
-  });
-
-  test("the desktop takes a drag and a double click from the view", async () => {
-    const log: string[] = [];
-    const driver = new Driver();
-    driver.click = async (p: Point, b: Button, count?: number) => {
-      log.push(`click ${b} x${count} ${p.x},${p.y}`);
-    };
-    driver.button = async (p: Point, b: Button, down: boolean) => {
-      log.push(`${down ? "down" : "up"} ${b} ${p.x},${p.y}`);
-    };
-    driver.move = async (p: Point) => {
-      log.push(`move ${p.x},${p.y}`);
-    };
-    driver.key = async (keys: string[], down: boolean | "press") => {
-      log.push(`${down ? "hold" : "free"} ${keys.join("+")}`);
-    };
-    const desktop = new Desktop({ driver: "macos", width: 1512, height: 982, scale: 2, screen: true, input: true }, driver);
-    // A drag.
-    await desktop.control({ kind: "down", x: 10, y: 10 });
-    await desktop.control({ kind: "move", x: 30, y: 12 });
-    await desktop.control({ kind: "up", x: 30, y: 12 });
-    expect(log).toEqual(["down left 10,10", "move 30,12", "up left 30,12"]);
-    // A double click: the system counts whole clicks, so its second press is sent as one.
-    log.length = 0;
-    await desktop.control({ kind: "down", x: 5, y: 5 });
-    await desktop.control({ kind: "up", x: 5, y: 5 });
-    await desktop.control({ kind: "down", x: 5, y: 5, count: 2 });
-    await desktop.control({ kind: "up", x: 5, y: 5, count: 2 });
-    expect(log).toEqual(["down left 5,5", "up left 5,5", "click left x2 5,5"]);
-    // Shift held with a press.
-    log.length = 0;
-    await desktop.control({ kind: "down", x: 7, y: 7, mods: ["Shift"] });
-    await desktop.control({ kind: "up", x: 9, y: 7 });
-    expect(log).toEqual(["hold shift", "down left 7,7", "up left 9,7", "free shift"]);
-  });
-
-  test("keys from the view: modifiers, then one key", () => {
-    expect(parseCombo("Shift+Tab")).toEqual(["shift", "tab"]);
-    expect(parseCombo("Control+a")).toEqual(["ctrl", "a"]);
-    expect(parseCombo("Control++")).toEqual(["ctrl", "+"]);
-    expect(parseCombo("Meta+Shift+ArrowLeft")).toEqual(["super", "shift", "left"]);
-    expect(parseCombo("Enter")).toEqual(["return"]);
-  });
-
-  test("while the owner uses the screen, more pictures are on their way at once", async () => {
-    const desktop = new Desktop({ driver: "macos", width: 1512, height: 982, scale: 2, screen: true, input: true }, new Driver());
-    const sent: ComputerToServer[] = [];
-    const views = new ViewManager(
-      (m) => sent.push(m),
-      () => undefined,
-      () => desktop,
-    );
-    views.start({ t: "view.start", id: "d7", botId: "b", source: "desktop", maxWidth: 756, fps: 2 });
-    await waitFor(() => sent.length === 2);
-    await Bun.sleep(700);
-    expect(sent).toHaveLength(2); // watching: two unacknowledged, then it waits
-    await views.input("d7", { kind: "move", x: 5, y: 5 });
-    await waitFor(() => sent.length === 4); // acting: four, and sooner
-    await Bun.sleep(500);
-    expect(sent).toHaveLength(4);
-    views.stopAll();
-  });
-
-  test("acknowledgements that never come do not stop the view for good", async () => {
-    const desktop = new Desktop({ driver: "macos", width: 1512, height: 982, scale: 2, screen: true, input: true }, new Driver());
-    const sent: ComputerToServer[] = [];
-    const views = new ViewManager(
-      (m) => sent.push(m),
-      () => undefined,
-      () => desktop,
-    );
-    views.start({ t: "view.start", id: "d4", botId: "b", source: "desktop", maxWidth: 756, fps: 2 });
-    await waitFor(() => sent.length === 2);
-    await Bun.sleep(700);
-    expect(sent).toHaveLength(2);
-    // Six seconds later (by the clock the view reads) the two frames count as delivered.
-    setSystemTime(new Date(Date.now() + 6000));
-    try {
-      for (let i = 0; i < 100 && sent.length < 3; i++) await Bun.sleep(20);
-    } finally {
-      setSystemTime();
-    }
-    expect(sent.length).toBeGreaterThanOrEqual(3);
-    views.stopAll();
-  });
-
-  test("one failed capture is not the end; three in a row are", async () => {
-    const flaky = new Driver();
-    let calls = 0;
-    flaky.capture = async () => {
-      if (++calls <= 2) throw new Error("the screen is locked");
-      return "/tmp/shot.png";
-    };
-    const sent: ComputerToServer[] = [];
-    const views = new ViewManager(
-      (m) => sent.push(m),
-      () => undefined,
-      () => new Desktop({ driver: "macos", width: 1512, height: 982, scale: 2, screen: true, input: true }, flaky),
-    );
-    views.start({ t: "view.start", id: "d5", botId: "b", source: "desktop", maxWidth: 756, fps: 2 });
-    expect((await waitFor(() => sent[0])).t).toBe("view.frame");
-    views.stopAll();
-
-    const broken = new Driver();
-    broken.capture = async () => {
-      throw new Error("the screen is locked");
-    };
-    const ended: ComputerToServer[] = [];
-    new ViewManager(
-      (m) => ended.push(m),
-      () => undefined,
-      () => new Desktop({ driver: "macos", width: 1512, height: 982, scale: 2, screen: true, input: true }, broken),
-    ).start({ t: "view.start", id: "d6", botId: "b", source: "desktop", maxWidth: 756, fps: 2 });
-    expect(await waitFor(() => ended[0])).toEqual({
-      t: "view.end",
-      id: "d6",
-      reason: "Could not capture the screen: the screen is locked",
-    });
-  });
-
-  test("a screen the agent may not see ends the view", async () => {
-    const desktop = new Desktop({ driver: "macos", width: 1512, height: 982, scale: 2, screen: false, input: true }, new Driver());
-    const sent: ComputerToServer[] = [];
-    new ViewManager(
-      (m) => sent.push(m),
-      () => undefined,
-      () => desktop,
-    ).start({ t: "view.start", id: "d2", botId: "b", source: "desktop", maxWidth: 800, fps: 1 });
-    expect(await waitFor(() => sent[0])).toEqual({ t: "view.end", id: "d2", reason: "This computer does not let OpenBot see its screen." });
   });
 });

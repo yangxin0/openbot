@@ -414,6 +414,17 @@ developer saw it.
 
 ## Tests
 
+- **A click in a test moves the pointer across whatever lies on the way.** "After giving
+  control back, nothing more is sent" counted one packet too many: on its way to the "Give
+  back" button Playwright's pointer crossed the picture, still in control, and that move
+  arrived after the count was taken. Count after the state has changed and settled. In the
+  same test two wheel steps were expected in one message; they are added up only when they
+  come within a moment of each other, which a test cannot promise: add up what arrived.
+- **A new requirement of a shared stand-in is found by the tests that share it.** A desktop
+  is now shown only by a computer that says it has video. The stand-in computer of nine test
+  files did not say so, and a test about switched-off parts waited for a desktop picture that
+  can no longer come. The full check found it; `grep` for who uses a fixture would have found
+  it sooner.
 - **A helper that fails quietly turns "another user" into nobody.** The test that only a
   computer's owner gets a link signed up a second account for the stranger. Sign-up was
   closed after the first account, the helper returned an empty sign-in, and the "other user"

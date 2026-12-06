@@ -5,13 +5,9 @@
 // Screenshots are the logical screen scaled by `factor` to fit the model's
 // image limits; a model coordinate becomes a screen point by dividing by it.
 
-import type { DesktopCapability, ToolResultContent, ViewInputMessage } from "../shared/protocol.ts";
+import type { DesktopCapability, ToolResultContent } from "../shared/protocol.ts";
 
 /** Image limits that every model with the computer toolset accepts. */
-type ViewInput = ViewInputMessage["input"];
-
-/** The owner's input in the live view waits this long behind a bot's action, then is dropped. */
-const CONTROL_WAIT_MS = 3000;
 const MAX_LONG_EDGE = 1568;
 const MAX_PIXELS = 1_150_000;
 
@@ -74,11 +70,6 @@ export class Desktop {
   private imageH: number;
   /** One action at a time: bots on one computer share its mouse and keyboard. */
   private queue: Promise<unknown> = Promise.resolve();
-  /** Wheel movement from the live view not yet turned into whole lines. */
-  private wheel = { x: 0, y: 0 };
-  /** Keys the owner holds with a press in the live view; a release that a double click already made. */
-  private heldKeys: string[] = [];
-  private released = false;
 
   constructor(
     private cap: DesktopCapability | null,
@@ -106,81 +97,6 @@ export class Desktop {
 
   get screenshotSize() {
     return { width: this.imageW, height: this.imageH };
-  }
-
-  /** Whether the live view can show this screen. */
-  get canView(): boolean {
-    return !!this.cap?.screen && !!this.driver;
-  }
-
-  /**
-   * Input from the owner in the live view, in logical screen coordinates. It takes its
-   * turn with the bots' actions (there is one mouse and one keyboard): an action a bot
-   * had already started finishes first. Input that waited too long behind one is
-   * dropped: a click that lands seconds late is worse than none.
-   */
-  control(input: ViewInput): Promise<void> {
-    const asked = Date.now();
-    const next = this.queue.then(() => (Date.now() - asked > CONTROL_WAIT_MS ? undefined : this.applyControl(input)));
-    this.queue = next.catch(() => {});
-    return next;
-  }
-
-  private async applyControl(input: ViewInput) {
-    if (!this.cap?.input || !this.driver) return;
-    const d = this.driver;
-    if (input.kind === "click") await d.click({ x: input.x, y: input.y }, input.button ?? "left", input.count ?? 1, []);
-    else if (input.kind === "move") await d.move({ x: input.x, y: input.y });
-    else if (input.kind === "down") {
-      const keys = parseChord((input.mods ?? []).join("+"));
-      if ((input.count ?? 1) > 1) {
-        // The system counts clicks by itself only from whole clicks: the second press of a
-        // double click is sent as one, and its release is already in it.
-        await d.click({ x: input.x, y: input.y }, input.button ?? "left", input.count ?? 2, keys);
-        this.released = true;
-      } else {
-        if (keys.length) await d.key(keys, true);
-        this.heldKeys = keys;
-        await d.button({ x: input.x, y: input.y }, input.button ?? "left", true);
-      }
-    } else if (input.kind === "up") {
-      if (this.released) this.released = false;
-      else await d.button({ x: input.x, y: input.y }, input.button ?? "left", false);
-      if (this.heldKeys.length) await d.key(this.heldKeys.splice(0), false);
-    } else if (input.kind === "scroll") {
-      // Browser wheel deltas are pixels; the drivers scroll in lines (100 pixels each).
-      // What is left over is kept: a trackpad sends a few pixels at a time, and counting
-      // each as a line would scroll dozens of times too far.
-      const lines = (axis: "x" | "y", v: number) => {
-        this.wheel[axis] += v / 100;
-        const whole = Math.round(this.wheel[axis]);
-        this.wheel[axis] -= whole;
-        return whole;
-      };
-      const dx = lines("x", input.dx);
-      const dy = lines("y", input.dy);
-      if (dx !== 0 || dy !== 0) await d.scroll({ x: input.x, y: input.y }, dx, dy, []);
-    } else if (input.kind === "type") await d.type(input.text);
-    else if (input.kind === "key") await d.key(parseCombo(input.key), "press");
-  }
-
-  /**
-   * One live-view frame: a JPEG at most maxWidth wide. width/height are the
-   * logical screen size, the coordinates that input in the view uses.
-   * Runs beside bot actions (not in their queue): it only looks.
-   */
-  async frame(maxWidth: number): Promise<{ mime: "image/jpeg"; data: string; width: number; height: number }> {
-    if (!this.cap || !this.driver) throw new Error("This computer has no desktop.");
-    const w = this.cap.width || 1280;
-    const h = this.cap.height || 800;
-    const k = Math.min(1, maxWidth / w);
-    const path = await this.driver.capture();
-    try {
-      const jpeg = await this.driver.resize(path, Math.round(w * k), Math.round(h * k), "jpeg");
-      return { mime: "image/jpeg", data: jpeg.toString("base64"), width: w, height: h };
-    } finally {
-      await this.driver.cleanup(path);
-    }
   }
 
   exec(member: string, a: Record<string, any>, signal?: AbortSignal): Promise<DesktopOutcome> {
@@ -339,18 +255,6 @@ export function parseChord(text: string): string[] {
       const lower = k.toLowerCase();
       return KEY_ALIASES[lower] ?? (k.length === 1 ? k : lower);
     });
-}
-
-/**
- * A key from the live view, as the page names it: modifiers, then one key, joined by "+"
- * ("Control+a", "Shift+Tab", "Control++" for the plus key itself).
- */
-export function parseCombo(text: string): string[] {
-  // The key itself may be "+": then the text ends with it.
-  const at = text.endsWith("+") ? text.length - 1 : text.lastIndexOf("+") + 1;
-  const key = text.slice(at);
-  const lower = key.toLowerCase();
-  return [...parseChord(text.slice(0, at)), KEY_ALIASES[lower] ?? (key.length === 1 ? key : lower)];
 }
 
 function modifierKeys(text: unknown): string[] {

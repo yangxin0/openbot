@@ -1,6 +1,6 @@
 // The Watch dialog in a real browser, with the test playing the computer: what you type,
 // press and scroll while in control reaches the computer as it should, Escape stays a key
-// for the other screen, and a desktop that takes no input can only be watched.
+// for the other screen. (A desktop is video: test/desktop-video-page.test.ts.)
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { type Browser, chromium, type Page } from "playwright-core";
@@ -210,14 +210,7 @@ describe.skipIf(!chrome)("the Watch dialog", () => {
     expect(scrolls[0]).toMatchObject({ dx: 0, dy: 120 });
   }, 60_000);
 
-  test("a desktop that takes no input can be watched, not controlled; the Mac window's buttons get room", async () => {
-    const before = starts().length;
-    await page.locator(".live-switch button", { hasText: "Desktop" }).click();
-    await picturedView(before);
-    const take = page.locator(".live-control button", { hasText: "Take control" });
-    expect(await take.isDisabled()).toBe(true);
-    expect(await page.locator(".live-hint").textContent()).toBe("This computer does not let OpenBot use its mouse and keyboard.");
-
+  test("in the Mac app the Watch dialog's top row leaves room for the window's buttons", async () => {
     // In the Mac app (no title bar) the switch starts right of the traffic lights.
     expect(await page.locator(".live-switch").evaluate((el) => getComputedStyle(el).marginLeft)).toBe("0px");
     await page.evaluate(() => document.documentElement.classList.add("titlebar-hidden"));

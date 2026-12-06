@@ -18,6 +18,9 @@ import type {
   FocusField,
   PageDialog,
   Part,
+  RelaySide,
+  StreamAnswerMessage,
+  StreamEndedMessage,
   ViewCopiedMessage,
   ViewEndMessage,
   ViewFocusMessage,
@@ -27,6 +30,7 @@ import type {
 } from "../shared/protocol.ts";
 import { newId, partsOff, type Store } from "./db.ts";
 import type { Hub } from "./hub.ts";
+import type { Relay } from "./relay.ts";
 import { TAB_ID } from "./tabs.ts";
 
 export type ViewSource = "browser" | "desktop";
@@ -52,11 +56,15 @@ const CATCH_UP_MS = 1000;
 /** Control without a key or a move goes back to the bot after this long. */
 const CONTROL_IDLE_MS = 5 * 60_000;
 const MAX_COPY = 100_000;
+/** A computer that does not answer a view's offer this long is not answering. */
+const ANSWER_MS = 20_000;
+const MAX_OFFER_CHARS = 100_000;
 
 export interface ViewTimes {
   silenceMs: number;
   catchUpMs: number;
   controlIdleMs?: number;
+  answerMs?: number;
 }
 const STATES: ViewState[] = ["live", "no-browser", "not-responding", "dialog"];
 const DIALOGS: PageDialog["type"][] = ["alert", "confirm", "prompt", "beforeunload"];
@@ -96,8 +104,24 @@ interface Stream {
   dropped: number;
 }
 
+/**
+ * A desktop is watched as video that goes from the computer to the viewer itself, or through
+ * the relay (the canvas's "Live view as video" board). The server only passes on the viewer's
+ * offer and the computer's answer, and gives each side its own name for the relay.
+ */
+interface Video {
+  id: string;
+  ws: ServerWebSocket<ViewerSocketData>;
+  computerId: string;
+  /** Runs out when the computer does not answer the offer. */
+  waiting: ReturnType<typeof setTimeout> | null;
+}
+
 export class Views {
   private streams = new Map<string, Stream>();
+  private videos = new Map<string, Video>();
+  /** Forbid a viewer every direct way to the computer, so its video goes through the relay (tests). */
+  relayOnly = false;
   /** Told when the owner takes a bot's browser: what the server knew about its page is old. */
   taken: ((botId: string, source: ViewSource) => void) | null = null;
 
@@ -105,6 +129,7 @@ export class Views {
     private store: Store,
     private hub: Hub,
     private times: ViewTimes = { silenceMs: SILENCE_MS, catchUpMs: CATCH_UP_MS },
+    private relay: () => Relay | null = () => null,
   ) {
     hub.views = this;
   }
@@ -126,6 +151,8 @@ export class Views {
     if (!caps.view) return end("This computer does not offer the live view (turned off, or an older agent).");
     if (source === "browser" && !caps.browser) return end("This computer has no browser.");
     if (source === "desktop" && !caps.desktop?.screen) return end("This computer does not let OpenBot see its screen.");
+    // A desktop is shown as video and as nothing else; the programs that make it ship with OpenBot's app.
+    if (source === "desktop" && !caps.stream) return end("This computer cannot show its desktop as video.");
     // A tab that closed meanwhile: the view follows the bot.
     if (ws.data.tab && !this.isTab(botId, ws.data.tab)) ws.data.tab = null;
     this.join(ws, bot.computer_id);
@@ -134,7 +161,12 @@ export class Views {
   /** Puts a viewer on the stream of what they look at, starting it when nobody else looks at it. */
   private join(ws: ServerWebSocket<ViewerSocketData>, computerId: string): Stream {
     const { botId, source, tab } = ws.data;
-    const started = JSON.stringify({ type: "started", source, tab });
+    const started = JSON.stringify({
+      type: "started",
+      source,
+      tab,
+      ...(source === "desktop" ? { video: this.videoFor(ws, computerId) } : {}),
+    });
     const held = this.screen(source, computerId, botId).some((s) => s.controller !== null && s.controller !== ws);
     const running = this.screen(source, computerId, botId).find((s) => s.tab === tab);
     if (running) {
@@ -144,7 +176,7 @@ export class Views {
       ws.send(started);
       if (running.state !== "live") ws.send(stateOf(running));
       if (held) ws.send(JSON.stringify({ type: "control", you: false, held: true }));
-      this.hub.sendTo(running.computerId, { t: "view.refresh", id: running.id });
+      if (source !== "desktop") this.hub.sendTo(running.computerId, { t: "view.refresh", id: running.id });
       return running;
     }
     const stream: Stream = {
@@ -167,12 +199,73 @@ export class Views {
       dropped: 0,
     };
     this.streams.set(stream.id, stream);
-    stream.silence = setTimeout(() => this.endStream(stream, "The computer is not answering.", true), this.times.silenceMs);
-    stream.silence.unref?.();
-    this.hub.sendTo(computerId, { t: "view.start", id: stream.id, botId, source, ...(tab ? { tab } : {}), maxWidth: 1280, fps: 2 });
+    // A desktop's video is asked for by each viewer's own offer; nothing starts on the computer before.
+    if (source !== "desktop") {
+      stream.silence = setTimeout(() => this.endStream(stream, "The computer is not answering.", true), this.times.silenceMs);
+      stream.silence.unref?.();
+      this.hub.sendTo(computerId, { t: "view.start", id: stream.id, botId, source, ...(tab ? { tab } : {}), maxWidth: 1280, fps: 2 });
+    }
     ws.send(started);
     if (held) ws.send(JSON.stringify({ type: "control", you: false, held: true }));
     return stream;
+  }
+
+  /** A viewer of a desktop gets a video of its own: its id, and this viewer's name for the relay. */
+  private videoFor(ws: ServerWebSocket<ViewerSocketData>, computerId: string): { relay: RelaySide | null; relayOnly?: boolean } {
+    this.endVideo(ws);
+    const id = newId("sv");
+    this.videos.set(id, { id, ws, computerId, waiting: null });
+    return { relay: this.side(id), ...(this.relayOnly ? { relayOnly: true } : {}) };
+  }
+
+  /** One side's own name for the relay; the two sides of a video reach each other there and nobody else. */
+  private side(id: string): RelaySide | null {
+    const relay = this.relay();
+    return relay ? { port: relay.port, ...relay.grant(id) } : null;
+  }
+
+  /** A viewer's offer for its desktop video goes to the computer, which answers it or says why not. */
+  private offer(ws: ServerWebSocket<ViewerSocketData>, sdp: unknown) {
+    const video = [...this.videos.values()].find((v) => v.ws === ws);
+    if (!video || typeof sdp !== "string" || sdp.length === 0 || sdp.length > MAX_OFFER_CHARS) return;
+    if (video.waiting) clearTimeout(video.waiting);
+    video.waiting = setTimeout(() => this.endViewer(ws, "The computer is not answering.", true), this.times.answerMs ?? ANSWER_MS);
+    video.waiting.unref?.();
+    this.hub.sendTo(video.computerId, { t: "stream.offer", id: video.id, sdp, relay: this.side(video.id) });
+  }
+
+  /** The computer answered a viewer's offer: the video is on its way to that viewer. */
+  streamAnswer(computerId: string, msg: StreamAnswerMessage) {
+    const video = this.videos.get(String(msg.id));
+    if (video?.computerId !== computerId || typeof msg.sdp !== "string" || msg.sdp.length > MAX_OFFER_CHARS) return;
+    if (video.waiting) clearTimeout(video.waiting);
+    video.waiting = null;
+    video.ws.send(JSON.stringify({ type: "answer", sdp: msg.sdp }));
+  }
+
+  /** The computer has no video for a viewer (it could not start, or stopped): the viewer hears why. */
+  streamEnded(computerId: string, msg: StreamEndedMessage) {
+    const video = this.videos.get(String(msg.id));
+    if (video?.computerId !== computerId) return;
+    this.endViewer(video.ws, String(msg.reason ?? "The view ended.").slice(0, 300), msg.again === true);
+  }
+
+  /** A viewer's video is over: the computer ends its stream, and its names for the relay stop working. */
+  private endVideo(ws: ServerWebSocket<ViewerSocketData>) {
+    for (const video of [...this.videos.values()]) {
+      if (video.ws !== ws) continue;
+      this.videos.delete(video.id);
+      if (video.waiting) clearTimeout(video.waiting);
+      this.relay()?.revoke(video.id);
+      this.hub.sendTo(video.computerId, { t: "stream.end", id: video.id });
+    }
+  }
+
+  /** Ends the view for one viewer, with the reason. */
+  private endViewer(ws: ServerWebSocket<ViewerSocketData>, reason: string, again: boolean) {
+    ws.send(JSON.stringify({ type: "end", reason, again }));
+    this.close(ws);
+    ws.close(1000, "view ended");
   }
 
   /** The streams of one screen: a bot's browser (a stream per tab), or a computer's desktop. */
@@ -222,12 +315,13 @@ export class Views {
     s.viewers.delete(ws);
     s.behind.delete(ws);
     if (s.viewers.size > 0) return;
-    // The last viewer left: the computer stops capturing.
+    // The last viewer left: the computer stops capturing. (A desktop's video ended with its viewer.)
     this.forget(s);
-    this.hub.sendTo(s.computerId, { t: "view.stop", id: s.id });
+    if (s.source !== "desktop") this.hub.sendTo(s.computerId, { t: "view.stop", id: s.id });
   }
 
   close(ws: ServerWebSocket<ViewerSocketData>) {
+    this.endVideo(ws);
     for (const s of [...this.streams.values()]) {
       if (!s.viewers.has(ws)) continue;
       // Leaving gives control back.
@@ -350,6 +444,10 @@ export class Views {
       return;
     }
     if (!s || !msg || typeof msg !== "object") return;
+    if (msg.type === "offer") return void this.offer(ws, msg.sdp);
+    // In control of a desktop, mouse and keyboard go with the video, not through here: the viewer
+    // says that they are still in use, so the five quiet minutes count from the last of them.
+    if (msg.type === "active") return void (s.controller === ws && this.used(s));
     if (msg.type === "control") {
       // Control of a desktop that takes no input would only make the bots wait.
       const can = s.source === "browser" || this.store.capabilitiesOf(s.computerId).desktop?.input === true;
@@ -372,7 +470,7 @@ export class Views {
       else if (msg.type === "tab.go" && typeof msg.url === "string" && msg.url.length <= 2000) to("go", { url: msg.url });
       return;
     }
-    if (msg.type !== "input" || s.controller !== ws) return;
+    if (msg.type !== "input" || s.controller !== ws || s.source === "desktop") return;
     const input = cleanInput(msg.input);
     if (!input) return;
     this.used(s);
@@ -425,7 +523,7 @@ export class Views {
    * bot would go on with a mouse that is still pressed.
    */
   private release(s: Stream) {
-    if (s.held) this.hub.sendTo(s.computerId, { t: "view.input", id: s.id, input: { kind: "up", ...s.held } });
+    if (s.held && s.source !== "desktop") this.hub.sendTo(s.computerId, { t: "view.input", id: s.id, input: { kind: "up", ...s.held } });
     s.held = null;
     s.controller = null;
     if (s.idle) clearTimeout(s.idle);
@@ -440,7 +538,7 @@ export class Views {
       this.used(s);
       ws.send(JSON.stringify({ type: "focus", field: s.field }));
       // The computer looks at what the keyboard goes to while someone acts, and when asked.
-      this.hub.sendTo(s.computerId, { t: "view.refresh", id: s.id });
+      if (s.source !== "desktop") this.hub.sendTo(s.computerId, { t: "view.refresh", id: s.id });
     }
     for (const x of this.screen(s.source, s.computerId, s.botId))
       for (const v of x.viewers) v.send(JSON.stringify({ type: "control", you: v === ws, held: ws !== null }));
@@ -498,6 +596,7 @@ export class Views {
     if (s.controller) this.setController(s, null);
     this.forget(s);
     for (const v of s.viewers) {
+      this.endVideo(v);
       v.send(JSON.stringify({ type: "end", reason, again }));
       v.close(1000, "view ended");
     }

@@ -5,6 +5,7 @@ import { api, errorText } from "../api.ts";
 import { readableUrl, siteMark, tabNeed, tabTitle, typedUrl } from "../computer-parts.ts";
 import { Icon } from "../icons.tsx";
 import { sentKey } from "../live-keys.ts";
+import { type ScreenInput, type ScreenVideo, watchScreen } from "../screen-video.ts";
 import { loadAgentRuns, loadTabs, useStore } from "../store.ts";
 import { BotMark, copy } from "../ui.tsx";
 import { AgentsView } from "./AgentsView.tsx";
@@ -92,6 +93,11 @@ export function LiveView({
   /** What your typing goes into on the page. */
   const [field, setField] = useState<FocusField>("none");
   const [frame, setFrame] = useState<Frame | null>(null);
+  /** A desktop is video: what the computer sends, and this device's side of the connection it comes on. */
+  const [video, setVideo] = useState<MediaStream | null>(null);
+  const rtc = useRef<ScreenVideo | null>(null);
+  /** When the server was last told that you still use the screen (your input does not pass through it). */
+  const toldActive = useRef(0);
   /** A picture arrived since this connection started (an older one is not live). */
   const [fresh, setFresh] = useState(false);
   const [phase, setPhase] = useState<Phase>("connecting");
@@ -106,7 +112,7 @@ export function LiveView({
   /** Wheel movement not sent yet. */
   const scroll = useRef<{ x: number; y: number; dx: number; dy: number } | null>(null);
   /** The picture, and where the pointer went on it since the last move was sent. */
-  const picture = useRef<HTMLImageElement>(null);
+  const picture = useRef<HTMLImageElement | HTMLVideoElement | null>(null);
   const moved = useRef<{ x: number; y: number } | null>(null);
   /** Ends a drag that is still going when the view closes. */
   const letGo = useRef<(() => void) | null>(null);
@@ -123,6 +129,7 @@ export function LiveView({
 
   useEffect(() => {
     setFrame(null);
+    setVideo(null);
     setFresh(false);
     setPhase("connecting");
     setState("live");
@@ -153,8 +160,22 @@ export function LiveView({
           setDialogAsks(null);
           setFresh(false);
           setReason("");
+          // A desktop comes as video, from the computer itself: this device offers, the computer answers.
+          rtc.current?.close();
+          rtc.current = m.video
+            ? watchScreen({
+                relay: m.video.relay ?? null,
+                relayOnly: m.video.relayOnly === true,
+                offer: (sdp) => socket.readyState === WebSocket.OPEN && socket.send(JSON.stringify({ type: "offer", sdp })),
+                onVideo: setVideo,
+                // No way to the computer, or it broke: the view starts again by itself, as after any lost connection.
+                onLost: () => socket.close(),
+              })
+            : null;
           if (takeAtOnce.current) socket.send(JSON.stringify({ type: "control", take: true }));
           takeAtOnce.current = false;
+        } else if (m.type === "answer") {
+          rtc.current?.answer(String(m.sdp));
         } else if (m.type === "frame") {
           setFrame({ src: `data:${m.mime};base64,${m.data}`, width: m.width, height: m.height });
           setFresh(true);
@@ -181,6 +202,10 @@ export function LiveView({
       };
       socket.onclose = () => {
         if (left || ws.current !== socket) return;
+        // The video went with the view; its last picture stays, dimmed, until the next one.
+        rtc.current?.close();
+        rtc.current = null;
+        setFresh(false);
         setControl({ you: false, held: false });
         if (final) return setPhase("ended");
         // Ended for a reason that can pass, or the connection broke: try again, less and less often.
@@ -192,6 +217,8 @@ export function LiveView({
     return () => {
       left = true;
       clearTimeout(again);
+      rtc.current?.close();
+      rtc.current = null;
       ws.current?.close();
     };
   }, [bot.id, source]);
@@ -244,21 +271,44 @@ export function LiveView({
   }, [control.you, answering, secret]);
 
   const send = (msg: unknown) => ws.current?.readyState === WebSocket.OPEN && ws.current.send(JSON.stringify(msg));
+  /** The picture's own size, in which a place on it is counted: a video says its own. */
+  const sizeNow = () => {
+    const el = picture.current;
+    if (el instanceof HTMLVideoElement) return el.videoWidth > 0 ? { width: el.videoWidth, height: el.videoHeight } : null;
+    return frame ? { width: frame.width, height: frame.height } : null;
+  };
+  /**
+   * Your mouse and keyboard while in control. With a desktop's video they go the way the video
+   * came, straight to the computer; the server is only told now and then that you are still at
+   * it, so that control is not taken back from someone who is using it. Otherwise they go
+   * through the server.
+   */
+  const act = (input: ScreenInput) => {
+    const size = sizeNow();
+    if (!rtc.current) return void send({ type: "input", input });
+    if (!size) return;
+    rtc.current.input(input, size);
+    if (Date.now() - toldActive.current > 15_000) {
+      toldActive.current = Date.now();
+      send({ type: "active" });
+    }
+  };
   /** A point on the picture in the page's or screen's own coordinates, never outside it. */
   const at = (e: { clientX: number; clientY: number }) => {
     const r = picture.current?.getBoundingClientRect();
+    const size = sizeNow();
     const within = (v: number, max: number) => Math.min(max, Math.max(0, Math.round(v)));
-    if (!r || !frame) return { x: 0, y: 0 };
+    if (!r || !size) return { x: 0, y: 0 };
     return {
-      x: within(((e.clientX - r.left) / r.width) * frame.width, frame.width),
-      y: within(((e.clientY - r.top) / r.height) * frame.height, frame.height),
+      x: within(((e.clientX - r.left) / r.width) * size.width, size.width),
+      y: within(((e.clientY - r.top) / r.height) * size.height, size.height),
     };
   };
   /** Where the pointer is: sent at most every MOVE_MS, and before anything that depends on it. */
   const sendMove = () => {
     const p = moved.current;
     moved.current = null;
-    if (p) send({ type: "input", input: { kind: "move", ...p } });
+    if (p) act({ kind: "move", ...p });
   };
   const move = (p: { x: number; y: number }) => {
     const waiting = moved.current !== null;
@@ -270,8 +320,8 @@ export function LiveView({
    * pointer takes and the release (also outside the picture): a click, a double click, a
    * press that is held and a drag are then whatever they would be on one's own screen.
    */
-  const press = (e: MouseEvent<HTMLImageElement>) => {
-    if (!control.you || !live || !frame || (e.button !== 0 && e.button !== 2)) return;
+  const press = (e: MouseEvent<HTMLElement>) => {
+    if (!control.you || !live || !sizeNow() || (e.button !== 0 && e.button !== 2)) return;
     e.preventDefault();
     if (window.matchMedia("(pointer: fine)").matches) keys.current?.focus();
     const button = e.button === 2 ? "right" : "left";
@@ -280,7 +330,7 @@ export function LiveView({
     const mods = [e.ctrlKey ? "Control" : "", e.metaKey ? "Meta" : "", e.altKey ? "Alt" : "", e.shiftKey ? "Shift" : ""].filter(Boolean);
     let last = at(e);
     sendMove();
-    send({ type: "input", input: { kind: "down", ...last, button, ...count, ...(mods.length ? { mods } : {}) } });
+    act({ kind: "down", ...last, button, ...count, ...(mods.length ? { mods } : {}) });
     const onMove = (ev: globalThis.MouseEvent) => {
       last = at(ev);
       move(last);
@@ -290,19 +340,19 @@ export function LiveView({
       window.removeEventListener("mouseup", end);
       letGo.current = null;
       sendMove();
-      send({ type: "input", input: { kind: "up", ...(ev ? at(ev) : last), button, ...count } });
+      act({ kind: "up", ...(ev ? at(ev) : last), button, ...count });
     };
     window.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", end);
     letGo.current = () => end();
   };
   /** The pointer passing over the picture (menus that open when pointed at). */
-  const hover = (e: MouseEvent<HTMLImageElement>) => {
-    if (control.you && live && frame && !letGo.current) move(at(e));
+  const hover = (e: MouseEvent<HTMLElement>) => {
+    if (control.you && live && sizeNow() && !letGo.current) move(at(e));
   };
   /** A trackpad sends a hundred small steps a second: they go out added up, a few times a second. */
-  const wheel = (e: WheelEvent<HTMLImageElement>) => {
-    if (!control.you || !live || !frame) return;
+  const wheel = (e: WheelEvent<HTMLElement>) => {
+    if (!control.you || !live || !sizeNow()) return;
     sendMove();
     const lines = e.deltaMode === 1 ? 40 : 1; // some browsers count lines, not pixels
     const p = at(e);
@@ -316,7 +366,7 @@ export function LiveView({
       scroll.current = null;
       if (!s) return;
       const whole = (v: number) => Math.max(-MAX_WHEEL, Math.min(MAX_WHEEL, Math.round(v)));
-      if (whole(s.dx) || whole(s.dy)) send({ type: "input", input: { kind: "scroll", x: s.x, y: s.y, dx: whole(s.dx), dy: whole(s.dy) } });
+      if (whole(s.dx) || whole(s.dy)) act({ kind: "scroll", x: s.x, y: s.y, dx: whole(s.dx), dy: whole(s.dy) });
     }, WHEEL_MS);
   };
   /** Keys that are not characters, and shortcuts, go as keys; characters arrive as text (`typed`). */
@@ -332,7 +382,7 @@ export function LiveView({
     });
     if (sent === null) return;
     e.preventDefault();
-    send({ type: "input", input: { kind: "key", key: sent } });
+    act({ kind: "key", key: sent });
   };
   /** What was typed, composed or pasted into the field since last time goes as text. */
   const typed = (e: FormEvent<HTMLTextAreaElement | HTMLInputElement>) => {
@@ -342,8 +392,7 @@ export function LiveView({
     const written = field.value.slice(0, MAX_PASTE);
     field.value = "";
     if (!control.you || !live) return;
-    for (let i = 0; i < written.length; i += TEXT_CHUNK)
-      send({ type: "input", input: { kind: "type", text: written.slice(i, i + TEXT_CHUNK) } });
+    for (let i = 0; i < written.length; i += TEXT_CHUNK) act({ kind: "type", text: written.slice(i, i + TEXT_CHUNK) });
   };
 
   /** The field your keys go through: hidden, or on a touch screen the one you tap. */
@@ -457,9 +506,29 @@ export function LiveView({
               ) : (
                 <textarea {...keyboard} ref={keys} className="live-keys" tabIndex={control.you ? 0 : -1} />
               )}
-              {frame ? (
+              {video ? (
+                <video
+                  ref={(el) => {
+                    picture.current = el;
+                    if (el && el.srcObject !== video) el.srcObject = video;
+                  }}
+                  className={live ? undefined : "stale"}
+                  aria-label={`${bot.name}'s ${source}`}
+                  autoPlay
+                  muted
+                  playsInline
+                  // The first picture of this video is there: the view is live.
+                  onLoadedData={() => setFresh(true)}
+                  onMouseDown={press}
+                  onMouseMove={hover}
+                  onContextMenu={(e) => control.you && e.preventDefault()}
+                  onWheel={wheel}
+                />
+              ) : frame ? (
                 <img
-                  ref={picture}
+                  ref={(el) => {
+                    picture.current = el;
+                  }}
                   className={live ? undefined : "stale"}
                   src={frame.src}
                   alt={`${bot.name}'s ${source}`}
@@ -483,7 +552,7 @@ export function LiveView({
                 />
               ) : null}
               {note ? (
-                <div className={frame ? "live-note" : "live-empty"} role="status">
+                <div className={frame || video ? "live-note" : "live-empty"} role="status">
                   {note}
                 </div>
               ) : null}

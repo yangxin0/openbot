@@ -47,7 +47,6 @@ export class Connection {
   readonly views = new ViewManager(
     (msg) => this.send(msg),
     () => this.browser,
-    () => this.desktop,
     (line) => this.log(line),
   );
   /** This desktop as video for its owner's views; missing where the programs that make it are not. */
@@ -155,7 +154,7 @@ export class Connection {
 
   /** The programs that show this desktop stopped by themselves: the server hears which views lost their video. */
   streamsEnded(ids: string[], reason: string) {
-    for (const id of ids) this.send({ t: "stream.ended", id, reason });
+    for (const id of ids) this.send({ t: "stream.ended", id, reason, again: true });
   }
 
   /** A view asks for this desktop as video: the answer, or why there is none. */

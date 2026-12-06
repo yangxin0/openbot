@@ -42,6 +42,8 @@ const CAPS = {
   browser: { engine: "chrome", executable: "/x" },
   desktop: { driver: "xdotool", width: 1280, height: 800, scale: 1, screen: true, input: true },
   view: true,
+  // It can show its desktop as video (a test that wants the video itself plays the computer's end: desktop-video-page.test.ts).
+  stream: true,
 };
 
 export async function fakeComputer(opts: StartOptions = {}): Promise<FakeComputer> {

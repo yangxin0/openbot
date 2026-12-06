@@ -96,7 +96,7 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
     apns: config.apns ? new Apns(config.apns) : null,
     fcm: config.fcm ? new Fcm(config.fcm.serviceAccountFile, config.fcm.api) : null,
   });
-  const views = new Views(store, hub);
+  const views = new Views(store, hub, undefined, () => app.relay);
   runner.views = views;
   views.taken = (botId, source) => runner.screenTaken(botId, source);
   const tabs = new Tabs(store, events, hub);

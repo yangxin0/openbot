@@ -201,8 +201,8 @@ describe.skipIf(!chrome)("the view", () => {
     await f.api("PATCH", `/api/computers/${f.computerId}`, { parts: { browser: false, agents: false } });
     await waitFor(async () => (await page.locator(".parts-card .row-hint", { hasText: "Turned off in Settings" }).count()) === 2);
     await page.locator(".parts-card .pill", { hasText: "Watch" }).click();
-    await live();
-    expect(await hint()).toBe("Every bot on this computer shares this desktop.");
+    // The desktop's view is open; its video comes from the computer itself, which this test does not play.
+    await page.locator(".live-hint", { hasText: "Every bot on this computer shares this desktop." }).waitFor();
     await page.locator(".live-switch button", { hasText: "Browser" }).click();
     await page.getByText("The browser of this computer is turned off.").waitFor();
     await page.locator(".live-switch button", { hasText: "Agents" }).click();

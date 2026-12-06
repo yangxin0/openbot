@@ -735,7 +735,7 @@ web port, and one UDP and one TCP port for the relay.
     relay, with numbers; the relay answers from the address it was asked at.
 135. [x] The two programs ship inside OpenBot and are started by it, only while someone
     watches. The hidden Chrome goes.
-136. [ ] The desktop view is their video in OpenBot's own view, with mouse and keyboard; the
+136. [x] The desktop view is their video in OpenBot's own view, with mouse and keyboard; the
     pictures go. A view with no way to its computer says why.
 137. [ ] The browser view is video; the pictures, and everything that carried them, go.
 138. [ ] The way to each computer is found when the app starts and when its network changes;

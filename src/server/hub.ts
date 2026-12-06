@@ -145,6 +145,12 @@ export class Hub {
       case "browser.tabs":
         this.tabs?.heard(ws.data.computerId, msg);
         return;
+      case "stream.answer":
+        this.views?.streamAnswer(ws.data.computerId, msg);
+        return;
+      case "stream.ended":
+        this.views?.streamEnded(ws.data.computerId, msg);
+        return;
       case "view.frame":
         this.views?.frame(ws.data.computerId, msg);
         return;

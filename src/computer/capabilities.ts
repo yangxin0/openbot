@@ -302,6 +302,11 @@ export function describeCapabilities(caps: ComputerCapabilities, platform: NodeJ
     if (platform === "darwin")
       lines.push("  Mouse and keyboard use a small helper built on first use; it needs the Xcode Command Line Tools.");
     if (platform === "linux" && !d.screen) lines.push("  Screen capture needs ImageMagick (import and convert) or scrot with ImageMagick.");
+    lines.push(
+      caps.stream
+        ? "  Watching this desktop: as video, by the programs that came with OpenBot."
+        : "  Watching this desktop: not possible here (the programs that make its video did not come with this agent).",
+    );
   } else {
     lines.push(platform === "linux" ? "Desktop: none (needs an X11 session with DISPLAY set and xdotool installed)." : "Desktop: none.");
   }
