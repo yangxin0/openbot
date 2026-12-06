@@ -720,21 +720,29 @@ a bot" boards, chosen 5 Dec 2026):
     1280 × 800. "zoom" works on a scrolled page.
 
 Live view as video (the canvas's "Live view as video: direct when it can be" board, asked for
-5 Dec 2026), in its build order:
+5 Dec 2026, decided 6 Dec 2026), in its build order. The view is video and only video, direct or
+through the server's relay. A desktop's video is made by Sunshine and Moonlight Web, which ship
+inside OpenBot; nothing else has to be installed on a computer. The server has three ports: the
+web port, and one UDP and one TCP port for the relay.
 
 132. [x] The server passes a live view's data on: a relay on one UDP port that hands what one
     side of a view sends to the other, tells each side the address it is seen at, and sends
     nothing anywhere else.
 133. [x] An app and a computer meet: they exchange addresses through the server and connect,
-    directly or else through the relay. A hidden Chrome on the computer is its end.
-134. [ ] The browser view is video, and only video: the pictures, and everything that
-    carried them, go. A view with no way to its computer says why.
-135. [ ] Mouse and keyboard go the same way as the video, counted only while the server says
-    this device is in control.
-136. [ ] The desktop view is video too.
-137. [ ] The way to each computer is found when the app starts and when its network changes,
-    so a view is video from its first moment.
-138. [ ] The relay also over TCP, so the way through the server works wherever the app does.
+    directly or else through the relay. (Its end on the computer was a hidden Chrome; that end
+    goes with step 135.)
+134. [x] Sunshine and Moonlight Web tried as they are on one computer, directly and through the
+    relay, with numbers; the relay answers from the address it was asked at.
+135. [ ] The two programs ship inside OpenBot and are started by it, only while someone
+    watches. The hidden Chrome goes.
+136. [ ] The desktop view is their video in OpenBot's own view, with mouse and keyboard; the
+    pictures go. A view with no way to its computer says why.
+137. [ ] The browser view is video; the pictures, and everything that carried them, go.
+138. [ ] The way to each computer is found when the app starts and when its network changes;
+    the relay also over TCP, on a port of its own.
+139. [ ] Nothing else to install: the mouse and keyboard helper ships ready-made, and OpenBot
+    brings its own browser when a computer has none.
+140. [ ] A virtual screen for a Linux computer without a monitor.
 
 ## Not planned yet
 

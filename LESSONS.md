@@ -5,6 +5,26 @@ something new. Newest first.
 
 ## How to work
 
+- **Two opposite mistakes with references: not reading them, and copying one.** For the live
+  view as video I invented a pipeline (a hidden Chrome fed with screenshots) and built two
+  plan steps on it, with three projects of the developer's at hand that solve the same thing:
+  OpenBot-NC (~/build/openbot-nc), OpenUU (~/build/OpenUU) and
+  OpenMausBot (~/build/OpenMausBot). "There are many refs you can learn from but
+  you gave me the worst solution." Then I swung round and wrote "the plan I now propose:
+  follow OpenBot-NC": "I am not asking you to COPY the code!! I am instructing you to learn
+  from these projects." Read every reference for the feature first, write down what each
+  teaches as an idea, and design OpenBot's own from the ideas.
+- **An option is turned down by comparing it, not by a word.** I dismissed Sunshine and
+  Moonlight Web with "that is copying, with two foreign programs to build", which is no
+  reason and which the developer could not even read ("what's this?"). Compared honestly, it
+  was the better way for the desktop, and it is what was chosen. A table of what each option
+  gives and costs, with what is measured and what is not, before any verdict.
+- **A design must not need what the person never agreed to install.** The desktop's view
+  "needed Chrome" in my plan, because Chrome was my shortcut to a video encoder. "Why showing
+  the desktop require chrome? chrome is a browser!" and then the rule: computer use and
+  browser use must not require any other app on the computer. The code already broke it in
+  three places (an installed browser, a compiler on the Mac, xdotool on Linux), which I only
+  found when asked. For every part, ask: what must be on the computer besides OpenBot?
 - **Replacing something means it goes; "keep the old way as a fallback" is a feature nobody
   asked for.** The developer asked for the live view as video, "transferred by direct
   connection or through openbot server". I drew "pictures first, then video" and "pictures
@@ -701,6 +721,25 @@ developer saw it.
 
 ## Libraries
 
+- **A protocol tested only against one implementation is tested against its habits.** The
+  relay passed every test with Chrome on both sides. Moonlight Web's side (WebRTC written in
+  Rust) found two faults in minutes. It keeps a socket for each of its own addresses and
+  throws away an answer that comes from another address than it asked; the relay, listening
+  on every address with one socket, let the system pick. And it does not pass on the viewer's
+  addresses when its own answer is slow, so the two never met inside the relay, which hands
+  data only between two sides that both know each other's place. Chrome forgives the first
+  and my own test pages did the second right. Try a protocol against something you did not
+  write, on a machine with more than one address.
+- **Sunshine and Moonlight Web as they are** (v2026.914 and v3.0.2, on the developer's Mac,
+  6 Dec 2026): this screen at 1920 × 1080 arrived as H.264 from the Mac's hardware encoder
+  at 60 pictures a second, with 0.4 ms of waiting in the viewer and none dropped, directly and
+  through OpenBot's relay alike. Sunshine takes a settings file and can be bound to the
+  computer itself (`bind_address`); a pairing is confirmed with its id (`GET /api/pin`, then
+  `POST /api/pin` with `pairing_id`). Moonlight Web takes an offer over HTTP at
+  `/api/host/stream/webrtc` and answers once it knows its own addresses (WHEP); what to
+  stream is written into the offer by its page; mouse and keyboard go on data channels named
+  `moonlight.control.*`. On macOS a UDP socket bound to the loopback address cannot send to
+  another address of the same machine (`EADDRNOTAVAIL`).
 - **Chrome offers a page one address, and it may be the wrong one.** Measured on Chrome 158
   on the developer's Mac, which has a local network, a private network and a proxy tool's
   tunnel: a page gets a made-up `.local` name; with that turned off

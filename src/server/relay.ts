@@ -11,6 +11,7 @@
 // is how two sides on different networks learn the addresses to try for a direct way.
 
 import { randomBytes } from "node:crypto";
+import { networkInterfaces } from "node:os";
 import {
   ATTR,
   attr,
@@ -39,9 +40,27 @@ const LIFETIME_MS = 600_000;
 /** Reconnecting makes new places before the old ones run out. */
 const MAX_PER_VIEW = 8;
 const MAX_PLACES = 4096;
+/** How often a relay that listens on every address looks for new ones. */
+const ADDRESSES_MS = 30_000;
+
+const text = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+/** The addresses of this machine in one family, its own loopback first. */
+function localAddresses(family: "IPv4" | "IPv6"): string[] {
+  const all = Object.values(networkInterfaces())
+    .flat()
+    // An IPv6 address that only works on one link needs that link named, which a peer cannot do.
+    .filter((i) => i && i.family === family && !(family === "IPv6" && i.address.toLowerCase().startsWith("fe80")))
+    .map((i) => (i as { address: string }).address);
+  const loopback = family === "IPv4" ? "127.0.0.1" : "::1";
+  return [loopback, ...new Set(all.filter((a) => a !== loopback))];
+}
 
 export interface RelayOptions {
   lifetimeMs?: number;
+  /** The machine's addresses in a family, and how often to look at them again (tests). */
+  addresses?: (family: "IPv4" | "IPv6") => string[];
+  lookMs?: number;
   log?: (line: string) => void;
 }
 
@@ -52,6 +71,8 @@ interface Grant {
 
 /** One side's place in the relay. */
 interface Place {
+  /** The socket it asked at: what it hears comes from there. */
+  socket: UdpSocket;
   from: string;
   address: string;
   port: number;
@@ -70,7 +91,12 @@ interface Place {
 type UdpSocket = Bun.udp.Socket<"buffer">;
 
 export class Relay {
-  private socket: UdpSocket | null = null;
+  /** The sockets it listens on, by their own address: one, or one for each address of this machine. */
+  private sockets = new Map<string, UdpSocket>();
+  /** Listening on every address of this family, looked at again from time to time. */
+  private every: "IPv4" | "IPv6" | null = null;
+  private listening = 0;
+  private look: ReturnType<typeof setInterval> | null = null;
   private grants = new Map<string, Grant>();
   private places = new Map<string, Place>();
   private byRelayPort = new Map<number, Place>();
@@ -78,6 +104,8 @@ export class Relay {
   private nextPort = FIRST_PORT;
   private sweep: ReturnType<typeof setInterval> | null = null;
   private lifetimeMs: number;
+  private addresses: (family: "IPv4" | "IPv6") => string[];
+  private lookMs: number;
   private log: (line: string) => void;
   /** What was handed on (tests and logs). */
   packets = 0;
@@ -85,40 +113,79 @@ export class Relay {
 
   constructor(opts: RelayOptions = {}) {
     this.lifetimeMs = opts.lifetimeMs ?? LIFETIME_MS;
+    this.addresses = opts.addresses ?? localAddresses;
+    this.lookMs = opts.lookMs ?? ADDRESSES_MS;
     this.log = opts.log ?? (() => {});
   }
 
-  /** Listens on a UDP port (0: any free one) and says which. */
+  /**
+   * Listens on a UDP port (0: any free one) and says which. Asked to listen on every address
+   * ("0.0.0.0", "::"), it opens a socket for each address this machine has, and for those it
+   * gets later: an answer must come from the address that was asked. With one socket for all,
+   * the system picks the answer's address by the way back, and a side that keeps a socket for
+   * each of its own addresses (Moonlight Web does) throws such an answer away.
+   */
   async start(port: number, hostname = "0.0.0.0"): Promise<number> {
-    const socket = await Bun.udpSocket({
+    this.every = hostname === "0.0.0.0" ? "IPv4" : hostname === "::" ? "IPv6" : null;
+    const [first, ...rest] = this.every ? this.addresses(this.every) : [hostname];
+    this.listening = (await this.listen(first as string, port)).port;
+    for (const address of rest)
+      await this.listen(address, this.listening).catch((err) => this.log(`relay: not listening on ${address}: ${text(err)}`));
+    if (this.every) {
+      this.look = setInterval(() => void this.lookAgain(), this.lookMs);
+      this.look.unref?.();
+    }
+    this.sweep = setInterval(() => this.expire(), Math.min(30_000, this.lifetimeMs));
+    this.sweep.unref?.();
+    return this.listening;
+  }
+
+  private async listen(address: string, port: number): Promise<UdpSocket> {
+    const socket: UdpSocket = await Bun.udpSocket({
       port,
-      hostname,
+      hostname: address,
       socket: {
         data: (_socket, buf, fromPort, fromAddress) => {
           try {
-            this.receive(Buffer.from(buf.buffer, buf.byteOffset, buf.byteLength), fromPort, fromAddress);
+            this.receive(socket, address, Buffer.from(buf.buffer, buf.byteOffset, buf.byteLength), fromPort, fromAddress);
           } catch (err) {
             // A datagram from anywhere must never end the server.
-            this.log(`relay: ${err instanceof Error ? err.message : String(err)}`);
+            this.log(`relay: ${text(err)}`);
           }
         },
       },
     });
-    this.sweep = setInterval(() => this.expire(), Math.min(30_000, this.lifetimeMs));
-    this.sweep.unref?.();
-    this.socket = socket;
-    return socket.port;
+    this.sockets.set(address, socket);
+    return socket;
+  }
+
+  /** The machine's addresses change (a network joined or left): listen on the new ones, let the old go. */
+  private async lookAgain() {
+    if (!this.every || this.listening === 0) return;
+    const now = this.addresses(this.every);
+    for (const [address, socket] of [...this.sockets]) {
+      if (now.includes(address)) continue;
+      this.sockets.delete(address);
+      for (const p of [...this.places.values()]) if (p.socket === socket) this.drop(p);
+      socket.close();
+    }
+    for (const address of now) {
+      if (!this.sockets.has(address)) await this.listen(address, this.listening).catch(() => {});
+    }
   }
 
   get port(): number {
-    return this.socket?.port ?? 0;
+    return this.listening;
   }
 
   stop() {
     if (this.sweep) clearInterval(this.sweep);
     this.sweep = null;
-    this.socket?.close();
-    this.socket = null;
+    if (this.look) clearInterval(this.look);
+    this.look = null;
+    for (const socket of this.sockets.values()) socket.close();
+    this.sockets.clear();
+    this.listening = 0;
     this.grants.clear();
     this.places.clear();
     this.byRelayPort.clear();
@@ -153,8 +220,8 @@ export class Relay {
     for (const p of [...this.places.values()]) if (p.expires <= now) this.drop(p);
   }
 
-  private receive(buf: Buffer, port: number, address: string) {
-    const from = `${address}|${port}`;
+  private receive(socket: UdpSocket, asked: string, buf: Buffer, port: number, address: string) {
+    const from = `${asked}|${address}|${port}`;
     if (isChannelData(buf)) {
       const p = this.places.get(from);
       const size = buf.readUInt16BE(2);
@@ -165,7 +232,7 @@ export class Relay {
     const msg = parseStun(buf);
     if (!msg) return;
     const reply = (cls: number, attrs: Buffer[], key?: Buffer) =>
-      this.socket?.send(buildStun(msg.method, cls, msg.txid, attrs, key), port, address);
+      socket.send(buildStun(msg.method, cls, msg.txid, attrs, key), port, address);
     const seenAt = attr(ATTR.xorMappedAddress, xorAddress(address, port, msg.txid));
 
     if (msg.method === METHOD.binding && msg.cls === CLASS.request) return void reply(CLASS.success, [seenAt]);
@@ -195,6 +262,7 @@ export class Relay {
         if ([...this.places.values()].filter((x) => x.view === grant.view).length >= MAX_PER_VIEW)
           return void fail(486, "Allocation Quota Reached");
         p = {
+          socket,
           from,
           address,
           port,
@@ -246,14 +314,14 @@ export class Relay {
   /** Hands data from one side to the side that owns `relayPort`, if both belong to the same view. */
   private handOn(from: Place, relayPort: number, data: Buffer) {
     const to = this.byRelayPort.get(relayPort);
-    if (!to || to.view !== from.view || !to.listens || !this.socket) return;
+    if (!to || to.view !== from.view || !to.listens) return;
     this.packets++;
     this.bytes += data.length;
     const channel = to.channelOf.get(from.relayPort);
-    if (channel !== undefined) return void this.socket.send(channelData(channel, data), to.port, to.address);
+    if (channel !== undefined) return void to.socket.send(channelData(channel, data), to.port, to.address);
     const txid = randomBytes(12);
     const sender = attr(ATTR.xorPeerAddress, xorAddress(RELAY_ADDRESS, from.relayPort, txid));
-    this.socket.send(buildStun(METHOD.data, CLASS.indication, txid, [sender, attr(ATTR.data, data)]), to.port, to.address);
+    to.socket.send(buildStun(METHOD.data, CLASS.indication, txid, [sender, attr(ATTR.data, data)]), to.port, to.address);
   }
 
   private freePort(): number {

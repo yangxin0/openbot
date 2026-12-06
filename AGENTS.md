@@ -271,11 +271,21 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   link ends with what it depends on: its device's socket and sign-in, the computer's
   connection, the computer being removed. The server still decides who may do what; a link
   only carries it.
-- The live view is video, and only video (the canvas's "Live view as video" board, corrected
+- The live view is video, and only video (the canvas's "Live view as video" board, decided
   6 Dec 2026): direct, or through the relay. Single pictures are not suitable for it, not as a
   first picture and not as a fallback; a view with no way to its computer says why. The
   picture path that exists (below) goes when the video view is built, with nothing kept
-  beside it.
+  beside it. A desktop's video is made by two programs that ship inside OpenBot and run only
+  while someone watches: Sunshine captures the screen, encodes it with the system's own video
+  encoder and applies the mouse and keyboard; Moonlight Web sends that to the view over
+  WebRTC (its stream is asked for with an offer over HTTP and answered: WHEP). OpenBot's own
+  view shows it; a page served by a computer never runs in the app. The hidden Chrome above
+  was the first end of a link and goes when they are in.
+- Nothing but OpenBot has to be installed on a computer for bots to browse, to use its
+  desktop, or for its owner to watch (decided 6 Dec 2026): no browser, no tool, no compiler.
+  What is needed ships with OpenBot. Three things still break this and are planned: bots'
+  browser is the Chrome, Edge or Chromium found on the computer; the Mac's input helper is
+  compiled on first use (`swiftc`); a Linux desktop needs xdotool and ImageMagick.
 - A computer's end of its links is a hidden Chrome of its own, the engine (`link.ts`): Chrome
   has the connection and the video encoder, the agent has not. It is no bot's browser. Its
   one page is answered by the agent and never fetched from anywhere, whatever else it asks
@@ -290,7 +300,12 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   one view (`grant`, `revoke`): a side's address exists only inside the relay, and nothing is
   ever sent to any other address, so it cannot be used to reach anything. It cannot read what
   it passes on. It also tells anyone the address it sees them at (STUN), which two sides on
-  different networks need to find a direct way. A datagram from anywhere never ends the
+  different networks need to find a direct way. Asked to listen on every address, it opens a
+  socket for each address the machine has (and gets later) and answers from the one that was
+  asked: with one socket for all, the system picks the answer's address, and a side that
+  keeps a socket per address of its own throws such an answer away. A side that goes through
+  the relay must know the other's place in it, so OpenBot's view sends an offer that already
+  holds all its addresses. A datagram from anywhere never ends the
   server, and a server whose relay cannot start (the port is taken) runs without it: a view
   then needs a direct way.
 - A view never just waits (the canvas's "Watching a bot work" board): it shows a live picture
@@ -575,6 +590,10 @@ The API is RESTful. Keep it that way when you add endpoints:
 - After a deploy or a restart, look at what people see (open the app, a real chat) on every device
   that changed; processes, sockets and health answers are not enough. Never quit, restart or
   reload the developer's running app without asking.
+- Before designing how to build something, read how the reference projects solve it
+  (OpenBot-NC, OpenUU, OpenMausBot, each named in LESSONS.md) and say what each teaches. Then
+  design OpenBot's own from those ideas: neither invent without reading them, nor propose to
+  copy one of them. An option is turned down by comparing it, never by a label.
 - Never add a feature on your own. A fix restores what was designed and nothing else; a label, a
   state, a message or a rule that people can see or that changes how the product behaves is
   proposed on the canvas and built only when the developer says so.

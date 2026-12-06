@@ -5,12 +5,13 @@
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
+import { networkInterfaces } from "node:os";
 import { type Browser, chromium } from "playwright-core";
 import { detectBrowser, realEnv } from "../src/computer/capabilities.ts";
 import { type App, startApp } from "../src/server/app.ts";
 import { loadConfig } from "../src/server/config.ts";
 import { RELAY_ADDRESS, RELAY_REALM, Relay } from "../src/server/relay.ts";
-import { ATTR, attr, CLASS, channelData, METHOD, readXorAddress, uint32, xorAddress } from "../src/server/stun.ts";
+import { ATTR, attr, buildStun, CLASS, channelData, METHOD, readXorAddress, uint32, xorAddress } from "../src/server/stun.ts";
 import { code, HOST, Side } from "./relay-side.ts";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -198,6 +199,69 @@ describe("the relay", () => {
     expect(await a.ask(METHOD.refresh, [attr(ATTR.lifetime, Buffer.from([7]))])).toBeNull();
     expect(logged.length).toBe(1);
     expect((await a.ask(METHOD.refresh, [uint32(ATTR.lifetime, 600)]))?.cls).toBe(CLASS.success);
+  });
+});
+
+describe("the relay on a server with more than one address", () => {
+  const mine = Object.values(networkInterfaces())
+    .flat()
+    .filter((i) => i && i.family === "IPv4" && !i.internal)
+    .map((i) => i!.address);
+
+  /** Asks "at which address do you see me?" from a socket of `own`, at `asked`, and says where the answer came from. */
+  async function answeredFrom(port: number, asked: string, own: string): Promise<string | null> {
+    const from: string[] = [];
+    const socket = await Bun.udpSocket({ port: 0, hostname: own, socket: { data: (_s, _buf, _port, address) => void from.push(address) } });
+    socket.send(buildStun(METHOD.binding, CLASS.request, randomBytes(12), []), port, asked);
+    for (let i = 0; i < 50 && from.length === 0; i++) await sleep(10);
+    socket.close();
+    return from[0] ?? null;
+  }
+
+  // A program with a socket for each of its addresses (Moonlight Web's side of a view is one)
+  // throws away an answer that comes from another address than the one it asked. Listening on
+  // every address with one socket, the system chose the answer's address by the way back.
+  test.skipIf(mine.length < 2)("an answer comes from the address that was asked, whichever address asked", async () => {
+    const relay = new Relay();
+    const port = await relay.start(0, "0.0.0.0");
+    const [first, second] = mine as [string, string];
+    expect(await answeredFrom(port, first, second)).toBe(first);
+    expect(await answeredFrom(port, second, first)).toBe(second);
+    expect(await answeredFrom(port, "127.0.0.1", "127.0.0.1")).toBe("127.0.0.1");
+    relay.stop();
+  });
+
+  test.skipIf(mine.length < 1)("an address the machine gets later is listened on too, and one it loses is let go", async () => {
+    // As when a private network comes up after the server has started.
+    const later = mine[0] as string;
+    let now = ["127.0.0.1"];
+    const relay = new Relay({ addresses: () => now, lookMs: 40 });
+    const port = await relay.start(0, "0.0.0.0");
+    expect(await answeredFrom(port, later, later)).toBeNull();
+    now = ["127.0.0.1", later];
+    await sleep(150);
+    expect(await answeredFrom(port, later, later)).toBe(later);
+    now = ["127.0.0.1"];
+    await sleep(150);
+    expect(await answeredFrom(port, later, later)).toBeNull();
+    expect(await answeredFrom(port, "127.0.0.1", "127.0.0.1")).toBe("127.0.0.1");
+    relay.stop();
+  });
+
+  test("listening on every address, both sides of a view still reach each other", async () => {
+    const relay = new Relay();
+    const port = await relay.start(0, "0.0.0.0");
+    const [a, b] = [await Side.open(port), await Side.open(port)];
+    const [pa, pb] = [await a.join(relay.grant("view-w")), await b.join(relay.grant("view-w"))];
+    await a.listenTo(pb);
+    await b.listenTo(pa);
+    a.say("over every address", pb);
+    expect(await b.heard()).toEqual({ text: "over every address", from: pa });
+    a.close();
+    b.close();
+    relay.stop();
+    // Stopped, it answers nobody.
+    expect(await answeredFrom(port, "127.0.0.1", "127.0.0.1")).toBeNull();
   });
 });
 
