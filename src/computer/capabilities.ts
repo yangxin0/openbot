@@ -270,6 +270,9 @@ export async function detectCapabilities(
     // The desktop as video needs the two programs that ship with OpenBot (screen-stream.ts).
     stream: config?.view !== false && desktop?.screen === true && findStreamPrograms(env.env, env.platform, process.execPath) !== null,
     tabs: true,
+    // Not on Windows yet: a program that listens there makes the system ask its user to allow
+    // it, and nothing an agent starts may get in a person's way. (Not tried on a Windows computer.)
+    way: env.platform !== "win32",
   };
 }
 

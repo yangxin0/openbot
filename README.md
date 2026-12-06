@@ -525,6 +525,8 @@ The web app uses a RESTful JSON API; you can script against it with a session co
 | `/api/users`, `/api/users/me`              | POST (sign up); GET, PATCH (password) |
 | `/api/computers`, `/api/computers/:id`     | GET, POST (enroll with a pairing code); GET, PATCH, DELETE |
 | `/api/pairing-codes`                       | POST                    |
+| `/api/computers/:id/way-checks`            | POST (is there a direct way between this device and the computer? the device's offer in, the computer's answer out) |
+| `/api/relay`                               | GET (the relay's two ports) |
 | `/api/bots`, `/api/bots/:id`               | GET, POST (optionally from a template); GET, PATCH (also `readAt`: what you have read; `pinned`; `unread`: marked as unread, or read; `sectionId`; `hidden`), DELETE |
 | `/api/sections`, `/api/sections/:id`       | GET, POST (a section of your list of bots); PATCH (`name`, `position` among your sections), DELETE (its bots stay) |
 | `/api/bots/:id/messages`                   | GET, DELETE (clear chat) |

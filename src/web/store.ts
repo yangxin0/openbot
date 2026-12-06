@@ -36,6 +36,7 @@ import { type ChatNote, type CopyWrite, history, savedPictures } from "./history
 import { type MoodFacts, moodOf } from "./moods.ts";
 import type { Mood } from "./pictures.tsx";
 import { applySynced, catchUp, mergeById, PAGE } from "./sync.ts";
+import { checkWay, checkWays, forgetWays } from "./ways.ts";
 
 export const MAIN = "main";
 
@@ -378,6 +379,8 @@ function setReadAt(botId: string, at: number) {
 
 /** Deletes everything this device saved (signing out). */
 export async function forgetDevice() {
+  // What was found about the ways to this account's computers goes too.
+  forgetWays();
   setState({
     messages: {},
     hasMore: {},
@@ -921,6 +924,10 @@ function checkLink() {
 // when the window is seen again or the network is back.
 document.addEventListener("visibilitychange", checkLink);
 window.addEventListener("online", checkLink);
+// The network changed: the way to each computer may be another now.
+const waysAgain = () => checkWays(state.computers);
+window.addEventListener("online", waysAgain);
+(navigator as Navigator & { connection?: EventTarget }).connection?.addEventListener("change", waysAgain);
 
 export function disconnectLive() {
   const ws = socket;
@@ -963,6 +970,8 @@ function hear(f: LiveFrame, ws: WebSocket) {
       }));
       writeSoon();
       for (const done of waiting.splice(0)) done();
+      // The app started, or connected again (its network may be another): is there a direct way to each computer?
+      checkWays(state.computers);
       return;
     }
   }
@@ -1062,13 +1071,17 @@ function apply(e: ServerEvent) {
       // The main window's page passes it on; a bot's own window would say it a second time.
       if (!ALONE) desktop?.notify({ title: e.title, body: e.body, url: e.url, tag: e.tag });
       return;
-    case "computer":
+    case "computer": {
+      // A computer that came on is asked for the way to it; one that went off has none.
+      const before = state.computers.find((c) => c.id === e.computer.id);
+      if (before?.online !== e.computer.online || before?.capabilities.way !== e.computer.capabilities.way) checkWay(e.computer);
       setState((s) => ({
         computers: s.computers.some((c) => c.id === e.computer.id)
           ? s.computers.map((c) => (c.id === e.computer.id ? e.computer : c))
           : [...s.computers, e.computer],
       }));
       return;
+    }
     case "computer.removed":
       setState((s) => ({ computers: s.computers.filter((c) => c.id !== e.computerId) }));
       return;

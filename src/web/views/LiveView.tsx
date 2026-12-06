@@ -8,6 +8,7 @@ import { sentKey } from "../live-keys.ts";
 import { type ScreenInput, type ScreenVideo, watchScreen } from "../screen-video.ts";
 import { loadAgentRuns, loadTabs, useStore } from "../store.ts";
 import { BotMark, copy } from "../ui.tsx";
+import { wayTo } from "../ways.ts";
 import { AgentsView } from "./AgentsView.tsx";
 
 type Source = "browser" | "desktop";
@@ -128,6 +129,7 @@ export function LiveView({
     if (d && !d.open) d.showModal();
   }, []);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a view is of a bot and a screen; its computer is read when a video starts
   useEffect(() => {
     setVideo(null);
     setFresh(false);
@@ -139,6 +141,9 @@ export function LiveView({
     if (!source) return;
     let left = false;
     let tries = 0;
+    /** The video was sent through the server because no direct way was found, and that way failed. */
+    let relayFailed = false;
+    let viaRelay = false;
     let again: ReturnType<typeof setTimeout> | undefined;
     const connect = () => {
       const socket = new WebSocket(
@@ -168,14 +173,23 @@ export function LiveView({
       /** The video comes from the computer itself: this device offers, the computer answers. */
       const watch = (v: { relay?: RelaySide | null; relayOnly?: boolean }) => {
         rtc.current?.close();
+        // Where the app found no direct way to this computer, the video goes through the server
+        // from its first moment. If that way fails too, the next try is free to take any.
+        const through = v.relay ? wayTo(computerId) === "server" && !relayFailed : false;
+        viaRelay = through;
         rtc.current = watchScreen({
           source,
           relay: v.relay ?? null,
-          relayOnly: v.relayOnly === true,
+          relayOnly: v.relayOnly === true || through,
           offer: (sdp) => socket.readyState === WebSocket.OPEN && socket.send(JSON.stringify({ type: "offer", sdp })),
           onVideo: setVideo,
           // No way to the computer, or it broke: the view starts again by itself, as after any lost connection.
-          onLost: () => socket.close(),
+          onLost: (why) => {
+            if (viaRelay) relayFailed = true;
+            // Said in words (the server has none for this: it never sees the video's way).
+            if (why === "none") setReason("No way to the computer was found.");
+            socket.close();
+          },
           onPictured: (view) => {
             if (ws.current !== socket) return;
             shown = view;

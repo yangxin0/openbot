@@ -98,6 +98,11 @@ describe("live view", () => {
     const base = { server: "https://x", computerId: "c", name: "n", token: "t" };
     expect((await detectCapabilities(base, fakeEnv())).view).toBe(true);
     expect((await detectCapabilities({ ...base, view: false }, fakeEnv())).view).toBe(false);
+    // It can be asked whether a device has a direct way to it; not on Windows yet (a program
+    // that listens there makes the system ask its user).
+    expect((await detectCapabilities(base, fakeEnv())).way).toBe(true);
+    expect((await detectCapabilities(base, fakeEnv({ platform: "darwin" }))).way).toBe(true);
+    expect((await detectCapabilities(base, fakeEnv({ platform: "win32" }))).way).toBe(false);
   });
 });
 
@@ -149,6 +154,7 @@ describe("server side", () => {
       view: false,
       tabs: false,
       stream: false,
+      way: false,
     });
   });
 

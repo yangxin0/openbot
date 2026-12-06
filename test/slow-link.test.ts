@@ -308,6 +308,100 @@ describe.skipIf(!chrome)("the app on the developer's link", () => {
     }
   }, 90_000);
 
+  test("asking for the way to a computer is a question and an answer of a few hundred bytes", async () => {
+    // What a device sends for one check, as the web app does, and the answer of a computer with four addresses.
+    const { code } = await call("POST", "/api/pairing-codes", {});
+    const enrolled = await call("POST", "/api/computers", { code });
+    const browser = await chromium.launch({ executablePath: chrome!.executable, headless: true });
+    const computer = new WebSocket(`${app.url.replace("http", "ws")}/api/computer/ws`, {
+      headers: { authorization: `Bearer ${enrolled.token}` },
+    } as any);
+    const opened = new Promise((r) => (computer.onopen = r));
+    const answer = [
+      "v=0",
+      "o=- 1796550000000 2 IN IP4 127.0.0.1",
+      "s=-",
+      "t=0 0",
+      "a=group:BUNDLE 0",
+      "m=application 9 UDP/DTLS/SCTP webrtc-datachannel",
+      "c=IN IP4 0.0.0.0",
+      ...[1, 2, 3, 4].map((i) => `a=candidate:${i} 1 udp ${2113994751 - i * 256} 10.${i}.20.30 5${i}123 typ host`),
+      "a=candidate:101 1 udp 1677787135 203.0.113.9 51123 typ srflx raddr 10.1.20.30 rport 51123",
+      "a=end-of-candidates",
+      "a=ice-ufrag:Ab3dEf9h",
+      "a=ice-pwd:Zy8xWv7uTs6rQp5oNm4lKj3i",
+      `a=fingerprint:sha-256 ${Array.from({ length: 32 }, (_x, i) => (i * 7 + 16).toString(16).toUpperCase().padStart(2, "0")).join(":")}`,
+      "a=setup:passive",
+      "a=mid:0",
+      "a=sctp-port:5000",
+      "",
+    ].join("\r\n");
+    computer.onmessage = (ev) => {
+      const m = JSON.parse(String(ev.data));
+      if (m.t === "way.check") computer.send(JSON.stringify({ t: "way.answer", id: m.id, sdp: answer }));
+    };
+    try {
+      await opened;
+      const info = {
+        hostname: "box",
+        platform: "linux",
+        arch: "x64",
+        release: "6",
+        username: "u",
+        homedir: "/home/u",
+        shell: "/bin/sh",
+        agentVersion: "t",
+      };
+      computer.send(
+        JSON.stringify({
+          t: "hello",
+          protocol: PROTOCOL_VERSION,
+          info,
+          capabilities: { tools: [], acp: [], browser: null, desktop: null, view: true, way: true },
+        }),
+      );
+      for (
+        let i = 0;
+        i < 200 &&
+        !(await call("GET", "/api/computers")).find((c: { id: string; online: boolean }) => c.id === enrolled.computerId)?.online;
+        i++
+      )
+        await Bun.sleep(20);
+      // A real offer, as a browser makes it for this.
+      const page = await browser.newPage();
+      const offer = await page.evaluate(async () => {
+        const pc = new RTCPeerConnection();
+        pc.createDataChannel("way");
+        await pc.setLocalDescription(await pc.createOffer());
+        for (let i = 0; i < 75 && pc.iceGatheringState !== "complete"; i++) await new Promise((r) => setTimeout(r, 20));
+        return pc.localDescription?.sdp ?? "";
+      });
+      link.set(RELAYED);
+      link.reset();
+      const since = performance.now();
+      const res = await fetch(`${link.url}/api/computers/${enrolled.computerId}/way-checks`, {
+        method: "POST",
+        headers: { cookie, "content-type": "application/json" },
+        body: JSON.stringify({ sdp: offer }),
+      });
+      expect(res.status).toBe(201);
+      expect((await res.json()).sdp).toBe(answer);
+      const seconds = (performance.now() - since) / 1000;
+      const m = { down: link.bytes.down, up: link.bytes.up };
+      if (process.env.OPENBOT_TEST_NUMBERS)
+        console.log(
+          `one check of the way: ${m.up} B up, ${m.down} B down, answered after ${seconds.toFixed(1)} s (${link.secondsFor(m.up + m.down).toFixed(2)} s of the link)`,
+        );
+      // A fraction of a second of the developer's link, once for each computer at the app's start.
+      expect(m.up + m.down).toBeLessThan(3000);
+      expect(seconds).toBeLessThan(5);
+    } finally {
+      link.set(FAST);
+      computer.close();
+      await browser.close();
+    }
+  }, 60_000);
+
   test("watching a bot's browser: only an offer and an answer cross the link, and nothing of the picture", async () => {
     // A computer with a bot's browser open. Its video goes to the device itself, not by the
     // link to the server: here over this machine's own addresses, as on one network.

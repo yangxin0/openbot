@@ -93,7 +93,8 @@ export async function videoPeer(browser: Browser, size = { width: 1280, height: 
  */
 export function playBrowser(peer: VideoPeer, send: (msg: object) => void, host = "127.0.0.1") {
   /** `quiet`: a test holds back the word that the video shows another tab now, and says it itself with `tell`. */
-  const play = { quiet: false, last: null as { id: string; view: string } | null, tell: () => Promise.resolve() };
+  /** `alone`: the computer's end takes no place in the relay (as if it could not reach it), so only a direct way leads to it. */
+  const play = { quiet: false, alone: false, last: null as { id: string; view: string } | null, tell: () => Promise.resolve() };
   const pictured = async (id: string, view: string) => {
     play.last = { id, view };
     if (!play.quiet) await peer.say(id, JSON.stringify({ pictured: view })).catch(() => {});
@@ -104,7 +105,7 @@ export function playBrowser(peer: VideoPeer, send: (msg: object) => void, host =
   const heard = async (msg: ServerToComputer) => {
     if (msg.t === "view.start") send({ t: "view.state", id: msg.id, state: "live" });
     else if (msg.t === "stream.offer" && msg.view !== undefined) {
-      const sdp = await peer.answer(msg.id, msg.sdp, relayIce(host, msg.relay));
+      const sdp = await peer.answer(msg.id, msg.sdp, play.alone ? [] : relayIce(host, msg.relay));
       send({ t: "stream.answer", id: msg.id, sdp });
       await pictured(msg.id, msg.view);
     } else if (msg.t === "stream.view") await pictured(msg.id, msg.view);

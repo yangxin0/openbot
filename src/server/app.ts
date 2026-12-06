@@ -26,6 +26,7 @@ import { Routines } from "./routines.ts";
 import { TAB_ID, Tabs } from "./tabs.ts";
 import { loadVaultKeys, Vault } from "./vault.ts";
 import { type ViewerSocketData, Views } from "./views.ts";
+import { Ways } from "./ways.ts";
 
 type SocketData = ComputerSocketData | BrowserSocketData | ViewerSocketData;
 
@@ -42,6 +43,7 @@ export interface App {
   channels: Channels;
   push: Push;
   views: Views;
+  ways: Ways;
   tabs: Tabs;
   agentRuns: AgentRuns;
   /** Passes a live view's video on when its two sides find no direct way; null when it is off or could not start. */
@@ -99,6 +101,7 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
     fcm: config.fcm ? new Fcm(config.fcm.serviceAccountFile, config.fcm.api) : null,
   });
   const views = new Views(store, hub, undefined, () => app.relay);
+  const ways = new Ways(hub, () => app.relay);
   runner.views = views;
   views.taken = (botId, source) => runner.screenTaken(botId, source);
   const tabs = new Tabs(store, events, hub);
@@ -125,6 +128,7 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
     channels,
     push,
     views,
+    ways,
     tabs,
     agentRuns,
   } as App;

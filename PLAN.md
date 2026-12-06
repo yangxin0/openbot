@@ -739,10 +739,10 @@ web port, and one UDP and one TCP port for the relay.
     pictures go. A view with no way to its computer says why.
 137. [x] The browser view is video; the pictures, and everything that carried them, go.
 138. [x] The relay also over TCP, on a port of its own.
-138a. [ ] The way to each computer is found when the app starts and when its network changes.
-    To be decided again by the developer: with the makers that were chosen (the two desktop
-    programs, a bot's own browser) each view makes its own connection when it opens and finds
-    its way then, in a fraction of a second, and again by itself when it breaks.
+138a. [x] The way to each computer is checked when the app starts and when its network
+    changes: whether the two reach each other directly, found out without any video (the
+    developer, 6 Dec 2026: "we can detect whether we have direct connections to other
+    computers instead of real video view"). A view opened later takes the way that was found.
 139. [ ] Nothing else to install: the mouse and keyboard helper ships ready-made, and OpenBot
     brings its own browser when a computer has none.
 140. [ ] A virtual screen for a Linux computer without a monitor.

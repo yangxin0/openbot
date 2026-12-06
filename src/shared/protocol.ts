@@ -103,6 +103,8 @@ export interface ComputerCapabilities {
   tabs?: boolean;
   /** The agent can show its desktop as video (the two programs that make it are there). */
   stream?: boolean;
+  /** The agent can be asked whether there is a direct way between it and a device of its owner's. */
+  way?: boolean;
 }
 
 /**
@@ -332,6 +334,20 @@ export interface StreamAnswerMessage {
   sdp: string;
 }
 
+/** The computer's answer for a check of the way: every address it can be tried at; it answers there for a few seconds. */
+export interface WayAnswerMessage {
+  t: "way.answer";
+  id: string;
+  sdp: string;
+}
+
+/** The computer could not take part in a check of the way. */
+export interface WayFailedMessage {
+  t: "way.failed";
+  id: string;
+  reason: string;
+}
+
 /** The video could not start for a viewer, or stopped on the computer. */
 export interface StreamEndedMessage {
   t: "stream.ended";
@@ -355,6 +371,8 @@ export type ComputerToServer =
   | ViewFocusMessage
   | ViewCopiedMessage
   | StreamAnswerMessage
+  | WayAnswerMessage
+  | WayFailedMessage
   | StreamEndedMessage;
 
 // ---------- server -> computer ----------
@@ -457,7 +475,8 @@ export type ServerToComputer =
   | StreamOfferMessage
   | StreamViewMessage
   | StreamControlMessage
-  | StreamEndMessage;
+  | StreamEndMessage
+  | WayCheckMessage;
 
 /**
  * A viewer asks for video: its offer (what it can receive, and every address it has), and this
@@ -494,6 +513,19 @@ export interface StreamControlMessage {
 export interface StreamEndMessage {
   t: "stream.end";
   id: string;
+}
+
+/**
+ * A device of the owner's asks whether there is a direct way between it and this computer: its
+ * offer (the name and password of its side for this check, and every address it can be tried
+ * at), and where this computer can ask at which address the server sees it (the relay's UDP
+ * port, on the host it reaches the server at). No video is made for it.
+ */
+export interface WayCheckMessage {
+  t: "way.check";
+  id: string;
+  sdp: string;
+  seenBy: { port: number } | null;
 }
 
 export function parseJson<T>(raw: string | Buffer | ArrayBuffer | Uint8Array): T | null {

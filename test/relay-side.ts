@@ -16,7 +16,7 @@ import {
   readXorAddress,
   type StunMessage,
   xorAddress,
-} from "../src/server/stun.ts";
+} from "../src/shared/stun.ts";
 
 type Udp = Bun.udp.Socket<"buffer">;
 export const HOST = "127.0.0.1";

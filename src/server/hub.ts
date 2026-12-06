@@ -24,6 +24,7 @@ import { newId, type Store } from "./db.ts";
 import type { Events } from "./events.ts";
 import type { Tabs } from "./tabs.ts";
 import type { Views } from "./views.ts";
+import type { Ways } from "./ways.ts";
 
 export interface ComputerSocketData {
   kind: "computer";
@@ -60,6 +61,7 @@ export class Hub {
   views: Views | null = null;
   /** What tabs bots' browsers have open (set by Tabs). */
   tabs: Tabs | null = null;
+  ways: Ways | null = null;
   private pending = new Map<string, PendingCall>();
   private sweeper: ReturnType<typeof setInterval>;
 
@@ -148,6 +150,12 @@ export class Hub {
       case "stream.answer":
         this.views?.streamAnswer(ws.data.computerId, msg);
         return;
+      case "way.answer":
+        this.ways?.answered(ws.data.computerId, msg);
+        return;
+      case "way.failed":
+        this.ways?.failed(ws.data.computerId, msg);
+        return;
       case "stream.ended":
         this.views?.streamEnded(ws.data.computerId, msg);
         return;
@@ -199,6 +207,7 @@ export class Hub {
     }
     this.views?.computerGone(computerId);
     this.tabs?.computerGone(computerId);
+    this.ways?.computerGone(computerId);
     this.events.computer(userId, computerId);
   }
 
@@ -345,6 +354,7 @@ export function sanitizeCapabilities(raw: unknown): ComputerCapabilities {
     view: r.view === true,
     tabs: r.tabs === true,
     stream: r.stream === true,
+    way: r.way === true,
   };
 }
 

@@ -17,6 +17,8 @@ src/shared/      types shared by server, computer agent and web UI
   protocol.ts    server <-> computer WebSocket messages
   api.ts         REST/live-event shapes for the web UI
   toolsets.ts    members and halt texts of Anthropic's browser and computer toolsets
+  stun.ts        the messages of the relay and of a check of the way (server and agent)
+  view-input.ts  an owner's mouse and keyboard on the way to a bot's browser
   brand.ts       the app icon's geometry; scripts/app-icons.ts renders every icon from it
 src/server/      the OpenBot server (Bun)
   db.ts          SQLite schema and queries
@@ -37,6 +39,7 @@ src/computer/    the computer agent (runs on each of the user's computers)
   capabilities.ts  what this computer offers (ACP agents, browser, desktop)
   acp.ts         ACP client for coding agents; browser.ts: Playwright
   browser-video.ts  a bot's browser as video for whoever watches, made in that browser
+  way-check.ts   answers a device that asks whether there is a direct way between the two
   screen-stream.ts  starts the two programs that make this desktop's video (Sunshine,
                  Moonlight Web), pairs them and answers a view's offer
   agents.ts      how each coding agent really stands; agent-commands.ts: `agents ...`
@@ -351,14 +354,32 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   holds all its addresses. A datagram from anywhere never ends the
   server. Each port is tried by itself: one that is taken leaves the other, and a server with
   neither runs without the relay: a view then needs a direct way.
+- The way to a computer is checked before anyone opens a view (the canvas's "Live view as
+  video" board, "How a view starts"; `ways.ts` in the web app and on the server,
+  `way-check.ts` on the computer): when the app starts or connects again, when its network
+  changes and when a computer comes on, the app asks each computer that is on whether the two
+  reach each other directly. No video is made for it and nothing but the agent takes part.
+  The app sends the beginning of a connection (`POST /api/computers/:id/way-checks`), the
+  agent answers with every address it has, also the one the server sees it at (`GET
+  /api/relay` says where to ask), and for a few seconds both sides send each other the signed
+  messages by which two sides look for a way; the app watches whether one of its own is
+  answered. Both send, because a router lets an answer in only from where its own side has
+  sent to. What is found stays in the app's memory on that device, and nothing on screen
+  says it. A view uses it: with no direct way its video goes through the relay from its first
+  moment, and is free to take any way if that fails; otherwise, and for a computer that could
+  not be asked, it tries every way, direct first. The agent answers only the app it was
+  asked by (the name and password of that check), sends only to the addresses that app
+  named, runs at most eight checks at once, and each is over after 8 s. Not on Windows yet:
+  a program that listens there makes the system ask its user, and that was not tried.
 - A view never just waits (the canvas's "Watching a bot work" board): it shows a live picture
   or says why there is none. Chrome sends a picture only when the page repaints, so the
   computer keeps the newest one for whoever joins, takes a screenshot when none comes, shows
   it again while the page sits still, and says what the view shows (`view.state`: the bot's
   browser is not open, the page does not answer, it asks something), staying open through
   all of them. Every ending says whether trying again can help (`again`); the page then
-  reconnects by itself and keeps the last picture, dimmed. Input in control is applied in
-  order, never to a stuck page.
+  reconnects by itself and keeps the last picture, dimmed. A video that finds no way to its
+  computer in 15 s says so ("No way to the computer was found.") and is tried again like any
+  other. Input in control is applied in order, never to a stuck page.
 - Taking over changes what an approval is about. A tool call waits for a screen the owner
   holds before its approval is decided, never after; what the server knew of the bot's
   browser (its address, for per-site approvals) is dropped the moment the owner takes it, and

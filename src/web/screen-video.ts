@@ -19,6 +19,8 @@ import { keyStroke, modifierKeys, mouseButton, pointerAt, textPackets, wheel, wh
 
 /** How long this side may take to find its own addresses before it offers what it has. */
 const GATHER_MS = 2000;
+/** How long the two may take to find a way to each other once the computer has answered. */
+const FIND_MS = 15_000;
 
 /** What the view sends while its owner is in control, in the picture's own coordinates. */
 export type ScreenInput = ViewInput;
@@ -41,8 +43,8 @@ export interface ScreenVideoOptions {
   offer: (sdp: string) => void;
   /** The video, once the computer sends it. */
   onVideo: (stream: MediaStream) => void;
-  /** The connection could not be made, or broke for good. */
-  onLost: () => void;
+  /** The connection broke for good, or no way to the computer was found at all ("none"). */
+  onLost: (why: "broke" | "none") => void;
   /** A browser's video shows this view (this tab) now: said once each time it changes. */
   onPictured?: (view: string) => void;
 }
@@ -76,8 +78,15 @@ export function watchScreen(opts: ScreenVideoOptions): ScreenVideo {
     } catch {}
     opts.onVideo(e.streams[0] ?? new MediaStream([e.track]));
   };
+  /** It stood once: what ends it then is a break, not a way that was never found. */
+  let stood = false;
+  let finding: ReturnType<typeof setTimeout> | undefined;
   pc.onconnectionstatechange = () => {
-    if (!closed && (pc.connectionState === "failed" || pc.connectionState === "closed")) opts.onLost();
+    if (closed) return;
+    if (pc.connectionState === "connected") {
+      stood = true;
+      clearTimeout(finding);
+    } else if (pc.connectionState === "failed" || pc.connectionState === "closed") opts.onLost(stood ? "broke" : "none");
   };
 
   void (async () => {
@@ -85,7 +94,7 @@ export function watchScreen(opts: ScreenVideoOptions): ScreenVideo {
     const until = Date.now() + GATHER_MS;
     while (pc.iceGatheringState !== "complete" && Date.now() < until && !closed) await new Promise((r) => setTimeout(r, 30));
     if (!closed && pc.localDescription) opts.offer(pc.localDescription.sdp);
-  })().catch(() => !closed && opts.onLost());
+  })().catch(() => !closed && opts.onLost("none"));
 
   const reliably = (packets: Uint8Array[]) => {
     if (keys.readyState !== "open") return;
@@ -95,7 +104,10 @@ export function watchScreen(opts: ScreenVideoOptions): ScreenVideo {
   return {
     answer(sdp) {
       if (closed) return;
-      pc.setRemoteDescription({ type: "answer", sdp }).catch(() => !closed && opts.onLost());
+      pc.setRemoteDescription({ type: "answer", sdp }).catch(() => !closed && opts.onLost("none"));
+      // A view never just waits: tries that are never answered do not say so by themselves for a long time.
+      clearTimeout(finding);
+      finding = setTimeout(() => !closed && !stood && opts.onLost("none"), FIND_MS);
     },
     input(input, size) {
       if (closed) return;
@@ -126,6 +138,7 @@ export function watchScreen(opts: ScreenVideoOptions): ScreenVideo {
     close() {
       if (closed) return;
       closed = true;
+      clearTimeout(finding);
       pc.close();
     },
   };

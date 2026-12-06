@@ -22,6 +22,7 @@ import type { Desktop } from "./desktop.ts";
 import { type ScreenStream, streamMode } from "./screen-stream.ts";
 import { runTool, type ToolOutcome } from "./tools.ts";
 import { ViewManager } from "./view.ts";
+import { WayChecks } from "./way-check.ts";
 
 export type Log = (line: string) => void;
 
@@ -51,6 +52,8 @@ export class Connection {
   );
   /** This desktop as video for its owner's views; missing where the programs that make it are not. */
   screen: ScreenStream | undefined;
+  /** Checks whether a device of the owner's has a direct way here. */
+  readonly ways = new WayChecks({ log: (line) => this.log(line) });
   /** The server asks to look again at what this computer can do (one agent, when named). */
   onCheck: ((agent?: string) => Promise<void>) | null = null;
   private onFatal: (reason: string) => void;
@@ -91,6 +94,7 @@ export class Connection {
   stop() {
     this.stopped = true;
     this.views.stopAll();
+    this.ways.stopAll();
     void this.screen?.stopAll();
     for (const c of this.running.values()) c.abort();
     this.clearHeartbeat();
@@ -205,6 +209,18 @@ export class Connection {
       case "stream.end":
         this.views.endVideo(String(msg.id));
         void this.screen?.end(String(msg.id));
+        return;
+      case "way.check":
+        void this.ways
+          .answer(
+            String(msg.id),
+            String(msg.sdp),
+            msg.seenBy ? { host: new URL(this.config.server).hostname, port: Number(msg.seenBy.port) } : null,
+          )
+          .then(
+            (sdp) => this.send({ t: "way.answer", id: msg.id, sdp }),
+            (err) => this.send({ t: "way.failed", id: msg.id, reason: (err instanceof Error ? err.message : String(err)).slice(0, 300) }),
+          );
         return;
       case "stream.view":
         this.views.point(String(msg.id), String(msg.view));

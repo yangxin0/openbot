@@ -151,6 +151,36 @@ describe.skipIf(!hasBrowser)("browser end to end", () => {
     view.close();
   }, 90_000);
 
+  test("a device finds its direct way to the computer: asked through the server, answered by the agent itself", async () => {
+    const computer = ((await api("GET", "/api/computers")).body as ComputerDTO[])[0];
+    expect(computer.capabilities.way).toBe(true);
+    const { body: relay } = await api("GET", "/api/relay");
+    // The device's end, as the web app makes it: the beginning of a connection, for no video.
+    const page = await viewers.newPage();
+    const offer = await page.evaluate(async (port) => {
+      const pc = new RTCPeerConnection({ iceServers: port ? [{ urls: `stun:127.0.0.1:${port}` }] : [] });
+      (window as unknown as { pc: RTCPeerConnection }).pc = pc;
+      pc.createDataChannel("way");
+      await pc.setLocalDescription(await pc.createOffer());
+      for (let i = 0; i < 75 && pc.iceGatheringState !== "complete"; i++) await new Promise((r) => setTimeout(r, 20));
+      return pc.localDescription?.sdp ?? "";
+    }, relay.port as number);
+    const asked = await api("POST", `/api/computers/${computer.id}/way-checks`, { sdp: offer });
+    expect(asked.status).toBe(201);
+    // The agent names an address of this machine to be tried at, and answers there.
+    expect(asked.body.sdp).toMatch(/a=candidate:\S+ 1 udp \d+ \S+ \d+ typ host/);
+    await page.evaluate(
+      (sdp) => (window as unknown as { pc: RTCPeerConnection }).pc.setRemoteDescription({ type: "answer", sdp }),
+      asked.body.sdp,
+    );
+    await page.waitForFunction(
+      () => ["connected", "completed"].includes((window as unknown as { pc: RTCPeerConnection }).pc.iceConnectionState),
+      null,
+      { timeout: 10_000 },
+    );
+    await page.close();
+  }, 60_000);
+
   test("a view opened before the bot's browser waits for it; a second device gets the picture at once", async () => {
     const computer = ((await api("GET", "/api/computers")).body as ComputerDTO[])[0];
     const bot = (await api("POST", "/api/bots", { name: "Late", computerId: computer.id, workspace: join(dir, "ws") })).body as BotDTO;

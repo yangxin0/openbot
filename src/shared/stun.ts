@@ -1,7 +1,10 @@
-// STUN and TURN messages as they travel (RFC 8489, RFC 8656): only what the relay needs.
+// STUN and TURN messages as they travel (RFC 8489, RFC 8656): only what the server's relay and
+// a computer's check of its way need (not for the web app: it uses the browser's own).
 // A message is a 20-byte head (type, length, a fixed cookie, a transaction id) and attributes,
-// each padded to four bytes. Requests that change something are signed (MESSAGE-INTEGRITY)
-// with a key made of the name, the realm and the password.
+// each padded to four bytes. Requests that change something are signed (MESSAGE-INTEGRITY):
+// at the relay with a key made of the name, the realm and the password, between two sides
+// that look for a way to each other (RFC 8445) with the other side's password itself, and
+// those also end with a check sum of the whole message (FINGERPRINT).
 
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 
@@ -32,6 +35,9 @@ export const ATTR = {
   xorRelayedAddress: 0x0016,
   requestedTransport: 0x0019,
   xorMappedAddress: 0x0020,
+  priority: 0x0024,
+  fingerprint: 0x8028,
+  iceControlled: 0x8029,
 } as const;
 
 /** Channel numbers a side may bind (RFC 8656, 12). */
@@ -88,8 +94,11 @@ export function uint32(type: number, value: number): Buffer {
   return attr(type, v);
 }
 
-/** A whole message; with a key it ends with the signature over everything before it. */
-export function buildStun(method: number, cls: number, txid: Uint8Array, attrs: Buffer[], key?: Buffer): Buffer {
+/**
+ * A whole message; with a key it ends with the signature over everything before it, and with
+ * `checked` a check sum of all of it comes last.
+ */
+export function buildStun(method: number, cls: number, txid: Uint8Array, attrs: Buffer[], key?: Buffer, checked = false): Buffer {
   const body = Buffer.concat(attrs);
   const head = Buffer.alloc(20);
   head.writeUInt16BE(typeOf(method, cls), 0);
@@ -97,8 +106,21 @@ export function buildStun(method: number, cls: number, txid: Uint8Array, attrs: 
   head.writeUInt16BE(body.length + (key ? 24 : 0), 2);
   head.writeUInt32BE(COOKIE, 4);
   head.set(txid, 8);
-  const msg = Buffer.concat([head, body]);
-  return key ? Buffer.concat([msg, attr(ATTR.messageIntegrity, createHmac("sha1", key).update(msg).digest())]) : msg;
+  const plain = Buffer.concat([head, body]);
+  const msg = key ? Buffer.concat([plain, attr(ATTR.messageIntegrity, createHmac("sha1", key).update(plain).digest())]) : plain;
+  if (!checked) return msg;
+  // And the length counted for the check sum ends with the check sum.
+  msg.writeUInt16BE(msg.length - 20 + 8, 2);
+  return Buffer.concat([msg, uint32(ATTR.fingerprint, checkSum(msg))]);
+}
+
+/** The check sum of a message up to its FINGERPRINT (RFC 8489, 14.7). */
+const checkSum = (upTo: Uint8Array) => (Bun.hash.crc32(upTo) ^ 0x5354554e) >>> 0;
+
+/** Whether a message ends with the check sum of itself: every message between two sides that look for a way does. */
+export function checkedWhole(buf: Buffer): boolean {
+  if (buf.length < 28 || buf.readUInt16BE(buf.length - 8) !== ATTR.fingerprint || buf.readUInt16BE(buf.length - 6) !== 4) return false;
+  return buf.readUInt16BE(2) === buf.length - 20 && buf.readUInt32BE(buf.length - 4) === checkSum(buf.subarray(0, buf.length - 8));
 }
 
 /** Whether `buf` (parsed as `msg`) is signed with `key`. */

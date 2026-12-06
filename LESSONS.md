@@ -5,6 +5,14 @@ something new. Newest first.
 
 ## How to work
 
+- **Two choices of mine were not the question; ask what a sentence is for before offering
+  ways to build it.** The board said "the way is found when the app starts". With the makers
+  of the video chosen, I read that as "a standing connection" and offered the developer two
+  options: drop it, or build a part that forwards the video. Both missed what was meant: "we
+  can detect whether we have direct connections to other computers instead of real video
+  view". A check, not a connection. The sentence on the board was mine, and I had forgotten
+  what it was for. When a designed sentence stops fitting, say what it was meant to give the
+  person, and ask whether that still holds, before turning it into build options.
 - **When no reference has the thing, say so, with what each does instead, and measure your own
   idea before building on it.** For a bot's hidden browser as video I read the three projects
   again: OpenBot-NC and OpenMausBot both show it to another device as single JPEG pictures
@@ -244,6 +252,18 @@ developer saw it.
 
 ## Live view
 
+- **A view could wait for ever for a way that does not exist.** With addresses that are never
+  answered, a browser's connection stays "checking": it did not say "failed" in a minute. The
+  view sat at "Waiting for the first picture…", which the rule "a view never just waits"
+  forbids, and no test had a computer that cannot be reached at all. Found when a test of the
+  new check needed exactly that. The view now gives a way 15 s and then says that none was
+  found. Every wait gets its own end; do not count on a library to report a failure.
+- **Both sides must send, or the check says "no" where the video would say "yes".** A check
+  in which only the app tries and the computer answers finds a way on one network, and none
+  through two home routers, where the real video gets through because both of its ends send.
+  The agent's end sends too, to every address the app named. Seen the other way round in a
+  test: with the agent's addresses replaced by ones that lead nowhere, Chrome still connected,
+  by the address the agent's own message had come from.
 - **A lone first picture never arrives.** Written into a video the moment its connection
   stands, one picture did not show at the viewer in ten seconds, four times of four; a second
   one a little later brings it. On a page that sat still, the view stayed empty for two

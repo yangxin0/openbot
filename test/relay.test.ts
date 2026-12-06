@@ -11,7 +11,7 @@ import { detectBrowser, realEnv } from "../src/computer/capabilities.ts";
 import { type App, startApp } from "../src/server/app.ts";
 import { loadConfig } from "../src/server/config.ts";
 import { RELAY_ADDRESS, RELAY_REALM, Relay } from "../src/server/relay.ts";
-import { ATTR, attr, buildStun, CLASS, channelData, METHOD, parseStun, readXorAddress, uint32, xorAddress } from "../src/server/stun.ts";
+import { ATTR, attr, buildStun, CLASS, channelData, METHOD, parseStun, readXorAddress, uint32, xorAddress } from "../src/shared/stun.ts";
 import { code, HOST, Side } from "./relay-side.ts";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

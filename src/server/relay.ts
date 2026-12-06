@@ -30,7 +30,7 @@ import {
   signedBy,
   uint32,
   xorAddress,
-} from "./stun.ts";
+} from "../shared/stun.ts";
 
 export const RELAY_REALM = "openbot";
 /** The address every side gets in here (TEST-NET-1, routed nowhere); the port tells them apart. */

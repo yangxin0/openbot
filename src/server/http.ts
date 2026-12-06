@@ -492,6 +492,28 @@ route("DELETE", "/api/agent-runs/:id/work", (ctx) => {
 
 // Ask a computer to look again at what it can do: permissions, its browser, its coding agents.
 // Naming an agent checks that one, also when it has to be downloaded first.
+// Where the relay is: a device needs it to ask "at which address do you see me?" before it
+// looks for a direct way to a computer. No name or password: those are given for one view each.
+route("GET", "/api/relay", (ctx) => {
+  const relay = ctx.app.relay;
+  return json({ port: relay?.port ?? 0, tcpPort: relay?.tcpPort ?? 0 });
+});
+
+// Is there a direct way between this device and a computer? The device's offer goes to the
+// computer and the computer's answer comes back; what the two then find out is the device's.
+route("POST", "/api/computers/:id/way-checks", async (ctx) => {
+  const c = ownComputer(ctx, ctx.params.id);
+  const { sdp } = await body(ctx.req, z.object({ sdp: z.string().min(1).max(20_000) }));
+  // (A computer that is off is not waited for: the question cannot be passed on, and that is said at once.)
+  if (ctx.app.hub.isOnline(c.id) && !ctx.app.store.capabilitiesOf(c.id).way)
+    throw new HttpError(409, "This computer cannot be asked for its way (an older agent).");
+  try {
+    return created({ sdp: await ctx.app.ways.check(c.id, sdp) }, `/api/computers/${c.id}/way-checks`);
+  } catch (err) {
+    throw new HttpError(409, err instanceof Error ? err.message : "The check failed.");
+  }
+});
+
 route("POST", "/api/computers/:id/checks", async (ctx) => {
   const c = ownComputer(ctx, ctx.params.id);
   const { agent } = await body(
