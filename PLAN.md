@@ -745,10 +745,26 @@ web port, and one UDP and one TCP port for the relay.
     computers instead of real video view"). A view opened later takes the way that was found.
 139. [x] OpenBot brings its own browser to a computer that has none: fetched as soon as the
     computer joins, pinned by size and hash, kept in its own folder.
-139a. [ ] The mouse and keyboard helper ships ready-made: `cua-driver`, pinned and packed, in
-    place of the three drivers (the developer's choice, 6 Dec 2026: best practice and best
-    experience). Tried alone first, with numbers.
-140. [ ] A virtual screen for a Linux computer without a monitor.
+139a. [x] On Linux the agent speaks to the screen itself: mouse and keyboard by XTest, and
+    pictures read from the screen, over the X server's own socket. No xdotool and no
+    ImageMagick. (Decided 6 Dec 2026 after both were tried: OpenBot's own drivers, shipped
+    ready-made, not `cua-driver`, which cannot press and release separately or hold a key and
+    takes a second for a picture. LESSONS.md, Libraries.) Tried alone first on a real Xvfb.
+139b. [ ] On the Mac the input helper ships ready-made, so no compiler is needed there.
+    First the cause is shown of what the trial saw: a shortcut, Delete and a scroll that did
+    not arrive.
+140. [ ] A Linux computer without a monitor gets a screen of its own (the canvas first):
+    Xvfb and a small window manager from the system's packages, put there by OpenBot's
+    installer and started by the agent. Bots use it like any desktop.
+140a. [ ] Every desktop is shown one way, the way a bot's browser is: a hidden Chrome of
+    the agent's takes the screen and sends it, and mouse and keyboard go in OpenBot's own
+    words to the agent, which applies them with its own drivers. Sunshine and Moonlight Web
+    go completely (the developer, 6 Dec 2026: "I need unified solution instead of mixed").
+    Measured on a Linux server with two cores and no graphics card: 27 to 29 frames a second
+    at under half the load, where Sunshine gave 17 and its mouse and keyboard never arrived.
+    Measured on a Mac before Sunshine is removed there; not tried on Windows.
+140b. [ ] The system libraries OpenBot's own browser needs on a bare Linux server come with
+    the installer too.
 
 ## Not planned yet
 

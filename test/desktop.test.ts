@@ -8,7 +8,6 @@ import { join } from "node:path";
 import { type Button, Desktop, type InputDriver, imageScale, type Point, parseChord } from "../src/computer/desktop.ts";
 import { macKeys } from "../src/computer/drivers/macos.ts";
 import { windowsKeys } from "../src/computer/drivers/windows.ts";
-import { xdotoolKey } from "../src/computer/drivers/xdotool.ts";
 import { runTool } from "../src/computer/tools.ts";
 import type { DesktopCapability } from "../src/shared/protocol.ts";
 
@@ -57,7 +56,7 @@ class FakeDriver implements InputDriver {
 }
 
 const RETINA: DesktopCapability = { driver: "macos", width: 1512, height: 982, scale: 2, screen: true, input: true };
-const SMALL: DesktopCapability = { driver: "xdotool", width: 1280, height: 800, scale: 1, screen: true, input: true };
+const SMALL: DesktopCapability = { driver: "x11", width: 1280, height: 800, scale: 1, screen: true, input: true };
 
 describe("scaling", () => {
   test("screenshots fit the image limits and keep the aspect ratio", () => {
@@ -162,10 +161,10 @@ describe("actions", () => {
   test("a driver error becomes a failed result", async () => {
     const driver = new FakeDriver();
     driver.click = async () => {
-      throw new Error("xdotool failed: no display");
+      throw new Error("There is no screen :0 to connect to (ENOENT).");
     };
     const r = await new Desktop(SMALL, driver).exec("left_click", { coordinate: [1, 1] });
-    expect(r).toEqual({ isError: true, content: [{ type: "text", text: "Error: xdotool failed: no display" }] });
+    expect(r).toEqual({ isError: true, content: [{ type: "text", text: "Error: There is no screen :0 to connect to (ENOENT)." }] });
   });
 
   test("actions from several bots run one at a time", async () => {
@@ -226,8 +225,7 @@ describe("keys", () => {
     expect(macKeys(["é"])).toEqual({ flags: 0, codes: [], text: "é" });
   });
 
-  test("xdotool and Windows names", () => {
-    expect(["return", "pagedown", "f5", "ctrl", "a"].map(xdotoolKey)).toEqual(["Return", "Next", "F5", "ctrl", "a"]);
+  test("Windows names", () => {
     expect(windowsKeys(["ctrl", "return", "f5", "a"])).toEqual(["17", "13", "116", "c:a"]);
   });
 });

@@ -113,7 +113,7 @@ the mouse and keyboard.
 - **macOS:** allow the agent under System Settings > Privacy & Security > Screen Recording
   and Accessibility. Mouse and keyboard go through a small helper built on first use, which
   needs the Xcode Command Line Tools (`xcode-select --install`).
-- **Linux:** an X11 session with `xdotool` and ImageMagick (Wayland is not supported).
+- **Linux:** an X11 session; nothing else has to be installed (Wayland is not supported).
 - **Windows:** the helper is built with the .NET Framework's `csc.exe`, present on Windows 10
   and 11.
 - Screenshots are scaled to at most 1568 pixels on the long side; coordinates are scaled back,

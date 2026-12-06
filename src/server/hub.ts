@@ -342,7 +342,7 @@ export function sanitizeCapabilities(raw: unknown): ComputerCapabilities {
           }
         : null,
     desktop:
-      r.desktop && ["macos", "xdotool", "windows"].includes(r.desktop.driver)
+      r.desktop && ["macos", "x11", "windows"].includes(r.desktop.driver)
         ? {
             driver: r.desktop.driver,
             width: num(r.desktop.width),

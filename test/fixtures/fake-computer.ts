@@ -42,7 +42,7 @@ const CAPS = {
   tools: ["shell", "screenshot"],
   acp: [{ id: "codex", name: "Codex", command: "codex-acp", status: "ready" }],
   browser: { engine: "chrome", executable: "/x" },
-  desktop: { driver: "xdotool", width: 1280, height: 800, scale: 1, screen: true, input: true },
+  desktop: { driver: "x11", width: 1280, height: 800, scale: 1, screen: true, input: true },
   view: true,
   // It can show its desktop as video (a test that wants the video itself plays the computer's end: desktop-video-page.test.ts).
   stream: true,

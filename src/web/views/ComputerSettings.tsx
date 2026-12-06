@@ -215,7 +215,7 @@ function DesktopPart({ computer: c, here }: { computer: ComputerDTO; here: boole
           : mac
             ? "Turn it on for OpenBot in System Settings"
             : which === "screen"
-              ? "It needs ImageMagick there (import and convert)"
+              ? "It does not let OpenBot see it"
               : "It does not let OpenBot use them"
       }
     >

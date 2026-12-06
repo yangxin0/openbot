@@ -9,6 +9,8 @@ import type { AgentStep, ApprovalGroup, ComputerToolName, ToolCallContext, ToolR
 import type { AcpManager } from "./acp.ts";
 import type { BrowserManager } from "./browser.ts";
 import type { Desktop } from "./desktop.ts";
+import { fromBgrx, scale, toPng } from "./picture.ts";
+import { X11 } from "./x11.ts";
 
 export interface ToolRun {
   tool: ComputerToolName;
@@ -316,18 +318,14 @@ function extension(path: string): string {
 // ---------- screenshot ----------
 
 async function screenshot(signal: AbortSignal): Promise<ToolOutcome> {
+  if (process.platform === "linux") return linuxScreenshot();
   const file = join(tmpdir(), `openbot-shot-${process.pid}-${Date.now()}.png`);
   const attempts: string[][] =
     process.platform === "darwin"
       ? [["screencapture", "-x", "-t", "png", file]]
       : process.platform === "win32"
         ? [["powershell.exe", "-NoProfile", "-Command", windowsScreenshotScript(file)]]
-        : [
-            ["grim", file],
-            ["gnome-screenshot", "-f", file],
-            ["import", "-window", "root", file],
-            ["scrot", "-o", file],
-          ];
+        : [];
   try {
     for (const cmd of attempts) {
       if (signal.aborted) return fail("Cancelled.");
@@ -337,16 +335,34 @@ async function screenshot(signal: AbortSignal): Promise<ToolOutcome> {
       return fail(
         process.platform === "darwin"
           ? "The screenshot failed. Give the terminal or the OpenBot computer agent Screen Recording permission in System Settings."
-          : "No screenshot tool worked. This computer may have no desktop session (install grim, gnome-screenshot, ImageMagick or scrot).",
+          : "The screenshot failed.",
       );
     }
     // Shrink large screens; models see at most about 1568 px on the long side.
-    await tryRun(process.platform === "darwin" ? ["sips", "-Z", "1568", file] : ["mogrify", "-resize", "1568x1568>", file]);
+    if (process.platform === "darwin") await tryRun(["sips", "-Z", "1568", file]);
     const data = await readFile(file);
     if (data.length > MAX_IMAGE_BYTES) return fail("The screenshot is too large to send.");
     return { isError: false, content: [{ type: "image", mediaType: "image/png", data: data.toString("base64") }] };
   } finally {
     await rm(file, { force: true });
+  }
+}
+
+/** Linux: the screen is read directly and made smaller by the agent's own code; nothing else is needed. */
+async function linuxScreenshot(): Promise<ToolOutcome> {
+  try {
+    const x = await X11.open(process.env.DISPLAY);
+    try {
+      const { width, height } = x.screen;
+      const k = Math.min(1, 1568 / Math.max(width, height));
+      const png = toPng(scale(fromBgrx(await x.image(0, 0, width, height), width, height), Math.round(width * k), Math.round(height * k)));
+      if (png.length > MAX_IMAGE_BYTES) return fail("The screenshot is too large to send.");
+      return { isError: false, content: [{ type: "image", mediaType: "image/png", data: png.toString("base64") }] };
+    } finally {
+      x.close();
+    }
+  } catch (err) {
+    return fail(`The screenshot failed: ${err instanceof Error ? err.message : String(err)}`);
   }
 }
 

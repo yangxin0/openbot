@@ -374,7 +374,7 @@ describe("turning a part off", () => {
     expect(await computer()).toMatchObject({ off: [], capabilities: { browser: { engine: "chrome" } } });
     const r = await parts({ browser: false, agents: false });
     expect(r.status).toBe(200);
-    expect(r.body).toMatchObject({ off: ["browser", "agents"], capabilities: { browser: null, acp: [], desktop: { driver: "xdotool" } } });
+    expect(r.body).toMatchObject({ off: ["browser", "agents"], capabilities: { browser: null, acp: [], desktop: { driver: "x11" } } });
     const b = await f.bot("Off");
     f.got.length = 0;
     await f.api("POST", `/api/bots/${b.id}/inbox`, { text: '/browse navigate {"url":"https://example.com"}' });

@@ -107,19 +107,24 @@ describe("live view", () => {
 });
 
 describe("desktop", () => {
-  test("Linux needs X11 and xdotool", async () => {
-    const run = async (cmd: string[]) => (cmd[0] === "xdotool" ? { code: 0, stdout: "1920 1080\n" } : { code: 1, stdout: "" });
-    const x11 = fakeEnv({
-      env: { DISPLAY: ":0" },
-      bins: { xdotool: "/usr/bin/xdotool", scrot: "/usr/bin/scrot", convert: "/usr/bin/convert" },
-      run,
-    });
-    const caps = await detectCapabilities(null, x11);
-    expect(caps.desktop).toEqual({ driver: "xdotool", width: 1920, height: 1080, scale: 1, screen: true, input: true });
+  test("Linux needs an X screen and nothing else; a Wayland session has no desktop for bots", async () => {
+    const screen = async () => ({ width: 1920, height: 1080, read: true, input: true });
+    const caps = await detectCapabilities(null, { ...fakeEnv({ env: { DISPLAY: ":0" } }), screen });
+    expect(caps.desktop).toEqual({ driver: "x11", width: 1920, height: 1080, scale: 1, screen: true, input: true });
     expect(caps.tools).toContain("screenshot");
-    const headless = await detectCapabilities(null, fakeEnv());
+    // No screen named, a screen that does not answer, a screen without what sends mouse and keyboard.
+    const headless = await detectCapabilities(null, { ...fakeEnv(), screen });
     expect(headless.desktop).toBeNull();
     expect(headless.tools).not.toContain("screenshot");
+    expect((await detectCapabilities(null, { ...fakeEnv({ env: { DISPLAY: ":7" } }), screen: async () => null })).desktop).toBeNull();
+    const look = await detectCapabilities(null, {
+      ...fakeEnv({ env: { DISPLAY: ":0" } }),
+      screen: async () => ({ width: 800, height: 600, read: true, input: false }),
+    });
+    expect(look.desktop).toMatchObject({ screen: true, input: false });
+    expect(
+      (await detectCapabilities(null, { ...fakeEnv({ env: { DISPLAY: ":0", WAYLAND_DISPLAY: "wayland-0" } }), screen })).desktop,
+    ).toBeNull();
   });
 
   test("macOS reads the screen and permissions", async () => {

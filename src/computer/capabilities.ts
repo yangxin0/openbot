@@ -8,6 +8,7 @@ import { join } from "node:path";
 import type { AcpAgentInfo, BrowserCapability, ComputerCapabilities, ComputerToolName, DesktopCapability } from "../shared/protocol.ts";
 import type { ComputerConfig } from "./config.ts";
 import { findStreamPrograms } from "./screen-stream.ts";
+import { X11 } from "./x11.ts";
 
 /**
  * ACP coding agents OpenBot knows how to start. `npx`: a small adapter that may be downloaded
@@ -47,6 +48,8 @@ export interface DetectEnv {
   /** A file's text; "" when it cannot be read. */
   read(path: string): string;
   run(cmd: string[], timeoutMs?: number): Promise<{ code: number; stdout: string }>;
+  /** The X screen of this computer that DISPLAY names, asked directly: its size, and whether it can be read and used. Null: none. */
+  screen?(): Promise<{ width: number; height: number; read: boolean; input: boolean } | null>;
 }
 
 export function realEnv(): DetectEnv {
@@ -56,6 +59,16 @@ export function realEnv(): DetectEnv {
     home: homedir(),
     // By itself Bun looks in the PATH this process was started with, not the one it has now.
     which: (cmd) => Bun.which(cmd, { PATH: process.env.PATH ?? "" }),
+    screen: async () => {
+      try {
+        const x = await X11.open(process.env.DISPLAY);
+        const { width, height, depth, bitsPerPixel } = x.screen;
+        x.close();
+        return { width, height, read: depth === 24 && bitsPerPixel === 32, input: x.hasTest };
+      } catch {
+        return null;
+      }
+    },
     exists: (p) => existsSync(p),
     list: (dir) => {
       try {
@@ -219,13 +232,12 @@ export async function detectDesktop(env: DetectEnv): Promise<DesktopCapability |
     }
   }
   if (env.platform === "linux") {
-    // X11 only: Wayland does not let ordinary programs read the screen or send input.
-    if (!env.env.DISPLAY || !env.which("xdotool")) return null;
-    const r = await env.run(["xdotool", "getdisplaygeometry"]);
-    const [w, h] = r.stdout.trim().split(/\s+/).map(Number);
-    if (r.code !== 0 || !w || !h) return null;
-    const screen = (env.which("import") || env.which("scrot")) !== null && (env.which("magick") || env.which("convert")) !== null;
-    return { driver: "xdotool", width: w, height: h, scale: 1, screen, input: true };
+    // An X screen of this computer, asked directly (x11.ts): nothing has to be installed for it.
+    // Not a Wayland session: there no program may read the screen or send input this way.
+    if (!env.env.DISPLAY || env.env.WAYLAND_DISPLAY) return null;
+    const s = (await env.screen?.()) ?? null;
+    if (!s) return null;
+    return { driver: "x11", width: s.width, height: s.height, scale: 1, screen: s.read, input: s.input };
   }
   if (env.platform === "win32") {
     const script =
@@ -234,13 +246,6 @@ export async function detectDesktop(env: DetectEnv): Promise<DesktopCapability |
     const [w, h] = r.stdout.trim().split(/\s+/).map(Number);
     if (r.code !== 0 || !w || !h) return null;
     return { driver: "windows", width: w, height: h, scale: 1, screen: true, input: true };
-  }
-  return null;
-}
-
-export function linuxScreenshotTool(env: DetectEnv): string | null {
-  for (const cmd of env.env.WAYLAND_DISPLAY ? ["grim", "gnome-screenshot"] : ["import", "scrot", "gnome-screenshot", "grim"]) {
-    if (env.which(cmd)) return cmd;
   }
   return null;
 }
@@ -255,12 +260,7 @@ export async function detectCapabilities(
   opts: { installed?: boolean } = {},
 ): Promise<ComputerCapabilities> {
   const desktop = await detectDesktop(env);
-  const canScreenshot =
-    env.platform === "darwin"
-      ? desktop !== null
-      : env.platform === "win32"
-        ? true
-        : (env.env.DISPLAY || env.env.WAYLAND_DISPLAY) !== undefined && linuxScreenshotTool(env) !== null;
+  const canScreenshot = env.platform === "darwin" ? desktop !== null : env.platform === "win32" ? true : desktop?.screen === true;
   const tools: ComputerToolName[] = ["shell", "read_file", "write_file", "edit_file", "list_files"];
   if (canScreenshot) tools.push("screenshot");
   const installed = opts.installed === false ? null : detectBrowser(config, env);
@@ -314,14 +314,14 @@ export function describeCapabilities(caps: ComputerCapabilities, platform: NodeJ
     }
     if (platform === "darwin")
       lines.push("  Mouse and keyboard use a small helper built on first use; it needs the Xcode Command Line Tools.");
-    if (platform === "linux" && !d.screen) lines.push("  Screen capture needs ImageMagick (import and convert) or scrot with ImageMagick.");
+    if (platform === "linux" && !d.screen) lines.push("  This screen cannot be read (only screens with 24 bits of colour are).");
     lines.push(
       caps.stream
         ? "  Watching this desktop: as video, by the programs that came with OpenBot."
         : "  Watching this desktop: not possible here (the programs that make its video did not come with this agent).",
     );
   } else {
-    lines.push(platform === "linux" ? "Desktop: none (needs an X11 session with DISPLAY set and xdotool installed)." : "Desktop: none.");
+    lines.push(platform === "linux" ? "Desktop: none (needs an X screen on this computer; Wayland is not supported)." : "Desktop: none.");
   }
   return lines;
 }

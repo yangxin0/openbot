@@ -290,7 +290,7 @@ describe("computer toolset calls", () => {
       tools: ["shell", "read_file", "write_file", "edit_file", "list_files"],
       acp: [],
       browser: null,
-      desktop: { driver: "xdotool", width: 1280, height: 800, scale: 1, screen: true, input: true },
+      desktop: { driver: "x11", width: 1280, height: 800, scale: 1, screen: true, input: true },
     });
     const calls: any[] = [];
     onCall = (msg) => {

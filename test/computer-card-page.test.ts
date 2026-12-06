@@ -289,7 +289,7 @@ describe.skipIf(!chrome)("Settings, Computers", () => {
     await waitFor(() => f.got.some((m) => m.t === "check" && m.agent === undefined));
     expect(await set().locator(".part-row").allTextContents()).toEqual([
       "Mouse and keyboardAllowed",
-      "ScreenIt needs ImageMagick there (import and convert)",
+      "ScreenIt does not let OpenBot see it",
     ]);
     for (const name of ["Browser", "Agents"]) await set().getByRole("switch", { name }).click();
     await row("Google Chrome 158").waitFor();

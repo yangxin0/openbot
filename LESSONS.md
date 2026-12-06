@@ -501,6 +501,19 @@ developer saw it.
 
 ## Tests
 
+- **"No screen" is only true on my own machine.** A test asked what happens when no screen is
+  named and left the name out, so the code took the one from the environment. On the Mac
+  there is none and the test passed; on a Linux machine with a screen it connected. Found
+  only because the file was also run where the real screen is. A test that means "none"
+  says none, and a new test is run on each system it will run on.
+- **A deliberate break that never reached the machine it was tried on "passed".** The Linux
+  driver's tests need a real X screen, so each break was copied to a server with rsync and
+  run there. Two of them changed no byte count ("down : up" to "up : down") in the same
+  second as the copy before: rsync compares size and time, took the file for unchanged, and
+  the unbroken code passed. Copy with `rsync -c` when the point is that the bytes changed.
+  The same run found two waits no test needed. One was superfluous (the X server applies a
+  changed key before the key that follows it); the other was needed, and showed only once
+  the test's window was made as slow as a real program.
 - **What the unit tests could not see, the run with the real agent showed in a second.** The
   browser's fetcher was tested from every side, and the few lines that wire it into the agent
   were not. They said: when its state changes, look again; and looking again fetches when
@@ -847,6 +860,13 @@ developer saw it.
 
 ## Libraries
 
+- **The X server's protocol, spoken by the agent itself** (tried on a real Xvfb, 6 Dec
+  2026). A few hundred lines replace xdotool and ImageMagick: a picture of a 1280 × 800
+  screen is read in 30 to 60 ms and written as PNG in 10, a pointer move takes 0.3 ms
+  (xdotool: 9 ms a call). The greeting's answer says how long it is in its own header, not
+  like later answers. XTEST's "pointer" message means "by this much" when its detail byte
+  is 1 and "to this place" when it is 0. A window with no window manager around gets the
+  keyboard when the pointer is over it, which is how the test reads keys back.
 - **A Linux server without a monitor, as measured** (Ubuntu 22.04, 2 cores, no graphics
   card, 6 Dec 2026; a virtual screen from Xvfb, 1440 × 900; watched from a Mac on the same
   private network). Xvfb alone is 37 packages. Three ways were put side by side:

@@ -74,7 +74,7 @@ export interface BrowserCapability {
 export type OwnBrowserNote = { state: "getting"; percent: number } | { state: "failed"; reason: string };
 
 export interface DesktopCapability {
-  driver: "macos" | "xdotool" | "windows";
+  driver: "macos" | "x11" | "windows";
   /** Logical screen size and the device-pixel scale (2 on Retina). */
   width: number;
   height: number;

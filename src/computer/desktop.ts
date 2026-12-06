@@ -245,7 +245,7 @@ const KEY_ALIASES: Record<string, string> = {
   " ": "space",
 };
 
-/** "ctrl+Shift+T" -> ["ctrl", "shift", "t"]; xdotool-style names such as "Return" and "Page_Down". */
+/** "ctrl+Shift+T" -> ["ctrl", "shift", "t"]; names as people write them, such as "Return" and "Page_Down". */
 export function parseChord(text: string): string[] {
   return text
     .split("+")
