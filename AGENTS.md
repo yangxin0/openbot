@@ -40,6 +40,7 @@ src/computer/    the computer agent (runs on each of the user's computers)
   acp.ts         ACP client for coding agents; browser.ts: Playwright
   browser-video.ts  a bot's browser as video for whoever watches, made in that browser
   way-check.ts   answers a device that asks whether there is a direct way between the two
+  own-browser.ts the browser OpenBot fetches for a computer that has none; unzip.ts unpacks it
   screen-stream.ts  starts the two programs that make this desktop's video (Sunshine,
                  Moonlight Web), pairs them and answers a view's offer
   agents.ts      how each coding agent really stands; agent-commands.ts: `agents ...`
@@ -327,9 +328,23 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   (`test/fixtures/stream-runtime`); `scripts/try-screen-stream.ts` tries the real ones.
 - Nothing but OpenBot has to be installed on a computer for bots to browse, to use its
   desktop, or for its owner to watch (decided 6 Dec 2026): no browser, no tool, no compiler.
-  What is needed ships with OpenBot. Three things still break this and are planned: bots'
-  browser is the Chrome, Edge or Chromium found on the computer; the Mac's input helper is
-  compiled on first use (`swiftc`); a Linux desktop needs xdotool and ImageMagick.
+  What is needed ships with OpenBot, or OpenBot fetches it itself. Two things still break
+  this and are planned: the Mac's input helper is compiled on first use (`swiftc`), and a
+  Linux desktop needs xdotool and ImageMagick (both go with `cua-driver`, plan step 139a).
+- A computer without a browser gets one from OpenBot (`own-browser.ts`; the canvas's "A bot's
+  computer" board, "No browser on it: OpenBot brings one"): Chrome for Testing, the build its
+  makers publish for programs that drive it. An installed Chrome, Edge or Chromium is used
+  first, because it keeps itself up to date. The agent fetches its own as soon as it sees
+  that the computer has none, never when a bot first needs it, and says how far that is now
+  and then (`ownBrowser`). Which build is pinned in `browser-runtime.lock.json` by size and
+  SHA-256 (`bun scripts/browser-runtime.ts pin` fetches each once, hashes it and unpacks it
+  with the agent's own code); nothing is unpacked that does not match, a fetch that broke
+  off goes on where it stopped, and a browser is "there" only once it was unpacked whole. It
+  is unpacked by the agent itself (`unzip.ts`: a computer may have no `unzip`), which refuses
+  an archive that writes or links outside its folder. A fetch that failed is said with its
+  reason and tried again only when the computer is asked to look again (the owner's "Try
+  again", or the look every ten minutes), never by itself at once. Not yet tried on Linux,
+  where a downloaded Chrome may be refused its sandbox, nor on Windows.
 
 - The relay (`relay.ts`; the canvas's "Live view as video" board) is how a live view's video,
   mouse and keyboard travel when the owner's device and the computer find no direct way: one

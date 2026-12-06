@@ -93,7 +93,9 @@ client.
 
 ## Browser and computer use
 
-A bot whose computer has Chrome, Edge or Chromium gets a **browser** with its own profile, so
+A bot gets a **browser** with its own profile (the computer's Chrome, Edge or Chromium, or one
+OpenBot fetches by itself when the computer has none: Chrome for Testing, pinned in
+`browser-runtime.lock.json`), so
 logins stay between tasks. It reads pages as an accessibility tree with element references,
 clicks, types, fills forms and manages tabs. Reading and navigating need no approval; clicks
 and typing follow the bot's browser permission, asked per site ("Always on github.com").

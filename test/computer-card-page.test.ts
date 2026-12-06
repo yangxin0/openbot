@@ -326,4 +326,43 @@ describe.skipIf(!chrome)("Settings, Computers", () => {
     await set().getByText("studio", { exact: true }).waitFor();
     expect((await f.api("GET", "/api/computers")).body[0].name).toBe("studio");
   }, 30_000);
+
+  test("a computer without a browser: OpenBot's own on its way, why it failed with Try again, and there", async () => {
+    const say = (browser: object | null, ownBrowser?: object) =>
+      f.send({ t: "capabilities", capabilities: { ...f.caps, tabs: true, browser, ...(ownBrowser ? { ownBrowser } : {}) } });
+    const browserRows = () => set().locator(".part-card", { hasText: "Each bot has a Chrome of its own" }).locator(".part-row");
+    // On its way: said with how far it is, and nothing for you to do.
+    say(null, { state: "getting", percent: 42 });
+    await set().getByText("Getting a browser for bots… 42%").waitFor();
+    expect(await browserRows().last().textContent()).toBe(
+      "Getting a browser for bots… 42%Chrome for Testing, fetched once and kept in OpenBot's folder",
+    );
+    expect(await browserRows().last().locator("button").count()).toBe(0);
+    // It failed: the computer's own words, and one button.
+    say(null, { state: "failed", reason: "The fetch broke off. It goes on from there when it is tried again." });
+    await set().getByText("Could not get a browser").waitFor();
+    expect(await browserRows().last().locator(".row-hint.need").textContent()).toBe(
+      "The fetch broke off. It goes on from there when it is tried again.",
+    );
+    f.got.length = 0;
+    await browserRows().last().getByRole("button", { name: "Try again" }).click();
+    await waitFor(() => f.got.some((m) => m.t === "check"));
+    // In the bot's details the same, short: the row stays in its place and leads here.
+    await page.goto(`${f.app.url}/#/bots/${bot.id}`);
+    await page.locator(".nameplate").waitFor();
+    await page.waitForTimeout(300);
+    if ((await page.locator(".parts-card").count()) === 0) await page.locator(".nameplate").click();
+    await page.locator(".parts-card .row-hint.need", { hasText: "Could not get a browser" }).waitFor();
+    say(null, { state: "getting", percent: 7 });
+    await page.locator(".parts-card .row-hint", { hasText: "Getting a browser for bots… 7%" }).waitFor();
+    expect(await page.locator(".parts-card .row-hint.need", { hasText: "browser" }).count()).toBe(0);
+    // There: named as what it is, and a browser like any other.
+    say({ engine: "chrome", executable: "/x/chrome", version: "158", own: true });
+    await page
+      .locator(".parts-card .row-hint", { hasText: /tabs? open|Not open now/ })
+      .first()
+      .waitFor();
+    await page.goto(`${f.app.url}/#/settings/computers/${f.computerId}`);
+    await set().getByText("Chrome for Testing 158").waitFor();
+  }, 30_000);
 });

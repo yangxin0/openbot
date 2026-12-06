@@ -338,6 +338,7 @@ export function sanitizeCapabilities(raw: unknown): ComputerCapabilities {
             engine: r.browser.engine,
             executable: str(r.browser.executable),
             ...(/^\d{1,4}$/.test(String(r.browser.version ?? "")) ? { version: String(r.browser.version) } : {}),
+            ...(r.browser.own === true ? { own: true } : {}),
           }
         : null,
     desktop:
@@ -355,6 +356,11 @@ export function sanitizeCapabilities(raw: unknown): ComputerCapabilities {
     tabs: r.tabs === true,
     stream: r.stream === true,
     way: r.way === true,
+    ...(r.ownBrowser?.state === "getting"
+      ? { ownBrowser: { state: "getting" as const, percent: Math.max(0, Math.min(99, Math.floor(num(r.ownBrowser.percent)))) } }
+      : r.ownBrowser?.state === "failed"
+        ? { ownBrowser: { state: "failed" as const, reason: str(r.ownBrowser.reason, 300) } }
+        : {}),
   };
 }
 

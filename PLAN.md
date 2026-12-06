@@ -743,8 +743,11 @@ web port, and one UDP and one TCP port for the relay.
     changes: whether the two reach each other directly, found out without any video (the
     developer, 6 Dec 2026: "we can detect whether we have direct connections to other
     computers instead of real video view"). A view opened later takes the way that was found.
-139. [ ] Nothing else to install: the mouse and keyboard helper ships ready-made, and OpenBot
-    brings its own browser when a computer has none.
+139. [x] OpenBot brings its own browser to a computer that has none: fetched as soon as the
+    computer joins, pinned by size and hash, kept in its own folder.
+139a. [ ] The mouse and keyboard helper ships ready-made: `cua-driver`, pinned and packed, in
+    place of the three drivers (the developer's choice, 6 Dec 2026: best practice and best
+    experience). Tried alone first, with numbers.
 140. [ ] A virtual screen for a Linux computer without a monitor.
 
 ## Not planned yet

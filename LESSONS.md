@@ -481,6 +481,18 @@ developer saw it.
 
 ## Tests
 
+- **What the unit tests could not see, the run with the real agent showed in a second.** The
+  browser's fetcher was tested from every side, and the few lines that wire it into the agent
+  were not. They said: when its state changes, look again; and looking again fetches when
+  there is no browser. A fetch that failed was therefore tried again at once, without end:
+  against the makers' site that would have been a request a second for as long as the agent
+  ran. The first end-to-end run counted three fetches where one was expected. Wiring is code
+  too; whatever starts by itself gets a test that counts how often it started.
+- **A check I wrote for links let the worst one through.** The unpacking refused a link that
+  climbs out of its folder with "..", and took one that points at `/etc/passwd`: joined to
+  the folder, an address from the top of the disk looks like one inside it. The test for it
+  was one line in a list of refusals, and it was the line that failed. Paths from outside
+  are resolved, never joined, before they are compared.
 - **A check that passes when the thing it guards is taken out is no check, however right it
   reads.** Eight of 49 deliberate breaks of the browser's video passed every test. "The
   viewer holds nothing back" was measured on a page that sat still, where there is little to
@@ -815,6 +827,13 @@ developer saw it.
 
 ## Libraries
 
+- **Chrome for Testing, fetched and used as a bot's browser** (158.0.8127.107 on the
+  developer's Mac, 6 Dec 2026): 200 MB, fetched, hashed and unpacked by the agent's own code
+  in 11 s; a bot's first page 3.5 s after that, from nothing. Its makers publish builds for
+  all five systems OpenBot runs on (Linux on ARM too), and an MD5 but no hash one could pin,
+  so each is fetched once and hashed here. To a site it says "Chrome/158" like any Chrome,
+  but its brands say "Chromium", where an installed Chrome says "Google Chrome". Its Mac
+  archive is full of links (an app bundle), which is why the unpacking has to make them.
 - **Speaking to a relay over TCP, as the real ones do it** (6 Dec 2026). Chrome 158 does, and
   takes a place from each address its computer has (five places for one viewer and one bot's
   browser on the developer's Mac, where I had counted on two: a view's room went from 8 to

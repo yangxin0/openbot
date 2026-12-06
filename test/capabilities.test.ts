@@ -130,6 +130,49 @@ describe("desktop", () => {
   });
 });
 
+describe("OpenBot's own browser", () => {
+  const own = { executable: "/home/u/.openbot/browser-runtime/158.0.1.2/chrome-linux64/chrome", version: "158.0.1.2" };
+
+  test("it is the browser of a computer that has no other, and never takes the place of one that is installed", async () => {
+    // Fetched and there, on a computer without Chrome, Edge or Chromium.
+    const alone = await detectCapabilities(null, fakeEnv({ paths: [own.executable] }), null, own);
+    expect(alone.browser).toEqual({ engine: "chrome", executable: own.executable, version: "158", own: true });
+    // An installed one is used first: it keeps itself up to date.
+    const both = await detectCapabilities(
+      null,
+      fakeEnv({ paths: [own.executable, "/usr/bin/chromium"], bins: { chromium: "/usr/bin/chromium" } }),
+      null,
+      own,
+    );
+    expect(both.browser).toEqual({ engine: "chromium", executable: "/usr/bin/chromium" });
+    // Not there (any more): no browser, not a path that leads nowhere.
+    expect((await detectCapabilities(null, fakeEnv(), null, own)).browser).toBeNull();
+    expect((await detectCapabilities(null, fakeEnv())).browser).toBeNull();
+  });
+
+  test("what a computer says about getting it is cleaned on the server", () => {
+    const clean = (ownBrowser: unknown, browser: unknown = null) =>
+      sanitizeCapabilities({ tools: [], acp: [], browser, desktop: null, ownBrowser });
+    expect(clean({ state: "getting", percent: 41.7 }).ownBrowser).toEqual({ state: "getting", percent: 41 });
+    expect(clean({ state: "getting", percent: 250 }).ownBrowser).toEqual({ state: "getting", percent: 99 });
+    expect(clean({ state: "getting", percent: "many" }).ownBrowser).toEqual({ state: "getting", percent: 0 });
+    expect(clean({ state: "failed", reason: "x".repeat(1000) }).ownBrowser).toEqual({ state: "failed", reason: "x".repeat(300) });
+    expect(clean({ state: "ready" }).ownBrowser).toBeUndefined();
+    expect(clean("getting").ownBrowser).toBeUndefined();
+    // And that a browser is OpenBot's own.
+    expect(clean(undefined, { engine: "chrome", executable: "/x/chrome", version: "158", own: true }).browser).toEqual({
+      engine: "chrome",
+      executable: "/x/chrome",
+      version: "158",
+      own: true,
+    });
+    expect(clean(undefined, { engine: "chrome", executable: "/x/chrome", own: "yes" }).browser).toEqual({
+      engine: "chrome",
+      executable: "/x/chrome",
+    });
+  });
+});
+
 describe("server side", () => {
   test("bad capability reports are cleaned up; protocol 1 gets the basic tools", () => {
     expect(sanitizeCapabilities(undefined)).toEqual(BASIC_CAPABILITIES);

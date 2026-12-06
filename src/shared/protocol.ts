@@ -66,7 +66,12 @@ export interface BrowserCapability {
   executable: string;
   /** Its major version, when it can be read without starting it. */
   version?: string;
+  /** It is the browser OpenBot brought (Chrome for Testing): this computer had none. */
+  own?: boolean;
 }
+
+/** A computer that has no browser gets one from OpenBot: how far that is, or why it failed. */
+export type OwnBrowserNote = { state: "getting"; percent: number } | { state: "failed"; reason: string };
 
 export interface DesktopCapability {
   driver: "macos" | "xdotool" | "windows";
@@ -105,6 +110,8 @@ export interface ComputerCapabilities {
   stream?: boolean;
   /** The agent can be asked whether there is a direct way between it and a device of its owner's. */
   way?: boolean;
+  /** Without a browser of its own: OpenBot's is on its way, or could not be fetched. */
+  ownBrowser?: OwnBrowserNote;
 }
 
 /**

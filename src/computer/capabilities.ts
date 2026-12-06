@@ -245,10 +245,14 @@ export function linuxScreenshotTool(env: DetectEnv): string | null {
   return null;
 }
 
+/** `own`: the browser OpenBot brought to this computer, when it is there; used only where no other is found. */
 export async function detectCapabilities(
   config: ComputerConfig | null,
   env: DetectEnv = realEnv(),
   folder: string | null = null,
+  own: { executable: string; version: string } | null = null,
+  /** `installed: false`: as on a computer with no browser of its own (tests). */
+  opts: { installed?: boolean } = {},
 ): Promise<ComputerCapabilities> {
   const desktop = await detectDesktop(env);
   const canScreenshot =
@@ -259,8 +263,14 @@ export async function detectCapabilities(
         : (env.env.DISPLAY || env.env.WAYLAND_DISPLAY) !== undefined && linuxScreenshotTool(env) !== null;
   const tools: ComputerToolName[] = ["shell", "read_file", "write_file", "edit_file", "list_files"];
   if (canScreenshot) tools.push("screenshot");
-  const browser = detectBrowser(config, env);
-  const version = browser ? await browserVersion(browser, env) : undefined;
+  const installed = opts.installed === false ? null : detectBrowser(config, env);
+  // A Chrome or Edge that is installed is used first: it keeps itself up to date.
+  const browser: BrowserCapability | null =
+    installed ??
+    (own && env.exists(own.executable)
+      ? { engine: "chrome", executable: own.executable, version: own.version.split(".")[0], own: true }
+      : null);
+  const version = browser?.version ?? (browser ? await browserVersion(browser, env) : undefined);
   return {
     tools,
     acp: detectAcp(config, env, folder),
@@ -291,8 +301,8 @@ export function describeCapabilities(caps: ComputerCapabilities, platform: NodeJ
   }
   lines.push(
     caps.browser
-      ? `Browser: ${caps.browser.engine} at ${caps.browser.executable}`
-      : "Browser: none found. Install Google Chrome, Microsoft Edge or Chromium.",
+      ? `Browser: ${caps.browser.own ? "OpenBot's own (Chrome for Testing)" : caps.browser.engine} at ${caps.browser.executable}`
+      : "Browser: none found on this computer. OpenBot brings its own while the agent runs (or install Chrome, Edge or Chromium).",
   );
   if (caps.desktop) {
     const d = caps.desktop;

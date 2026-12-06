@@ -68,7 +68,25 @@ describe("the card", () => {
     expect(p.browserState(computer(), null)).toEqual({ text: "Not open now", action: "open" });
     // Nothing is claimed before it is known.
     expect(p.browserState(computer(), undefined)).toEqual({ text: "" });
-    expect(p.browserState(computer({ browser: null }), null)).toMatchObject({ need: true, action: "fix" });
+    expect(p.browserState(computer({ browser: null }), null)).toEqual({
+      text: "No Chrome, Edge or Chromium found",
+      need: true,
+      action: "fix",
+    });
+    // A computer without one gets a browser of OpenBot's own: on its way (nothing to do), or why not.
+    expect(p.browserState(computer({ browser: null, ownBrowser: { state: "getting", percent: 42 } }), null)).toEqual({
+      text: "Getting a browser for bots… 42%",
+    });
+    expect(p.browserState(computer({ browser: null, ownBrowser: { state: "failed", reason: "The fetch broke off." } }), null)).toEqual({
+      text: "Could not get a browser",
+      need: true,
+      action: "fix",
+    });
+    // Once it is there it is a browser like any other.
+    expect(p.browserState(computer({ browser: { engine: "chrome", executable: "/x", own: true }, ownBrowser: undefined }), null)).toEqual({
+      text: "Not open now",
+      action: "open",
+    });
     expect(p.browserState(computer({}, { off: ["browser"] }), null)).toEqual({ text: "Turned off in Settings" });
     expect(p.browserState(computer({ tabs: false }), null)).toMatchObject({ action: "watch" });
   });

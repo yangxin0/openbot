@@ -2,7 +2,7 @@
 // OpenBot computer agent: connects one computer to an OpenBot server so the
 // user's bots can work on it.
 
-import { existsSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { arch, homedir, hostname, platform, release, userInfo } from "node:os";
 import { join } from "node:path";
 import type { ComputerInfo } from "../shared/protocol.ts";
@@ -17,6 +17,7 @@ import { Connection } from "./connection.ts";
 import { Desktop } from "./desktop.ts";
 import { driverFor } from "./drivers/index.ts";
 import { addLoginPath } from "./login-path.ts";
+import { type BrowserBuild, buildTarget, OwnBrowser } from "./own-browser.ts";
 import { findStreamPrograms, ScreenStream } from "./screen-stream.ts";
 
 const HELP = `OpenBot computer agent ${VERSION}
@@ -121,9 +122,32 @@ async function run(home: string) {
   const log = (line: string) => console.log(`${new Date().toISOString()} ${line}`);
   await addLoginPath();
   const folder = agentsFolder(home);
-  let found = await detectCapabilities(config, realEnv(), folder);
+  // A computer without a browser gets one from OpenBot, fetched as soon as it is seen to have none.
+  // (Tests: another list of builds, a stand-in for the makers' site, on a computer that then counts as having no browser.)
+  const listFile = process.env.OPENBOT_OWN_BROWSER_LOCK;
+  const list = listFile ? (JSON.parse(readFileSync(listFile, "utf8")) as { version: string; targets: Record<string, BrowserBuild> }) : null;
+  const seen = { installed: list === null };
+  const own: OwnBrowser = new OwnBrowser(home, {
+    ...(list ? { build: list.targets[buildTarget(process.platform, process.arch)] ?? null, version: list.version } : {}),
+    log,
+    onChange: (state) => {
+      // Ready: it is found like any other browser.
+      if (state.state === "ready") return void look().catch(() => {});
+      // Failed: said, and left at that. It is tried again when the computer is asked to look
+      // again (its owner's "Try again", or the look every ten minutes), never by itself at once:
+      // a fetch that fails for good would otherwise be asked for without end.
+      // (On its way it says how far it is only now and then.)
+      conn.updateCapabilities(capabilities());
+    },
+  });
+  const ownNow = () => (own.now.state === "ready" ? { executable: own.now.executable, version: own.now.version } : null);
+  let found = await detectCapabilities(config, realEnv(), folder, ownNow(), seen);
   const acp = new AcpManager(config, log, realEnv(), undefined, folder);
-  const capabilities = () => ({ ...found, acp: agents.list() });
+  const capabilities = () => ({
+    ...found,
+    acp: agents.list(),
+    ...(!found.browser && (own.now.state === "getting" || own.now.state === "failed") ? { ownBrowser: own.now } : {}),
+  });
   const agents: Agents = new Agents(config, acp, folder, () => conn.updateCapabilities(capabilities()));
   const conn = new Connection(config, computerInfo(), capabilities(), log, (reason) => {
     console.error(reason);
@@ -138,7 +162,9 @@ async function run(home: string) {
   /** Looks again: a browser may get installed, a permission granted, an agent signed in. */
   const look = async () => {
     const before = found;
-    found = await detectCapabilities(config, realEnv(), folder);
+    found = await detectCapabilities(config, realEnv(), folder, ownNow(), seen);
+    // Still none: OpenBot's own is fetched, or tried again after it failed (it goes on where it stopped).
+    if (!found.browser) void own.get();
     // A granted permission, a new screen size or a browser takes effect for the next action.
     if (JSON.stringify(found.desktop) !== JSON.stringify(before.desktop)) {
       conn.desktop = new Desktop(found.desktop, driverFor(found.desktop, home));
@@ -154,6 +180,7 @@ async function run(home: string) {
     await agents.check(agent);
   };
   conn.start();
+  if (!found.browser) void own.get();
   log(`OpenBot computer agent ${VERSION} starting (${config.server}).`);
   for (const line of describeCapabilities(found, process.platform)) log(line);
   setInterval(() => void look().catch(() => {}), 10 * 60 * 1000).unref();

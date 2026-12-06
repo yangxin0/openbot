@@ -249,6 +249,8 @@ function BrowserPart({ computer: c, bots }: { computer: ComputerDTO; bots: BotDT
     for (const id of ids.split(",").filter(Boolean)) loadTabs(id).catch(() => {});
   }, [ids]);
   const b = c.capabilities.browser;
+  /** Without a browser of its own: OpenBot's is on its way, or could not be fetched. */
+  const own = c.capabilities.ownBrowser;
   const known = bots.filter((x) => tabs[x.id] !== undefined);
   const open = c.capabilities.tabs
     ? known
@@ -261,8 +263,21 @@ function BrowserPart({ computer: c, bots }: { computer: ComputerDTO; bots: BotDT
   return (
     <PartCard computer={c} part="browser" icon="globe" name="Browser" about="Each bot has a Chrome of its own, without a window">
       {b ? (
-        <PartLine dot="" name={[BROWSERS[b.engine], b.version].filter(Boolean).join(" ")}>
+        // The browser OpenBot brought is named as what it is.
+        <PartLine dot="" name={[b.own ? "Chrome for Testing" : BROWSERS[b.engine], b.version].filter(Boolean).join(" ")}>
           {open ? <span className="part-note part-who">{open}</span> : null}
+        </PartLine>
+      ) : own?.state === "getting" ? (
+        <PartLine
+          dot="off"
+          name={`Getting a browser for bots… ${own.percent}%`}
+          hint="Chrome for Testing, fetched once and kept in OpenBot's folder"
+        />
+      ) : own?.state === "failed" ? (
+        <PartLine dot="need" name="Could not get a browser" need hint={own.reason}>
+          <button type="button" className="pill" onClick={() => void api.post(`/api/computers/${c.id}/checks`, {}).catch(() => {})}>
+            Try again
+          </button>
         </PartLine>
       ) : (
         <PartLine dot="need" name="No Chrome, Edge or Chromium found" need hint="Install one there; it is found by itself" />

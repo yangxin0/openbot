@@ -28,7 +28,13 @@ export function desktopState(c: ComputerDTO): PartState {
 /** `tabs`: null while the browser is not open, undefined while nothing is known yet. */
 export function browserState(c: ComputerDTO, tabs: BrowserTab[] | null | undefined): PartState {
   if (c.off.includes("browser")) return { text: "Turned off in Settings" };
-  if (!c.capabilities.browser) return { text: "No Chrome, Edge or Chromium found", need: true, action: "fix" };
+  if (!c.capabilities.browser) {
+    // A computer without one gets a browser of OpenBot's own: on its way, or why not.
+    const own = c.capabilities.ownBrowser;
+    if (own?.state === "getting") return { text: `Getting a browser for bots… ${own.percent}%` };
+    if (own?.state === "failed") return { text: "Could not get a browser", need: true, action: "fix" };
+    return { text: "No Chrome, Edge or Chromium found", need: true, action: "fix" };
+  }
   if (!c.capabilities.tabs) return { text: "Update OpenBot there to see its tabs", action: c.capabilities.view ? "watch" : undefined };
   if (tabs === undefined) return { text: "" };
   if (tabs === null) return { text: "Not open now", action: "open" };
