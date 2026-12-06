@@ -28,6 +28,7 @@ src/server/      the OpenBot server (Bun)
                  calls between bots (calls.ts)
   routines.ts    cron and webhook routines
   tabs.ts        which tabs bots' browsers have open (in memory, for their owner)
+  links.ts       introduces a device and a computer that want a direct connection
   relay.ts       passes a live view's data on when its two sides find no direct way (one UDP
                  port); stun.ts: its messages
   agent-runs.ts  tasks bots gave coding agents: steps, how they ended, stopping one
@@ -36,6 +37,8 @@ src/server/      the OpenBot server (Bun)
 src/computer/    the computer agent (runs on each of the user's computers)
   capabilities.ts  what this computer offers (ACP agents, browser, desktop)
   acp.ts         ACP client for coding agents; browser.ts: Playwright
+  link.ts        direct connections to the owner's devices; link-engine.ts: what runs in the
+                 hidden Chrome that is this computer's end of them
   agents.ts      how each coding agent really stands; agent-commands.ts: `agents ...`
   desktop.ts     computer use; drivers/ per OS (macOS Swift helper, xdotool, Windows C#)
 src/web/         the web UI (React, bundled by Bun)
@@ -94,7 +97,8 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
 
 - The server is a hub. Each computer agent keeps exactly ONE persistent WebSocket to the server
   (heartbeat every 15 s) and only dials out. The server never connects to a computer, and
-  computers never talk to each other.
+  computers never talk to each other. One thing does not go through the server: a link
+  (below), between a computer and one of its owner's own devices, for the live view.
 - A tool call to an offline computer fails at once with a clear message. Never queue or wait
   for a computer to come back.
 - A bot is bound to at most one computer (`bots.computer_id`). Rebinding takes effect on the
@@ -257,6 +261,28 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   watches, over the computer's one socket; at most two unacknowledged, newest wins, slow
   viewers miss frames; the server keeps none. One viewer at a time may take over; the bot's
   browser or computer tool calls wait until control is given back.
+- A link (`links.ts` on the server, `link.ts` on the computer, `shared/link.ts`; the canvas's
+  "Live view as video" board) is a direct connection (WebRTC) between one of a person's
+  devices and one of their computers. The server only introduces the two: the device opens a
+  WebSocket (`/api/computers/:id/link`; its owner's session, from the app's own origin), each
+  end gets a name for the relay that works for this link alone, and what the two say while
+  they connect (`link.signal`, checked with `cleanSignal` at every hop) is passed on. Both
+  ends try every way at once and the first that answers wins, direct before the relay. A
+  link ends with what it depends on: its device's socket and sign-in, the computer's
+  connection, the computer being removed. The server still decides who may do what; a link
+  only carries it.
+- The live view is video, and only video (the canvas's "Live view as video" board, corrected
+  6 Dec 2026): direct, or through the relay. Single pictures are not suitable for it, not as a
+  first picture and not as a fallback; a view with no way to its computer says why. The
+  picture path that exists (below) goes when the video view is built, with nothing kept
+  beside it.
+- A computer's end of its links is a hidden Chrome of its own, the engine (`link.ts`): Chrome
+  has the connection and the video encoder, the agent has not. It is no bot's browser. Its
+  one page is answered by the agent and never fetched from anywhere, whatever else it asks
+  for is refused, and it runs only while a device is connected, and 30 s more. The page may
+  use the microphone, which it never opens: only then does Chrome offer every address of the
+  computer. Otherwise it offers the one its traffic leaves by, which with a VPN or a proxy
+  tool is that tool's, and the local network stays hidden (learned from OpenUU).
 - The relay (`relay.ts`; the canvas's "Live view as video" board) is how a live view's video,
   mouse and keyboard travel when the owner's device and the computer find no direct way: one
   UDP port (`OPENBOT_RELAY_PORT`; the web port's number unless set, `off` for none) that both
@@ -265,8 +291,8 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   ever sent to any other address, so it cannot be used to reach anything. It cannot read what
   it passes on. It also tells anyone the address it sees them at (STUN), which two sides on
   different networks need to find a direct way. A datagram from anywhere never ends the
-  server, and a server whose relay cannot start (the port is taken) runs without it: views
-  then go direct, or as pictures.
+  server, and a server whose relay cannot start (the port is taken) runs without it: a view
+  then needs a direct way.
 - A view never just waits (the canvas's "Watching a bot work" board): it shows a live picture
   or says why there is none. Chrome sends a frame only when the page repaints, so the computer
   keeps the newest picture and sends it again for whoever joins or missed it (`view.refresh`),

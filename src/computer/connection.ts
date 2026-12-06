@@ -17,6 +17,7 @@ import type { AcpManager } from "./acp.ts";
 import type { BrowserManager } from "./browser.ts";
 import type { ComputerConfig } from "./config.ts";
 import type { Desktop } from "./desktop.ts";
+import { LinkManager } from "./link.ts";
 import { runTool, type ToolOutcome } from "./tools.ts";
 import { ViewManager } from "./view.ts";
 
@@ -47,6 +48,8 @@ export class Connection {
     () => this.desktop,
     (line) => this.log(line),
   );
+  /** Direct connections to the owner's devices, for the live view as video. */
+  readonly links: LinkManager;
   /** The server asks to look again at what this computer can do (one agent, when named). */
   onCheck: ((agent?: string) => Promise<void>) | null = null;
   private onFatal: (reason: string) => void;
@@ -59,6 +62,13 @@ export class Connection {
     onFatal: (reason: string) => void,
   ) {
     this.onFatal = onFatal;
+    this.links = new LinkManager(
+      (msg) => this.send(msg),
+      () => this.capabilities.browser,
+      new URL(config.server).hostname,
+      (line) => this.log(line),
+      { loopback: process.env.OPENBOT_LINK_LOOPBACK === "1" },
+    );
   }
 
   get browser(): BrowserManager | undefined {
@@ -87,6 +97,7 @@ export class Connection {
   stop() {
     this.stopped = true;
     this.views.stopAll();
+    void this.links.stopAll();
     for (const c of this.running.values()) c.abort();
     this.clearHeartbeat();
     this.ws?.close(1000, "agent stopping");
@@ -122,6 +133,7 @@ export class Connection {
     ws.onclose = (ev) => {
       // Nobody can watch without the server, or be in control.
       this.views.stopAll();
+      void this.links.stopAll();
       for (const b of this.browser?.allTabs() ?? []) this.browser?.control(b.botId, false);
       if (this.ws !== ws) return;
       this.clearHeartbeat();
@@ -161,6 +173,15 @@ export class Connection {
         return;
       case "check":
         void this.onCheck?.(typeof msg.agent === "string" ? msg.agent : undefined).catch((err) => this.log(`check: ${err}`));
+        return;
+      case "link.open":
+        void this.links.open(msg);
+        return;
+      case "link.signal":
+        this.links.signal(msg);
+        return;
+      case "link.close":
+        this.links.close(String(msg.id));
         return;
       case "view.start":
         this.views.start(msg);

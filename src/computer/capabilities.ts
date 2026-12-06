@@ -266,6 +266,8 @@ export async function detectCapabilities(
     browser: browser && version ? { ...browser, version } : browser,
     desktop,
     view: config?.view !== false,
+    // A link's end on this computer is a Chrome of its own (link.ts).
+    link: config?.view !== false && browser !== null,
     tabs: true,
   };
 }

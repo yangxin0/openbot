@@ -63,7 +63,7 @@ const MAX_TAB_URL = 2000;
 /** A download that ends this soon after the action that began it is reported with it. */
 const DOWNLOAD_GRACE_MS = 1500;
 // Chrome refuses to start sandboxed only as root.
-const SANDBOX = process.getuid?.() !== 0;
+export const SANDBOX = process.getuid?.() !== 0;
 
 const DISABLED_MEMBERS = new Set(["javascript_exec", "read_console", "read_network"]);
 

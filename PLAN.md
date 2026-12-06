@@ -725,14 +725,16 @@ Live view as video (the canvas's "Live view as video: direct when it can be" boa
 132. [x] The server passes a live view's data on: a relay on one UDP port that hands what one
     side of a view sends to the other, tells each side the address it is seen at, and sends
     nothing anywhere else.
-133. [ ] An app and a computer meet: they exchange addresses through the server and connect,
+133. [x] An app and a computer meet: they exchange addresses through the server and connect,
     directly or else through the relay. A hidden Chrome on the computer is its end.
-134. [ ] The browser view is video: pictures first, video takes over in the same place, and
-    the pictures come back if it stops.
+134. [ ] The browser view is video, and only video: the pictures, and everything that
+    carried them, go. A view with no way to its computer says why.
 135. [ ] Mouse and keyboard go the same way as the video, counted only while the server says
     this device is in control.
 136. [ ] The desktop view is video too.
-137. [ ] The way to each computer is found when the app starts and when its network changes.
+137. [ ] The way to each computer is found when the app starts and when its network changes,
+    so a view is video from its first moment.
+138. [ ] The relay also over TCP, so the way through the server works wherever the app does.
 
 ## Not planned yet
 

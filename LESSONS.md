@@ -5,6 +5,15 @@ something new. Newest first.
 
 ## How to work
 
+- **Replacing something means it goes; "keep the old way as a fallback" is a feature nobody
+  asked for.** The developer asked for the live view as video, "transferred by direct
+  connection or through openbot server". I drew "pictures first, then video" and "pictures
+  when video is impossible" on the board, wrote both into the plan, and took the idea from
+  OpenUU, whose relay carries the same video, not pictures. The developer: "what's picture
+  first in your plan? we have confirmed that transfers pictures are not suitable for live
+  view?" The rule was already written down ("no compatibility layer"). When the developer
+  names what carries something, nothing else carries it; a case the new way cannot serve is
+  said in words to the person, and to the developer before it is drawn.
 - **Do not guess what runs on the developer's computer.** A network address in a test made me
   write "your MacBook seems to run a proxy tool, so the direct way may not work there". The
   developer: "You cannot figure out what apps used in user's computer. If direct connection
@@ -385,6 +394,21 @@ developer saw it.
 
 ## Tests
 
+- **A helper that fails quietly turns "another user" into nobody.** The test that only a
+  computer's owner gets a link signed up a second account for the stranger. Sign-up was
+  closed after the first account, the helper returned an empty sign-in, and the "other user"
+  was refused for not being signed in at all. The test passed with the owner check taken
+  out. A helper that makes something checks that it was made.
+- **"Nothing was asked" needs the reason nothing was asked.** To show that the hidden Chrome's
+  page cannot ask anything from anywhere, a test let it fetch from a local test server and
+  looked at what the server got: nothing, also with the guard removed, because Chrome itself
+  asks before a page of another site may reach the local network. The test now looks at why
+  the request failed (refused by the agent, `ERR_BLOCKED_BY_CLIENT`), which only the guard
+  explains.
+- **A flag both ends are given is a flag neither end is tested for.** "Use the relay only"
+  went to the device and to the computer in the same test, and the device's alone was enough
+  for the result. With the computer's ignored, everything passed. Each end gets a test where
+  only it is told.
 - **A test that waits can outlive what it tests.** The relay's tests shared one relay whose
   places lasted 0.4 s, so the test for places running out would be quick. "Data to another
   address is not handed on" waited half a second for nothing to arrive, by which time the
@@ -677,6 +701,14 @@ developer saw it.
 
 ## Libraries
 
+- **Chrome offers a page one address, and it may be the wrong one.** Measured on Chrome 158
+  on the developer's Mac, which has a local network, a private network and a proxy tool's
+  tunnel: a page gets a made-up `.local` name; with that turned off
+  (`WebRtcHideLocalIpsWithMdns`), only the address its traffic leaves by, the tunnel's;
+  `--force-webrtc-ip-handling-policy=default` changes nothing. A page that may use the
+  microphone gets all of them, and a permission given by the agent is enough: no microphone
+  is ever opened. That needs a page with an origin, so the engine's page is an `https`
+  address that exists nowhere and is answered by the agent (`route.fulfill`).
 - **Chrome's screencast with `everyNthFrame: 2` never sends a lone repaint.** A page that
   changes once (a click that turns a button blue) makes one frame, and every second frame
   means that one is skipped: the picture stayed old until something else moved (1 of 12 clicks
@@ -740,6 +772,9 @@ developer saw it.
 
 ## Bun
 
+- **`Awaited<ReturnType<typeof Bun.udpSocket>>` is the wrong socket.** The function has two
+  forms and TypeScript takes the last, the connected one, whose `send` has no address: six
+  type errors in code that ran. The type is `Bun.udp.Socket<"buffer">`.
 - **Bun sends its HTML bundle as it is, and puts files named in CSS inside it.** Nothing was
   compressed, and the font package's rule names each weight as woff2 and as woff: all six files
   went into the stylesheet as base64, 220 KB of its 297 KB. The app's own files were 771 KB, and

@@ -101,6 +101,8 @@ export interface ComputerCapabilities {
   view?: boolean;
   /** The agent tells which tabs its bots' browsers have open. */
   tabs?: boolean;
+  /** The agent can connect to its owner's devices directly (the live view as video). */
+  link?: boolean;
 }
 
 /**
@@ -323,6 +325,65 @@ export interface ViewCopiedMessage {
   text: string;
 }
 
+/**
+ * How one end of a link reaches the server's relay: its UDP port (on the address this end
+ * already reaches the server at), and a name and password for this end alone.
+ */
+export interface LinkRelay {
+  port: number;
+  username: string;
+  credential: string;
+}
+
+/**
+ * What the two ends of a link tell each other, through the server, while they look for a way
+ * to each other: what they can send and receive (`sdp`), and each address they can be
+ * reached at (`candidate`; null: that was the last one).
+ */
+export type LinkSignal =
+  | { sdp: { type: "offer" | "answer"; sdp: string } }
+  | { candidate: { candidate: string; sdpMid?: string | null; sdpMLineIndex?: number | null; usernameFragment?: string | null } | null };
+
+/** Passed on between the two ends of a link, in both directions. */
+export interface LinkSignalMessage {
+  t: "link.signal";
+  id: string;
+  signal: LinkSignal;
+}
+
+/** The computer says how a link stands: connected (and which way), or over. */
+export interface LinkStateMessage {
+  t: "link.state";
+  id: string;
+  state: "connected" | "closed";
+  /** With "connected": straight to the device, or through the server's relay. */
+  way?: "direct" | "relay";
+  reason?: string;
+}
+
+/** Checks a signal from the network: known shapes and bounded sizes only. */
+export function cleanSignal(raw: unknown): LinkSignal | null {
+  const r = (raw ?? {}) as Record<string, unknown>;
+  const str = (v: unknown, max: number) => typeof v === "string" && v.length <= max;
+  if (r.sdp !== undefined) {
+    const d = (r.sdp ?? {}) as Record<string, unknown>;
+    if ((d.type !== "offer" && d.type !== "answer") || !str(d.sdp, 40_000)) return null;
+    return { sdp: { type: d.type, sdp: d.sdp as string } };
+  }
+  if (r.candidate === null) return { candidate: null };
+  const c = (r.candidate ?? null) as Record<string, unknown> | null;
+  if (!c || typeof c !== "object" || !str(c.candidate, 2000)) return null;
+  const index = c.sdpMLineIndex;
+  return {
+    candidate: {
+      candidate: c.candidate as string,
+      sdpMid: str(c.sdpMid, 64) ? (c.sdpMid as string) : null,
+      sdpMLineIndex: typeof index === "number" && Number.isInteger(index) && index >= 0 && index < 64 ? index : null,
+      usernameFragment: str(c.usernameFragment, 256) ? (c.usernameFragment as string) : null,
+    },
+  };
+}
+
 export type ComputerToServer =
   | HelloMessage
   | CapabilitiesMessage
@@ -336,7 +397,9 @@ export type ComputerToServer =
   | ViewEndMessage
   | ViewStateMessage
   | ViewFocusMessage
-  | ViewCopiedMessage;
+  | ViewCopiedMessage
+  | LinkSignalMessage
+  | LinkStateMessage;
 
 // ---------- server -> computer ----------
 
@@ -461,7 +524,27 @@ export type ServerToComputer =
   | ViewRefreshMessage
   | ViewTabMessage
   | BrowserControlMessage
-  | ViewInputMessage;
+  | ViewInputMessage
+  | LinkOpenMessage
+  | LinkSignalMessage
+  | LinkCloseMessage;
+
+/**
+ * A device of the computer's owner wants a direct connection (a link): the computer makes
+ * its end and offers. `relayOnly` forbids every direct way (tests).
+ */
+export interface LinkOpenMessage {
+  t: "link.open";
+  id: string;
+  relay: LinkRelay | null;
+  relayOnly?: boolean;
+}
+
+/** The device left, or the link is not allowed any more. */
+export interface LinkCloseMessage {
+  t: "link.close";
+  id: string;
+}
 
 export function parseJson<T>(raw: string | Buffer | ArrayBuffer | Uint8Array): T | null {
   try {

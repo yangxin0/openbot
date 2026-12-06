@@ -17,6 +17,7 @@ import { Store, sha256 } from "./db.ts";
 import { type BrowserSocketData, Events, type LiveTimes } from "./events.ts";
 import { handleHttp } from "./http.ts";
 import { type ComputerSocketData, Hub } from "./hub.ts";
+import { type LinkSocketData, Links } from "./links.ts";
 import { liveSource } from "./live-state.ts";
 import { Apns, Fcm } from "./native-push.ts";
 import { Notifier } from "./notifier.ts";
@@ -27,7 +28,7 @@ import { TAB_ID, Tabs } from "./tabs.ts";
 import { loadVaultKeys, Vault } from "./vault.ts";
 import { type ViewerSocketData, Views } from "./views.ts";
 
-type SocketData = ComputerSocketData | BrowserSocketData | ViewerSocketData;
+type SocketData = ComputerSocketData | BrowserSocketData | ViewerSocketData | LinkSocketData;
 
 export interface App {
   config: Config;
@@ -42,6 +43,7 @@ export interface App {
   channels: Channels;
   push: Push;
   views: Views;
+  links: Links;
   tabs: Tabs;
   agentRuns: AgentRuns;
   /** Passes a live view's video on when its two sides find no direct way; null when it is off or could not start. */
@@ -97,6 +99,7 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
     fcm: config.fcm ? new Fcm(config.fcm.serviceAccountFile, config.fcm.api) : null,
   });
   const views = new Views(store, hub);
+  const links = new Links(store, hub, () => app.relay);
   runner.views = views;
   views.taken = (botId, source) => runner.screenTaken(botId, source);
   const tabs = new Tabs(store, events, hub);
@@ -123,6 +126,7 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
     channels,
     push,
     views,
+    links,
     tabs,
     agentRuns,
   } as App;
@@ -167,6 +171,18 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
         return new Response("WebSocket upgrade expected", { status: 426 });
       }
 
+      // A link: one of a person's devices and one of their computers look for a way to each other.
+      const link = /^\/api\/computers\/([\w-]+)\/link$/.exec(url.pathname);
+      if (link) {
+        const user = sessionUser(store, req);
+        const computer = store.computer(link[1]);
+        if (!user || !sameOrigin(req)) return new Response("Sign in first", { status: 401 });
+        if (!computer || computer.user_id !== user.id) return new Response("No such computer", { status: 404 });
+        const session = sha256(readCookie(req, SESSION_COOKIE) ?? "");
+        if (srv.upgrade(req, { data: { kind: "link", userId: user.id, session, computerId: computer.id } })) return undefined;
+        return new Response("WebSocket upgrade expected", { status: 426 });
+      }
+
       return handleHttp(app, req, url, srv.requestIP(req)?.address ?? "unknown");
     },
     websocket: {
@@ -176,17 +192,20 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
       open(ws: ServerWebSocket<SocketData>) {
         if (ws.data.kind === "computer") hub.open(ws as ServerWebSocket<ComputerSocketData>);
         else if (ws.data.kind === "viewer") views.open(ws as ServerWebSocket<ViewerSocketData>);
+        else if (ws.data.kind === "link") links.open(ws as ServerWebSocket<LinkSocketData>);
         // An app first says how far it is; it gets nothing before that (events.ts).
         else events.socketOpened(ws as ServerWebSocket<BrowserSocketData>);
       },
       message(ws: ServerWebSocket<SocketData>, message) {
         if (ws.data.kind === "computer") hub.message(ws as ServerWebSocket<ComputerSocketData>, message);
         else if (ws.data.kind === "viewer") views.message(ws as ServerWebSocket<ViewerSocketData>, message);
+        else if (ws.data.kind === "link") links.message(ws as ServerWebSocket<LinkSocketData>, message);
         else if (ws.data.kind === "browser") events.message(ws as ServerWebSocket<BrowserSocketData>, message);
       },
       close(ws: ServerWebSocket<SocketData>) {
         if (ws.data.kind === "computer") hub.close(ws as ServerWebSocket<ComputerSocketData>);
         else if (ws.data.kind === "viewer") views.close(ws as ServerWebSocket<ViewerSocketData>);
+        else if (ws.data.kind === "link") links.close(ws as ServerWebSocket<LinkSocketData>);
         else events.socketClosed(ws as ServerWebSocket<BrowserSocketData>);
       },
     },
@@ -200,7 +219,7 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
   void channels.startAll();
 
   // The relay listens on the web port's number unless told otherwise (any free port when the
-  // web port is any). Without it views still work: directly, or as pictures.
+  // web port is any). Without it a view needs a direct way to its computer.
   app.relay = null;
   app.relayError = null;
   if (config.relayPort !== "off") {
