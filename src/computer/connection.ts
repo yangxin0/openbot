@@ -11,13 +11,15 @@ import {
   PROTOCOL_VERSION,
   parseJson,
   type ServerToComputer,
+  type StreamOfferMessage,
 } from "../shared/protocol.ts";
 import { Redactor } from "../shared/redact.ts";
+import { relayIce } from "../shared/relay-ice.ts";
 import type { AcpManager } from "./acp.ts";
 import type { BrowserManager } from "./browser.ts";
 import type { ComputerConfig } from "./config.ts";
 import type { Desktop } from "./desktop.ts";
-import { LinkManager } from "./link.ts";
+import { type ScreenStream, streamMode } from "./screen-stream.ts";
 import { runTool, type ToolOutcome } from "./tools.ts";
 import { ViewManager } from "./view.ts";
 
@@ -48,8 +50,8 @@ export class Connection {
     () => this.desktop,
     (line) => this.log(line),
   );
-  /** Direct connections to the owner's devices, for the live view as video. */
-  readonly links: LinkManager;
+  /** This desktop as video for its owner's views; missing where the programs that make it are not. */
+  screen: ScreenStream | undefined;
   /** The server asks to look again at what this computer can do (one agent, when named). */
   onCheck: ((agent?: string) => Promise<void>) | null = null;
   private onFatal: (reason: string) => void;
@@ -62,13 +64,6 @@ export class Connection {
     onFatal: (reason: string) => void,
   ) {
     this.onFatal = onFatal;
-    this.links = new LinkManager(
-      (msg) => this.send(msg),
-      () => this.capabilities.browser,
-      new URL(config.server).hostname,
-      (line) => this.log(line),
-      { loopback: process.env.OPENBOT_LINK_LOOPBACK === "1" },
-    );
   }
 
   get browser(): BrowserManager | undefined {
@@ -97,7 +92,7 @@ export class Connection {
   stop() {
     this.stopped = true;
     this.views.stopAll();
-    void this.links.stopAll();
+    void this.screen?.stopAll();
     for (const c of this.running.values()) c.abort();
     this.clearHeartbeat();
     this.ws?.close(1000, "agent stopping");
@@ -133,7 +128,7 @@ export class Connection {
     ws.onclose = (ev) => {
       // Nobody can watch without the server, or be in control.
       this.views.stopAll();
-      void this.links.stopAll();
+      void this.screen?.stopAll();
       for (const b of this.browser?.allTabs() ?? []) this.browser?.control(b.botId, false);
       if (this.ws !== ws) return;
       this.clearHeartbeat();
@@ -158,6 +153,35 @@ export class Connection {
     };
   }
 
+  /** The programs that show this desktop stopped by themselves: the server hears which views lost their video. */
+  streamsEnded(ids: string[], reason: string) {
+    for (const id of ids) this.send({ t: "stream.ended", id, reason });
+  }
+
+  /** A view asks for this desktop as video: the answer, or why there is none. */
+  private async streamOffer(msg: StreamOfferMessage) {
+    const id = String(msg.id);
+    const desktop = this.capabilities.desktop;
+    try {
+      if (!this.screen || !desktop?.screen) throw new Error("This computer cannot show its desktop as video.");
+      if (typeof msg.sdp !== "string" || msg.sdp.length > 100_000)
+        throw new Error("The view asked in a way this computer does not understand.");
+      // The relay is on the host this computer reaches the server at.
+      const ice = relayIce(new URL(this.config.server).hostname, msg.relay ?? null);
+      const sdp = await this.screen.offer(
+        id,
+        msg.sdp,
+        ice,
+        streamMode({ width: desktop.width * desktop.scale, height: desktop.height * desktop.scale }),
+      );
+      this.send({ t: "stream.answer", id, sdp });
+    } catch (err) {
+      const reason = (err instanceof Error ? err.message : String(err)).split("\n")[0] ?? "";
+      this.log(`desktop video: ${reason}`);
+      this.send({ t: "stream.ended", id, reason: reason.slice(0, 300) });
+    }
+  }
+
   private handle(msg: ServerToComputer) {
     switch (msg.t) {
       case "welcome":
@@ -174,14 +198,11 @@ export class Connection {
       case "check":
         void this.onCheck?.(typeof msg.agent === "string" ? msg.agent : undefined).catch((err) => this.log(`check: ${err}`));
         return;
-      case "link.open":
-        void this.links.open(msg);
+      case "stream.offer":
+        void this.streamOffer(msg);
         return;
-      case "link.signal":
-        this.links.signal(msg);
-        return;
-      case "link.close":
-        this.links.close(String(msg.id));
+      case "stream.end":
+        void this.screen?.end(String(msg.id));
         return;
       case "view.start":
         this.views.start(msg);

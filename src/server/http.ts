@@ -341,7 +341,6 @@ route(
     if (token) ctx.app.store.deleteSession(token);
     // A device that is signed out may not go on watching (or controlling) a bot's screen.
     if (user) ctx.app.views.sessionsChanged(user.id);
-    if (user) ctx.app.links.sessionsChanged(user.id);
     return noContent({ "set-cookie": clearedSessionCookie() });
   },
   { auth: false },
@@ -511,7 +510,6 @@ route("POST", "/api/computers/:id/checks", async (ctx) => {
 route("DELETE", "/api/computers/:id", (ctx) => {
   const c = ownComputer(ctx, ctx.params.id);
   ctx.app.views.computerRemoved(c.id);
-  ctx.app.links.computerRemoved(c.id);
   ctx.app.hub.kick(c.id, "This computer was removed from OpenBot.");
   const bound = ctx.app.store.botsOf(ctx.user.id).filter((b) => b.computer_id === c.id);
   ctx.app.store.deleteComputer(c.id); // bound bots become unbound
@@ -1709,7 +1707,6 @@ route("DELETE", "/api/sessions", (ctx) => {
   if (!token) throw new HttpError(401, "Sign in first.");
   ctx.app.store.deleteOtherSessions(ctx.user.id, token);
   ctx.app.views.sessionsChanged(ctx.user.id);
-  ctx.app.links.sessionsChanged(ctx.user.id);
   return noContent();
 });
 
@@ -1719,7 +1716,6 @@ route("DELETE", "/api/sessions/:sessionId", (ctx) => {
   const mine = ctx.app.store.sessionsOf(ctx.user.id).find((s) => s.id === ctx.params.sessionId);
   if (!mine || !ctx.app.store.deleteSessionById(ctx.user.id, mine.id)) throw new HttpError(404, "No such device.");
   ctx.app.views.sessionsChanged(ctx.user.id);
-  ctx.app.links.sessionsChanged(ctx.user.id);
   return noContent(token && mine.token_hash === sha256(token) ? { "set-cookie": clearedSessionCookie() } : {});
 });
 
@@ -1789,7 +1785,6 @@ route("PATCH", "/api/users/:id", async (ctx) => {
     if (input.disabled) {
       ctx.app.store.deleteSessionsOf(u.id);
       ctx.app.views.sessionsChanged(u.id);
-      ctx.app.links.sessionsChanged(u.id);
       await stopAccount(ctx.app, u);
     }
   }
@@ -1809,7 +1804,6 @@ route("DELETE", "/api/users/:id", async (ctx) => {
   }
   ctx.app.store.deleteUser(u.id);
   ctx.app.views.sessionsChanged(u.id);
-  ctx.app.links.sessionsChanged(u.id);
   return noContent();
 });
 
@@ -1821,7 +1815,6 @@ route("POST", "/api/users/:id/password-resets", async (ctx) => {
   ctx.app.store.setPassword(u.id, await hashPassword(password));
   ctx.app.store.deleteSessionsOf(u.id);
   ctx.app.views.sessionsChanged(u.id);
-  ctx.app.links.sessionsChanged(u.id);
   return created({ password }, `/api/users/${u.id}`);
 });
 

@@ -721,6 +721,13 @@ developer saw it.
 
 ## Libraries
 
+- **A video encoder refuses a picture size without a word.** Asked for the Mac's screen shape
+  at 1920 × 1248, Sunshine connected, the view connected, and no picture ever came; its log
+  said "Encoder did not produce IDR frame when requested" once a second. The system's H.264
+  encoder takes at most 8,704 blocks of 16 × 16 at 60 a second (1920 × 1080 has 8,160), and
+  a height that is a multiple of four: 1840 × 1194 gave nothing, 1840 × 1196 gave 60 a
+  second. `streamMode` holds the rule; when a view connects and stays black, read the
+  programs' own logs before anything else.
 - **A protocol tested only against one implementation is tested against its habits.** The
   relay passed every test with Chrome on both sides. Moonlight Web's side (WebRTC written in
   Rust) found two faults in minutes. It keeps a socket for each of its own addresses and
@@ -811,6 +818,12 @@ developer saw it.
 
 ## Bun
 
+- **`writeFileSync(path, data, { mode })` sets the mode only of a file it creates** (as in
+  Node). Moonlight Web writes its settings file itself first, so my rewrite left it readable
+  by everyone, with the relay's names about to go in. A file that may exist gets `chmodSync`.
+- **A program started with `Bun.spawn` did not get what the test had just put into
+  `process.env`** (Bun 1.4.5) until the call said `env: process.env`. A test that switches a
+  stand-in program's behaviour with a variable passed while nothing had changed.
 - **`Awaited<ReturnType<typeof Bun.udpSocket>>` is the wrong socket.** The function has two
   forms and TypeScript takes the last, the connected one, whose `send` has no address: six
   type errors in code that ran. The type is `Bun.udp.Socket<"buffer">`.

@@ -101,8 +101,8 @@ export interface ComputerCapabilities {
   view?: boolean;
   /** The agent tells which tabs its bots' browsers have open. */
   tabs?: boolean;
-  /** The agent can connect to its owner's devices directly (the live view as video). */
-  link?: boolean;
+  /** The agent can show its desktop as video (the two programs that make it are there). */
+  stream?: boolean;
 }
 
 /**
@@ -326,62 +326,27 @@ export interface ViewCopiedMessage {
 }
 
 /**
- * How one end of a link reaches the server's relay: its UDP port (on the address this end
- * already reaches the server at), and a name and password for this end alone.
+ * How one side of a live view reaches the server's relay: its UDP port (on the address this
+ * side already reaches the server at), and a name and password for this side alone.
  */
-export interface LinkRelay {
+export interface RelaySide {
   port: number;
   username: string;
   credential: string;
 }
 
-/**
- * What the two ends of a link tell each other, through the server, while they look for a way
- * to each other: what they can send and receive (`sdp`), and each address they can be
- * reached at (`candidate`; null: that was the last one).
- */
-export type LinkSignal =
-  | { sdp: { type: "offer" | "answer"; sdp: string } }
-  | { candidate: { candidate: string; sdpMid?: string | null; sdpMLineIndex?: number | null; usernameFragment?: string | null } | null };
-
-/** Passed on between the two ends of a link, in both directions. */
-export interface LinkSignalMessage {
-  t: "link.signal";
+/** The computer answers a view's offer: the desktop's video is on its way. */
+export interface StreamAnswerMessage {
+  t: "stream.answer";
   id: string;
-  signal: LinkSignal;
+  sdp: string;
 }
 
-/** The computer says how a link stands: connected (and which way), or over. */
-export interface LinkStateMessage {
-  t: "link.state";
+/** The desktop's video could not start for a view, or stopped on the computer. */
+export interface StreamEndedMessage {
+  t: "stream.ended";
   id: string;
-  state: "connected" | "closed";
-  /** With "connected": straight to the device, or through the server's relay. */
-  way?: "direct" | "relay";
-  reason?: string;
-}
-
-/** Checks a signal from the network: known shapes and bounded sizes only. */
-export function cleanSignal(raw: unknown): LinkSignal | null {
-  const r = (raw ?? {}) as Record<string, unknown>;
-  const str = (v: unknown, max: number) => typeof v === "string" && v.length <= max;
-  if (r.sdp !== undefined) {
-    const d = (r.sdp ?? {}) as Record<string, unknown>;
-    if ((d.type !== "offer" && d.type !== "answer") || !str(d.sdp, 40_000)) return null;
-    return { sdp: { type: d.type, sdp: d.sdp as string } };
-  }
-  if (r.candidate === null) return { candidate: null };
-  const c = (r.candidate ?? null) as Record<string, unknown> | null;
-  if (!c || typeof c !== "object" || !str(c.candidate, 2000)) return null;
-  const index = c.sdpMLineIndex;
-  return {
-    candidate: {
-      candidate: c.candidate as string,
-      sdpMid: str(c.sdpMid, 64) ? (c.sdpMid as string) : null,
-      sdpMLineIndex: typeof index === "number" && Number.isInteger(index) && index >= 0 && index < 64 ? index : null,
-      usernameFragment: str(c.usernameFragment, 256) ? (c.usernameFragment as string) : null,
-    },
-  };
+  reason: string;
 }
 
 export type ComputerToServer =
@@ -398,8 +363,8 @@ export type ComputerToServer =
   | ViewStateMessage
   | ViewFocusMessage
   | ViewCopiedMessage
-  | LinkSignalMessage
-  | LinkStateMessage;
+  | StreamAnswerMessage
+  | StreamEndedMessage;
 
 // ---------- server -> computer ----------
 
@@ -525,24 +490,23 @@ export type ServerToComputer =
   | ViewTabMessage
   | BrowserControlMessage
   | ViewInputMessage
-  | LinkOpenMessage
-  | LinkSignalMessage
-  | LinkCloseMessage;
+  | StreamOfferMessage
+  | StreamEndMessage;
 
 /**
- * A device of the computer's owner wants a direct connection (a link): the computer makes
- * its end and offers. `relayOnly` forbids every direct way (tests).
+ * A view asks for the video of this computer's desktop: its offer (what it can receive, and
+ * every address it has), and this side's names for the relay.
  */
-export interface LinkOpenMessage {
-  t: "link.open";
+export interface StreamOfferMessage {
+  t: "stream.offer";
   id: string;
-  relay: LinkRelay | null;
-  relayOnly?: boolean;
+  sdp: string;
+  relay: RelaySide | null;
 }
 
-/** The device left, or the link is not allowed any more. */
-export interface LinkCloseMessage {
-  t: "link.close";
+/** The view left: its stream ends. */
+export interface StreamEndMessage {
+  t: "stream.end";
   id: string;
 }
 

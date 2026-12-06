@@ -22,7 +22,6 @@ import {
 } from "../shared/protocol.ts";
 import { newId, type Store } from "./db.ts";
 import type { Events } from "./events.ts";
-import type { Links } from "./links.ts";
 import type { Tabs } from "./tabs.ts";
 import type { Views } from "./views.ts";
 
@@ -60,8 +59,6 @@ export class Hub {
   /** The live view relay (set by Views). */
   views: Views | null = null;
   /** What tabs bots' browsers have open (set by Tabs). */
-  /** Direct connections between devices and computers (set by Links). */
-  links: Links | null = null;
   tabs: Tabs | null = null;
   private pending = new Map<string, PendingCall>();
   private sweeper: ReturnType<typeof setInterval>;
@@ -148,12 +145,6 @@ export class Hub {
       case "browser.tabs":
         this.tabs?.heard(ws.data.computerId, msg);
         return;
-      case "link.signal":
-        this.links?.signal(ws.data.computerId, msg);
-        return;
-      case "link.state":
-        this.links?.state(ws.data.computerId, msg);
-        return;
       case "view.frame":
         this.views?.frame(ws.data.computerId, msg);
         return;
@@ -204,7 +195,6 @@ export class Hub {
       }
     }
     this.views?.computerGone(computerId);
-    this.links?.computerGone(computerId);
     this.tabs?.computerGone(computerId);
     this.events.computer(userId, computerId);
   }
@@ -351,7 +341,7 @@ export function sanitizeCapabilities(raw: unknown): ComputerCapabilities {
         : null,
     view: r.view === true,
     tabs: r.tabs === true,
-    link: r.link === true,
+    stream: r.stream === true,
   };
 }
 

@@ -733,7 +733,7 @@ web port, and one UDP and one TCP port for the relay.
     goes with step 135.)
 134. [x] Sunshine and Moonlight Web tried as they are on one computer, directly and through the
     relay, with numbers; the relay answers from the address it was asked at.
-135. [ ] The two programs ship inside OpenBot and are started by it, only while someone
+135. [x] The two programs ship inside OpenBot and are started by it, only while someone
     watches. The hidden Chrome goes.
 136. [ ] The desktop view is their video in OpenBot's own view, with mouse and keyboard; the
     pictures go. A view with no way to its computer says why.

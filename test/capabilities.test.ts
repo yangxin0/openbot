@@ -148,7 +148,7 @@ describe("server side", () => {
       desktop: { driver: "macos", width: 1512, height: 982, scale: 2, screen: true, input: true },
       view: false,
       tabs: false,
-      link: false,
+      stream: false,
     });
   });
 

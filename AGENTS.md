@@ -28,7 +28,6 @@ src/server/      the OpenBot server (Bun)
                  calls between bots (calls.ts)
   routines.ts    cron and webhook routines
   tabs.ts        which tabs bots' browsers have open (in memory, for their owner)
-  links.ts       introduces a device and a computer that want a direct connection
   relay.ts       passes a live view's data on when its two sides find no direct way (one UDP
                  port); stun.ts: its messages
   agent-runs.ts  tasks bots gave coding agents: steps, how they ended, stopping one
@@ -37,8 +36,8 @@ src/server/      the OpenBot server (Bun)
 src/computer/    the computer agent (runs on each of the user's computers)
   capabilities.ts  what this computer offers (ACP agents, browser, desktop)
   acp.ts         ACP client for coding agents; browser.ts: Playwright
-  link.ts        direct connections to the owner's devices; link-engine.ts: what runs in the
-                 hidden Chrome that is this computer's end of them
+  screen-stream.ts  starts the two programs that make this desktop's video (Sunshine,
+                 Moonlight Web), pairs them and answers a view's offer
   agents.ts      how each coding agent really stands; agent-commands.ts: `agents ...`
   desktop.ts     computer use; drivers/ per OS (macOS Swift helper, xdotool, Windows C#)
 src/web/         the web UI (React, bundled by Bun)
@@ -73,6 +72,7 @@ bun install && node node_modules/electron/install.js
 bun run typecheck && bun run build
 bun run test        # unit tests with bun, then the smoke test with node (Playwright + Electron)
 (cd ../.. && bun scripts/build-computer.ts darwin-arm64)   # the agent the app packs
+(cd ../.. && bun scripts/stream-runtime.ts darwin-arm64)   # the programs for the desktop's video (Mac)
 bun run dist        # packs the app with dist/openbot-computer-* (never builds it)
 ```
 
@@ -97,8 +97,9 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
 
 - The server is a hub. Each computer agent keeps exactly ONE persistent WebSocket to the server
   (heartbeat every 15 s) and only dials out. The server never connects to a computer, and
-  computers never talk to each other. One thing does not go through the server: a link
-  (below), between a computer and one of its owner's own devices, for the live view.
+  computers never talk to each other. One thing does not go through the server: a live
+  view's video, mouse and keyboard, which go straight between a computer and its owner's own
+  device, or through the relay (below).
 - A tool call to an offline computer fails at once with a clear message. Never queue or wait
   for a computer to come back.
 - A bot is bound to at most one computer (`bots.computer_id`). Rebinding takes effect on the
@@ -261,16 +262,6 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   watches, over the computer's one socket; at most two unacknowledged, newest wins, slow
   viewers miss frames; the server keeps none. One viewer at a time may take over; the bot's
   browser or computer tool calls wait until control is given back.
-- A link (`links.ts` on the server, `link.ts` on the computer, `shared/link.ts`; the canvas's
-  "Live view as video" board) is a direct connection (WebRTC) between one of a person's
-  devices and one of their computers. The server only introduces the two: the device opens a
-  WebSocket (`/api/computers/:id/link`; its owner's session, from the app's own origin), each
-  end gets a name for the relay that works for this link alone, and what the two say while
-  they connect (`link.signal`, checked with `cleanSignal` at every hop) is passed on. Both
-  ends try every way at once and the first that answers wins, direct before the relay. A
-  link ends with what it depends on: its device's socket and sign-in, the computer's
-  connection, the computer being removed. The server still decides who may do what; a link
-  only carries it.
 - The live view is video, and only video (the canvas's "Live view as video" board, decided
   6 Dec 2026): direct, or through the relay. Single pictures are not suitable for it, not as a
   first picture and not as a fallback; a view with no way to its computer says why. The
@@ -279,8 +270,20 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   while someone watches: Sunshine captures the screen, encodes it with the system's own video
   encoder and applies the mouse and keyboard; Moonlight Web sends that to the view over
   WebRTC (its stream is asked for with an offer over HTTP and answered: WHEP). OpenBot's own
-  view shows it; a page served by a computer never runs in the app. The hidden Chrome above
-  was the first end of a link and goes when they are in.
+  view shows it; a page served by a computer never runs in the app.
+- The desktop's video on the computer (`screen-stream.ts`): the two programs are the ones
+  their makers publish, named with their checksums in `stream-runtime.lock.json`, fetched by
+  `scripts/stream-runtime.ts` and packed beside the agent (`stream-runtime`, or the folder
+  `OPENBOT_STREAM_RUNTIME` names); a computer that has them says so (`stream`). They start
+  when a view asks (`stream.offer`) and end a minute after the last one left; nothing of an
+  earlier run is kept. Both listen on the computer itself only, on ports chosen then, with
+  passwords made then and kept in memory, and OpenBot pairs them. The view's offer gets what
+  to stream written into it (`withStreamOptions`), and Moonlight Web is told the relay's
+  names for that view alone (it asks a script). The picture has the screen's shape and a
+  size the encoder takes (`streamMode`); the computer's own sound keeps playing. A program
+  that stops ends its views with a reason (`stream.ended`) and takes the other with it; a
+  failed start leaves nothing running. Tests use stand-ins for the two programs
+  (`test/fixtures/stream-runtime`); `scripts/try-screen-stream.ts` tries the real ones.
 - Nothing but OpenBot has to be installed on a computer for bots to browse, to use its
   desktop, or for its owner to watch (decided 6 Dec 2026): no browser, no tool, no compiler.
   What is needed ships with OpenBot. Three things still break this and are planned: bots'

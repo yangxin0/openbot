@@ -391,6 +391,17 @@ Click **+** and **Create a bot**: give it a name and pick its picture, a machine
 use, or on one that is online; click its name in the chat to see its details, where you can
 move it to another computer at any time. Then tell it what to do.
 
+## Watching a computer's desktop
+
+The live view of a desktop is video, sent straight from the computer to your device, or through
+the server's relay when the two find no direct way. Two programs make it. They ship with the
+Mac app, unchanged, and run only while you watch: [Sunshine](https://github.com/LizardByte/Sunshine)
+captures the screen and encodes it with the system's own video encoder, and
+[Moonlight Web](https://github.com/MrCreativ3001/moonlight-web-stream) sends it to the view. Both
+are GPL-3.0 and are started as programs of their own; `stream-runtime.lock.json` names the exact
+files with their checksums, and `bun scripts/stream-runtime.ts` fetches them. Nothing else has to
+be installed on the computer.
+
 ## Configuration
 
 The server reads environment variables.

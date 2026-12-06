@@ -17,6 +17,7 @@ import { Connection } from "./connection.ts";
 import { Desktop } from "./desktop.ts";
 import { driverFor } from "./drivers/index.ts";
 import { addLoginPath } from "./login-path.ts";
+import { findStreamPrograms, ScreenStream } from "./screen-stream.ts";
 
 const HELP = `OpenBot computer agent ${VERSION}
 
@@ -131,6 +132,9 @@ async function run(home: string) {
   conn.acp = acp;
   conn.browser = new BrowserManager(found.browser, home, { headless: config.browser?.headless });
   conn.desktop = new Desktop(found.desktop, driverFor(found.desktop, home));
+  // The desktop as video, where the two programs that make it were shipped with this agent.
+  const programs = findStreamPrograms(process.env, process.platform, process.execPath);
+  if (programs) conn.screen = new ScreenStream(programs, home, log, { onEnded: (ids, reason) => conn.streamsEnded(ids, reason) });
   /** Looks again: a browser may get installed, a permission granted, an agent signed in. */
   const look = async () => {
     const before = found;

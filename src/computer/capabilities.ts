@@ -7,6 +7,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import type { AcpAgentInfo, BrowserCapability, ComputerCapabilities, ComputerToolName, DesktopCapability } from "../shared/protocol.ts";
 import type { ComputerConfig } from "./config.ts";
+import { findStreamPrograms } from "./screen-stream.ts";
 
 /**
  * ACP coding agents OpenBot knows how to start. `npx`: a small adapter that may be downloaded
@@ -266,8 +267,8 @@ export async function detectCapabilities(
     browser: browser && version ? { ...browser, version } : browser,
     desktop,
     view: config?.view !== false,
-    // A link's end on this computer is a Chrome of its own (link.ts).
-    link: config?.view !== false && browser !== null,
+    // The desktop as video needs the two programs that ship with OpenBot (screen-stream.ts).
+    stream: config?.view !== false && desktop?.screen === true && findStreamPrograms(env.env, env.platform, process.execPath) !== null,
     tabs: true,
   };
 }

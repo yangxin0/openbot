@@ -110,6 +110,9 @@ jobs:
           node-version: 24
       - run: bun install --frozen-lockfile
       - run: bun scripts/build-computer.ts ${{ matrix.agent }}
+      # The two programs that make a desktop's live view ship inside the Mac app.
+      - if: startsWith(matrix.agent, 'darwin-')
+        run: bun scripts/stream-runtime.ts ${{ matrix.agent }}
       - name: Install, set the version, build
         working-directory: apps/desktop
         shell: bash
