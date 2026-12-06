@@ -5,6 +5,26 @@ something new. Newest first.
 
 ## How to work
 
+- **"Both references ship it" says nothing about using it the way OpenBot would.** Asked what
+  was best for mouse and keyboard, I recommended `cua-driver` because OpenBot-NC and
+  OpenMausBot both pack it. Tried alone, in the role it would have here, it was a poorer fit
+  than I had said: the references hand models the driver's own tools (one window at a time,
+  in the background), while OpenBot gives Anthropic's whole-screen toolset, and under that the
+  driver cannot press a button and release it later, cannot hold a key, and takes a second
+  for a picture of the screen (numbers under Libraries). A part learned from a reference is
+  tried in the role it will have here before it is recommended, not after the yes.
+- **A program fetched for a trial calls home on its first run unless told not to.** I started
+  the driver with `--version` and `list-tools` to read about it. That alone made a folder in
+  the developer's home, an installation id, a registration with its makers and a look at
+  GitHub for a newer version. OpenBot-NC's code had the two variables that turn this off, and
+  I read it after. Read how a reference starts a foreign program before starting it at all.
+- **On someone's server, name only what is missing, and write down what you add.** For the
+  Linux trial I gave `apt-get install` a list that named libraries already there: with fresh
+  package lists that would have upgraded seven of them on a server that runs the product. A
+  simulated run (`-s`) showed it before anything was installed. The list of what the trial
+  added was kept, and exactly those 99 packages were removed afterwards, after a simulated
+  removal showed that nothing else would go. And `pkill -f` with words that are also in my
+  own command line ended my own shell: match the program's name (`pkill -x`).
 - **Two choices of mine were not the question; ask what a sentence is for before offering
   ways to build it.** The board said "the way is found when the app starts". With the makers
   of the video chosen, I read that as "a standing connection" and offered the developer two
@@ -827,6 +847,45 @@ developer saw it.
 
 ## Libraries
 
+- **A Linux server without a monitor, as measured** (Ubuntu 22.04, 2 cores, no graphics
+  card, 6 Dec 2026; a virtual screen from Xvfb, 1440 × 900; watched from a Mac on the same
+  private network). Xvfb alone is 37 packages. Three ways were put side by side:
+  - Sunshine and Moonlight Web as their makers publish them, through OpenBot's own starter.
+    Sunshine has no build that runs anywhere, only packages per distribution; its package
+    wants Qt, PipeWire, PulseAudio and more (50 packages beyond Xvfb's), and its install
+    script loads a kernel module and gives the program a capability. On a server it hangs at
+    its tray icon until `system_tray = disabled`. It then shows the virtual screen
+    (`capture = x11`, `encoder = software`), at 10 to 20 pictures a second with both cores
+    busy: asked for 60 it gave 11 (Sunshine 143 % of 200, Xvfb 37 %), asked for 30 it gave
+    17, at 960 × 600 it gave 22, and one stream died under the load. Its mouse and keyboard
+    never reach the screen: Xvfb reads no input devices, and that is where Sunshine sends.
+  - A hidden Chrome on the server that takes the X screen itself (`getDisplayMedia`, with
+    `--auto-select-desktop-capture-source`), encodes and sends: 29 pictures a second still
+    and 27 with a window moving, Chrome at 56 to 66 % and Xvfb at 13 to 18 %; first picture
+    0.1 s after the connection. VP8 was the cheapest (H.264 and AV1 took up to 120 %); asked
+    for 60 it gave 32 to 40. About 250 MB of memory. Without a size asked for, the capture
+    is 800 wide, the hidden browser's own window.
+  - Input by XTest (xdotool as a stand-in): move, press, move, release, a key with Shift
+    held, and text with "ü" and "中" all arrived, 9 ms a call.
+- **Chrome for Testing on a bare Linux server** (the pinned build, same server): OpenBot's
+  own unpacking took 5.3 s. It did not start: such a server lacks libraries it needs (with
+  Xvfb's and Sunshine's packages there, still ATK, Cairo, Pango, Xdamage and AT-SPI: 11
+  packages). As root it refuses its sandbox and starts only without it; then a first page
+  takes 3.4 s. So "OpenBot brings a browser" still needs the system's packages on Linux.
+- **`cua-driver` 0.69.1 as measured on a Mac** (6 Dec 2026; a small window of the trial's own
+  wrote down what arrived). Started the way an app embeds it (`serve --embedded --socket`),
+  it is up in 66 ms, answers a small call in 0.1 ms, and macOS counts its permissions as the
+  starting app's. On the whole screen ("desktop" scope) click, double and triple click
+  (`count`), right click (`button`), a click with Shift, drag, scroll, keys, shortcuts and
+  text ("Grüße @ 中文 😀") all arrived. It has no tool that presses a button and releases it
+  later, and none that holds a key. A picture of the screen takes 1.1 s (OpenBot's own way:
+  0.2 s). Positions count in the pixels of its newest capture, so two captures of different
+  sizes change what a number means. Scrolling moves 10 px a line. Its memory went from 27 to
+  140 MB with captures; it is 54 MB on disk. A socket path must be shorter than 104 bytes.
+- **OpenBot's own Mac driver, in the same trial:** clicks, drag, press and release, and text
+  arrived; a shortcut (Cmd+A), Delete and a scroll did not, and of a key held and let go only
+  the press was seen. Seen once; the cause is not shown. (Its helper posts its events and
+  ends at once; clicks and text wait a moment before that, keys and scroll do not.)
 - **Chrome for Testing, fetched and used as a bot's browser** (158.0.8127.107 on the
   developer's Mac, 6 Dec 2026): 200 MB, fetched, hashed and unpacked by the agent's own code
   in 11 s; a bot's first page 3.5 s after that, from nothing. Its makers publish builds for

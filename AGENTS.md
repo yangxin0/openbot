@@ -343,8 +343,10 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   is unpacked by the agent itself (`unzip.ts`: a computer may have no `unzip`), which refuses
   an archive that writes or links outside its folder. A fetch that failed is said with its
   reason and tried again only when the computer is asked to look again (the owner's "Try
-  again", or the look every ten minutes), never by itself at once. Not yet tried on Linux,
-  where a downloaded Chrome may be refused its sandbox, nor on Windows.
+  again", or the look every ten minutes), never by itself at once. On a bare Linux server
+  it does not start by itself yet: it needs libraries of the system's that such a server
+  lacks, and as root only runs without its sandbox (tried 6 Dec 2026; LESSONS.md,
+  Libraries). Not tried on Windows.
 
 - The relay (`relay.ts`; the canvas's "Live view as video" board) is how a live view's video,
   mouse and keyboard travel when the owner's device and the computer find no direct way: one
