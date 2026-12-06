@@ -424,7 +424,7 @@ describe("the relay on a server with more than one address", () => {
     return from[0] ?? null;
   }
 
-  // A program with a socket for each of its addresses (Moonlight Web's side of a view is one)
+  // A program with a socket for each of its addresses (some WebRTC libraries are)
   // throws away an answer that comes from another address than the one it asked. Listening on
   // every address with one socket, the system chose the answer's address by the way back.
   test.skipIf(mine.length < 2)("an answer comes from the address that was asked, whichever address asked", async () => {

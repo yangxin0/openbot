@@ -2,8 +2,8 @@
 // boards): it is video that comes from the computer itself, and your mouse and keyboard go
 // back the same way. The page is the real web app in Chrome. The test plays the computer: it
 // takes the view's offer from the server and lets a second page answer it with a real video
-// and write down every byte that arrives on the connection's channels, where Sunshine and
-// Moonlight Web would be (those are tried by scripts/try-screen-stream.ts).
+// and write down everything that arrives on the connection's channels, where the agent's
+// hidden Chrome would be (that one is tried on a real screen by test/screen-video.test.ts).
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { type Browser, chromium, type Page } from "playwright-core";
@@ -13,7 +13,6 @@ import { loadConfig } from "../src/server/config.ts";
 import { webRoutes } from "../src/server/web.ts";
 import { PROTOCOL_VERSION, type ServerToComputer } from "../src/shared/protocol.ts";
 import { relayIce } from "../src/shared/relay-ice.ts";
-import { keyStroke, mouseButton, pointerAt, textPackets } from "../src/web/stream-input.ts";
 
 const chrome = detectBrowser(null, realEnv());
 let app: App;
@@ -47,10 +46,22 @@ async function waitFor<T>(fn: () => T | undefined | null | false | Promise<T | u
 }
 
 const offers = () => toComputer.filter((m) => m.t === "stream.offer") as Extract<ServerToComputer, { t: "stream.offer" }>[];
-/** What arrived at the computer's end of the video's connection: the channel and the bytes, in order. */
-const arrived = () => peer.evaluate(() => (window as any).got as [string, number[]][]);
-const onKeys = async () => (await arrived()).filter(([label]) => label === "moonlight.control.keys").map(([, bytes]) => bytes);
-const list = (packets: Uint8Array[]) => packets.map((p) => [...p]);
+/** What arrived at the computer's end of the video's connection: the channel and what was said on it, in order. */
+const arrived = () => peer.evaluate(() => (window as any).got as [string, string][]);
+type Said = {
+  kind: string;
+  x?: number;
+  y?: number;
+  w?: number;
+  h?: number;
+  dx?: number;
+  dy?: number;
+  text?: string;
+  key?: string;
+  button?: string;
+};
+const on = async (channel: string) => (await arrived()).filter(([label]) => label === channel).map(([, text]) => JSON.parse(text) as Said);
+const onKeys = () => on("openbot.keys");
 
 beforeAll(async () => {
   if (!chrome) return;
@@ -99,8 +110,7 @@ beforeAll(async () => {
       const pc = new RTCPeerConnection({ iceServers: ice });
       w.pc = pc;
       pc.ondatachannel = (e) => {
-        e.channel.binaryType = "arraybuffer";
-        e.channel.onmessage = (m) => w.got.push([e.channel.label, [...new Uint8Array(m.data)]]);
+        e.channel.onmessage = (m) => w.got.push([e.channel.label, typeof m.data === "string" ? m.data : "(not words)"]);
       };
       await pc.setRemoteDescription({ type: "offer", sdp });
       const video = pc.getTransceivers().find((t) => t.receiver.track.kind === "video") as RTCRtpTransceiver;
@@ -183,11 +193,11 @@ describe.skipIf(!chrome)("a desktop in the Watch dialog", () => {
     const before = await video.evaluate((el: HTMLVideoElement) => el.currentTime);
     await waitFor(async () => (await video.evaluate((el: HTMLVideoElement) => el.currentTime)) > before + 0.3);
 
-    // The view's offer asks for video and sound, has channels for input, and already holds
+    // The view's offer asks for video and nothing else to play, has channels for input, and already holds
     // this side's addresses, its place in the server's relay among them.
     const offer = offers()[0] as { sdp: string; relay: { port: number } };
     expect(offer.sdp).toMatch(/^m=video /m);
-    expect(offer.sdp).toMatch(/^m=audio /m);
+    expect(offer.sdp).not.toMatch(/^m=audio /m);
     expect(offer.sdp).toMatch(/^m=application /m);
     expect(offer.sdp).toMatch(/^a=candidate:.* typ relay /m);
     expect(offer.relay.port).toBe(app.relay?.port as number);
@@ -201,27 +211,22 @@ describe.skipIf(!chrome)("a desktop in the Watch dialog", () => {
     const box = (await page.locator(".live-screen video").boundingBox()) as { x: number; y: number; width: number; height: number };
     // The middle of the picture is the middle of the screen, whatever size the view shows it at.
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-    await waitFor(async () => (await arrived()).some(([label]) => label === "moonlight.control.pointer"));
-    const moved = (await arrived()).filter(([label]) => label === "moonlight.control.pointer").at(-1) as [string, number[]];
-    const place = (b: number[]) => [
-      (b[12] as number) * 256 + (b[13] as number),
-      (b[14] as number) * 256 + (b[15] as number),
-      (b[18] as number) * 256 + (b[19] as number),
-      (b[20] as number) * 256 + (b[21] as number),
-    ];
-    const [x, y, width, height] = place(moved[1]);
-    expect([width, height]).toEqual([640, 400]);
-    expect(Math.abs((x as number) - 320)).toBeLessThanOrEqual(2);
-    expect(Math.abs((y as number) - 200)).toBeLessThanOrEqual(2);
+    await waitFor(async () => (await on("openbot.pointer")).length > 0);
+    // Said in OpenBot's own words, with the size of the picture the place counts in.
+    const moved = (await on("openbot.pointer")).at(-1) as Said;
+    expect(moved).toMatchObject({ kind: "move", w: 640, h: 400 });
+    const [x, y] = [moved.x as number, moved.y as number];
+    expect(Math.abs(x - 320)).toBeLessThanOrEqual(2);
+    expect(Math.abs(y - 200)).toBeLessThanOrEqual(2);
 
-    // A click: where the pointer is, the button down; where it is, the button up. In that order.
+    // A click: the button down where the pointer is, and up there. In that order, and on the channel that loses nothing.
     await page.mouse.down();
     await page.mouse.up();
-    await waitFor(async () => (await onKeys()).length >= 4);
+    await waitFor(async () => (await onKeys()).length >= 2);
     const click = await onKeys();
-    expect(click.map((b) => b[8])).toEqual([0x05, 0x08, 0x05, 0x09]);
-    expect(click[1]).toEqual([...mouseButton(true, "left")]);
-    expect(place(click[0] as number[])).toEqual([x, y, 640, 400]);
+    expect(click.map((m) => m.kind)).toEqual(["down", "up"]);
+    expect(click[0]).toMatchObject({ x, y, w: 640, h: 400, button: "left" });
+    expect(click[1]).toMatchObject({ x, y, w: 640, h: 400, button: "left" });
 
     // What you type arrives as text, whatever keys or input method made it; named keys and shortcuts as keys.
     await page.keyboard.type("hé");
@@ -229,27 +234,25 @@ describe.skipIf(!chrome)("a desktop in the Watch dialog", () => {
     await page.keyboard.press("Enter");
     await page.keyboard.press("Control+a");
     const typed = [
-      ...list(textPackets("h")),
-      ...list(textPackets("é")),
-      ...list(textPackets("你好")),
-      ...list(keyStroke("Enter")),
-      ...list(keyStroke("Control+a")),
+      { kind: "type", text: "h" },
+      { kind: "type", text: "é" },
+      { kind: "type", text: "你好" },
+      { kind: "key", key: "Enter" },
+      { kind: "key", key: "Control+a" },
     ];
-    await waitFor(async () => (await onKeys()).length >= 4 + typed.length);
-    expect((await onKeys()).slice(4)).toEqual(typed);
+    await waitFor(async () => (await onKeys()).length >= 2 + typed.length);
+    expect((await onKeys()).slice(2).map(({ kind, text, key }) => ({ kind, ...(text ? { text } : {}), ...(key ? { key } : {}) }))).toEqual(
+      typed,
+    );
 
-    // The wheel: small steps go out added up, each time after the place they are at; down on
-    // this device is less than zero there, and 100 pixels are 120 there (one notch).
+    // The wheel: small steps go out added up, with the place they are at; down is more than zero.
     const sofar = (await onKeys()).length;
     await page.mouse.wheel(0, 40);
     await page.mouse.wheel(0, 60);
     await Bun.sleep(400);
     const scrolled = (await onKeys()).slice(sofar);
-    const amounts = scrolled.filter((b) => b[8] === 0x0a).map((b) => (((b[12] as number) << 8) | (b[13] as number)) - 65536);
-    expect(amounts.reduce((sum, n) => sum + n, 0)).toBe(-120);
-    expect(scrolled.filter((b) => b[8] === 0x05)).toHaveLength(amounts.length);
-    expect(scrolled[0]).toEqual([...pointerAt(x as number, y as number, 640, 400)]);
-    expect(scrolled.every((b) => b[8] === 0x05 || b[8] === 0x0a)).toBe(true);
+    expect(scrolled.every((m) => m.kind === "scroll" && m.x === x && m.y === y && m.w === 640 && m.h === 400)).toBe(true);
+    expect(scrolled.reduce((sum, m) => sum + (m.dy as number), 0)).toBe(100);
 
     // None of it passed the server. The server is only told, once for all of this, that you are
     // still at it, and keeps control yours.

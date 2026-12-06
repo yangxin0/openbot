@@ -41,8 +41,8 @@ src/computer/    the computer agent (runs on each of the user's computers)
   browser-video.ts  a bot's browser as video for whoever watches, made in that browser
   way-check.ts   answers a device that asks whether there is a direct way between the two
   own-browser.ts the browser OpenBot fetches for a computer that has none; unzip.ts unpacks it
-  screen-stream.ts  starts the two programs that make this desktop's video (Sunshine,
-                 Moonlight Web), pairs them and answers a view's offer
+  screen-video.ts  this desktop as video for whoever watches, made by a hidden Chrome of the
+                 agent's own; applies its owner's mouse and keyboard with the desktop driver
   agents.ts      how each coding agent really stands; agent-commands.ts: `agents ...`
   desktop.ts     computer use; drivers/ per OS (macOS helper, built ahead; X11 by the agent itself;
                  Windows C#); x11.ts: the X server's own protocol; picture.ts: pixels to PNG
@@ -78,7 +78,6 @@ bun install && node node_modules/electron/install.js
 bun run typecheck && bun run build
 bun run test        # unit tests with bun, then the smoke test with node (Playwright + Electron)
 (cd ../.. && bun scripts/build-computer.ts darwin-arm64)   # the agent the app packs
-(cd ../.. && bun scripts/stream-runtime.ts darwin-arm64)   # the programs for the desktop's video (Mac)
 bun run dist        # packs the app with dist/openbot-computer-* (never builds it)
 ```
 
@@ -301,32 +300,38 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   the offer to the computer (`stream.offer`) and the answer back, and the video plays in the
   picture's place, with nothing held back to smooth it. A computer with no video for a viewer
   says why (`stream.ended`), and whether asking again can help; one that does not answer an
-  offer in 20 s is not waited for. A computer without the two programs says that its desktop
-  cannot be shown. Nothing of a desktop is ever sent as pictures.
+  offer in 20 s is not waited for. A computer without a browser, or whose screen cannot be
+  seen, says that its desktop cannot be shown. Nothing of a desktop is ever sent as pictures.
 - The live view is video, and only video (the canvas's "Live view as video" board, decided
   6 Dec 2026): direct, or through the relay. Single pictures are not suitable for it, not as a
   first picture and not as a fallback; a view with no way to its computer says why. No picture
-  of a screen ever goes to the server or to an app. A desktop's video is made by two programs
-  that ship inside OpenBot and run only while someone watches: Sunshine captures the screen,
-  encodes it with the system's own video encoder and applies the mouse and keyboard;
-  Moonlight Web sends that to the view over WebRTC (its stream is asked for with an offer
-  over HTTP and answered: WHEP). A bot's browser makes its own (above). OpenBot's own view
-  shows both (`screen-video.ts`); a page served by a computer never runs in the app.
-- The desktop's video on the computer (`screen-stream.ts`): the two programs are the ones
-  their makers publish, named with their checksums in `stream-runtime.lock.json`, fetched by
-  `scripts/stream-runtime.ts` and packed beside the agent (`stream-runtime`, or the folder
-  `OPENBOT_STREAM_RUNTIME` names); a computer that has them says so (`stream`). They start
-  when a view asks (`stream.offer`) and end a minute after the last one left; nothing of an
-  earlier run is kept. Both listen on the computer itself only, on ports chosen then, with
-  passwords made then and kept in memory, and OpenBot pairs them. The view's offer gets what
-  to stream written into it (`withStreamOptions`), and Moonlight Web is told the relay's
-  names for that view alone (it asks a script). The picture has the screen's shape and a
-  size the encoder takes (`streamMode`); the computer's own sound keeps playing. A program
-  that stops ends its views with a reason (`stream.ended`) and takes the other with it; a
-  failed start leaves nothing running. Nothing that can capture the screen runs on behind
-  OpenBot: the agent leaves only when both are gone (Sunshine takes about two seconds), and a
-  small watcher ends them if the agent is killed or crashes. Tests use stand-ins for the two programs
-  (`test/fixtures/stream-runtime`); `scripts/try-screen-stream.ts` tries the real ones.
+  of a screen ever goes to the server or to an app. It is made ONE way, on every system, for
+  a bot's browser and for a desktop alike (the developer, 6 Dec 2026: "I need unified
+  solution instead of mixed"): by a hidden Chrome on the computer, which has the encoder and
+  the connection, and the owner's mouse and keyboard come back in OpenBot's own words and
+  are applied by the agent. Never a second way for one system or one kind of screen; the two
+  outside programs that made a Mac's desktop video before are gone. OpenBot's own view shows
+  both (`screen-video.ts` in the web app); a page served by a computer never runs in the app.
+- A desktop's video on the computer (`screen-video.ts`; measured on a Mac, on Windows and on
+  a Linux server before it was built, LESSONS.md, Libraries): a hidden Chrome of the agent's
+  own, the computer's browser or the one OpenBot brought, takes the screen itself (the
+  capture a video call shares a screen with), encodes it and holds one connection per
+  viewer, each with a copy of the one capture. It starts when a view asks (`stream.offer`)
+  and goes 30 s after the last one left; the agent leaves only when it is gone, so nothing
+  that can see the screen runs on. Its one page is answered by the agent and asks for
+  nothing from anywhere, as a bot's video page. Four things it needs, each measured: Chrome
+  asks a person which screen to share and nobody is there, so it is told the screen's name
+  (`--auto-select-desktop-capture-source`), and that name is in Chrome's language: the
+  hidden Chrome speaks English (`--lang`; on a Mac through a small script that adds the two
+  words Mac programs take their language from, which what starts the browser will not
+  pass). The request needs a person's click, which the agent's line to that Chrome stands in
+  for (`userGesture`). On an X screen where no program ever used the names Chrome asks its
+  windows about (a screen in memory), Chrome ends at the first unknown one, so the agent
+  says them first. And a screen with very many pixels is sent at most 1920 on its long
+  side, in its own shape. Which way it is encoded is chosen per system by what was measured
+  (a Mac: AV1; Windows: H.264 from the graphics card; Linux: Chrome's own choice).
+  `test/screen-video.test.ts` runs on a real screen in memory (CI: Xvfb), never on a
+  person's own; `bun scripts/try-screen-video.ts` tries a real desktop (manual).
 - Nothing but OpenBot has to be installed on a computer for bots to browse, to use its
   desktop, or for its owner to watch (decided 6 Dec 2026): no browser, no tool, no compiler.
   What is needed ships with OpenBot, or OpenBot fetches it itself. Still breaking this, and
@@ -377,8 +382,8 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   on a channel its side has not bound) is closed at once, one that asks for no place in half
   a minute too, and a side that reads too slowly misses whole messages, never half of one. A
   browser takes a place from each address its computer has, so a view has room for 32. Chrome
-  speaks to a relay over TCP; Moonlight Web (v3.0.2) does not, so a computer on a network
-  without UDP can show its bots' browsers but not its desktop. It speaks TURN, which every browser's WebRTC knows, but only between the sides of
+  speaks to a relay over TCP, and every view's video is made by a Chrome, so a computer on a
+  network without UDP can still show its bots' browsers and its desktop. It speaks TURN, which every browser's WebRTC knows, but only between the sides of
   one view (`grant`, `revoke`): a side's address exists only inside the relay, and nothing is
   ever sent to any other address, so it cannot be used to reach anything. It cannot read what
   it passes on. It also tells anyone the address it sees them at (STUN), which two sides on
@@ -425,12 +430,14 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   its bots has a video of their own, and one of them at a time is in control, which makes
   every one of its bots' desktop actions wait. In control, mouse and keyboard go with the
   video, straight to the computer: where the pointer is may be lost on the way, everything
-  else arrives and in order, and a click is sent after the place it is at. A desktop's go in
-  the packets Sunshine takes (`stream-input.ts`, with the bytes of the protocol's own tests),
-  and the view sends them only while the server says it is in control. A browser's go in
-  OpenBot's own words (`shared/view-input.ts`) to the agent, which checks them itself (the
-  server never sees them) and applies only those of the viewer the server says is in control
-  (`stream.control`). The view tells the server now and then that it is still at it
+  else arrives and in order, and a click is sent after the place it is at. They go in OpenBot's own
+  words (`shared/view-input.ts`), for a desktop and a browser alike, to the agent, which
+  checks them itself (the server never sees them) and applies only those of the viewer the
+  server says is in control (`stream.control`): to a bot's browser through Chrome, to a
+  desktop through the computer's own driver (`applyToDesktop` in `screen-video.ts`: a press
+  and its release are two things, keys held with a press go down before it and up after,
+  the wheel's pixels become whole notches and the rest is kept). When control ends, the
+  computer lets go of whatever was held. The view tells the server now and then that it is still at it
   (`active`), from which the five quiet minutes count. A desktop that takes no input can be
   watched, not taken. What a page asks with a dialog of its own is answered through the
   server (`view.dialog`), which says who may.

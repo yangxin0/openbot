@@ -841,7 +841,8 @@ describe("the relay alone", () => {
     say({ type: "control", take: true });
     say({ type: "input", input: { kind: "down", x: 10, y: 10 } });
     say({ type: "input", input: { kind: "key", key: "Enter" } });
-    expect(r.sent).toEqual([]);
+    // The computer hears who is in control (it applies only their mouse and keyboard), and nothing of the input itself.
+    expect(r.sent).toMatchObject([{ t: "stream.control", on: true }]);
     // While they say they are at it, control stays; once they stop, it goes back as before.
     for (let i = 0; i < 4; i++) {
       await Bun.sleep(80);
@@ -851,8 +852,12 @@ describe("the relay alone", () => {
     await Bun.sleep(250);
     expect(r.views.controlled(r.botId, "desktop")).toBe(false);
     expect(v.got.some((m) => m.type === "idle")).toBe(true);
-    // Giving back sends nothing to the computer: there is no button of theirs for it to let go.
-    expect(r.sent).toEqual([]);
+    // Control gone: the computer hears it, and lets go there of whatever they held.
+    expect(r.sent).toMatchObject([
+      { t: "stream.control", on: true },
+      { t: "stream.control", on: false },
+    ]);
+    expect((r.sent[0] as { id: string }).id).toBe((r.sent[1] as { id: string }).id);
     // Someone who is not in control keeps nobody's control alive.
     const other = r.socket(0, r.botId, "desktop");
     r.views.open(other as any);

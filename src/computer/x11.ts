@@ -218,6 +218,15 @@ export class X11 {
     if (refused) throw refused;
   }
 
+  /** Makes a name known to the screen (programs ask for a property by a name's number), and gives its number. */
+  async atom(name: string): Promise<number> {
+    const text = Buffer.from(name, "latin1");
+    const body = Buffer.alloc(4 + text.length);
+    body.writeUInt16LE(text.length, 0);
+    text.copy(body, 4);
+    return (await this.ask(xRequest(16, 0, body))).readUInt32LE(8);
+  }
+
   /** Where the pointer is. */
   async pointer(): Promise<{ x: number; y: number }> {
     const body = Buffer.alloc(4);

@@ -18,7 +18,7 @@ import { Desktop } from "./desktop.ts";
 import { driverFor } from "./drivers/index.ts";
 import { addLoginPath } from "./login-path.ts";
 import { type BrowserBuild, buildTarget, OwnBrowser } from "./own-browser.ts";
-import { findStreamPrograms, ScreenStream } from "./screen-stream.ts";
+import { ScreenVideo } from "./screen-video.ts";
 
 const HELP = `OpenBot computer agent ${VERSION}
 
@@ -155,10 +155,18 @@ async function run(home: string) {
   });
   conn.acp = acp;
   conn.browser = new BrowserManager(found.browser, home, { headless: config.browser?.headless });
-  conn.desktop = new Desktop(found.desktop, driverFor(found.desktop, home));
-  // The desktop as video, where the two programs that make it were shipped with this agent.
-  const programs = findStreamPrograms(process.env, process.platform, process.execPath);
-  if (programs) conn.screen = new ScreenStream(programs, home, log, { onEnded: (ids, reason) => conn.streamsEnded(ids, reason) });
+  // One driver for this computer's mouse and keyboard: bots act with it, and so does its owner when in control.
+  let driver = driverFor(found.desktop, home);
+  conn.desktop = new Desktop(found.desktop, driver);
+  // The desktop as video, made by a hidden Chrome of the agent's own (screen-video.ts): the way a bot's browser is shown.
+  conn.screen = new ScreenVideo({
+    home,
+    executable: () => found.browser?.executable ?? null,
+    screen: () => (found.desktop?.screen ? { width: found.desktop.width, height: found.desktop.height, scale: found.desktop.scale } : null),
+    driver: () => driver,
+    onEnded: (ids, reason) => conn.streamsEnded(ids, reason),
+    log,
+  });
   /** Looks again: a browser may get installed, a permission granted, an agent signed in. */
   const look = async () => {
     const before = found;
@@ -167,7 +175,8 @@ async function run(home: string) {
     if (!found.browser) void own.get();
     // A granted permission, a new screen size or a browser takes effect for the next action.
     if (JSON.stringify(found.desktop) !== JSON.stringify(before.desktop)) {
-      conn.desktop = new Desktop(found.desktop, driverFor(found.desktop, home));
+      driver = driverFor(found.desktop, home);
+      conn.desktop = new Desktop(found.desktop, driver);
     }
     if (found.browser && !before.browser) {
       void conn.browser?.closeAll();
@@ -210,7 +219,7 @@ async function run(home: string) {
     conn.acp?.closeAll();
     void conn.browser?.closeAll();
     conn.stop();
-    // The programs that show this desktop are gone before this one is; they take up to two seconds.
+    // The hidden Chrome that shows this desktop is gone before the agent is: nothing that can see the screen runs on.
     await Promise.race([conn.screen?.stopAll(), Bun.sleep(2500)]);
     // Exit even if a socket lingers.
     setTimeout(() => process.exit(0), 300);

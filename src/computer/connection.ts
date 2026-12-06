@@ -19,7 +19,7 @@ import type { AcpManager } from "./acp.ts";
 import type { BrowserManager } from "./browser.ts";
 import type { ComputerConfig } from "./config.ts";
 import type { Desktop } from "./desktop.ts";
-import { type ScreenStream, streamMode } from "./screen-stream.ts";
+import type { ScreenVideo } from "./screen-video.ts";
 import { runTool, type ToolOutcome } from "./tools.ts";
 import { ViewManager } from "./view.ts";
 import { WayChecks } from "./way-check.ts";
@@ -51,7 +51,7 @@ export class Connection {
     (line) => this.log(line),
   );
   /** This desktop as video for its owner's views; missing where the programs that make it are not. */
-  screen: ScreenStream | undefined;
+  screen: ScreenVideo | undefined;
   /** Checks whether a device of the owner's has a direct way here. */
   readonly ways = new WayChecks({ log: (line) => this.log(line) });
   /** The server asks to look again at what this computer can do (one agent, when named). */
@@ -156,7 +156,7 @@ export class Connection {
     };
   }
 
-  /** The programs that show this desktop stopped by themselves: the server hears which views lost their video. */
+  /** The video of this desktop stopped by itself: the server hears which views lost it. */
   streamsEnded(ids: string[], reason: string) {
     for (const id of ids) this.send({ t: "stream.ended", id, reason, again: true });
   }
@@ -173,12 +173,7 @@ export class Connection {
         throw new Error("The view asked in a way this computer does not understand.");
       // The relay is on the host this computer reaches the server at.
       const ice = relayIce(new URL(this.config.server).hostname, msg.relay ?? null);
-      const sdp = await this.screen.offer(
-        id,
-        msg.sdp,
-        ice,
-        streamMode({ width: desktop.width * desktop.scale, height: desktop.height * desktop.scale }),
-      );
+      const sdp = await this.screen.offer(id, msg.sdp, ice);
       this.send({ t: "stream.answer", id, sdp });
     } catch (err) {
       const reason = (err instanceof Error ? err.message : String(err)).split("\n")[0] ?? "";
@@ -226,7 +221,9 @@ export class Connection {
         this.views.point(String(msg.id), String(msg.view));
         return;
       case "stream.control":
+        // A bot's browser or this desktop: each knows its own viewers.
         this.views.control(String(msg.id), msg.on === true);
+        this.screen?.control(String(msg.id), msg.on === true);
         return;
       case "view.start":
         this.views.start(msg);

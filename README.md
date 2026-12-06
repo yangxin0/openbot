@@ -399,16 +399,10 @@ The live view is video, sent straight from the computer to your device, or throu
 relay when the two find no direct way; your mouse and keyboard go back the same way while you
 are in control. No picture of a screen passes the server.
 
-A bot's browser stays hidden and makes the video of its page itself: the browser has the video
-encoder and the connection, so nothing else runs for it.
-
-A desktop's video is made by two programs. They ship with the
-Mac app, unchanged, and run only while you watch: [Sunshine](https://github.com/LizardByte/Sunshine)
-captures the screen and encodes it with the system's own video encoder, and
-[Moonlight Web](https://github.com/MrCreativ3001/moonlight-web-stream) sends it to the view. Both
-are GPL-3.0 and are started as programs of their own; `stream-runtime.lock.json` names the exact
-files with their checksums, and `bun scripts/stream-runtime.ts` fetches them. Nothing else has to
-be installed on the computer.
+It is made one way on every system. A hidden Chrome on the computer makes the video: a bot's
+own browser of its page, and for a desktop a hidden Chrome of the agent's that takes the
+screen. The browser has the video encoder and the connection, so nothing else runs for it, and
+nothing else has to be installed on the computer.
 
 ## Configuration
 

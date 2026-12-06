@@ -115,6 +115,9 @@ export class X11Driver implements InputDriver {
     }
   }
 
+  /** One notch of the wheel moves a page about this many pixels (three lines). */
+  wheelPixels = 53;
+
   async button(p: Point, button: Button, down: boolean) {
     const x = await this.screen();
     x.fake(FAKE.motion, 0, Math.round(p.x), Math.round(p.y));

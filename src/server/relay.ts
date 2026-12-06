@@ -157,7 +157,7 @@ export class Relay {
    * ("0.0.0.0", "::"), it opens a socket for each address this machine has, and for those it
    * gets later: an answer must come from the address that was asked. With one socket for all,
    * the system picks the answer's address by the way back, and a side that keeps a socket for
-   * each of its own addresses (Moonlight Web does) throws such an answer away.
+   * each of its own addresses (some WebRTC libraries do) throws such an answer away.
    */
   async start(port: number, hostname = "0.0.0.0"): Promise<number> {
     this.every = hostname === "0.0.0.0" ? "IPv4" : hostname === "::" ? "IPv6" : null;

@@ -10,8 +10,6 @@ on:
       - "src/shared/api.ts"
       - "src/computer/**"
       - "scripts/build-computer.ts"
-      - "scripts/stream-runtime.ts"
-      - "stream-runtime.lock.json"
       - ".github/workflows/desktop.yml"
   pull_request:
     paths:
@@ -21,8 +19,6 @@ on:
       - "src/shared/api.ts"
       - "src/computer/**"
       - "scripts/build-computer.ts"
-      - "scripts/stream-runtime.ts"
-      - "stream-runtime.lock.json"
       - ".github/workflows/desktop.yml"
 
 permissions:
@@ -93,10 +89,6 @@ jobs:
       # The app runs this agent when "Let bots use this computer" is on.
       - name: Build the computer agent
         run: bun scripts/build-computer.ts ${{ matrix.agent }}
-      # The two programs that make a desktop's live view ship inside the Mac app.
-      - name: Get the programs for the desktop's video
-        if: startsWith(matrix.agent, 'darwin-')
-        run: bun scripts/stream-runtime.ts ${{ matrix.agent }}
       - name: Install
         working-directory: apps/desktop
         run: bun install --frozen-lockfile

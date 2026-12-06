@@ -756,13 +756,15 @@ web port, and one UDP and one TCP port for the relay.
 140. [ ] A Linux computer without a monitor gets a screen of its own (the canvas first):
     Xvfb and a small window manager from the system's packages, put there by OpenBot's
     installer and started by the agent. Bots use it like any desktop.
-140a. [ ] Every desktop is shown one way, the way a bot's browser is: a hidden Chrome of
+140a. [x] Every desktop is shown one way, the way a bot's browser is: a hidden Chrome of
     the agent's takes the screen and sends it, and mouse and keyboard go in OpenBot's own
     words to the agent, which applies them with its own drivers. Sunshine and Moonlight Web
     go completely (the developer, 6 Dec 2026: "I need unified solution instead of mixed").
     Measured on a Linux server with two cores and no graphics card: 27 to 29 frames a second
     at under half the load, where Sunshine gave 17 and its mouse and keyboard never arrived.
-    Measured on a Mac before Sunshine is removed there; not tried on Windows.
+    Then measured on a Mac (50 to 55 frames a second) and on Windows (28 with something
+    moving) too. Built and tried for real on Linux and on a Mac; on Windows only the video
+    was tried, by hand: the agent's own start of it and its mouse and keyboard there are not.
 140b. [ ] The system libraries OpenBot's own browser needs on a bare Linux server come with
     the installer too.
 

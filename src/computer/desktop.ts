@@ -30,7 +30,10 @@ export interface InputDriver {
   position(): Promise<Point>;
   move(p: Point): Promise<void>;
   click(p: Point, button: Button, count: number, modifiers: string[]): Promise<void>;
-  button(p: Point, button: Button, down: boolean): Promise<void>;
+  /** `count`: 2 for the second press of a double click (a Mac's programs are told; elsewhere they see it by the time). */
+  button(p: Point, button: Button, down: boolean, count?: number): Promise<void>;
+  /** How many pixels a page moves for one notch of this system's wheel (about; 60 when not said). */
+  wheelPixels?: number;
   drag(from: Point, to: Point, modifiers: string[]): Promise<void>;
   scroll(p: Point, dx: number, dy: number, modifiers: string[]): Promise<void>;
   type(text: string): Promise<void>;

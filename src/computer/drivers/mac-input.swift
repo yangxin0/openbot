@@ -63,11 +63,13 @@ func run(_ a: [String]) throws -> String {
     for i in 1...n { mouse(down, p, b, f, click: Int64(i)); mouse(up, p, b, f, click: Int64(i)); if i < n { usleep(30000) } }
   case "button":
     let (b, down, up, dragged) = btn(str(2)); let p = CGPoint(x: num(3), y: num(4))
+    // Which press this is (2: the second of a double click): a Mac's programs are told, they do not count themselves.
+    let n = Int64(max(1, num(5)))
     if str(1) == "down" {
-      mouse(.mouseMoved, p, b); arrive(p); mouse(down, p, b)
+      mouse(.mouseMoved, p, b); arrive(p); mouse(down, p, b, click: n)
       held.append(str(2))
     } else {
-      mouse(dragged, p, b); arrive(p); mouse(up, p, b)
+      mouse(dragged, p, b); arrive(p); mouse(up, p, b, click: n)
       held.removeAll { $0 == str(2) }
     }
   case "drag":

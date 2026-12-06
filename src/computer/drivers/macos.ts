@@ -232,8 +232,11 @@ export class MacDriver implements InputDriver {
   async click(p: Point, button: Button, count: number, modifiers: string[]) {
     await this.h("click", button, p.x, p.y, count, macKeys(modifiers).flags);
   }
-  async button(p: Point, button: Button, down: boolean) {
-    await this.h("button", down ? "down" : "up", button, p.x, p.y);
+  /** One line of the wheel moves a page 40 pixels (measured in Chrome). */
+  wheelPixels = 40;
+
+  async button(p: Point, button: Button, down: boolean, count = 1) {
+    await this.h("button", down ? "down" : "up", button, p.x, p.y, count);
   }
   async drag(from: Point, to: Point, modifiers: string[]) {
     await this.h("drag", from.x, from.y, to.x, to.y, macKeys(modifiers).flags);

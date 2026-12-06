@@ -7,7 +7,6 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import type { AcpAgentInfo, BrowserCapability, ComputerCapabilities, ComputerToolName, DesktopCapability } from "../shared/protocol.ts";
 import type { ComputerConfig } from "./config.ts";
-import { findStreamPrograms } from "./screen-stream.ts";
 import { X11 } from "./x11.ts";
 
 /**
@@ -277,8 +276,8 @@ export async function detectCapabilities(
     browser: browser && version ? { ...browser, version } : browser,
     desktop,
     view: config?.view !== false,
-    // The desktop as video needs the two programs that ship with OpenBot (screen-stream.ts).
-    stream: config?.view !== false && desktop?.screen === true && findStreamPrograms(env.env, env.platform, process.execPath) !== null,
+    // The desktop as video is made by a hidden browser (screen-video.ts): it needs a screen that can be seen, and a browser.
+    stream: config?.view !== false && desktop?.screen === true && browser !== null,
     tabs: true,
     // Not on Windows yet: a program that listens there makes the system ask its user to allow
     // it, and nothing an agent starts may get in a person's way. (Not tried on a Windows computer.)

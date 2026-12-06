@@ -56,10 +56,6 @@
         {
           "from": "../../dist/openbot-computer-darwin-${arch}",
           "to": "openbot-computer"
-        },
-        {
-          "from": "../../dist/stream-runtime/darwin-${arch}",
-          "to": "stream-runtime"
         }
       ],
       "hardenedRuntime": true,

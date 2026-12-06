@@ -231,8 +231,7 @@ export class Views {
       ...(video.view !== null ? { view: video.view } : {}),
     });
     // In control already (their video was made anew): this one's mouse and keyboard count.
-    if (video.view !== null && this.streams.get(video.view)?.controller === ws)
-      this.hub.sendTo(video.computerId, { t: "stream.control", id: video.id, on: true });
+    if (this.streamOf(ws)?.controller === ws) this.hub.sendTo(video.computerId, { t: "stream.control", id: video.id, on: true });
   }
 
   /** The computer answered a viewer's offer: the video is on its way to that viewer. */
@@ -529,14 +528,15 @@ export class Views {
     }
     for (const x of this.screen(s.source, s.computerId, s.botId))
       for (const v of x.viewers) v.send(JSON.stringify({ type: "control", you: v === ws, held: ws !== null }));
+    // The computer applies the mouse and keyboard that come with the video of whoever is in control, and of nobody
+    // else: for a bot's browser and for a desktop alike.
+    const tell = (who: ServerWebSocket<ViewerSocketData> | null, on: boolean) => {
+      const video = who ? this.videoOf(who) : undefined;
+      if (video) this.hub.sendTo(s.computerId, { t: "stream.control", id: video.id, on });
+    };
+    if (before !== ws) tell(before, false);
+    tell(ws, true);
     if (s.source === "browser") {
-      // The computer applies the mouse and keyboard that come with the video of whoever is in control, and of nobody else.
-      const tell = (who: ServerWebSocket<ViewerSocketData> | null, on: boolean) => {
-        const video = who ? this.videoOf(who) : undefined;
-        if (video) this.hub.sendTo(s.computerId, { t: "stream.control", id: video.id, on });
-      };
-      if (before !== ws) tell(before, false);
-      tell(ws, true);
       // The computer tells the bot what its owner changed in its browser.
       if (Boolean(ws) !== Boolean(before)) this.hub.sendTo(s.computerId, { t: "browser.control", botId: s.botId, on: ws !== null });
     }

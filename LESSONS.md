@@ -5,6 +5,17 @@ something new. Newest first.
 
 ## How to work
 
+- **A mix of two ways is a cost the developer sees and I did not count.** With our own video
+  measured better than Sunshine on a Linux server, I proposed ours there and Sunshine on the
+  Mac, where it had measured well. My short summary then said "Sunshine is only needed for
+  the Mac desktop", right after "ours instead of Sunshine". The developer: "what ?????? you
+  just told you would use 'ours' instead of sunshine!!" and "No! I need unified solution
+  instead of mixed!" Two ways mean two things to ship, to test, to explain and to break, and
+  a product that works differently from one computer to the next. When one way works
+  everywhere, propose it everywhere, and measure it where it is not yet measured; a second
+  way for one system needs a reason the developer would name themselves. And say for each
+  thing who does it, in a small table: my word "ours" and "pictures a second" for frames
+  were both misread.
 - **A driver nobody tried on a real screen was broken from its first day.** The Mac's input
   helper had unit tests for its key table and nothing else, because a test cannot have the
   system's permission to use mouse and keyboard. So shortcuts, Delete, the wheel and a held
@@ -507,6 +518,12 @@ developer saw it.
 
 ## Tests
 
+- **A test passed alone and failed after another file, because the pointer is in the
+  picture.** The desktop's video test looks at the colour of a place on the screen. The
+  driver's test, run before it in the same go, had left the pointer exactly there, and the
+  video shows the pointer. Run alone three times it passed; run as CI runs it, it failed
+  three times of three. What a test reads from a shared screen is put in a known state by
+  that test, the pointer too.
 - **"No screen" is only true on my own machine.** A test asked what happens when no screen is
   named and left the name out, so the code took the one from the environment. On the Mac
   there is none and the test passed; on a Linux machine with a screen it connected. Found
@@ -866,6 +883,32 @@ developer saw it.
 
 ## Libraries
 
+- **A hidden Chrome that takes a desktop and sends it as video, on three systems** (Chrome
+  158, 6 Dec 2026; `getDisplayMedia`, started through the agent's own line to it).
+  - Measured, 60 asked: a MacBook 50 to 55 frames a second (H.264 from its graphics card at
+    a tenth to a fifth of a core, AV1 at a fifth; the card's H.264 shows its first picture
+    two seconds later than the others); Windows 11 on Intel graphics 28 with something
+    moving and 1 when nothing moves (Windows gives a frame only on change), H.264 from the
+    card; a Linux server with two cores and no card 27 to 29 at 30 asked, VP8 the cheapest.
+    At a Retina screen's full 3024 pixels a Mac gave 40; at 1920 over 50. Asked for no size,
+    the capture is 800 wide. The pointer is in the video.
+  - Chrome asks a person which screen to share. `--auto-select-desktop-capture-source`
+    answers for them by the screen's name, and the name is translated: told to speak
+    Chinese, the same Chrome never answered. `--lang` sets the language on Windows and
+    Linux, not on a Mac, where a program takes it from two words at the end of its start
+    line (`-AppleLanguages (en)`). Playwright refuses such words ("Arguments can not specify
+    page to be opened"), and a headless Chrome given them beside a page says "Multiple
+    targets are not supported": a small script adds them. "creen" is in both English names.
+  - `--use-fake-ui-for-media-stream` needs no name, but on Windows it left the pointer out
+    and on a Mac it failed ("Could not start video source"). The older way of asking
+    (`chromeMediaSource: "screen"`) never answers any more.
+  - On an X screen where no program has ever used the names Chrome asks its windows about
+    (a new Xvfb), Chrome ends with "BadAtom" at the first unknown one. It had worked in the
+    trial only because other programs had run on that screen before. Shown by making the
+    names known one group at a time; the agent now says them first.
+  - A program started over SSH cannot see the screen: on a Mac it has no Screen Recording
+    permission and the request never answers; on Windows it runs in a session of its own,
+    and has to be started in the signed-in person's (a one-time task with `/IT`).
 - **Sending mouse and keyboard on a Mac, as measured** (two builds of the same helper side
   by side on a test window, each twice, 6 Dec 2026). OpenBot's helper had been started anew
   for every action since it exists, and three things never worked on a real Mac:
