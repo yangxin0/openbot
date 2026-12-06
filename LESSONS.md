@@ -5,6 +5,12 @@ something new. Newest first.
 
 ## How to work
 
+- **A driver nobody tried on a real screen was broken from its first day.** The Mac's input
+  helper had unit tests for its key table and nothing else, because a test cannot have the
+  system's permission to use mouse and keyboard. So shortcuts, Delete, the wheel and a held
+  key had never worked, and it only came out when another tool was tried beside it on the
+  same page. What a test cannot reach gets a trial script that a person runs
+  (`scripts/try-desktop-input.ts`), and it is run before the thing is called done.
 - **"Both references ship it" says nothing about using it the way OpenBot would.** Asked what
   was best for mouse and keyboard, I recommended `cua-driver` because OpenBot-NC and
   OpenMausBot both pack it. Tried alone, in the role it would have here, it was a poorer fit
@@ -860,6 +866,19 @@ developer saw it.
 
 ## Libraries
 
+- **Sending mouse and keyboard on a Mac, as measured** (two builds of the same helper side
+  by side on a test window, each twice, 6 Dec 2026). OpenBot's helper had been started anew
+  for every action since it exists, and three things never worked on a real Mac:
+  - A program that posts an event and ends at once loses it: a shortcut (Cmd+A) and Delete
+    never arrived; the same helper kept alive 150 ms more delivered both. Clicks and text
+    had arrived only because the helper happened to wait a little after them.
+  - The wheel turns where the pointer was, not where it was just sent: the move before it
+    is applied a moment later. Told its own place (`location`), the wheel turns there.
+  - A modifier let go with its own mark still on the event reads as pressed again: of Shift
+    held and let go, a page saw "down, down". Without the mark: "down, up".
+  A page is told of the pointer once a frame, so three moves sent in one instant arrive as
+  one; that is the browser, not the helper. Now the helper stays running, and one trial
+  script tries all eleven kinds of input on a real window: all arrived.
 - **The X server's protocol, spoken by the agent itself** (tried on a real Xvfb, 6 Dec
   2026). A few hundred lines replace xdotool and ImageMagick: a picture of a 1280 × 800
   screen is read in 30 to 60 ms and written as PNG in 10, a pointer move takes 0.3 ms

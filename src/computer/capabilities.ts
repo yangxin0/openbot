@@ -312,8 +312,6 @@ export function describeCapabilities(caps: ComputerCapabilities, platform: NodeJ
     if (platform === "darwin" && (!d.screen || !d.input)) {
       lines.push("  On macOS, allow this program in System Settings > Privacy & Security > Screen Recording and > Accessibility.");
     }
-    if (platform === "darwin")
-      lines.push("  Mouse and keyboard use a small helper built on first use; it needs the Xcode Command Line Tools.");
     if (platform === "linux" && !d.screen) lines.push("  This screen cannot be read (only screens with 24 bits of colour are).");
     lines.push(
       caps.stream

@@ -44,7 +44,7 @@ src/computer/    the computer agent (runs on each of the user's computers)
   screen-stream.ts  starts the two programs that make this desktop's video (Sunshine,
                  Moonlight Web), pairs them and answers a view's offer
   agents.ts      how each coding agent really stands; agent-commands.ts: `agents ...`
-  desktop.ts     computer use; drivers/ per OS (macOS Swift helper, X11 by the agent itself,
+  desktop.ts     computer use; drivers/ per OS (macOS helper, built ahead; X11 by the agent itself;
                  Windows C#); x11.ts: the X server's own protocol; picture.ts: pixels to PNG
 src/web/         the web UI (React, bundled by Bun)
 apps/desktop/    the desktop app (Electron, its own package.json): main.ts (window, tray,
@@ -330,8 +330,17 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
 - Nothing but OpenBot has to be installed on a computer for bots to browse, to use its
   desktop, or for its owner to watch (decided 6 Dec 2026): no browser, no tool, no compiler.
   What is needed ships with OpenBot, or OpenBot fetches it itself. Still breaking this, and
-  planned: the Mac's input helper is compiled on first use (`swiftc`, plan step 139b), and
-  on a bare Linux server OpenBot's own browser needs libraries of the system's (140b).
+  planned: on a bare Linux server OpenBot's own browser needs libraries of the system's
+  (plan step 140b).
+- On a Mac, mouse and keyboard go through a small helper (`drivers/mac-input.swift`) that is
+  built ahead for both kinds of Mac (`bun scripts/mac-input.ts`), kept in the repository
+  (`mac-input.bin`; `mac-input.lock.json` says from which source, and
+  `test/mac-input.test.ts` fails when they differ), carried inside the agent and written
+  into its folder on first use. No compiler is needed on the Mac. The agent starts it once
+  and tells it line by line what to do; it must stay running, because a program that posts
+  an event and ends at once loses it. It waits until the pointer is where it was sent, tells
+  the wheel its place, lets a modifier go without its own mark, and drags while a button is
+  held. `bun scripts/try-desktop-input.ts` tries it on a real screen (manual).
 - On Linux the agent uses the screen itself (`x11.ts`, `drivers/x11.ts`, `picture.ts`): it
   speaks the X server's own protocol over its local socket, sends mouse and keyboard with
   XTEST (which every X server has, also one that exists only in memory), reads pictures of

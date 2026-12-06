@@ -1,12 +1,14 @@
-// macOS: input through a small Swift helper built on CoreGraphics (compiled
-// once with the Command Line Tools and kept in ~/.openbot/bin), screenshots
-// through screencapture and sips. The agent needs Accessibility and Screen
-// Recording permission.
+// macOS: mouse and keyboard through a small helper built on CoreGraphics (mac-input.swift),
+// which ships ready-made inside the agent and stays running while the agent does; pictures
+// of the screen through screencapture and sips, which every Mac has. The agent needs the
+// Accessibility and Screen Recording permissions.
 
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Button, InputDriver, Point } from "../desktop.ts";
 import { readAndRemove, remove, run, tempPng } from "./common.ts";
+import helperFile from "./mac-input.bin" with { type: "file" };
+import lock from "./mac-input.lock.json";
 
 /** CGEventFlags for modifier names. */
 const FLAGS: Record<string, number> = { shift: 0x20000, ctrl: 0x40000, alt: 0x80000, super: 0x100000 };
@@ -114,115 +116,88 @@ export function macKeys(keys: string[]): { flags: number; codes: number[]; text:
   return { flags, codes, text };
 }
 
-const HELPER_SOURCE = String.raw`
-import Foundation
-import CoreGraphics
+const ANSWER_MS = 10_000;
 
-let a = Array(CommandLine.arguments.dropFirst())
-func num(_ i: Int) -> Double { return i < a.count ? (Double(a[i]) ?? 0) : 0 }
-func flags(_ i: Int) -> CGEventFlags { return CGEventFlags(rawValue: UInt64(i < a.count ? (UInt64(a[i]) ?? 0) : 0)) }
-let src = CGEventSource(stateID: .hidSystemState)
-func post(_ e: CGEvent?) { e?.post(tap: .cghidEventTap) }
-func mouse(_ type: CGEventType, _ p: CGPoint, _ b: CGMouseButton, _ f: CGEventFlags = [], click: Int64 = 1) {
-  let e = CGEvent(mouseEventSource: src, mouseType: type, mouseCursorPosition: p, mouseButton: b)
-  e?.setIntegerValueField(.mouseEventClickState, value: click)
-  e?.flags = f
-  post(e)
-}
-func btn(_ s: String) -> (CGMouseButton, CGEventType, CGEventType) {
-  switch s {
-  case "right": return (.right, .rightMouseDown, .rightMouseUp)
-  case "middle": return (.center, .otherMouseDown, .otherMouseUp)
-  default: return (.left, .leftMouseDown, .leftMouseUp)
+/**
+ * Where the helper is as a program that can be started: written once into the agent's folder,
+ * named by what is in it (inside the built agent it is only bytes).
+ */
+export async function helperProgram(home: string): Promise<string> {
+  const dir = join(home, "bin");
+  const to = join(dir, `openbot-input-${lock.binary.slice(0, 12)}`);
+  if (!existsSync(to)) {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(to, new Uint8Array(await Bun.file(helperFile).arrayBuffer()), { mode: 0o755 });
+    chmodSync(to, 0o755);
   }
-}
-switch a.first ?? "" {
-case "pos":
-  let p = CGEvent(source: nil)?.location ?? .zero
-  print("\(p.x) \(p.y)")
-case "move":
-  mouse(.mouseMoved, CGPoint(x: num(1), y: num(2)), .left)
-case "click":
-  let (b, down, up) = btn(a[1]); let p = CGPoint(x: num(2), y: num(3)); let f = flags(5)
-  mouse(.mouseMoved, p, b)
-  for i in 1...max(1, Int(num(4))) { mouse(down, p, b, f, click: Int64(i)); mouse(up, p, b, f, click: Int64(i)); usleep(30000) }
-case "button":
-  let (b, down, up) = btn(a[2])
-  mouse(a[1] == "down" ? down : up, CGPoint(x: num(3), y: num(4)), b)
-case "drag":
-  let f = flags(5); let p1 = CGPoint(x: num(1), y: num(2)); let p2 = CGPoint(x: num(3), y: num(4))
-  mouse(.mouseMoved, p1, .left); mouse(.leftMouseDown, p1, .left, f)
-  for i in 1...12 {
-    let t = Double(i) / 12
-    mouse(.leftMouseDragged, CGPoint(x: p1.x + (p2.x - p1.x) * t, y: p1.y + (p2.y - p1.y) * t), .left, f)
-    usleep(8000)
-  }
-  mouse(.leftMouseUp, p2, .left, f)
-case "scroll":
-  mouse(.mouseMoved, CGPoint(x: num(1), y: num(2)), .left)
-  let e = CGEvent(scrollWheelEvent2Source: src, units: .line, wheelCount: 2, wheel1: Int32(-num(4)), wheel2: Int32(-num(3)), wheel3: 0)
-  e?.flags = flags(5)
-  post(e)
-case "key":
-  let f = flags(2)
-  let codes = a.dropFirst(3).compactMap { CGKeyCode($0) }
-  if a[1] != "up" { for c in codes { let e = CGEvent(keyboardEventSource: src, virtualKey: c, keyDown: true); e?.flags = f; post(e) } }
-  if a[1] != "down" { for c in codes.reversed() { let e = CGEvent(keyboardEventSource: src, virtualKey: c, keyDown: false); e?.flags = f; post(e) } }
-case "type":
-  let text = a.dropFirst().joined(separator: " ")
-  for ch in text {
-    var u = Array(String(ch).utf16)
-    let d = CGEvent(keyboardEventSource: src, virtualKey: 0, keyDown: true)
-    d?.keyboardSetUnicodeString(stringLength: u.count, unicodeString: &u)
-    post(d)
-    let up = CGEvent(keyboardEventSource: src, virtualKey: 0, keyDown: false)
-    up?.keyboardSetUnicodeString(stringLength: u.count, unicodeString: &u)
-    post(up)
-    usleep(4000)
-  }
-default:
-  FileHandle.standardError.write("unknown command\n".data(using: .utf8)!)
-  exit(2)
-}
-`;
-
-/** Whether the helper exists or can be compiled (Command Line Tools installed). */
-export async function macHelperAvailable(home: string): Promise<boolean> {
-  if (existsSync(helperPath(home))) return true;
-  const p = Bun.spawn(["xcode-select", "-p"], { stdout: "ignore", stderr: "ignore" });
-  return (await p.exited) === 0 && existsSync("/usr/bin/swiftc");
-}
-
-function helperPath(home: string): string {
-  return join(home, "bin", "openbot-input");
+  return to;
 }
 
 export class MacDriver implements InputDriver {
-  private ready: Promise<string> | null = null;
+  private proc: ReturnType<typeof Bun.spawn> | null = null;
+  private waiting = new Map<number, { resolve: (out: string) => void; reject: (err: Error) => void }>();
+  private n = 0;
 
   constructor(private home: string) {}
 
-  /** Compiles the helper on first use. */
-  helper(): Promise<string> {
-    this.ready ??= (async () => {
-      const bin = helperPath(this.home);
-      if (existsSync(bin)) return bin;
-      mkdirSync(join(this.home, "bin"), { recursive: true });
-      const src = join(this.home, "bin", "openbot-input.swift");
-      writeFileSync(src, HELPER_SOURCE);
-      await run(["swiftc", "-O", "-o", bin, src], { timeoutMs: 180_000 });
-      return bin;
-    })().catch((err) => {
-      this.ready = null;
-      throw new Error(
-        `Could not build the macOS input helper (needs the Xcode Command Line Tools: xcode-select --install): ${err instanceof Error ? err.message : err}`,
-      );
-    });
-    return this.ready;
+  /** The helper, started once and kept; started again if it ended. */
+  private async helper() {
+    if (this.proc && this.proc.exitCode === null) return this.proc;
+    const proc = Bun.spawn([await helperProgram(this.home)], { stdin: "pipe", stdout: "pipe", stderr: "ignore" });
+    this.proc = proc;
+    void (async () => {
+      let buffer = "";
+      const decoder = new TextDecoder();
+      for await (const chunk of proc.stdout as ReadableStream<Uint8Array>) {
+        buffer += decoder.decode(chunk, { stream: true });
+        for (let i = buffer.indexOf("\n"); i >= 0; i = buffer.indexOf("\n")) {
+          const [id, how, rest] = buffer.slice(0, i).split("\t");
+          buffer = buffer.slice(i + 1);
+          const w = this.waiting.get(Number(id));
+          if (!w) continue;
+          this.waiting.delete(Number(id));
+          if (how === "ok") w.resolve(rest ?? "");
+          else w.reject(new Error(`The Mac's input helper refused: ${rest ?? "no reason given"}`));
+        }
+      }
+      // It ended: whoever still waits is told, and the next call starts a new one.
+      for (const w of this.waiting.values()) w.reject(new Error("The Mac's input helper ended."));
+      this.waiting.clear();
+    })();
+    return proc;
   }
 
+  /** One thing for the helper to do; over when it has done it. */
   private async h(...args: (string | number)[]): Promise<string> {
-    return run([await this.helper(), ...args.map(String)]);
+    const proc = await this.helper();
+    const id = ++this.n;
+    return new Promise<string>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        if (this.waiting.delete(id)) reject(new Error("The Mac's input helper did not answer."));
+      }, ANSWER_MS);
+      this.waiting.set(id, {
+        resolve: (out) => {
+          clearTimeout(timer);
+          resolve(out);
+        },
+        reject: (err) => {
+          clearTimeout(timer);
+          reject(err);
+        },
+      });
+      const stdin = proc.stdin as import("bun").FileSink;
+      stdin.write(`${id}\t${args.map(String).join("\t")}\n`);
+      stdin.flush();
+    });
+  }
+
+  /** Ends the helper: it lets go of what it holds and leaves (tests; the agent's own end closes its line too). */
+  async close() {
+    const proc = this.proc;
+    this.proc = null;
+    if (!proc || proc.exitCode !== null) return;
+    (proc.stdin as import("bun").FileSink).end();
+    await proc.exited;
   }
 
   async capture(): Promise<string> {
@@ -267,7 +242,8 @@ export class MacDriver implements InputDriver {
     await this.h("scroll", p.x, p.y, dx, dy, macKeys(modifiers).flags);
   }
   async type(text: string) {
-    if (text) await this.h("type", text);
+    // As base64: a line to the helper holds no tab and no line break of the text's own.
+    if (text) await this.h("type", Buffer.from(text, "utf8").toString("base64"));
   }
   async key(keys: string[], down: boolean | "press") {
     const { flags, codes, text } = macKeys(keys);

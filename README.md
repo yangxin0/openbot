@@ -111,8 +111,8 @@ the mouse and keyboard.
   (`browser_toolset_20260801`, `computer_toolset_20260801`); other models get `browser` and
   `computer` function tools that reach the same code on the computer.
 - **macOS:** allow the agent under System Settings > Privacy & Security > Screen Recording
-  and Accessibility. Mouse and keyboard go through a small helper built on first use, which
-  needs the Xcode Command Line Tools (`xcode-select --install`).
+  and Accessibility. Nothing else has to be installed: the small helper for mouse and
+  keyboard ships inside OpenBot.
 - **Linux:** an X11 session; nothing else has to be installed (Wayland is not supported).
 - **Windows:** the helper is built with the .NET Framework's `csc.exe`, present on Windows 10
   and 11.

@@ -750,7 +750,7 @@ web port, and one UDP and one TCP port for the relay.
     ImageMagick. (Decided 6 Dec 2026 after both were tried: OpenBot's own drivers, shipped
     ready-made, not `cua-driver`, which cannot press and release separately or hold a key and
     takes a second for a picture. LESSONS.md, Libraries.) Tried alone first on a real Xvfb.
-139b. [ ] On the Mac the input helper ships ready-made, so no compiler is needed there.
+139b. [x] On the Mac the input helper ships ready-made, so no compiler is needed there.
     First the cause is shown of what the trial saw: a shortcut, Delete and a scroll that did
     not arrive.
 140. [ ] A Linux computer without a monitor gets a screen of its own (the canvas first):
