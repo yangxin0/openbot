@@ -37,6 +37,8 @@ async function serve() {
   const development = process.env.NODE_ENV === "development";
   const app = await startApp(config, { routes: await webRoutes({ development }), development });
   console.log(`OpenBot ${VERSION} listening on ${app.url}`);
+  if (app.relay) console.log(`Relay for live views on UDP port ${app.relay.port}`);
+  else if (app.relayError) console.log(`No relay for live views: ${app.relayError}. Views that find no direct way show pictures.`);
   console.log(
     `Models: ${
       app.models

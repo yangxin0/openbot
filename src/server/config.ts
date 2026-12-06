@@ -44,6 +44,11 @@ export interface Config {
   signupFromEnv: boolean;
   tlsCert: string | null;
   tlsKey: string | null;
+  /**
+   * The UDP port of the relay, for live views whose two sides find no direct way
+   * (OPENBOT_RELAY_PORT). null: the same number as `port`; "off": no relay.
+   */
+  relayPort: number | "off" | null;
   defaultModel: string;
   /** OPENBOT_DEFAULT_MODEL is set: the console cannot change the default. */
   defaultModelFromEnv: boolean;
@@ -80,6 +85,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     signupFromEnv: env.OPENBOT_SIGNUP !== undefined && env.OPENBOT_SIGNUP !== "",
     tlsCert: env.OPENBOT_TLS_CERT ?? null,
     tlsKey: env.OPENBOT_TLS_KEY ?? null,
+    relayPort: env.OPENBOT_RELAY_PORT === "off" ? "off" : env.OPENBOT_RELAY_PORT ? Number(env.OPENBOT_RELAY_PORT) : null,
     defaultModel: env.OPENBOT_DEFAULT_MODEL ?? "anthropic/claude-opus-5-5",
     defaultModelFromEnv: !!env.OPENBOT_DEFAULT_MODEL,
     providers: loadProviders(env),

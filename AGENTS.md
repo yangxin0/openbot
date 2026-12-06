@@ -28,6 +28,8 @@ src/server/      the OpenBot server (Bun)
                  calls between bots (calls.ts)
   routines.ts    cron and webhook routines
   tabs.ts        which tabs bots' browsers have open (in memory, for their owner)
+  relay.ts       passes a live view's data on when its two sides find no direct way (one UDP
+                 port); stun.ts: its messages
   agent-runs.ts  tasks bots gave coding agents: steps, how they ended, stopping one
   channels/      Telegram, Slack and email adapters behind one manager (manager.ts)
   vault.ts       encryption of vault items and channel credentials
@@ -255,6 +257,16 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   watches, over the computer's one socket; at most two unacknowledged, newest wins, slow
   viewers miss frames; the server keeps none. One viewer at a time may take over; the bot's
   browser or computer tool calls wait until control is given back.
+- The relay (`relay.ts`; the canvas's "Live view as video" board) is how a live view's video,
+  mouse and keyboard travel when the owner's device and the computer find no direct way: one
+  UDP port (`OPENBOT_RELAY_PORT`; the web port's number unless set, `off` for none) that both
+  sides dial. It speaks TURN, which every browser's WebRTC knows, but only between the sides of
+  one view (`grant`, `revoke`): a side's address exists only inside the relay, and nothing is
+  ever sent to any other address, so it cannot be used to reach anything. It cannot read what
+  it passes on. It also tells anyone the address it sees them at (STUN), which two sides on
+  different networks need to find a direct way. A datagram from anywhere never ends the
+  server, and a server whose relay cannot start (the port is taken) runs without it: views
+  then go direct, or as pictures.
 - A view never just waits (the canvas's "Watching a bot work" board): it shows a live picture
   or says why there is none. Chrome sends a frame only when the page repaints, so the computer
   keeps the newest picture and sends it again for whoever joins or missed it (`view.refresh`),

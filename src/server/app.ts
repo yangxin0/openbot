@@ -21,6 +21,7 @@ import { liveSource } from "./live-state.ts";
 import { Apns, Fcm } from "./native-push.ts";
 import { Notifier } from "./notifier.ts";
 import { loadVapid, Push } from "./push.ts";
+import { Relay } from "./relay.ts";
 import { Routines } from "./routines.ts";
 import { TAB_ID, Tabs } from "./tabs.ts";
 import { loadVaultKeys, Vault } from "./vault.ts";
@@ -43,6 +44,10 @@ export interface App {
   views: Views;
   tabs: Tabs;
   agentRuns: AgentRuns;
+  /** Passes a live view's video on when its two sides find no direct way; null when it is off or could not start. */
+  relay: Relay | null;
+  /** Why there is no relay, when it was meant to run. */
+  relayError: string | null;
   server: Server<SocketData>;
   /** Base URL the server listens on, for example http://127.0.0.1:8080. */
   url: string;
@@ -194,6 +199,20 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
   // Channels connect in the background; a broken one shows its error and never blocks startup.
   void channels.startAll();
 
+  // The relay listens on the web port's number unless told otherwise (any free port when the
+  // web port is any). Without it views still work: directly, or as pictures.
+  app.relay = null;
+  app.relayError = null;
+  if (config.relayPort !== "off") {
+    const relay = new Relay();
+    try {
+      await relay.start(config.relayPort ?? (config.port === 0 ? 0 : (server.port ?? 0)), config.host);
+      app.relay = relay;
+    } catch (err) {
+      app.relayError = err instanceof Error ? err.message : String(err);
+    }
+  }
+
   app.server = server;
   app.url = `${config.tlsCert ? "https" : "http"}://${config.host === "0.0.0.0" ? "127.0.0.1" : config.host}:${server.port}`;
   app.stop = async () => {
@@ -204,6 +223,7 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
     routines.stop();
     runner.stopAll();
     hub.stop();
+    app.relay?.stop();
     await server.stop(true);
     models.close();
     store.close();

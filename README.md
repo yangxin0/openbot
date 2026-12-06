@@ -399,6 +399,7 @@ The server reads environment variables.
 | ----------------------- | ----------------------------- | ------------------------------------------------------------------ |
 | `OPENBOT_PORT`          | `8080`                        | Port to listen on                                                  |
 | `OPENBOT_HOST`          | `0.0.0.0`                     | Address to listen on                                               |
+| `OPENBOT_RELAY_PORT`    | the same number as the port   | UDP port that passes a live view's video on when your device and the computer find no direct way (open it in your firewall); `off` for none |
 | `OPENBOT_DATA`          | `./data`                      | Folder for the SQLite database and the vault key (`vault.key`)     |
 | `OPENBOT_VAULT_KEY`     | the key file                  | Vault key (32 bytes, base64 or hex) instead of `vault.key`         |
 | `OPENBOT_PUSH_CONTACT`  | the public URL                | Contact (mailto: or https:) sent with push notifications           |

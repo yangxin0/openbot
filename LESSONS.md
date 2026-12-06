@@ -5,6 +5,22 @@ something new. Newest first.
 
 ## How to work
 
+- **Do not guess what runs on the developer's computer.** A network address in a test made me
+  write "your MacBook seems to run a proxy tool, so the direct way may not work there". The
+  developer: "You cannot figure out what apps used in user's computer. If direct connection
+  failed then switch to openbot server." A design does not need to know why a way fails: it
+  needs the next way. (OpenUU, which the developer pointed at, offers every address a computer
+  has, so such a tool hides nothing.)
+- **An explanation in my own shorthand is no explanation.** Asked what I thought of WebRTC for
+  the live view, I answered with "a core rule changes", "the server only introduces the two
+  sides" and "agent-only computers keep today's pictures at first". The developer: "I don't
+  understand what are you saying?" Say who talks to whom, with a small picture, one thought a
+  line, and no word that is only mine.
+- **Read the developer's other projects before proposing how to build what they already do.**
+  I proposed less for a computer without the Mac app, having read neither OpenBot-NC (a
+  virtual screen on Linux, streamed as real video) nor OpenUU (start through the relay, move
+  to a direct connection, fall back by itself). The developer had to name both. Their ideas
+  became the design, and an hour of my first proposal was thrown away.
 - **Never add a feature on your own.** "You cannot create a feature by yourself." The sidebar's
   "Connecting" and "Offline" label, the chat's "You're offline. Showing saved messages." and its
   "Loading…" went into the app on 30 Nov and were never on the canvas. The developer met
@@ -369,6 +385,17 @@ developer saw it.
 
 ## Tests
 
+- **A test that waits can outlive what it tests.** The relay's tests shared one relay whose
+  places lasted 0.4 s, so the test for places running out would be quick. "Data to another
+  address is not handed on" waited half a second for nothing to arrive, by which time the
+  place it sent to was gone: it passed with the check taken out. Breaking the check on purpose
+  showed it. Only the test about time gets the short time, a "nothing arrives" is followed by
+  something that does arrive, and each test has a relay of its own, so one that fails leaves
+  nothing behind for the next (three unrelated tests had failed with it).
+- **Chrome's `requestVideoFrameCallback` counts what a page paints, not what arrives.** In a
+  headless test page it said 5 pictures a second while 30 were decoded, and saw 5 of 12 clicks.
+  To measure video in a test, read the frames themselves (`MediaStreamTrackProcessor`) or the
+  connection's own count (`framesDecoded`).
 - **Made-up text shrinks to nothing on the way.** To weigh a page of 150 earlier messages on the
   slow link I filled a chat from a dozen words: 2 KB, where a page of the developer's real chats
   was 15 KB. That measured the test, not the app. Text for weighing is made of words that do not
@@ -650,6 +677,11 @@ developer saw it.
 
 ## Libraries
 
+- **Chrome's screencast with `everyNthFrame: 2` never sends a lone repaint.** A page that
+  changes once (a click that turns a button blue) makes one frame, and every second frame
+  means that one is skipped: the picture stayed old until something else moved (1 of 12 clicks
+  seen). Take every frame and slow down by when frames are acknowledged. Measured on Chrome
+  158: taking every frame, a scrolling page of 1440 × 900 gives 60 a second.
 - **Chrome's screenshot clip counts from the top of the document, not from what is in view.**
   `zoom` gave `Page.captureScreenshot` the part of the picture a bot asked for. On a page
   scrolled down it returned a blank white picture: the part lay above the view, where nothing
