@@ -795,6 +795,19 @@ developer saw it.
 
 ## Libraries
 
+- **Speaking to a relay over TCP, as the real ones do it** (6 Dec 2026). Chrome 158 does, and
+  takes a place from each address its computer has (five places for one viewer and one bot's
+  browser on the developer's Mac, where I had counted on two: a view's room went from 8 to
+  32). Moonlight Web v3.0.2 does not: with only the relay's TCP port, no picture came. It
+  takes the TCP entry in its list without complaint, and a view that comes over TCP meets it
+  in the relay over UDP (60 pictures a second). And on a TCP port anything may arrive: a web
+  request sent there starts with "GE", which reads as data on channel 0x4745 with 21 KB to
+  follow, and the connection sat waiting for them. A length is believed only of what can be
+  a message (the protocol's mark, a channel that side has bound). My own limit "no message
+  is longer than this" could never be reached with two bytes of length: a test that sent
+  the longest length showed it, and the limit went. And "a slow side never gets half a
+  message" passed with the half-message code taken out: the test's messages were small and
+  none was ever cut. With messages of 8 KB one is, every run.
 - **Chrome sending video to Chrome, as measured** (Chrome 158 on the developer's Mac, a page
   of text 1440 × 900 that changes 60 times a second, made into video by the same hidden
   Chrome that shows it; 6 Dec 2026). It works: 59 pictures a second arrive, none dropped. Four

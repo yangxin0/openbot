@@ -129,7 +129,17 @@ describe("live view", () => {
     const start = await waitFor(() => starts()[0]);
     // The computer is told which bot's browser to look at, and nothing about pictures.
     expect(start).toEqual({ t: "view.start", id: start.id, botId: bot.id });
-    expect(startedA).toEqual({ type: "started", source: "browser", tab: null, view: start.id, video: { relay: expect.anything() } });
+    // With how to reach the relay: its two ports, and a name and password of this viewer's own.
+    expect(startedA).toEqual({
+      type: "started",
+      source: "browser",
+      tab: null,
+      view: start.id,
+      video: {
+        relay: { port: app.relay?.port, tcpPort: app.relay?.tcpPort, username: expect.any(String), credential: expect.any(String) },
+      },
+    });
+    expect(app.relay?.tcpPort).toBeGreaterThan(0);
 
     const b = await viewer();
     await waitFor(() => b.got.some((m) => m.type === "started"));

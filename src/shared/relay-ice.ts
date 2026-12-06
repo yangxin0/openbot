@@ -17,11 +17,10 @@ export interface RelayIce {
  */
 export function relayIce(host: string, relay: RelaySide | null): RelayIce[] {
   if (!relay) return [];
-  return [
-    {
-      urls: [`stun:${host}:${relay.port}`, `turn:${host}:${relay.port}?transport=udp`],
-      username: relay.username,
-      credential: relay.credential,
-    },
-  ];
+  const { username, credential } = relay;
+  const ways: RelayIce[] = [];
+  if (relay.port) ways.push({ urls: [`stun:${host}:${relay.port}`, `turn:${host}:${relay.port}?transport=udp`], username, credential });
+  // An entry of its own: a side that cannot speak to a relay over TCP then loses only this one.
+  if (relay.tcpPort) ways.push({ urls: [`turn:${host}:${relay.tcpPort}?transport=tcp`], username, credential });
+  return ways;
 }

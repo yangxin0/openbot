@@ -331,7 +331,15 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
 - The relay (`relay.ts`; the canvas's "Live view as video" board) is how a live view's video,
   mouse and keyboard travel when the owner's device and the computer find no direct way: one
   UDP port (`OPENBOT_RELAY_PORT`; the web port's number unless set, `off` for none) that both
-  sides dial. It speaks TURN, which every browser's WebRTC knows, but only between the sides of
+  sides dial, and one TCP port (`OPENBOT_RELAY_TCP_PORT`; the number after the web port's) for
+  a side on a network that lets no UDP through. The two are one relay: what a side sends
+  reaches the other whichever way each came. Over TCP the same messages come one after
+  another; a connection that says anything else (a request without the protocol's mark, data
+  on a channel its side has not bound) is closed at once, one that asks for no place in half
+  a minute too, and a side that reads too slowly misses whole messages, never half of one. A
+  browser takes a place from each address its computer has, so a view has room for 32. Chrome
+  speaks to a relay over TCP; Moonlight Web (v3.0.2) does not, so a computer on a network
+  without UDP can show its bots' browsers but not its desktop. It speaks TURN, which every browser's WebRTC knows, but only between the sides of
   one view (`grant`, `revoke`): a side's address exists only inside the relay, and nothing is
   ever sent to any other address, so it cannot be used to reach anything. It cannot read what
   it passes on. It also tells anyone the address it sees them at (STUN), which two sides on
@@ -341,8 +349,8 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   keeps a socket per address of its own throws such an answer away. A side that goes through
   the relay must know the other's place in it, so OpenBot's view sends an offer that already
   holds all its addresses. A datagram from anywhere never ends the
-  server, and a server whose relay cannot start (the port is taken) runs without it: a view
-  then needs a direct way.
+  server. Each port is tried by itself: one that is taken leaves the other, and a server with
+  neither runs without the relay: a view then needs a direct way.
 - A view never just waits (the canvas's "Watching a bot work" board): it shows a live picture
   or says why there is none. Chrome sends a picture only when the page repaints, so the
   computer keeps the newest one for whoever joins, takes a screenshot when none comes, shows

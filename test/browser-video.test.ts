@@ -13,7 +13,9 @@ import { BrowserManager } from "../src/computer/browser.ts";
 import { BrowserVideo, startingAt, VIDEO_ORIGIN } from "../src/computer/browser-video.ts";
 import { detectBrowser, realEnv } from "../src/computer/capabilities.ts";
 import { ViewManager } from "../src/computer/view.ts";
-import type { ComputerToServer } from "../src/shared/protocol.ts";
+import { Relay } from "../src/server/relay.ts";
+import type { ComputerToServer, RelaySide } from "../src/shared/protocol.ts";
+import { relayIce } from "../src/shared/relay-ice.ts";
 import { withSize } from "../src/shared/view-input.ts";
 import { videoViewer } from "./fixtures/video-peer.ts";
 
@@ -246,6 +248,34 @@ describe.skipIf(!chrome)("a bot's browser as video", () => {
     expect(heldBack).toBeGreaterThanOrEqual(0);
     expect(heldBack).toBeLessThan(8);
     c.views.stopAll();
+  }, 60_000);
+
+  test("with no way but the relay's TCP port (a network that lets no UDP through), the video still comes", async () => {
+    const relay = new Relay();
+    relay.listenTcp(0, "127.0.0.1");
+    try {
+      await bm.exec("b8", "navigate", { url: `http://127.0.0.1:${site.port}/blue` });
+      const sent: ComputerToServer[] = [];
+      const views = new ViewManager(
+        (m) => sent.push(m),
+        () => bm,
+      );
+      views.start({ t: "view.start", id: "v8", botId: "b8" });
+      // Each side has its own name for the relay, and is told of its TCP port only.
+      const side = (): RelaySide => ({ port: 0, tcpPort: relay.tcpPort, ...relay.grant("view-8") });
+      const v = await videoViewer(viewers, relayIce("127.0.0.1", side()), true);
+      await views.offer({ t: "stream.offer", id: "sv8", sdp: v.offer, relay: null, view: "v8" }, relayIce("127.0.0.1", side()));
+      const answer = sent.find((m) => m.t === "stream.answer") as Extract<ComputerToServer, { t: "stream.answer" }>;
+      await v.answer(answer.sdp);
+      await waitFor(async () => (await v.look())?.colour === "blue", 20_000);
+      // Both sides have places in the relay (a browser takes one from each address its computer
+      // has), and it carried the video.
+      expect(relay.sides).toBeGreaterThanOrEqual(2);
+      expect(relay.packets).toBeGreaterThan(5);
+      views.stopAll();
+    } finally {
+      relay.stop();
+    }
   }, 60_000);
 
   test("the first picture needs no change of the page: whoever connects gets the newest one at once", async () => {

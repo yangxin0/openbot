@@ -319,6 +319,8 @@ export interface ViewCopiedMessage {
  */
 export interface RelaySide {
   port: number;
+  /** Its TCP port, for a side on a network that lets no UDP through; missing when the relay has none. */
+  tcpPort?: number;
   username: string;
   credential: string;
 }

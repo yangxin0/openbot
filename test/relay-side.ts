@@ -22,9 +22,12 @@ type Udp = Bun.udp.Socket<"buffer">;
 export const HOST = "127.0.0.1";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** One side of a view, speaking to the relay as a browser's WebRTC does. */
+/** One side of a view, speaking to the relay as a browser's WebRTC does: over UDP, or over TCP. */
 export class Side {
   socket!: Udp;
+  /** Its connection, when it speaks over TCP; `closed` once the relay ended it. */
+  tcp: Bun.Socket<undefined> | null = null;
+  closed = false;
   /** What arrived that was not an answer: data from the other side. */
   got: Buffer[] = [];
   private answers = new Map<string, (m: StunMessage) => void>();
@@ -38,18 +41,54 @@ export class Side {
     side.socket = await Bun.udpSocket({
       port: 0,
       hostname: HOST,
+      socket: { data: (_s, raw) => side.arrived(Buffer.from(raw)) },
+    });
+    return side;
+  }
+
+  /** The same side over TCP: messages come one after another on its connection, each saying its length. */
+  static async openTcp(relayTcpPort: number): Promise<Side> {
+    const side = new Side(relayTcpPort);
+    let inbox = Buffer.alloc(0);
+    side.tcp = await Bun.connect({
+      hostname: HOST,
+      port: relayTcpPort,
       socket: {
-        data: (_s, raw) => {
-          const buf = Buffer.from(raw);
-          const msg = isChannelData(buf) ? null : parseStun(buf);
-          const answer =
-            msg && (msg.cls === CLASS.success || msg.cls === CLASS.error) ? side.answers.get(msg.txid.toString("hex")) : undefined;
-          if (msg && answer) answer(msg);
-          else side.got.push(buf);
+        data: (_s, chunk) => {
+          inbox = Buffer.concat([inbox, chunk]);
+          while (inbox.length >= 4) {
+            const said = inbox.readUInt16BE(2);
+            const channel = isChannelData(inbox);
+            const size = channel ? 4 + said + ((4 - (said % 4)) % 4) : 20 + said;
+            if (inbox.length < size) break;
+            side.arrived(Buffer.from(inbox.subarray(0, channel ? 4 + said : size)));
+            inbox = inbox.subarray(size);
+          }
+        },
+        close: () => {
+          side.closed = true;
         },
       },
     });
     return side;
+  }
+
+  private arrived(buf: Buffer) {
+    const msg = isChannelData(buf) ? null : parseStun(buf);
+    const answer = msg && (msg.cls === CLASS.success || msg.cls === CLASS.error) ? this.answers.get(msg.txid.toString("hex")) : undefined;
+    if (msg && answer) answer(msg);
+    else this.got.push(buf);
+  }
+
+  /** One message to the relay. Over TCP it ends on a multiple of four bytes. */
+  send(msg: Buffer) {
+    if (!this.tcp) return void this.socket.send(msg, this.relayPort, HOST);
+    this.tcp.write(msg.length % 4 === 0 ? msg : Buffer.concat([msg, Buffer.alloc(4 - (msg.length % 4))]));
+  }
+
+  /** Bytes as they are, on the TCP connection (a message in pieces, or something that is none). */
+  raw(bytes: Buffer) {
+    this.tcp?.write(bytes);
   }
 
   /** A request and its answer (null when none comes). */
@@ -62,7 +101,7 @@ export class Side {
         clearTimeout(timer);
         resolve(m);
       });
-      this.socket.send(buildStun(method, CLASS.request, txid, all, signed ? this.key : undefined), this.relayPort, HOST);
+      this.send(buildStun(method, CLASS.request, txid, all, signed ? this.key : undefined));
     });
   }
 
@@ -94,7 +133,7 @@ export class Side {
   say(data: string, port: number, address = RELAY_ADDRESS) {
     const txid = randomBytes(12);
     const to = attr(ATTR.xorPeerAddress, xorAddress(address, port, txid));
-    this.socket.send(buildStun(METHOD.send, CLASS.indication, txid, [to, attr(ATTR.data, data)]), this.relayPort, HOST);
+    this.send(buildStun(METHOD.send, CLASS.indication, txid, [to, attr(ATTR.data, data)]));
   }
 
   /** What the other side said, and from which place, once it arrived. */
@@ -109,7 +148,8 @@ export class Side {
   }
 
   close() {
-    this.socket.close();
+    this.tcp?.end();
+    this.socket?.close();
   }
 }
 

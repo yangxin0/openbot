@@ -211,7 +211,7 @@ export class Views {
   /** One side's own name for the relay; the two sides of a video reach each other there and nobody else. */
   private side(id: string): RelaySide | null {
     const relay = this.relay();
-    return relay ? { port: relay.port, ...relay.grant(id) } : null;
+    return relay ? { port: relay.port, ...(relay.tcpPort ? { tcpPort: relay.tcpPort } : {}), ...relay.grant(id) } : null;
   }
 
   /** A viewer's offer for its video goes to the computer, which answers it or says why not. */

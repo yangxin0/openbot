@@ -37,8 +37,13 @@ async function serve() {
   const development = process.env.NODE_ENV === "development";
   const app = await startApp(config, { routes: await webRoutes({ development }), development });
   console.log(`OpenBot ${VERSION} listening on ${app.url}`);
-  if (app.relay) console.log(`Relay for live views on UDP port ${app.relay.port}`);
-  else if (app.relayError) console.log(`No relay for live views: ${app.relayError}. A view then needs a direct way to its computer.`);
+  const relayOn = [app.relay?.port ? `UDP port ${app.relay.port}` : "", app.relay?.tcpPort ? `TCP port ${app.relay.tcpPort}` : ""].filter(
+    Boolean,
+  );
+  if (relayOn.length) console.log(`Relay for live views on ${relayOn.join(" and ")}`);
+  if (app.relayError) console.log(`No relay for live views over UDP: ${app.relayError}.`);
+  if (app.relayTcpError) console.log(`No relay for live views over TCP: ${app.relayTcpError}.`);
+  if (!relayOn.length && (app.relayError || app.relayTcpError)) console.log("A view then needs a direct way to its computer.");
   console.log(
     `Models: ${
       app.models

@@ -48,6 +48,8 @@ export interface App {
   relay: Relay | null;
   /** Why there is no relay, when it was meant to run. */
   relayError: string | null;
+  /** Why the relay does not listen over TCP, if it was to. */
+  relayTcpError: string | null;
   server: Server<SocketData>;
   /** Base URL the server listens on, for example http://127.0.0.1:8080. */
   url: string;
@@ -199,19 +201,29 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
   // Channels connect in the background; a broken one shows its error and never blocks startup.
   void channels.startAll();
 
-  // The relay listens on the web port's number unless told otherwise (any free port when the
-  // web port is any). Without it a view needs a direct way to its computer.
+  // The relay listens on the web port's number over UDP, and on the number after it over TCP,
+  // unless told otherwise (any free ports when the web port is any). Each is tried by itself:
+  // a port that is taken leaves the other. With neither, a view needs a direct way to its computer.
   app.relay = null;
   app.relayError = null;
+  app.relayTcpError = null;
+  const relay = new Relay();
+  const any = config.port === 0;
   if (config.relayPort !== "off") {
-    const relay = new Relay();
     try {
-      await relay.start(config.relayPort ?? (config.port === 0 ? 0 : (server.port ?? 0)), config.host);
-      app.relay = relay;
+      await relay.start(config.relayPort ?? (any ? 0 : (server.port ?? 0)), config.host);
     } catch (err) {
       app.relayError = err instanceof Error ? err.message : String(err);
     }
   }
+  if (config.relayTcpPort !== "off") {
+    try {
+      relay.listenTcp(config.relayTcpPort ?? (any ? 0 : (server.port ?? 0) + 1), config.host);
+    } catch (err) {
+      app.relayTcpError = err instanceof Error ? err.message : String(err);
+    }
+  }
+  if (relay.port || relay.tcpPort) app.relay = relay;
 
   app.server = server;
   app.url = `${config.tlsCert ? "https" : "http"}://${config.host === "0.0.0.0" ? "127.0.0.1" : config.host}:${server.port}`;
