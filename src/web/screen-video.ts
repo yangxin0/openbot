@@ -20,6 +20,12 @@ import { KEYS_CHANNEL, POINTER_CHANNEL, picturedView, type ViewInput, withSize }
 const GATHER_MS = 2000;
 /** How long the two may take to find a way to each other once the computer has answered. */
 const FIND_MS = 15_000;
+/**
+ * How long a view that is connected may go without a new picture before that is a lost
+ * connection (the canvas's "Watching a bot work" board). A screen that sits still keeps sending
+ * its picture, about one a second, so stillness is never taken for this.
+ */
+const STILL_MS = 5000;
 
 /** What the view sends while its owner is in control, in the picture's own coordinates. */
 export type ScreenInput = ViewInput;
@@ -42,8 +48,11 @@ export interface ScreenVideoOptions {
   offer: (sdp: string) => void;
   /** The video, once the computer sends it. */
   onVideo: (stream: MediaStream) => void;
-  /** The connection broke for good, or no way to the computer was found at all ("none"). */
-  onLost: (why: "broke" | "none") => void;
+  /**
+   * The connection broke for good, no way to the computer was found at all ("none"), or the
+   * connection stands and no picture arrives any more ("still").
+   */
+  onLost: (why: "broke" | "none" | "still") => void;
   /** A browser's video shows this view (this tab) now: said once each time it changes. */
   onPictured?: (view: string) => void;
 }
@@ -82,7 +91,42 @@ export function watchScreen(opts: ScreenVideoOptions): ScreenVideo {
     if (pc.connectionState === "connected") {
       stood = true;
       clearTimeout(finding);
+      watchPictures();
     } else if (pc.connectionState === "failed" || pc.connectionState === "closed") opts.onLost(stood ? "broke" : "none");
+  };
+
+  /**
+   * A connection that stands says nothing about its pictures: the other end's program may have
+   * stopped, or the way may be dead for half a minute before the connection says so. So the
+   * pictures themselves are counted, as they are decoded (learned from OpenBot-NC).
+   */
+  let counting: ReturnType<typeof setInterval> | undefined;
+  const watchPictures = () => {
+    clearInterval(counting);
+    let decoded = -1;
+    let since = Date.now();
+    counting = setInterval(async () => {
+      // A page nobody looks at is shown nothing; a connection that does not stand has its own end.
+      if (document.visibilityState !== "visible" || pc.connectionState !== "connected") {
+        since = Date.now();
+        return;
+      }
+      let now = 0;
+      for (const r of (await pc.getStats().catch(() => new Map())).values()) {
+        if (r.type !== "inbound-rtp" || r.kind !== "video") continue;
+        // A browser that does not count its pictures cannot be asked.
+        if (typeof r.framesDecoded !== "number") return;
+        now = r.framesDecoded;
+      }
+      if (closed) return;
+      if (now !== decoded) {
+        decoded = now;
+        since = Date.now();
+      } else if (Date.now() - since > STILL_MS) {
+        clearInterval(counting);
+        opts.onLost("still");
+      }
+    }, 1000);
   };
 
   void (async () => {
@@ -110,6 +154,7 @@ export function watchScreen(opts: ScreenVideoOptions): ScreenVideo {
       if (closed) return;
       closed = true;
       clearTimeout(finding);
+      clearInterval(counting);
       pc.close();
     },
   };

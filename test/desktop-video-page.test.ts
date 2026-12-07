@@ -46,6 +46,8 @@ async function waitFor<T>(fn: () => T | undefined | null | false | Promise<T | u
 }
 
 const offers = () => toComputer.filter((m) => m.t === "stream.offer") as Extract<ServerToComputer, { t: "stream.offer" }>[];
+/** When each of those questions for a video arrived. */
+const offeredAt: number[] = [];
 /** What arrived at the computer's end of the video's connection: the channel and what was said on it, in order. */
 const arrived = () => peer.evaluate(() => (window as any).got as [string, string][]);
 type Said = {
@@ -100,10 +102,16 @@ beforeAll(async () => {
     canvas.height = 400;
     const g = canvas.getContext("2d") as CanvasRenderingContext2D;
     let n = 0;
-    setInterval(() => {
+    const draw = () => {
       g.fillStyle = `hsl(${n++ % 360} 60% 50%)`;
       g.fillRect(0, 0, 640, 400);
-    }, 33);
+    };
+    let drawing = setInterval(draw, 33);
+    // A new picture this often (a canvas sends one only when it was drawn on); 0: none at all, with the connection left standing.
+    w.pace = (ms: number) => {
+      clearInterval(drawing);
+      if (ms > 0) drawing = setInterval(draw, ms);
+    };
     w.track = canvas.captureStream(30).getVideoTracks()[0];
     w.got = [];
     w.answer = async (sdp: string, ice: RTCIceServer[]) => {
@@ -129,6 +137,7 @@ beforeAll(async () => {
     const msg = JSON.parse(String(ev.data)) as ServerToComputer;
     toComputer.push(msg);
     if (msg.t !== "stream.offer") return;
+    offeredAt.push(Date.now());
     if (onOffer !== "answer") return computer.send(JSON.stringify({ t: "stream.ended", id: msg.id, ...onOffer }));
     const sdp = await peer.evaluate(([offer, ice]) => (window as any).answer(offer, ice), [
       msg.sdp,
@@ -329,6 +338,95 @@ describe.skipIf(!chrome)("a desktop in the Watch dialog", () => {
     expect(offers().length).toBe(again + 1);
     onOffer = "answer";
   }, 90_000);
+
+  test("a video that will not come is asked for less and less often; only a picture makes the view quick again", async () => {
+    const stopped = { reason: "The video of this desktop stopped.", again: true };
+    onOffer = stopped;
+    const from = offeredAt.length;
+    try {
+      await page.locator(".live-switch button", { hasText: "Browser" }).click();
+      await page.locator(".live-switch button", { hasText: "Desktop" }).click();
+      // Four questions, each answered with "stopped, ask again". The server says "started" to each new try,
+      // which is no picture: the waits between the questions grow (1.5 s, 3 s, 6 s).
+      await waitFor(() => offeredAt.length >= from + 4, 40_000);
+      const [first, second, third, fourth] = offeredAt.slice(from) as [number, number, number, number];
+      expect(second - first).toBeLessThan(2600);
+      expect(third - second).toBeGreaterThan(2600);
+      expect(fourth - third).toBeGreaterThan(5200);
+      // The video comes, with a picture: from then on the view is quick again.
+      onOffer = "answer";
+      await page.locator(".live-screen video:not(.stale)").waitFor({ timeout: 30_000 });
+      await Bun.sleep(300);
+      onOffer = stopped;
+      const before = offeredAt.length;
+      const at = Date.now();
+      computer.send(JSON.stringify({ t: "stream.ended", id: offers().at(-1)?.id, ...stopped }));
+      await waitFor(() => offeredAt.length > before, 15_000);
+      expect((offeredAt[before] as number) - at).toBeLessThan(2600);
+    } finally {
+      // (Whatever this came to, the computer has its video again for the tests after it.)
+      onOffer = "answer";
+    }
+    await page.locator(".live-screen video:not(.stale)").waitFor({ timeout: 30_000 });
+  }, 120_000);
+
+  test("a picture that stops arriving is a lost connection within seconds; a screen that sits still is not", async () => {
+    const pace = (ms: number) => peer.evaluate((every) => (window as any).pace(every), ms);
+    await page.locator(".live-screen video:not(.stale)").waitFor({ timeout: 30_000 });
+    try {
+      // One picture a second, as a screen sends that sits still: the view stays live, and asks for nothing.
+      let asked = offers().length;
+      await pace(1000);
+      await Bun.sleep(9000);
+      expect(await page.locator(".live-screen video:not(.stale)").count()).toBe(1);
+      expect(offers().length).toBe(asked);
+      // No picture at all, with the connection still standing: said within seconds, the last picture dimmed.
+      await pace(0);
+      await page.locator(".live-screen video.stale").waitFor({ timeout: 12_000 });
+      expect(await page.locator(".live-note").textContent()).toBe("Connection lost. Trying again…");
+      // It tries again by itself, and is live once pictures come.
+      await pace(33);
+      await waitFor(() => offers().length > asked, 20_000);
+      await page.locator(".live-screen video:not(.stale)").waitFor({ timeout: 30_000 });
+
+      // A page nobody looks at is shown nothing, and counts nothing: only looked at again does it notice.
+      asked = offers().length;
+      await page.evaluate(() => Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" }));
+      await pace(0);
+      await Bun.sleep(8000);
+      expect(await page.locator(".live-screen video:not(.stale)").count()).toBe(1);
+      expect(offers().length).toBe(asked);
+      await page.evaluate(() => delete (document as unknown as { visibilityState?: string }).visibilityState);
+      await page.locator(".live-screen video.stale").waitFor({ timeout: 12_000 });
+      await pace(33);
+      await page.locator(".live-screen video:not(.stale)").waitFor({ timeout: 30_000 });
+
+      // A browser that does not count its pictures cannot be asked: its view is never ended for this.
+      asked = offers().length;
+      await page.evaluate(() => {
+        const proto = RTCPeerConnection.prototype as RTCPeerConnection & { real?: RTCPeerConnection["getStats"] };
+        proto.real = proto.getStats;
+        proto.getStats = async function (this: RTCPeerConnection) {
+          const all = new Map<string, Record<string, unknown>>();
+          for (const [id, r] of await (proto.real as RTCPeerConnection["getStats"]).call(this))
+            all.set(id, { ...r, framesDecoded: undefined });
+          return all as unknown as RTCStatsReport;
+        };
+      });
+      await pace(0);
+      await Bun.sleep(8000);
+      expect(await page.locator(".live-screen video:not(.stale)").count()).toBe(1);
+      expect(offers().length).toBe(asked);
+    } finally {
+      await page.evaluate(() => {
+        delete (document as unknown as { visibilityState?: string }).visibilityState;
+        const proto = RTCPeerConnection.prototype as RTCPeerConnection & { real?: RTCPeerConnection["getStats"] };
+        if (proto.real) proto.getStats = proto.real;
+      });
+      await pace(33);
+    }
+    await page.locator(".live-screen video:not(.stale)").waitFor({ timeout: 30_000 });
+  }, 200_000);
 
   test("a desktop that takes no input can be watched, not controlled; one without the programs says it cannot be shown", async () => {
     computer.send(JSON.stringify({ t: "capabilities", capabilities: hello({ desktop: { ...desktop, input: false } }) }));

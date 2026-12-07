@@ -381,6 +381,23 @@ developer saw it.
 
 ## Live view
 
+- **A count of failures that is put back at the first sign of life never counted.** The
+  view's wait between tries doubled each time, and went back to the shortest whenever the
+  server said "started". The server says that to every try, before the computer has said a
+  word. So whatever failed after it was asked for every second and a half, for ever, and
+  each asking started a program on the computer; the board said "less and less often". No
+  test saw it: every stand-in computer answered at once or refused at once. What puts a
+  count of failures back is the thing the person came for, here a picture, and nothing
+  that happens before it.
+- **A connection that stands says nothing about its pictures.** The view watched the
+  connection's own state. When the way dies, Chrome needs half a minute to say so; when
+  the other end's program stops sending, it never says so: a frozen picture, marked live.
+  Now the pictures are counted as they are decoded (OpenBot-NC's idea), and five seconds
+  without one is a lost connection. Two things had to hold first: a still screen keeps
+  sending about a picture a second (measured on each system before), and a browser that
+  does not count its pictures is never ended for it. In a test, a canvas sends a picture
+  only when it is drawn on, so a stand-in can stop its pictures and leave the connection
+  standing; and a page can be told that nobody looks at it.
 - **A screen can be replaced under its capture, and every screen I had filmed stays.** On
   the developer's Mac mini, half a second after the capture began, another program made a
   screen of its own for a session of its own. The old screen was gone, macOS ended our

@@ -102,6 +102,15 @@ export function LiveView({
   const toldActive = useRef(0);
   /** A picture arrived since this connection started (an older one is not live). */
   const [fresh, setFresh] = useState(false);
+  /**
+   * How many tries in a row brought no picture: each is followed by a longer wait. Only a picture
+   * makes the view quick again. That the server took the view ("started") is not yet a picture:
+   * counted as one, a video that will not come was asked for every second and a half, for ever.
+   */
+  const tries = useRef(0);
+  useEffect(() => {
+    if (fresh) tries.current = 0;
+  }, [fresh]);
   const [phase, setPhase] = useState<Phase>("connecting");
   const [state, setState] = useState<ViewState>("live");
   /** What the page asks (with the state "dialog"): it stands still until it is answered. */
@@ -140,7 +149,7 @@ export function LiveView({
     setControl({ you: false, held: false });
     if (!source) return;
     let left = false;
-    let tries = 0;
+    tries.current = 0;
     /** The video was sent through the server because no direct way was found, and that way failed. */
     let relayFailed = false;
     let viaRelay = false;
@@ -200,7 +209,6 @@ export function LiveView({
       socket.onmessage = (ev) => {
         const m = JSON.parse(String(ev.data));
         if (m.type === "started") {
-          tries = 0;
           tabNow.current = m.tab ?? null;
           viewNow.current = String(m.view ?? "");
           setTab(tabNow.current);
@@ -258,7 +266,7 @@ export function LiveView({
         if (final) return setPhase("ended");
         // Ended for a reason that can pass, or the connection broke: try again, less and less often.
         setPhase("lost");
-        again = setTimeout(connect, Math.min(10_000, 1500 * 2 ** tries++));
+        again = setTimeout(connect, Math.min(10_000, 1500 * 2 ** tries.current++));
       };
     };
     connect();

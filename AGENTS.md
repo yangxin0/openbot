@@ -495,7 +495,13 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   it again while the page sits still, and says what the view shows (`view.state`: the bot's
   browser is not open, the page does not answer, it asks something), staying open through
   all of them. Every ending says whether trying again can help (`again`); the page then
-  reconnects by itself and keeps the last picture, dimmed. A video that finds no way to its
+  reconnects by itself and keeps the last picture, dimmed. A try that brings no picture is
+  followed by a longer wait (1.5 s, doubling, 10 s at most), and only a picture makes the
+  view quick again: that the server took the view is not yet one. It never gives up while
+  it is open (the developer, 7 Dec 2026). A view that is connected and gets no new picture
+  for 5 s is a lost connection like any other (`STILL_MS`; pictures are counted as they are
+  decoded, only on a page that is looked at, and never in a browser that does not count
+  them): a screen that sits still keeps sending about one a second. A video that finds no way to its
   computer in 15 s says so ("No way to the computer was found.") and is tried again like any
   other. Input in control is applied in order, never to a stuck page.
 - Taking over changes what an approval is about. A tool call waits for a screen the owner

@@ -817,6 +817,30 @@ web port, and one UDP and one TCP port for the relay.
     trial: on a laptop that shows text at 125 %, a bot's picture was only the top left
     part of the screen (so it would have clicked beside what it saw), and the desktop's
     video was made at 1536 x 960 for a screen of 1920 x 1200.
+141. One design for how a view's video lives and ends, after the first real use found a
+    hole and two readers found more (7 Dec 2026; the developer chose that a view never
+    gives up). What OpenMausBot, OpenBot-NC and OpenUU each do was read first. Its rules:
+    one place where a hidden Chrome's life ends; a short list of reasons, each with fixed
+    words and a fixed "asking again helps"; the view alone sets the pace; a screen's size
+    is asked when it is needed; a picture that stopped is noticed; one set of rules for
+    mouse and keyboard; and three plain faults of the server. In steps:
+141a. [x] The view. A try that brings no picture is followed by a longer wait, 10 s at
+    most, and only a picture makes the view quick again: the count was put back whenever
+    the server said "started", which it says to every try, so a video that would not come
+    was asked for every second and a half, for ever. And a view that is connected but gets
+    no new picture for 5 s is a lost connection like any other: it counted on the
+    connection's own state, which says nothing for half a minute when the way dies, and
+    nothing at all when the other end stops sending. Both drawn on the "Watching a bot
+    work" board first.
+141b. [ ] The computer: one ending for a hidden Chrome whatever ended it (its page too),
+    and every reason from a short list with fixed words; a fault's own words only in the
+    log.
+141c. [ ] A screen's size is asked at each start of a capture and when control is taken.
+141d. [ ] A desktop's mouse and keyboard take the rules a browser's have: moves folded, a
+    limit on what waits, a release never dropped.
+141e. [ ] The server: a computer that connects anew ends the views of its old connection;
+    an owner's new connection takes over control from their own dead one; a view the
+    server ends is stopped on the computer.
 
 ## Not planned yet
 
