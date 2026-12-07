@@ -3,10 +3,12 @@
 //
 //   bun scripts/try-desktop-input.ts
 //
-// For about twenty seconds a small window opens, and the pointer, clicks, the wheel and keys
+// For about half a minute a small window opens, and the pointer, clicks, the wheel and keys
 // go into it by themselves. Its page writes down what arrived, and this prints each thing as
 // "ok" or as what was seen instead. The pointer is put back where it was. Nothing is judged
-// from a picture of the screen, and nothing is typed while another window is in front.
+// from a picture of the screen. On a Mac nothing is clicked or typed while another window is
+// in front: the trial stops. (It once clicked into the window of a person who was working;
+// elsewhere the system is not asked, so run it where nobody is working.)
 // The tests cannot do this: it needs the system's permission to use mouse and keyboard, and
 // a screen somebody looks at. On Linux the driver has a test of its own on a real screen
 // (test/desktop-x11.test.ts).
@@ -69,16 +71,37 @@ for (const n of ["mousemove", "mousedown", "mouseup", "click", "dblclick", "cont
   await sleep(700);
   type Seen = { t: string; x: number; y: number; sx: number; sy: number; b: number; bs: number; d: number; k: string; shift: boolean };
   const take = async () => (await page.evaluate("(() => { const l = window.log; window.log = []; return l; })()")) as Seen[];
+  /** Nothing is sent while another window is in front: it would be clicked, dragged and scrolled instead. */
+  const mine = () => {
+    if (!inFront()) throw new Error("another window came in front, so nothing more was sent (it would have gone there)");
+  };
   const after = async (fn: () => Promise<unknown>, settle = 350) => {
     await take();
+    mine();
     await fn();
     await sleep(settle);
     return take();
   };
-  // Where the page is on the screen: the pointer is sent into the window, and the page says where it saw it.
-  const first = (await after(() => driver.move({ x: 300, y: 360 }))).filter((e) => e.t === "mousemove").at(-1);
-  if (!first) throw new Error("The pointer did not arrive in the test window.");
-  const at = (x: number, y: number) => ({ x: first.sx - first.x + x, y: first.sy - first.y + y });
+  // Where the page is on the screen, and how the driver's measure stands to the page's: the
+  // pointer is sent to two places in the window, and the page says where it saw it. (A page
+  // counts in its own points. A driver may count the screen's real pixels, which on a screen
+  // that shows text larger are more: 1.25 for one on a Windows laptop.)
+  const sent = [
+    { x: 300, y: 360 },
+    { x: 420, y: 450 },
+  ] as const;
+  const seenAt: Seen[] = [];
+  for (const p of sent) {
+    const got = (await after(() => driver.move(p))).filter((e) => e.t === "mousemove").at(-1);
+    if (!got) throw new Error("The pointer did not arrive in the test window.");
+    seenAt.push(got);
+  }
+  const [a, b] = seenAt as [Seen, Seen];
+  if (b.x === a.x || b.y === a.y) throw new Error("The pointer did not move in the test window.");
+  const kx = (sent[1].x - sent[0].x) / (b.x - a.x);
+  const ky = (sent[1].y - sent[0].y) / (b.y - a.y);
+  console.log(`(one point of the page is ${kx.toFixed(2)} x ${ky.toFixed(2)} of the driver's)`);
+  const at = (x: number, y: number) => ({ x: Math.round(sent[0].x + (x - a.x) * kx), y: Math.round(sent[0].y + (y - a.y) * ky) });
   const names = (l: Seen[], types: RegExp) =>
     l.filter((e) => types.test(e.t)).map((e) => `${e.t}${e.t === "click" ? e.d : ""}@${e.x},${e.y}${e.shift ? "+shift" : ""}`);
   const buttons = /^(mousedown|mouseup|click|dblclick|contextmenu)$/;
@@ -165,6 +188,21 @@ for (const n of ["mousemove", "mousedown", "mouseup", "click", "dblclick", "cont
       ),
     { moved, wheel: names(l, /^wheel$/) },
   );
+
+  // Several notches in one turn move that many times as far (a program that is sent them as
+  // one message scrolls a page of the box at most, and this box is low).
+  const top = async () => (await page.evaluate("document.getElementById('s').scrollTop")) as number;
+  const turned = async (notches: number) => {
+    const before = await top();
+    mine();
+    await driver.scroll(at(240, 240), 0, notches, []);
+    await sleep(1500);
+    return (await top()) - before;
+  };
+  const one = await turned(1);
+  const five = await turned(5);
+  // (About five times: the first notch of a turn may be cut to a page of this low box.)
+  say("five notches of the wheel, about five times as far as one", one > 0 && Math.abs(five / one - 5) <= 0.5, { one, five });
 
   await after(() => driver.click(at(300, 38), "left", 1, []));
   const field = () =>

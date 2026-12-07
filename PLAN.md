@@ -776,11 +776,11 @@ web port, and one UDP and one TCP port for the relay.
 140c. [x] A datagram that was sent and refused no longer ends the agent or the server on
     Linux. Found by the first real agent on a Linux server: it ended when an app looked at
     it. The branch had only ever run on a Mac, which never reports such a refusal.
-140d. [ ] Windows: its owner's mouse and keyboard on the desktop, tried on a real Windows
-    computer. (The rest was tried there on 7 Dec 2026, through a test server: the agent's
-    own start of the desktop's video, a bot's picture of the screen, a bot's browser and its
-    video with control, and that nothing runs on after the agent is ended. The laptop was
-    at its lock screen, where no program may send mouse or keyboard.)
+140d. [x] Windows, tried on a real Windows computer through a test server (7 Dec 2026): the
+    agent's own start of the desktop's video, a bot's picture of the screen, a bot's browser
+    and its video with control, that nothing runs on after the agent is ended, and its
+    owner's mouse and keyboard on the desktop. Two faults of the wheel were found and
+    mended there: it turned too far, and several notches at once counted as one.
 140e. [x] On Windows every number about the screen counts its real pixels. Found in that
     trial: on a laptop that shows text at 125 %, a bot's picture was only the top left
     part of the screen (so it would have clicked beside what it saw), and the desktop's

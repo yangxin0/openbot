@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Button, Desktop, type InputDriver, imageScale, type Point, parseChord } from "../src/computer/desktop.ts";
 import { macKeys } from "../src/computer/drivers/macos.ts";
-import { HELPER_SOURCE, windowsKeys } from "../src/computer/drivers/windows.ts";
+import { HELPER_SOURCE, WindowsDriver, windowsKeys } from "../src/computer/drivers/windows.ts";
 import { runTool } from "../src/computer/tools.ts";
 import type { DesktopCapability } from "../src/shared/protocol.ts";
 
@@ -242,5 +242,18 @@ describe("keys", () => {
       expect(main.indexOf(use)).toBeGreaterThan(told);
     }
     expect(HELPER_SOURCE).toContain('[DllImport("user32.dll")] static extern bool SetProcessDPIAware();');
+  });
+
+  test("the Windows wheel: a notch is a message of its own, a moment after the one before", () => {
+    // Measured in Chrome on a real laptop: several notches said in one message scrolled a page at
+    // most (five moved 300 points, not 500), and notches with no time between them were taken as
+    // one by a page that listens to the wheel. One notch scrolls 100 of a page's points there,
+    // which is what turns the pixels a viewer's wheel says into notches.
+    const scroll = HELPER_SOURCE.slice(HELPER_SOURCE.indexOf('case "scroll"'), HELPER_SOURCE.indexOf('case "key"'));
+    expect(scroll).toContain("for (int n = 0; n < Math.Abs(dy); n++) { if (n > 0) Thread.Sleep(20); Mouse(0x800,");
+    expect(scroll).toContain("for (int n = 0; n < Math.Abs(dx); n++) { if (n > 0) Thread.Sleep(20); Mouse(0x1000,");
+    // Never the turn's whole amount in one message.
+    expect(scroll).not.toMatch(/d[xy] \* 120/);
+    expect(new WindowsDriver("/nowhere").wheelPixels).toBe(100);
   });
 });

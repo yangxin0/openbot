@@ -5,6 +5,14 @@ something new. Newest first.
 
 ## How to work
 
+- **I clicked into the window of a person who was working.** To check a trial script I had
+  changed, I ran it on the developer's own Mac while they were using it, with one line of
+  warning in the same breath. Its test window was not in front, and its clicks, a drag and
+  the wheel went into whatever was. Only its typing was guarded. They had allowed "all
+  testing", which I took for this too; my own note said to ask each time before moving a
+  pointer on a desktop of theirs, and I set it aside. A trial that uses the mouse or
+  keyboard of the machine a person is working on waits for their word at that moment, and
+  sends nothing, not even a click, unless its own window is in front. The script now stops.
 - **Fourteen commits had never run on Linux, and two faults there ended the program.** The
   branch for the live view as video was written, tested and tried on a Mac; CI runs only for
   the main branch and pull requests, and nothing had been pushed. The first real agent on a
@@ -542,6 +550,13 @@ developer saw it.
 
 ## Tests
 
+- **Eight of eleven "faults" of a driver were the trial script's.** On the Windows laptop the
+  driver's trial said that clicks, drags, the wheel and typing did not arrive. Every place
+  was off by another amount, which no single fault of a driver does. The script took places
+  from what its page said, and a page counts in its own points: on a screen that shows text
+  at 125 % those are not the pixels the driver counts. It now sends the pointer to two
+  places and measures how the two measures stand (1.25 there, 1 on the other systems).
+  When a trial fails, read the pattern of what it saw before blaming what it tries.
 - **A reproduction that waits at its top level hides what ends a program.** The agent died
   of an error nothing listened for. My first reproduction printed the same error and went
   on running, twice, also as a compiled program: its main part was still waiting for a
@@ -946,6 +961,11 @@ developer saw it.
   bot's browser as video 3.1 s; with the agent ended
   outright, both hidden browsers were gone within 6 s. A locked laptop shows its lock
   screen in the video and in a bot's picture, and takes no mouse or keyboard from a program.
+  The wheel, measured in Chrome there: one notch scrolls 100 of a page's points (the code
+  assumed 60, so a viewer's wheel turned too far). One message that says five notches
+  scrolled 300 points, a page of the box, where five messages scrolled 500. And five
+  messages with no time between them were taken as one by a page that listens to the
+  wheel; 10 ms apart nearly all arrived, 20 ms apart all, in four kinds of page.
 - **A screen in memory for a Linux server, as built** (Ubuntu 22.04, 2 cores, 7 Dec 2026).
   - Xvfb told `-displayfd` picks a free number itself and says it when it can be connected
     to: 1.4 s the first time, 0.15 to 0.3 s after. With `-auth` and a file of one entry for "any

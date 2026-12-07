@@ -389,10 +389,14 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   screen wherever text is shown larger (125 % is usual on a laptop): its capture is then
   only the top left part of the real screen, a bot clicks beside what it sees, and the
   desktop's video is made smaller than the screen. The helper is built on the computer with
-  the compiler every Windows has, and is started anew for each action. Tried on a real
-  laptop: a bot's picture, the desktop's video, a bot's browser and its video with
-  control, and that nothing runs on after the agent was ended. Not tried: its owner's
-  mouse and keyboard on the desktop (plan step 140d).
+  the compiler every Windows has (the first action there waits a second or two for it), and
+  is started anew for each action. The wheel goes one notch a message, 20 ms apart: a
+  program scrolls a page at most for one message however many notches it says, and a page
+  that listens to the wheel takes notches with no time between them as one; one notch
+  scrolls 100 of a page's points there (`wheelPixels`). All of it tried on a real laptop:
+  a bot's picture, the desktop's video, its owner's mouse and keyboard through the view,
+  the twelve kinds of input of `bun scripts/try-desktop-input.ts`, a bot's browser and its
+  video with control, and that nothing runs on after the agent was ended.
 - On Linux the agent uses the screen itself (`x11.ts`, `drivers/x11.ts`, `picture.ts`): it
   speaks the X server's own protocol over its local socket, sends mouse and keyboard with
   XTEST (which every X server has, also one that exists only in memory), reads pictures of

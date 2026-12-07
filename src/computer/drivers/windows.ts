@@ -121,8 +121,14 @@ static class OpenBotInput {
       }
       case "scroll": {
         Mods(a[5], false); SetCursorPos(I(a[1]), I(a[2])); int dx = I(a[3]), dy = I(a[4]);
-        if (dy != 0) Mouse(0x800, unchecked((uint)(-dy * 120)));
-        if (dx != 0) Mouse(0x1000, unchecked((uint)(dx * 120)));
+        // One notch a message, a moment apart, as a hand turns a wheel. A program takes one
+        // message for one turn however much it says, and scrolls a page of it at most: five
+        // notches in one moved 300 points where five messages moved 500. And notches with no
+        // time between them are taken as one by a page that listens to the wheel: with 20 ms
+        // all arrived in every kind of page, with 10 ms nearly all (measured in Chrome on a
+        // real laptop).
+        for (int n = 0; n < Math.Abs(dy); n++) { if (n > 0) Thread.Sleep(20); Mouse(0x800, unchecked((uint)(dy > 0 ? -120 : 120))); }
+        for (int n = 0; n < Math.Abs(dx); n++) { if (n > 0) Thread.Sleep(20); Mouse(0x1000, unchecked((uint)(dx > 0 ? 120 : -120))); }
         Mods(a[5], true); break;
       }
       case "key": {
@@ -159,13 +165,15 @@ function compiler(): string | null {
 
 export class WindowsDriver implements InputDriver {
   private ready: Promise<string> | null = null;
+  /** How far one notch of the wheel scrolls a page there, in the page's own points (measured; the same at 125 %). */
+  wheelPixels = 100;
 
   constructor(private home: string) {}
 
   helper(): Promise<string> {
     this.ready ??= (async () => {
       // The version in the name rebuilds the helper when its source changes.
-      const bin = join(this.home, "bin", "openbot-input-3.exe");
+      const bin = join(this.home, "bin", "openbot-input-4.exe");
       if (existsSync(bin)) return bin;
       const csc = compiler();
       if (!csc) throw new Error("csc.exe from the .NET Framework 4 was not found");
