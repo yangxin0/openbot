@@ -43,6 +43,8 @@ export interface ViewerSocketData {
   source: ViewSource;
   /** The tab of the browser they look at; null: wherever the bot is. */
   tab: string | null;
+  /** The page this connection belongs to, by a name that page made up when it opened; null: it said none. */
+  viewer: string | null;
 }
 
 /** A computer that says nothing this long after `view.start` is not answering. */
@@ -131,6 +133,17 @@ export class Views {
   /** A viewer connected (the HTTP layer checked that it is the bot's owner). */
   open(ws: ServerWebSocket<ViewerSocketData>) {
     const { botId, source } = ws.data;
+    // The same page connected anew (its network changed, say). Its old connection is dead, and this server may go on
+    // believing in it for two minutes: retired here, so that what it held is not held from its own owner.
+    if (ws.data.viewer) {
+      for (const s of [...this.streams.values()]) {
+        for (const old of [...s.viewers]) {
+          if (old === ws || old.data.viewer !== ws.data.viewer || old.data.session !== ws.data.session) continue;
+          this.close(old);
+          old.close(1000, "the same page connected anew");
+        }
+      }
+    }
     const bot = this.store.bot(botId);
     // `again`: waiting can help, so the page tries again by itself.
     const end = (reason: string, again = false) => {
@@ -560,6 +573,9 @@ export class Views {
     if (!this.streams.has(s.id)) return;
     if (s.controller) this.setController(s, null);
     this.forget(s);
+    // The computer stops looking at that tab, as when its last viewer leaves: their sockets close after
+    // this, and then the view is no longer known here to stop. (A desktop's videos end one by one, below.)
+    if (s.source === "browser") this.hub.sendTo(s.computerId, { t: "view.stop", id: s.id });
     for (const v of s.viewers) {
       this.endVideo(v);
       v.send(JSON.stringify({ type: "end", reason, again }));

@@ -92,8 +92,32 @@ export class Hub {
   open(ws: ServerWebSocket<ComputerSocketData>) {
     const { computerId } = ws.data;
     const old = this.conns.get(computerId);
-    if (old) old.ws.close(4000, "replaced by a newer connection");
+    if (old) {
+      // The agent dropped whatever it was doing when its connection broke, and this server may
+      // hear of the old socket's end only later, and then no longer as this computer's: what
+      // depended on the old connection ends here, now.
+      this.gone(computerId, old.lastHeard);
+      old.ws.close(4000, "replaced by a newer connection");
+    }
     this.conns.set(computerId, { ws, lastHeard: Date.now(), ready: false });
+  }
+
+  /** A computer's connection is over: the tools that waited for it are answered, and its views, tabs and way checks end. */
+  private gone(computerId: string, lastHeard: number) {
+    this.store.touchComputer(computerId, lastHeard);
+    for (const [id, p] of this.pending) {
+      if (p.computerId === computerId) {
+        this.finish(
+          id,
+          errorResult(
+            "The computer disconnected before the tool finished (it may have restarted or lost its network). What the tool was doing may have happened: check before you do it again.",
+          ),
+        );
+      }
+    }
+    this.views?.computerGone(computerId);
+    this.tabs?.computerGone(computerId);
+    this.ways?.computerGone(computerId);
   }
 
   message(ws: ServerWebSocket<ComputerSocketData>, raw: string | Buffer) {
@@ -192,22 +216,9 @@ export class Hub {
   close(ws: ServerWebSocket<ComputerSocketData>) {
     const { computerId, userId } = ws.data;
     const conn = this.conns.get(computerId);
-    if (!conn || conn.ws !== ws) return; // an older, replaced socket
+    if (!conn || conn.ws !== ws) return; // an older, replaced socket: what it did ended when the newer one came
     this.conns.delete(computerId);
-    this.store.touchComputer(computerId, conn.lastHeard);
-    for (const [id, p] of this.pending) {
-      if (p.computerId === computerId) {
-        this.finish(
-          id,
-          errorResult(
-            "The computer disconnected before the tool finished (it may have restarted or lost its network). What the tool was doing may have happened: check before you do it again.",
-          ),
-        );
-      }
-    }
-    this.views?.computerGone(computerId);
-    this.tabs?.computerGone(computerId);
-    this.ways?.computerGone(computerId);
+    this.gone(computerId, conn.lastHeard);
     this.events.computer(userId, computerId);
   }
 

@@ -838,9 +838,16 @@ web port, and one UDP and one TCP port for the relay.
 141c. [ ] A screen's size is asked at each start of a capture and when control is taken.
 141d. [ ] A desktop's mouse and keyboard take the rules a browser's have: moves folded, a
     limit on what waits, a release never dropped.
-141e. [ ] The server: a computer that connects anew ends the views of its old connection;
-    an owner's new connection takes over control from their own dead one; a view the
-    server ends is stopped on the computer.
+141e. [x] The server, three faults, each shown by a test first. A computer that connects
+    anew ends what its old connection was doing, at once: its views, tabs and way checks,
+    and the tools that waited for it (the old socket's own end is ignored on purpose, so
+    nothing had ended them). A view the server ends is stopped on the computer too: only
+    a last viewer leaving had said so, and a view the server ended has no viewer left to
+    leave. And a page names itself on every connection, so that the same page connecting
+    anew retires its own old connection, which the server would believe in for two
+    minutes and which held control from its own owner. Another window of the same
+    sign-in stays someone else: a first try that let any connection of a sign-in take
+    control from another failed three older tests, and they were right.
 
 ## Not planned yet
 

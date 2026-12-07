@@ -7,7 +7,7 @@ import { Icon } from "../icons.tsx";
 import { sentKey } from "../live-keys.ts";
 import { type ScreenInput, type ScreenVideo, watchScreen } from "../screen-video.ts";
 import { loadAgentRuns, loadTabs, useStore } from "../store.ts";
-import { BotMark, copy } from "../ui.tsx";
+import { BotMark, copy, localId } from "../ui.tsx";
 import { wayTo } from "../ways.ts";
 import { AgentsView } from "./AgentsView.tsx";
 
@@ -108,6 +108,12 @@ export function LiveView({
    * counted as one, a video that will not come was asked for every second and a half, for ever.
    */
   const tries = useRef(0);
+  /**
+   * This page's own name for itself, the same on every connection it makes: when its network
+   * changes it connects anew, and the server retires the old connection of that name at once
+   * (which it would otherwise believe in for two minutes, control and all).
+   */
+  const me = useRef(localId());
   useEffect(() => {
     if (fresh) tries.current = 0;
   }, [fresh]);
@@ -156,7 +162,7 @@ export function LiveView({
     let again: ReturnType<typeof setTimeout> | undefined;
     const connect = () => {
       const socket = new WebSocket(
-        `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/bots/${bot.id}/view?source=${source}${
+        `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/bots/${bot.id}/view?source=${source}&viewer=${me.current}${
           source === "browser" && tabNow.current ? `&tab=${tabNow.current}` : ""
         }`,
       );

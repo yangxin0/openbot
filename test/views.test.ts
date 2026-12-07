@@ -73,9 +73,9 @@ interface Viewer {
   closed: boolean;
 }
 
-async function viewer(source = "browser", who = cookie): Promise<Viewer> {
+async function viewer(source = "browser", who = cookie, page = ""): Promise<Viewer> {
   const v: Viewer = {
-    ws: new WebSocket(`${app.url.replace("http", "ws")}/api/bots/${bot.id}/view?source=${source}`, {
+    ws: new WebSocket(`${app.url.replace("http", "ws")}/api/bots/${bot.id}/view?source=${source}${page && `&viewer=${page}`}`, {
       headers: { cookie: who, origin: app.url },
     } as any),
     got: [],
@@ -416,6 +416,23 @@ describe("taking over", () => {
     second.close();
   });
 
+  test("a page that connects anew retires its own old connection, through the real server; a name that is none does nothing", async () => {
+    await connectComputer({ view: true });
+    const first = await viewer("browser", cookie, "page-number-one");
+    await waitFor(() => first.got.some((m) => m.type === "started"));
+    const again = await viewer("browser", cookie, "page-number-one");
+    await waitFor(() => again.got.some((m) => m.type === "started"));
+    await waitFor(() => first.closed);
+    expect(again.closed).toBe(false);
+    // Too short to be a name a page made up: taken as none, and two connections that say none are two pages.
+    const one = await viewer("browser", cookie, "x");
+    const two = await viewer("browser", cookie, "x");
+    await waitFor(() => two.got.some((m) => m.type === "started"));
+    await Bun.sleep(200);
+    expect(one.closed).toBe(false);
+    for (const v of [again, one, two]) v.ws.close();
+  });
+
   test("a bot that moves to another computer, or is deleted, ends its views here", async () => {
     const before = starts().length;
     const v = await viewer();
@@ -489,8 +506,8 @@ describe("the relay alone", () => {
       revoke: (view: string) => void names.revoked.push(view),
     } as unknown as import("../src/server/relay.ts").Relay;
     const views = new Views(store, hub, { silenceMs: 60, renewMs: 40, ...times }, () => fakeRelay);
-    const socket = (buffered = 0, botId = b.id, source = "browser") => ({
-      data: { kind: "viewer", userId: user.id, session: "s", botId, source },
+    const socket = (buffered = 0, botId = b.id, source = "browser", session = "s") => ({
+      data: { kind: "viewer", userId: user.id, session, botId, source, viewer: null as string | null },
       got: [] as any[],
       buffered,
       closed: false,
@@ -602,6 +619,56 @@ describe("the relay alone", () => {
     await Bun.sleep(120);
     expect(a.got.at(-1)).toEqual({ type: "end", reason: "The computer is not answering.", again: true });
     r.views.close(b as any);
+    r.store.close();
+  });
+
+  test("a page that connects anew takes the place of its own old connection; another window of the same sign-in does not", () => {
+    const r = relay(null);
+    const control = (ws: { got: any[] }) => ws.got.filter((m) => m.type === "control").at(-1);
+    const page = (viewer: string, session = "s") => Object.assign(r.socket(0, r.botId, "browser", session), { viewer });
+    const a = page("page-one");
+    a.data.viewer = a.viewer;
+    r.views.open(a as any);
+    r.say("live");
+    r.views.message(a as any, JSON.stringify({ type: "control", take: true }));
+    expect(control(a)).toEqual({ type: "control", you: true, held: true });
+    // The same page again: its network changed, it connected anew, and this server has not heard that its old
+    // connection is dead (it may not for two minutes). The old one is retired, and what it held is free.
+    const again = page("page-one");
+    again.data.viewer = again.viewer;
+    r.views.open(again as any);
+    expect(a.closed).toBe(true);
+    expect(control(again)?.held ?? false).toBe(false);
+    r.views.message(again as any, JSON.stringify({ type: "control", take: true }));
+    expect(control(again)).toEqual({ type: "control", you: true, held: true });
+    // Another window of the same sign-in is someone else as far as control goes: one at a time, as always.
+    const other = page("page-two");
+    other.data.viewer = other.viewer;
+    r.views.open(other as any);
+    expect(again.closed).toBe(false);
+    expect(control(other)).toEqual({ type: "control", you: false, held: true });
+    // And the same name from another sign-in is another page.
+    const stranger = page("page-one", "another sign-in");
+    stranger.data.viewer = stranger.viewer;
+    r.views.open(stranger as any);
+    expect(again.closed).toBe(false);
+    expect(control(again)).toEqual({ type: "control", you: true, held: true });
+    r.store.close();
+  });
+
+  test("a view the server ends is stopped on the computer too: nothing there goes on looking for nobody", () => {
+    const r = relay(null);
+    const a = r.socket();
+    r.views.open(a as any);
+    r.say("live");
+    const id = r.startId();
+    // Its owner turns the browser off for bots while they watch it.
+    r.views.partOff(r.computerId, "browser");
+    expect(a.got.at(-1)).toEqual({ type: "end", reason: "The browser of this computer was turned off.", again: false });
+    expect(r.sent.filter((m) => m.t === "view.stop")).toEqual([{ t: "view.stop", id }]);
+    // The viewer's socket closing afterwards says it no second time.
+    r.views.close(a as any);
+    expect(r.sent.filter((m) => m.t === "view.stop").length).toBe(1);
     r.store.close();
   });
 

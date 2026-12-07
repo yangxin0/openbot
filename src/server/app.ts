@@ -169,7 +169,10 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
         const session = sha256(readCookie(req, SESSION_COOKIE) ?? "");
         const wanted = url.searchParams.get("tab");
         const tab = source === "browser" && wanted && TAB_ID.test(wanted) ? wanted : null;
-        if (srv.upgrade(req, { data: { kind: "viewer", userId: user.id, session, botId: bot.id, source, tab } })) return undefined;
+        // The page's own name for itself: a connection with the same name and sign-in is that page again.
+        const named = url.searchParams.get("viewer");
+        const viewer = named && /^[\w-]{8,64}$/.test(named) ? named : null;
+        if (srv.upgrade(req, { data: { kind: "viewer", userId: user.id, session, botId: bot.id, source, tab, viewer } })) return undefined;
         return new Response("WebSocket upgrade expected", { status: 426 });
       }
 

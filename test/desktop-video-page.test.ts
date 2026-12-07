@@ -48,6 +48,8 @@ async function waitFor<T>(fn: () => T | undefined | null | false | Promise<T | u
 const offers = () => toComputer.filter((m) => m.t === "stream.offer") as Extract<ServerToComputer, { t: "stream.offer" }>[];
 /** When each of those questions for a video arrived. */
 const offeredAt: number[] = [];
+/** Every connection the page opened, by its address. */
+const sockets: string[] = [];
 /** What arrived at the computer's end of the video's connection: the channel and what was said on it, in order. */
 const arrived = () => peer.evaluate(() => (window as any).got as [string, string][]);
 type Said = {
@@ -173,6 +175,7 @@ beforeAll(async () => {
     };
   });
   page = await ctx.newPage();
+  page.on("websocket", (ws) => sockets.push(ws.url()));
   await page.goto(`${app.url}/#/bots/${botId}`);
   await page.locator(".nameplate").click();
   await page.getByRole("button", { name: "Watch the desktop" }).click();
@@ -427,6 +430,14 @@ describe.skipIf(!chrome)("a desktop in the Watch dialog", () => {
     }
     await page.locator(".live-screen video:not(.stale)").waitFor({ timeout: 30_000 });
   }, 200_000);
+
+  test("every connection of the view says which page it is, by one name: the server knows the page that connects anew", () => {
+    const names = sockets.filter((u) => u.includes("/view?")).map((u) => new URL(u).searchParams.get("viewer"));
+    // (The tests before this one lost the connection and came back several times.)
+    expect(names.length).toBeGreaterThan(3);
+    expect(names[0]).toMatch(/^[\w-]{8,64}$/);
+    expect(new Set(names).size).toBe(1);
+  });
 
   test("a desktop that takes no input can be watched, not controlled; one without the programs says it cannot be shown", async () => {
     computer.send(JSON.stringify({ t: "capabilities", capabilities: hello({ desktop: { ...desktop, input: false } }) }));

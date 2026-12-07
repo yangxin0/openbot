@@ -525,7 +525,13 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   watched, not taken. What a page asks with a dialog of its own is answered through the
   server (`view.dialog`), which says who may.
 - A view ends with what it depends on: the viewer's session (signing a device out), the bot
-  (moved or deleted) and the computer (removed).
+  (moved or deleted) and the computer (removed). A computer that connects anew ends what its
+  old connection was doing at once (`gone` in hub.ts: its views, tabs, way checks and the tools
+  that waited for it); the old socket's own end, heard later, counts for nothing. A view the
+  server ends is stopped on the computer too (`view.stop`). A page names itself on every
+  connection it makes (`viewer`, made up when the view opens): the same page connecting anew
+  retires its own old connection, and what that held is free. Another window of the same
+  sign-in is someone else, as far as control goes.
 - In control the picture is a screen you use like your own. The mouse goes to it as it
   happens: where the pointer is (`move`), every press and release (`down`, `up`, with the
   click count and the keys held), so a drag, a double click and a press that is held are

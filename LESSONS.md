@@ -381,6 +381,22 @@ developer saw it.
 
 ## Live view
 
+- **Three older tests failed, and they were right.** A page whose network changes connects
+  anew, and the server goes on believing in its old connection for two minutes: held by
+  that, its own owner was told "someone else is in control". My first mend let any
+  connection of a sign-in take control from another of the same sign-in. Three tests
+  failed that open two viewers with one sign-in and expect one at a time, which is what two
+  windows of one browser are, and the app's main window beside a bot's own. I had made a
+  rule for every window out of the fault of one page. What comes back is the same page, so
+  the page says who it is, and only its own old connection is retired. When a fix makes
+  older tests fail, they are read as the design speaking before any of them is changed.
+- **What is ignored on purpose still has to be done somewhere.** The end of a computer's
+  replaced socket is ignored, so that it cannot end the newer connection. Everything that
+  hangs on a connection was ended only there: the old connection's views and waiting tools
+  were therefore never ended at all. The same shape one file further: a view was stopped on
+  the computer only when its last viewer left, and a view the server itself ends has no
+  viewer left to leave. Where a clean-up is skipped for a good reason, the code says where
+  it happens instead.
 - **A count of failures that is put back at the first sign of life never counted.** The
   view's wait between tries doubled each time, and went back to the shortest whenever the
   server said "started". The server says that to every try, before the computer has said a
