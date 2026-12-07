@@ -931,6 +931,21 @@ developer saw it.
 
 ## Libraries
 
+- **Windows gives a program a made-up screen unless the program says it counts real
+  pixels** (Windows 11 on a laptop of 1920 x 1200 that shows text at 125 %, 7 Dec 2026).
+  Asked for the screen's size, PowerShell and a plain C# program were told 1536 x 960; a
+  program that calls `SetProcessDPIAware` first is told 1920 x 1200. The driver's helper
+  did not: its capture of "the whole screen" was the top left 1536 x 960 of the real
+  pixels, which a bot was then shown as the whole. Seen by putting the bot's picture
+  beside the desktop's video: the clock in the middle of the lock screen sat at 62 % of the
+  picture's width. The video had been asked for at the made-up size too, and came smaller
+  than the screen. Asking the graphics card instead would have failed on this laptop: its
+  first card is a virtual one with no size. The driver had "worked" since it exists, on
+  no Windows computer anyone had looked at. Also measured there, through the real agent:
+  first picture of the desktop 2.3 to 3.3 s after the click; a bot's picture 1.5 s; a
+  bot's browser as video 3.1 s; with the agent ended
+  outright, both hidden browsers were gone within 6 s. A locked laptop shows its lock
+  screen in the video and in a bot's picture, and takes no mouse or keyboard from a program.
 - **A screen in memory for a Linux server, as built** (Ubuntu 22.04, 2 cores, 7 Dec 2026).
   - Xvfb told `-displayfd` picks a free number itself and says it when it can be connected
     to: 1.4 s the first time, 0.15 to 0.3 s after. With `-auth` and a file of one entry for "any

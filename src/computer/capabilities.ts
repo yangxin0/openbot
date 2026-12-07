@@ -239,8 +239,15 @@ export async function detectDesktop(env: DetectEnv): Promise<DesktopCapability |
     return { driver: "x11", width: s.width, height: s.height, scale: 1, screen: s.read, input: s.input };
   }
   if (env.platform === "win32") {
-    const script =
-      'Add-Type -AssemblyName System.Windows.Forms; $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; "$($b.Width) $($b.Height)"';
+    // In the screen's real pixels, as the input helper counts (drivers/windows.ts): Windows is
+    // told so first, or it answers with a smaller, made-up screen wherever text is shown larger.
+    const script = [
+      "Add-Type -Name Dpi -Namespace OpenBot -MemberDefinition '[DllImport(\"user32.dll\")] public static extern bool SetProcessDPIAware();'",
+      "[OpenBot.Dpi]::SetProcessDPIAware() | Out-Null",
+      "Add-Type -AssemblyName System.Windows.Forms",
+      "$b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds",
+      '"$($b.Width) $($b.Height)"',
+    ].join("; ");
     const r = await env.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script], 10_000);
     const [w, h] = r.stdout.trim().split(/\s+/).map(Number);
     if (r.code !== 0 || !w || !h) return null;

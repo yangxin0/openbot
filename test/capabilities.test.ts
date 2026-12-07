@@ -127,6 +127,26 @@ describe("desktop", () => {
     ).toBeNull();
   });
 
+  test("Windows is asked for its screen in real pixels", async () => {
+    // A program that has not told Windows it counts real pixels is given a smaller screen where
+    // text is shown larger: 1536 x 960 on a laptop that has 1920 x 1200. The input helper counts
+    // real pixels, so the size must be asked the same way, before the screen is looked at.
+    const asked: string[][] = [];
+    const run = async (cmd: string[]) => {
+      asked.push(cmd);
+      return { code: 0, stdout: "1920 1200\r\n" };
+    };
+    const caps = await detectCapabilities(null, fakeEnv({ platform: "win32", run }));
+    expect(caps.desktop).toEqual({ driver: "windows", width: 1920, height: 1200, scale: 1, screen: true, input: true });
+    const script = asked.find((c) => c[0] === "powershell.exe")?.at(-1) ?? "";
+    expect(script).toContain("SetProcessDPIAware()");
+    expect(script.indexOf("[OpenBot.Dpi]::SetProcessDPIAware()")).toBeLessThan(script.indexOf("PrimaryScreen"));
+    expect(script.indexOf("[OpenBot.Dpi]::SetProcessDPIAware()")).toBeGreaterThan(0);
+    // No answer, or one that is no size: no desktop is claimed.
+    const none = async () => ({ code: 1, stdout: "" });
+    expect((await detectCapabilities(null, fakeEnv({ platform: "win32", run: none }))).desktop).toBeNull();
+  });
+
   test("macOS reads the screen and permissions", async () => {
     const run = async () => ({ code: 0, stdout: '{"w":1512,"h":982,"scale":2,"screen":true,"input":false}' });
     const caps = await detectCapabilities(null, fakeEnv({ platform: "darwin", run }));

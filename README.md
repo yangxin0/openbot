@@ -118,7 +118,7 @@ the mouse and keyboard.
   (1280 × 800): bots open programs on it like on any desktop, and you watch and take over in
   live view. See [Add a computer](#2-add-a-computer) for what the installer adds for it.
 - **Windows:** the helper is built with the .NET Framework's `csc.exe`, present on Windows 10
-  and 11.
+  and 11. Screens that show text larger (125 %, 150 %) are counted in their real pixels.
 - Screenshots are scaled to at most 1568 pixels on the long side; coordinates are scaled back,
   so a Retina screen works without changes.
 - `openbot-computer doctor` shows what was found and which permissions are missing.

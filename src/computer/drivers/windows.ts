@@ -1,6 +1,13 @@
 // Windows: a small C# helper (compiled once with the csc.exe that ships with
 // the .NET Framework, kept in ~/.openbot/bin) sends input through SendInput
 // and captures, crops and resizes screenshots with System.Drawing.
+//
+// It counts in the screen's real pixels (it tells Windows so before anything else). A
+// program that does not is given a smaller, made-up screen wherever text is shown larger
+// (125 % is usual on a laptop): it then captured only the top left part of the real one,
+// and a bot clicked beside what it saw (seen on a real laptop; LESSONS.md, Libraries). The
+// agent asks for the screen's size the same way (capabilities.ts), so that every number
+// about a Windows screen means the same pixels.
 
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -41,7 +48,8 @@ export function windowsKeys(keys: string[]): string[] {
   });
 }
 
-const HELPER_SOURCE = `
+/** The helper's source (tests read it: no Windows computer runs them). */
+export const HELPER_SOURCE = `
 using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -58,6 +66,7 @@ static class OpenBotInput {
   [DllImport("user32.dll")] static extern uint SendInput(uint n, INPUT[] inputs, int size);
   [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] static extern short VkKeyScan(char c);
+  [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
   static void Send(INPUT i) { SendInput(1, new[] { i }, Marshal.SizeOf(typeof(INPUT))); }
   static void Mouse(uint flags, uint data = 0) { var i = new INPUT { type = 0 }; i.u.mi.flags = flags; i.u.mi.data = data; Send(i); }
@@ -94,6 +103,8 @@ static class OpenBotInput {
   }
 
   static int Main(string[] a) {
+    // Real pixels from here on: the screen's size, where the pointer is, and what is captured.
+    SetProcessDPIAware();
     switch (a[0]) {
       case "pos": var p = Cursor.Position; Console.WriteLine(p.X + " " + p.Y); break;
       case "move": SetCursorPos(I(a[1]), I(a[2])); break;
@@ -154,7 +165,7 @@ export class WindowsDriver implements InputDriver {
   helper(): Promise<string> {
     this.ready ??= (async () => {
       // The version in the name rebuilds the helper when its source changes.
-      const bin = join(this.home, "bin", "openbot-input-2.exe");
+      const bin = join(this.home, "bin", "openbot-input-3.exe");
       if (existsSync(bin)) return bin;
       const csc = compiler();
       if (!csc) throw new Error("csc.exe from the .NET Framework 4 was not found");

@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Button, Desktop, type InputDriver, imageScale, type Point, parseChord } from "../src/computer/desktop.ts";
 import { macKeys } from "../src/computer/drivers/macos.ts";
-import { windowsKeys } from "../src/computer/drivers/windows.ts";
+import { HELPER_SOURCE, windowsKeys } from "../src/computer/drivers/windows.ts";
 import { runTool } from "../src/computer/tools.ts";
 import type { DesktopCapability } from "../src/shared/protocol.ts";
 
@@ -227,5 +227,20 @@ describe("keys", () => {
 
   test("Windows names", () => {
     expect(windowsKeys(["ctrl", "return", "f5", "a"])).toEqual(["17", "13", "116", "c:a"]);
+  });
+
+  test("the Windows helper counts in real pixels before it does anything", () => {
+    // Where text is shown larger (125 % on a laptop), Windows gives a program that has not said
+    // so a smaller, made-up screen: it captured only the top left part of the real one, and a
+    // bot clicked beside what it saw. Seen on a real laptop; no test can have such a screen, so
+    // this holds the one line that mends it in its place: first in the program, before the
+    // screen is asked for anything.
+    const main = HELPER_SOURCE.slice(HELPER_SOURCE.indexOf("static int Main("));
+    const told = main.indexOf("SetProcessDPIAware();");
+    expect(told).toBeGreaterThan(0);
+    for (const use of ["Cursor.Position", "SetCursorPos(", "Screen.PrimaryScreen", "CopyFromScreen("]) {
+      expect(main.indexOf(use)).toBeGreaterThan(told);
+    }
+    expect(HELPER_SOURCE).toContain('[DllImport("user32.dll")] static extern bool SetProcessDPIAware();');
   });
 });
