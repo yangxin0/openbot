@@ -41,6 +41,9 @@ src/computer/    the computer agent (runs on each of the user's computers)
   browser-video.ts  a bot's browser as video for whoever watches, made in that browser
   way-check.ts   answers a device that asks whether there is a direct way between the two
   own-browser.ts the browser OpenBot fetches for a computer that has none; unzip.ts unpacks it
+  own-screen.ts  the screen in memory a Linux computer without one gets, started by the agent
+  system-packages.ts  what a Linux computer lacks for that screen and that browser, and the
+                 system's packages that add it; install-packages.ts: the command that does
   screen-video.ts  this desktop as video for whoever watches, made by a hidden Chrome of the
                  agent's own; applies its owner's mouse and keyboard with the desktop driver
   agents.ts      how each coding agent really stands; agent-commands.ts: `agents ...`
@@ -334,9 +337,43 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   person's own; `bun scripts/try-screen-video.ts` tries a real desktop (manual).
 - Nothing but OpenBot has to be installed on a computer for bots to browse, to use its
   desktop, or for its owner to watch (decided 6 Dec 2026): no browser, no tool, no compiler.
-  What is needed ships with OpenBot, or OpenBot fetches it itself. Still breaking this, and
-  planned: on a bare Linux server OpenBot's own browser needs libraries of the system's
-  (plan step 140b).
+  What is needed ships with OpenBot, or OpenBot fetches it itself. Two things on Linux
+  belong to the system and cannot come that way: the programs of a screen in memory, and
+  the libraries and fonts a browser needs. OpenBot's installer adds them from the system's
+  own packages, so its owner still installs nothing by hand (below).
+- A Linux computer without a screen gets one of OpenBot's own (`own-screen.ts`; the
+  canvas's "A bot's computer" board, "A Linux server without a monitor"): Xvfb, a screen
+  that exists only in memory, 1280 × 800 (the size of the picture bots are shown, so they
+  point exactly), with Openbox on it, so that windows get a title that is dragged, a button
+  that fills the screen and one that closes. The agent starts both before it looks for a
+  desktop and names the screen in its own environment (`DISPLAY`, `XAUTHORITY`), so its
+  driver, the hidden Chrome that shows it, and whatever a bot starts all use it like any
+  desktop; the computer says that the screen is OpenBot's own (`desktop.own`). Only a
+  computer with no screen at all gets one: a real screen is used as it is, and a Wayland
+  session still has no desktop for bots. The screen takes a number the X server picks
+  itself, listens only on this computer, and asks for a password that only the agent's
+  user can read (a file of the agent's own, new with every start): nobody else on the
+  server looks at it or types on it. It ends with the agent, also when the agent is killed
+  (a small watcher ends it); one that ends by itself is started again, at most three times
+  in a minute, and then says so. Without its programs the computer says which are missing
+  (`ownScreen`): no screen is no fault, so it is not amber, and "Add" shows the command.
+  An empty screen is dark grey, never black: black would look like a view without a
+  picture. `test/own-screen.test.ts` and `test/e2e-own-screen.test.ts` start the real
+  programs (CI installs both).
+- What the system must bring comes from the system's packages, by one command
+  (`openbot-computer install-packages`; `system-packages.ts`, `install-packages.ts`), which
+  OpenBot's installer runs and the app shows wherever something is missing. It names every
+  package before it asks for the password, only ones that are not there (naming one that
+  is would upgrade it), never removes one, and installs nothing a package merely
+  recommends. For the browser OpenBot brought, the list is its makers' own, which comes
+  inside Chrome for Testing (`deb.deps` beside the program), never a list written here;
+  whether the browser can start is asked of the system's loader (`ldd`), and a browser
+  that cannot is no browser for bots (`ownBrowser: lacks`). Fonts for Chinese, Japanese
+  and Korean and for emoji are OpenBot's addition: without them such a page is rows of
+  empty boxes. Debian renamed many libraries in 2024, so each name counts under its newer
+  one too. Known today: Debian and Ubuntu; elsewhere what is missing is named, and nothing
+  is claimed that was not checked. A program is never added to a computer from far away:
+  the app shows the command to run there.
 - On a Mac, mouse and keyboard go through a small helper (`drivers/mac-input.swift`) that is
   built ahead for both kinds of Mac (`bun scripts/mac-input.ts`), kept in the repository
   (`mac-input.bin`; `mac-input.lock.json` says from which source, and
@@ -368,9 +405,9 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   an archive that writes or links outside its folder. A fetch that failed is said with its
   reason and tried again only when the computer is asked to look again (the owner's "Try
   again", or the look every ten minutes), never by itself at once. On a bare Linux server
-  it does not start by itself yet: it needs libraries of the system's that such a server
-  lacks, and as root only runs without its sandbox (tried 6 Dec 2026; LESSONS.md,
-  Libraries). Not tried on Windows.
+  it needs libraries of the system's, which the installer adds (above); as root it only
+  runs without its sandbox. Not tried: Windows, and a Linux system that forbids programs
+  outside its packages their own sandbox (Ubuntu 23.10 and later, for a normal user).
 
 - The relay (`relay.ts`; the canvas's "Live view as video" board) is how a live view's video,
   mouse and keyboard travel when the owner's device and the computer find no direct way: one

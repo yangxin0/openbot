@@ -155,6 +155,45 @@ describe("OpenBot's own browser", () => {
     expect((await detectCapabilities(null, fakeEnv())).browser).toBeNull();
   });
 
+  test("what a computer says of a screen of OpenBot's own is cleaned on the server", () => {
+    const clean = (ownScreen: unknown, desktop: unknown = null) =>
+      sanitizeCapabilities({ tools: [], acp: [], browser: null, desktop, ownScreen });
+    expect(clean({ state: "missing", lacks: ["Xvfb", "Openbox"], known: true }).ownScreen).toEqual({
+      state: "missing",
+      lacks: ["Xvfb", "Openbox"],
+      known: true,
+    });
+    // Names are short and few, whatever a computer sends.
+    expect(clean({ state: "missing", lacks: ["x".repeat(500), 7, "a", "b", "c", "d"] }).ownScreen).toEqual({
+      state: "missing",
+      lacks: ["x".repeat(40), "", "a", "b"],
+      known: false,
+    });
+    expect(clean({ state: "missing", lacks: "Xvfb" }).ownScreen).toEqual({ state: "missing", lacks: [], known: false });
+    expect(clean({ state: "failed", reason: "y".repeat(1000) }).ownScreen).toEqual({ state: "failed", reason: "y".repeat(300) });
+    expect(clean({ state: "running", display: ":0" }).ownScreen).toBeUndefined();
+    expect(clean("missing").ownScreen).toBeUndefined();
+    // And that a desktop is such a screen.
+    const desktop = { driver: "x11", width: 1280, height: 800, scale: 1, screen: true, input: true };
+    expect(clean(undefined, { ...desktop, own: true }).desktop).toEqual({ ...desktop, own: true } as never);
+    expect(clean(undefined, { ...desktop, own: "yes" }).desktop).toEqual(desktop as never);
+  });
+
+  test("the doctor says how a server without a screen stands", async () => {
+    const none = await detectCapabilities(null, fakeEnv());
+    const text = (ownScreen?: string[]) => describeCapabilities(none, "linux", ownScreen).join("\n");
+    // Its programs are there: the agent starts one while it runs.
+    expect(text([])).toContain("screenshots: while the agent runs");
+    expect(text([])).toContain("Desktop: a screen of OpenBot's own, in memory, while the agent runs");
+    // They are not: what is missing, and the one command that adds it.
+    expect(text(["Xvfb", "Openbox"])).toContain("it lacks Xvfb and Openbox.");
+    expect(text(["Xvfb", "Openbox"])).toContain("openbot-computer install-packages");
+    expect(text(["Xvfb", "Openbox"])).toContain("screenshots: no (no screen that can be read)");
+    // A computer that is not offered one (it has a screen it cannot use, or is no Linux computer).
+    expect(text()).toContain("Desktop: none (no X screen on this computer; a Wayland session has none for bots).");
+    expect(describeCapabilities(none, "darwin").join("\n")).toContain("Desktop: none.");
+  });
+
   test("what a computer says about getting it is cleaned on the server", () => {
     const clean = (ownBrowser: unknown, browser: unknown = null) =>
       sanitizeCapabilities({ tools: [], acp: [], browser, desktop: null, ownBrowser });
@@ -164,6 +203,9 @@ describe("OpenBot's own browser", () => {
     expect(clean({ state: "failed", reason: "x".repeat(1000) }).ownBrowser).toEqual({ state: "failed", reason: "x".repeat(300) });
     expect(clean({ state: "ready" }).ownBrowser).toBeUndefined();
     expect(clean("getting").ownBrowser).toBeUndefined();
+    // There, and it cannot start: only that, and whether the computer knows how to mend it.
+    expect(clean({ state: "lacks", known: true, libraries: ["x"] }).ownBrowser).toEqual({ state: "lacks", known: true });
+    expect(clean({ state: "lacks", known: "yes" }).ownBrowser).toEqual({ state: "lacks", known: false });
     // And that a browser is OpenBot's own.
     expect(clean(undefined, { engine: "chrome", executable: "/x/chrome", version: "158", own: true }).browser).toEqual({
       engine: "chrome",

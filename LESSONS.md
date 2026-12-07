@@ -13,6 +13,22 @@ something new. Newest first.
   system that never shows the fault. The agent and the server run on Linux: what a step
   changes there is run there before the step is called done, the whole test set and the
   real program, not only the files the step is about.
+- **"All arrived" was read in another kind of program.** A trial had typed "ü" and "中" on a
+  screen in memory with a stand-in tool and written "all arrived"; it had read them back with
+  a plain X program. In Chrome, on the same screen, none of them arrived (the cause is under
+  Libraries). My own driver was then tested the same way, against a window of the test's
+  own. What a person will use it with is where it is tried: a real toolkit program, on the
+  real kind of screen, with characters no English keyboard has.
+- **Seven tries at a wait proved the wait was not the cause; one question to the program
+  did.** Lost characters looked like a matter of time (a key is lent a character for a
+  moment), so I measured seven ways of waiting. All failed alike, to the letter, which is
+  what no cause in time does. Lending the Q key the character showed it: Chrome typed "q".
+  When every variant of a guess fails the same way, the guess is wrong; ask the thing that
+  misbehaves a question only one cause can answer.
+- **Look at what a thing brings before writing a table about it.** I was about to write a
+  list of the libraries Chrome needs, by package and by system. The archive itself has its
+  makers' own lists (`deb.deps`, `rpm.deps`), found by listing its folder for another
+  reason. A list of mine would have been wrong with the next build.
 - **A mix of two ways is a cost the developer sees and I did not count.** With our own video
   measured better than Sunshine on a Linux server, I proposed ours there and Sunshine on the
   Mac, where it had measured well. My short summary then said "Sunshine is only needed for
@@ -533,6 +549,23 @@ developer saw it.
   when the error comes, and then it is ended. Reproduce a program's death in a program
   shaped like it: started, idle, kept alive by what it waits for; and look at how it ended
   (its exit code, not that of the last command in a pipe).
+- **A test that failed before it ended its helper kept the whole run waiting for twelve
+  minutes.** The new test starts a stand-in agent, looks, and kills it. With a safeguard
+  broken on purpose it failed at the look, the kill never ran, and the stand-in, which had
+  the tests' own output as its own, kept whoever read that output waiting for ever. The
+  lesson is already in this file (Desktop app: "a failed test must let go of the app"), and
+  I wrote the test without it. Whatever a test starts is ended in `finally`; and a run of
+  deliberate breaks gets a time limit of its own.
+- **A window's place, read the moment it has a frame, is not its place yet.** A window
+  manager puts a window into a frame and then moves the frame where it belongs: two steps.
+  A test that waited for the frame read "2" for a place that became 390, two runs in four,
+  and only on a busy machine. Wait until it has stopped moving.
+- **A copy for a remote run left out what the tests needed, without a word.** `rsync
+  --exclude dist` left out every folder called dist, also inside the packages: tests failed
+  with "Cannot find package". And a server with no `bun` on its PATH failed every test that
+  starts one. Both looked like faults of the product for a moment. An exclude without a
+  leading slash matches at any depth; and before reading failures of a remote run, ask
+  whether that machine is the product's fault or the copy's.
 - **A test passed alone and failed after another file, because the pointer is in the
   picture.** The desktop's video test looks at the colour of a place on the screen. The
   driver's test, run before it in the same go, had left the pointer exactly there, and the
@@ -898,6 +931,35 @@ developer saw it.
 
 ## Libraries
 
+- **A screen in memory for a Linux server, as built** (Ubuntu 22.04, 2 cores, 7 Dec 2026).
+  - Xvfb told `-displayfd` picks a free number itself and says it when it can be connected
+    to: 1.4 s the first time, 0.15 to 0.3 s after. With `-auth` and a file of one entry for "any
+    address, any number", a client without the password is refused ("Authorization
+    required"), and Chrome and the agent's own client both read that file. Openbox is there
+    65 ms after its start (the screen then names its window manager). Together about 80 MB.
+  - Openbox given its own settings file has no mouse bindings at all unless the file has
+    them: a title that cannot be dragged. Chrome draws its own title bar and takes no frame.
+  - `-noreset` (keep the screen's state when its last client leaves) was not needed: with a
+    window manager on it the screen always has a client. Taken out, no test failed, and
+    twenty other breaks of the same file each failed one.
+  - A bare server has three font families, none for Chinese, Japanese or Korean: such a
+    page is rows of empty boxes, in a bot's screenshot and in the view alike.
+  - Chrome for Testing brings its makers' list of packages. On the bare server the
+    installer named 20 packages and the system added 99 with what those need.
+  - Seen through the real app: first picture 2.3 to 2.8 s after the click, 50 frames a
+    second at 1280 × 800; when the screen was ended under a viewer, the view said so after
+    0.5 s and was live again by itself after 3.8 s.
+  - The agent's 113 MB came over a poor link in 100 s once and broke off twice: the
+    installer's download cannot go on where it stopped. Not changed; said to the developer.
+- **A Chrome without GTK types by an English keyboard, whatever the screen says** (Chrome
+  for Testing 158 unpacked on a server, 7 Dec 2026). A character the layout has no key for
+  is typed by lending a key that character for a moment. Chrome with no GTK library on the
+  system ignores that: its own table says what each key makes (the Q key lent "ü" typed
+  "q"; a key with no place on a keyboard typed nothing), and xdotool fails the same way.
+  With GTK there, which its makers list and every installed Chrome has, the same Chrome
+  reads the lent key and "Grüße 中文 😀" arrives, in every one of seventeen tries. So the makers' whole
+  list is installed, not only what the loader misses: Chrome starts without GTK and is then
+  another program.
 - **A hidden Chrome that takes a desktop and sends it as video, on three systems** (Chrome
   158, 6 Dec 2026; `getDisplayMedia`, started through the agent's own line to it).
   - Measured, 60 asked: a MacBook 50 to 55 frames a second (H.264 from its graphics card at

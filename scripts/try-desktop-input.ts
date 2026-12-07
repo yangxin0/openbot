@@ -22,7 +22,9 @@ import { driverFor } from "../src/computer/drivers/index.ts";
 const sleep = (n: number) => new Promise((r) => setTimeout(r, n));
 const env = realEnv();
 const desktop = await detectDesktop(env);
-const chrome = detectBrowser(null, env);
+// (A computer whose only browser is one OpenBot brought names it, as the tests do.)
+const named = process.env.OPENBOT_TEST_BROWSER;
+const chrome = named ? { executable: named } : detectBrowser(null, env);
 const home = mkdtempSync(join(tmpdir(), "openbot-try-input-"));
 const driver = driverFor(desktop, home);
 if (!desktop || !driver || !chrome) {

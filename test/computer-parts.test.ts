@@ -56,7 +56,31 @@ describe("the card", () => {
     const blocked = (d: object) => p.desktopState(computer({ desktop: { ...caps.desktop!, ...d } }));
     expect(blocked({ screen: false })).toEqual({ text: "macOS blocks screen recording", need: true, action: "fix" });
     expect(blocked({ input: false })).toEqual({ text: "macOS blocks mouse and keyboard", need: true, action: "fix" });
-    expect(p.desktopState(computer({ desktop: null })).text).toBe("This computer has no screen");
+    expect(p.desktopState(computer({ desktop: null }))).toEqual({ text: "This computer has no screen" });
+    // A Linux server gets a screen of OpenBot's own. Without one it is no fault: not amber, and "Add" offers it.
+    const lacks = { state: "missing" as const, lacks: ["Xvfb", "Openbox"] };
+    expect(p.desktopState(computer({ desktop: null, ownScreen: { ...lacks, known: true } }))).toEqual({
+      text: "This computer has no screen",
+      action: "add",
+    });
+    // Where OpenBot does not know the system's packages there is nothing a button could show.
+    expect(p.desktopState(computer({ desktop: null, ownScreen: { ...lacks, known: false } }))).toEqual({
+      text: "This computer has no screen",
+    });
+    // One that did not start is a fault.
+    expect(p.desktopState(computer({ desktop: null, ownScreen: { state: "failed", reason: "Xvfb did not start." } }))).toEqual({
+      text: "Its screen did not start",
+      need: true,
+      action: "fix",
+    });
+    // Once it runs it is a desktop like any other: nothing on the card says whose it is.
+    expect(p.desktopState(computer({ desktop: { ...caps.desktop!, driver: "x11", own: true } }, { platform: "linux" }))).toEqual({
+      text: "Screen and mouse",
+      action: "watch",
+    });
+    // What needs its owner: a screen that did not start does, one that is merely not there does not.
+    expect(p.needsCount(computer({ desktop: null, ownScreen: { ...lacks, known: true } }))).toBe(0);
+    expect(p.needsCount(computer({ desktop: null, ownScreen: { state: "failed", reason: "x" } }))).toBe(1);
     expect(p.desktopState(computer({}, { off: ["desktop"] }))).toEqual({ text: "Turned off in Settings" });
     expect(p.desktopState(computer({ view: false })).action).toBeUndefined();
   });
@@ -79,6 +103,12 @@ describe("the card", () => {
     });
     expect(p.browserState(computer({ browser: null, ownBrowser: { state: "failed", reason: "The fetch broke off." } }), null)).toEqual({
       text: "Could not get a browser",
+      need: true,
+      action: "fix",
+    });
+    // There, and it cannot start: the system lacks libraries it needs.
+    expect(p.browserState(computer({ browser: null, ownBrowser: { state: "lacks", known: true } }), null)).toEqual({
+      text: "Chrome cannot start here",
       need: true,
       action: "fix",
     });

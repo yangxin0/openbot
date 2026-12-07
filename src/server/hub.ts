@@ -350,6 +350,7 @@ export function sanitizeCapabilities(raw: unknown): ComputerCapabilities {
             scale: num(r.desktop.scale) || 1,
             screen: Boolean(r.desktop.screen),
             input: Boolean(r.desktop.input),
+            ...(r.desktop.own === true ? { own: true } : {}),
           }
         : null,
     view: r.view === true,
@@ -360,6 +361,19 @@ export function sanitizeCapabilities(raw: unknown): ComputerCapabilities {
       ? { ownBrowser: { state: "getting" as const, percent: Math.max(0, Math.min(99, Math.floor(num(r.ownBrowser.percent)))) } }
       : r.ownBrowser?.state === "failed"
         ? { ownBrowser: { state: "failed" as const, reason: str(r.ownBrowser.reason, 300) } }
+        : r.ownBrowser?.state === "lacks"
+          ? { ownBrowser: { state: "lacks" as const, known: r.ownBrowser.known === true } }
+          : {}),
+    ...(r.ownScreen?.state === "missing"
+      ? {
+          ownScreen: {
+            state: "missing" as const,
+            lacks: Array.isArray(r.ownScreen.lacks) ? r.ownScreen.lacks.slice(0, 4).map((n: unknown) => str(n, 40)) : [],
+            known: r.ownScreen.known === true,
+          },
+        }
+      : r.ownScreen?.state === "failed"
+        ? { ownScreen: { state: "failed" as const, reason: str(r.ownScreen.reason, 300) } }
         : {}),
   };
 }

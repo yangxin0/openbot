@@ -28,13 +28,17 @@ export class X11Driver implements InputDriver {
   private shots = new Map<string, Pixels>();
   private n = 0;
 
-  constructor(private display: string | undefined = process.env.DISPLAY) {}
+  constructor(
+    private display: string | undefined = process.env.DISPLAY,
+    /** Where the screen's password file is named (XAUTHORITY); the agent's own environment unless given. */
+    private env: Record<string, string | undefined> = process.env,
+  ) {}
 
   /** The connection to the screen: made once and kept; made again when the screen was started again. */
   private async screen(): Promise<X11> {
     const now = this.conn ? await this.conn.catch(() => null) : null;
     if (now?.open) return now;
-    this.conn = X11.open(this.display);
+    this.conn = X11.open(this.display, this.env);
     return this.conn;
   }
 

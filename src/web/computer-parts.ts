@@ -17,7 +17,13 @@ const many = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 export function desktopState(c: ComputerDTO): PartState {
   if (c.off.includes("desktop")) return { text: "Turned off in Settings" };
   const d = c.capabilities.desktop;
-  if (!d) return { text: "This computer has no screen" };
+  if (!d) {
+    // A Linux server gets a screen of OpenBot's own: it did not start, or could be added.
+    const own = c.capabilities.ownScreen;
+    if (own?.state === "failed") return { text: "Its screen did not start", need: true, action: "fix" };
+    // No screen is not a fault: it is not amber, and "Add" offers one.
+    return { text: "This computer has no screen", ...(own?.state === "missing" && own.known ? { action: "add" as const } : {}) };
+  }
   const mac = c.platform === "darwin";
   if (!d.screen) return { text: mac ? "macOS blocks screen recording" : "OpenBot cannot see its screen", need: true, action: "fix" };
   if (!d.input) return { text: mac ? "macOS blocks mouse and keyboard" : "OpenBot cannot use its mouse", need: true, action: "fix" };
@@ -33,6 +39,7 @@ export function browserState(c: ComputerDTO, tabs: BrowserTab[] | null | undefin
     const own = c.capabilities.ownBrowser;
     if (own?.state === "getting") return { text: `Getting a browser for bots… ${own.percent}%` };
     if (own?.state === "failed") return { text: "Could not get a browser", need: true, action: "fix" };
+    if (own?.state === "lacks") return { text: "Chrome cannot start here", need: true, action: "fix" };
     return { text: "No Chrome, Edge or Chromium found", need: true, action: "fix" };
   }
   if (!c.capabilities.tabs) return { text: "Update OpenBot there to see its tabs", action: c.capabilities.view ? "watch" : undefined };

@@ -285,11 +285,15 @@ export async function detectCapabilities(
   };
 }
 
-/** Plain-language report for `openbot-computer doctor`. */
-export function describeCapabilities(caps: ComputerCapabilities, platform: NodeJS.Platform): string[] {
+/**
+ * Plain-language report for `openbot-computer doctor`. `ownScreen`: on a Linux computer without a
+ * screen, the programs a screen of OpenBot's own still lacks, by name (none: the agent starts one).
+ */
+export function describeCapabilities(caps: ComputerCapabilities, platform: NodeJS.Platform, ownScreen?: string[]): string[] {
   const lines: string[] = [];
+  const own = !caps.desktop && ownScreen?.length === 0;
   lines.push(
-    `Commands and files: yes${caps.tools.includes("screenshot") ? "; screenshots: yes" : "; screenshots: no (no screen or screenshot tool)"}`,
+    `Commands and files: yes; screenshots: ${caps.tools.includes("screenshot") ? "yes" : own ? "while the agent runs" : "no (no screen that can be read)"}`,
   );
   const agents = caps.acp.filter((a) => a.status !== "missing");
   if (agents.length) {
@@ -314,11 +318,18 @@ export function describeCapabilities(caps: ComputerCapabilities, platform: NodeJ
     if (platform === "linux" && !d.screen) lines.push("  This screen cannot be read (only screens with 24 bits of colour are).");
     lines.push(
       caps.stream
-        ? "  Watching this desktop: as video, by the programs that came with OpenBot."
-        : "  Watching this desktop: not possible here (the programs that make its video did not come with this agent).",
+        ? "  Watching this desktop: as video, made by a hidden browser of the agent's own."
+        : "  Watching this desktop: not possible now (its video is made by a browser, and it needs a screen that can be seen).",
     );
+  } else if (own) {
+    lines.push("Desktop: a screen of OpenBot's own, in memory, while the agent runs (this computer has no other).");
+  } else if (ownScreen) {
+    lines.push(`Desktop: none. OpenBot can give this computer a screen of its own; it lacks ${ownScreen.join(" and ")}.`);
+    lines.push("  To add them: openbot-computer install-packages");
   } else {
-    lines.push(platform === "linux" ? "Desktop: none (needs an X screen on this computer; Wayland is not supported)." : "Desktop: none.");
+    lines.push(
+      platform === "linux" ? "Desktop: none (no X screen on this computer; a Wayland session has none for bots)." : "Desktop: none.",
+    );
   }
   return lines;
 }

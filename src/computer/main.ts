@@ -16,9 +16,12 @@ import { agentHome, configPath, loadComputerConfig, saveComputerConfig } from ".
 import { Connection } from "./connection.ts";
 import { Desktop } from "./desktop.ts";
 import { driverFor } from "./drivers/index.ts";
+import { installPackages } from "./install-packages.ts";
 import { addLoginPath } from "./login-path.ts";
 import { type BrowserBuild, buildTarget, OwnBrowser } from "./own-browser.ts";
+import { OwnScreen, SCREEN_PROGRAMS, wantsOwnScreen } from "./own-screen.ts";
 import { ScreenVideo } from "./screen-video.ts";
+import { missingLibraries, missingScreenPrograms, packageManager } from "./system-packages.ts";
 
 const HELP = `OpenBot computer agent ${VERSION}
 
@@ -32,6 +35,9 @@ Usage:
       each coding agent and asks whether it is signed in (no prompt is sent).
   openbot-computer agents [sign-in | install | add | remove]
       The coding agents of this computer.
+  openbot-computer install-packages
+      Add what a Linux computer lacks for bots from its system's packages: a screen of
+      OpenBot's own where it has none, and what the browser needs. Asks for your password.
   openbot-computer install-service  Start the agent at login (launchd on macOS, systemd on Linux).
   openbot-computer uninstall-service
   openbot-computer leave            Forget the saved settings on this computer.
@@ -61,6 +67,8 @@ async function main(argv: string[]) {
     case "agents":
       await addLoginPath();
       return process.exit(await agentsCommand(home, rest));
+    case "install-packages":
+      return process.exit(await installPackages(home));
     case "install-service":
       return installService(home);
     case "uninstall-service":
@@ -140,13 +148,44 @@ async function run(home: string) {
       conn.updateCapabilities(capabilities());
     },
   });
-  const ownNow = () => (own.now.state === "ready" ? { executable: own.now.executable, version: own.now.version } : null);
-  let found = await detectCapabilities(config, realEnv(), folder, ownNow(), seen);
+  /** The libraries OpenBot's own browser cannot find on this system: it cannot start while there are any. */
+  let lacking: string[] = [];
+  const ownNow = async () => {
+    if (own.now.state !== "ready") return null;
+    lacking = process.platform === "linux" ? await missingLibraries(realEnv(), own.now.executable) : [];
+    return lacking.length ? null : { executable: own.now.executable, version: own.now.version };
+  };
+  // A Linux computer without a screen gets one of OpenBot's own, before anything looks for a desktop.
+  let looking = false;
+  let lookAgain: (() => Promise<void>) | null = null;
+  const ownScreen = new OwnScreen(home, {
+    log,
+    // One that ended, or came back, by itself: the computer says how it stands now.
+    onChange: () => {
+      if (!looking) void lookAgain?.().catch(() => {});
+    },
+  });
+  await ownScreen.ensure();
+  /** Whether OpenBot knows how to add what is missing here (the app then shows the command that does). */
+  const known = process.platform === "linux" && packageManager(realEnv()) !== null;
+  let found = await detectCapabilities(config, realEnv(), folder, await ownNow(), seen);
   const acp = new AcpManager(config, log, realEnv(), undefined, folder);
   const capabilities = () => ({
     ...found,
+    ...(found.desktop && ownScreen.now.state === "running" ? { desktop: { ...found.desktop, own: true } } : {}),
     acp: agents.list(),
-    ...(!found.browser && (own.now.state === "getting" || own.now.state === "failed") ? { ownBrowser: own.now } : {}),
+    ...(found.browser
+      ? {}
+      : own.now.state === "ready" && lacking.length
+        ? { ownBrowser: { state: "lacks" as const, known } }
+        : own.now.state === "getting" || own.now.state === "failed"
+          ? { ownBrowser: own.now }
+          : {}),
+    ...(ownScreen.now.state === "missing"
+      ? { ownScreen: { state: "missing" as const, lacks: ownScreen.now.lacks, known } }
+      : ownScreen.now.state === "failed"
+        ? { ownScreen: ownScreen.now }
+        : {}),
   });
   const agents: Agents = new Agents(config, acp, folder, () => conn.updateCapabilities(capabilities()));
   const conn = new Connection(config, computerInfo(), capabilities(), log, (reason) => {
@@ -167,14 +206,24 @@ async function run(home: string) {
     onEnded: (ids, reason) => conn.streamsEnded(ids, reason),
     log,
   });
-  /** Looks again: a browser may get installed, a permission granted, an agent signed in. */
+  /** The screen as it is now: which one, and what it allows. */
+  const screenNow = () => `${process.env.DISPLAY ?? ""} ${JSON.stringify(found.desktop)}`;
+  /** Looks again: a browser may get installed, a permission granted, an agent signed in, a screen's programs added. */
   const look = async () => {
     const before = found;
-    found = await detectCapabilities(config, realEnv(), folder, ownNow(), seen);
+    const screenBefore = screenNow();
+    looking = true;
+    try {
+      await ownScreen.ensure();
+    } finally {
+      looking = false;
+    }
+    found = await detectCapabilities(config, realEnv(), folder, await ownNow(), seen);
     // Still none: OpenBot's own is fetched, or tried again after it failed (it goes on where it stopped).
     if (!found.browser) void own.get();
-    // A granted permission, a new screen size or a browser takes effect for the next action.
-    if (JSON.stringify(found.desktop) !== JSON.stringify(before.desktop)) {
+    // A granted permission, a new screen size, another screen or a browser takes effect for the next action.
+    if (screenNow() !== screenBefore) {
+      void (driver as { close?: () => Promise<void> } | null)?.close?.().catch(() => {});
       driver = driverFor(found.desktop, home);
       conn.desktop = new Desktop(found.desktop, driver);
     }
@@ -188,10 +237,12 @@ async function run(home: string) {
     await look();
     await agents.check(agent);
   };
+  lookAgain = look;
   conn.start();
   if (!found.browser) void own.get();
   log(`OpenBot computer agent ${VERSION} starting (${config.server}).`);
-  for (const line of describeCapabilities(found, process.platform)) log(line);
+  for (const line of describeCapabilities(found, process.platform, ownScreen.now.state === "missing" ? ownScreen.now.lacks : undefined))
+    log(line);
   setInterval(() => void look().catch(() => {}), 10 * 60 * 1000).unref();
   // `openbot-computer agents ...` changed computer.json (or touched it after a sign-in).
   let changed = configTime(home);
@@ -221,6 +272,8 @@ async function run(home: string) {
     conn.stop();
     // The hidden Chrome that shows this desktop is gone before the agent is: nothing that can see the screen runs on.
     await Promise.race([conn.screen?.stopAll(), Bun.sleep(2500)]);
+    // A screen of OpenBot's own ends with the agent, and what is on it with the screen.
+    await Promise.race([ownScreen.stop(), Bun.sleep(3000)]);
     // Exit even if a socket lingers.
     setTimeout(() => process.exit(0), 300);
   };
@@ -248,9 +301,22 @@ function computerInfo(): ComputerInfo {
 async function doctor(home: string, checkAgents: boolean) {
   await addLoginPath();
   const config = loadComputerConfig(home);
-  const caps = await detectCapabilities(config, realEnv(), agentsFolder(home));
+  const env = realEnv();
+  // The browser OpenBot brought counts only when it can start here.
+  const own = new OwnBrowser(home);
+  const lacking = own.now.state === "ready" && process.platform === "linux" ? await missingLibraries(env, own.now.executable) : [];
+  const usable = own.now.state === "ready" && lacking.length === 0 ? { executable: own.now.executable, version: own.now.version } : null;
+  const caps = await detectCapabilities(config, env, agentsFolder(home), usable);
+  // A Linux computer without a screen: what a screen of OpenBot's own still lacks there.
+  const ownScreen = wantsOwnScreen(process.platform, process.env)
+    ? missingScreenPrograms(env.which).map((p) => SCREEN_PROGRAMS.find((s) => s.program === p)?.name ?? p)
+    : undefined;
   console.log(`OpenBot computer agent ${VERSION} on ${platform()} ${arch()}`);
-  for (const line of describeCapabilities(caps, process.platform)) console.log(line);
+  for (const line of describeCapabilities(caps, process.platform, ownScreen)) console.log(line);
+  if (lacking.length) {
+    console.log(`  OpenBot's own browser is there but cannot start: this system lacks ${lacking.length} of the libraries it needs.`);
+    console.log("  To add them: openbot-computer install-packages");
+  }
   if (checkAgents) {
     console.log("");
     await agentsCommand(home, ["list"]);

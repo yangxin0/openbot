@@ -115,6 +115,10 @@ function Parts({ bot, computer: c, onWatch }: { bot: BotDTO; computer: ComputerD
           <button type="button" className="pill" onClick={fix}>
             Fix
           </button>
+        ) : desktop.action === "add" ? (
+          <a className="pill" href={settings}>
+            Add
+          </a>
         ) : null}
       </PartRow>
       {tabs && !browser.action && !browser.need && !c.off.includes("browser") ? (

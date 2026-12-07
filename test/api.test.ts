@@ -441,6 +441,38 @@ describe("agent installer", () => {
     expect((await fetch(`${app.url}/download/openbot-computer-darwin-arm64`)).status).toBe(404);
   });
 
+  test("the installer joins, adds what a Linux computer lacks, and starts the agent, whatever the middle step does", async () => {
+    const { chmodSync, mkdtempSync, readFileSync, writeFileSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const dist = mkdtempSync(join(tmpdir(), "openbot-dist-"));
+    const home = mkdtempSync(join(tmpdir(), "openbot-home-"));
+    app.config.distDir = dist;
+    // A stand-in for the agent: it writes down how it was called. Asked to install packages it
+    // reads all the input it is given and fails, as a package tool that asks something may.
+    const agent = `#!/bin/sh\necho "$@" >> "$HOME/calls"\ncase "$1" in install-packages) cat > /dev/null; exit 1 ;; esac\n`;
+    const system = process.platform === "darwin" ? "darwin" : "linux";
+    const cpu = process.arch === "arm64" ? "arm64" : "x64";
+    writeFileSync(join(dist, `openbot-computer-${system}-${cpu}`), agent);
+    chmodSync(join(dist, `openbot-computer-${system}-${cpu}`), 0o755);
+    const run = Bun.spawn(["sh", "-c", `curl -fsSL ${app.url}/install.sh | sh -s -- ABCD-EFGH`], {
+      stdout: "pipe",
+      stderr: "pipe",
+      env: { ...process.env, HOME: home, OPENBOT_ALLOW_ROOT: "1" },
+    });
+    const out = await new Response(run.stdout).text();
+    expect(await run.exited).toBe(0);
+    const calls = readFileSync(join(home, "calls"), "utf8").trim().split("\n");
+    // What a Linux server lacks comes between joining and starting. Its failing stops nothing,
+    // and it is not given the script as its input: reading it would swallow every later step.
+    expect(calls).toEqual(
+      system === "linux"
+        ? [`join ${app.url} ABCD-EFGH --no-run`, "install-packages", "install-service"]
+        : [`join ${app.url} ABCD-EFGH --no-run`, "install-service"],
+    );
+    expect(out).toContain("Done. The agent runs in the background");
+  }, 30_000);
+
   test("the install script is valid sh", async () => {
     const proc = Bun.spawn(["sh", "-n", "src/server/assets/install.sh"], { stderr: "pipe" });
     expect(await proc.exited).toBe(0);

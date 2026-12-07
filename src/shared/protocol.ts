@@ -70,8 +70,22 @@ export interface BrowserCapability {
   own?: boolean;
 }
 
-/** A computer that has no browser gets one from OpenBot: how far that is, or why it failed. */
-export type OwnBrowserNote = { state: "getting"; percent: number } | { state: "failed"; reason: string };
+/**
+ * A computer that has no browser gets one from OpenBot: how far that is, why it failed, or
+ * that it is there and cannot start, because the system lacks libraries it needs (`lacks`;
+ * `known`: OpenBot knows how to add them there, so the app shows the command that does).
+ */
+export type OwnBrowserNote =
+  | { state: "getting"; percent: number }
+  | { state: "failed"; reason: string }
+  | { state: "lacks"; known: boolean };
+
+/**
+ * A Linux computer without a screen gets one of OpenBot's own, in memory. Said only while it
+ * has none: the programs it is made of are not there (`lacks`, by name; `known` as above),
+ * or it did not start.
+ */
+export type OwnScreenNote = { state: "missing"; lacks: string[]; known: boolean } | { state: "failed"; reason: string };
 
 export interface DesktopCapability {
   driver: "macos" | "x11" | "windows";
@@ -82,6 +96,8 @@ export interface DesktopCapability {
   /** OS permissions to capture the screen and to send mouse and keyboard input. */
   screen: boolean;
   input: boolean;
+  /** A screen of OpenBot's own, in memory: this computer has no other. */
+  own?: boolean;
 }
 
 /** One action of a coding agent in a task. `kind` is ACP's: read, edit, execute, search, fetch, ... */
@@ -106,12 +122,14 @@ export interface ComputerCapabilities {
   view?: boolean;
   /** The agent tells which tabs its bots' browsers have open. */
   tabs?: boolean;
-  /** The agent can show its desktop as video (the two programs that make it are there). */
+  /** The agent can show its desktop as video (it has a screen that can be seen, and a browser to make the video). */
   stream?: boolean;
   /** The agent can be asked whether there is a direct way between it and a device of its owner's. */
   way?: boolean;
-  /** Without a browser of its own: OpenBot's is on its way, or could not be fetched. */
+  /** Without a browser of its own: OpenBot's is on its way, could not be fetched, or cannot start. */
   ownBrowser?: OwnBrowserNote;
+  /** Without a screen: why OpenBot's own is not there. */
+  ownScreen?: OwnScreenNote;
 }
 
 /**

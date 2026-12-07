@@ -201,17 +201,24 @@ function PartLine({
   );
 }
 
+/** Asks a computer to look again at what it has (a screen's programs, a browser's libraries). */
+const lookAgain = (c: ComputerDTO) => void api.post(`/api/computers/${c.id}/checks`, {}).catch(() => {});
+
 function DesktopPart({ computer: c, here }: { computer: ComputerDTO; here: boolean }) {
   const d = c.capabilities.desktop;
+  /** Without a screen: a Linux server gets one of OpenBot's own, which is not there or did not start. */
+  const own = c.capabilities.ownScreen;
+  /** The programs the window names, kept while it is open: they are found while it still shows. */
+  const [adding, setAdding] = useState<string[] | null>(null);
   const mac = c.platform === "darwin";
-  const row = (name: string, which: "screen" | "input", allowed: boolean) => (
+  const row = (name: string, which: "screen" | "input", allowed: boolean, about?: string) => (
     <PartLine
       dot={allowed ? "" : "need"}
       name={name}
-      need
+      need={!allowed}
       hint={
         allowed
-          ? undefined
+          ? about
           : mac
             ? "Turn it on for OpenBot in System Settings"
             : which === "screen"
@@ -233,11 +240,49 @@ function DesktopPart({ computer: c, here }: { computer: ComputerDTO; here: boole
       {d ? (
         <>
           {row("Mouse and keyboard", "input", d.input)}
-          {row(mac ? "Screen recording" : "Screen", "screen", d.screen)}
+          {row(
+            mac ? "Screen recording" : "Screen",
+            "screen",
+            d.screen,
+            d.own ? `OpenBot's own, ${d.width} × ${d.height}, kept in memory` : undefined,
+          )}
         </>
+      ) : own?.state === "failed" ? (
+        <PartLine dot="need" name="Its screen did not start" need hint={own.reason}>
+          <button type="button" className="pill" onClick={() => lookAgain(c)}>
+            Try again
+          </button>
+        </PartLine>
+      ) : own?.state === "missing" ? (
+        <PartLine
+          dot="off"
+          name="This computer has no screen"
+          hint={
+            own.known
+              ? "OpenBot can give it one of its own, kept in memory"
+              : `Install ${own.lacks.join(" and ")} there; the screen then starts by itself`
+          }
+        >
+          {own.known ? (
+            <button type="button" className="pill" onClick={() => setAdding(own.lacks)}>
+              Add a screen
+            </button>
+          ) : null}
+        </PartLine>
       ) : (
         <PartLine dot="off" name={c.platform ? "This computer has no screen" : "Not known yet"} />
       )}
+      {adding ? (
+        <CommandDialog
+          title={`A screen for ${c.name}`}
+          text={`Run this on ${c.name}. It installs what is missing from the system's packages (${adding.join(" and ")}) and asks for your password there. OpenBot then starts a screen of its own.`}
+          command="openbot-computer install-packages"
+          onClose={() => {
+            setAdding(null);
+            lookAgain(c);
+          }}
+        />
+      ) : null}
     </PartCard>
   );
 }
@@ -249,8 +294,9 @@ function BrowserPart({ computer: c, bots }: { computer: ComputerDTO; bots: BotDT
     for (const id of ids.split(",").filter(Boolean)) loadTabs(id).catch(() => {});
   }, [ids]);
   const b = c.capabilities.browser;
-  /** Without a browser of its own: OpenBot's is on its way, or could not be fetched. */
+  /** Without a browser of its own: OpenBot's is on its way, could not be fetched, or cannot start. */
   const own = c.capabilities.ownBrowser;
+  const [installing, setInstalling] = useState(false);
   const known = bots.filter((x) => tabs[x.id] !== undefined);
   const open = c.capabilities.tabs
     ? known
@@ -275,13 +321,41 @@ function BrowserPart({ computer: c, bots }: { computer: ComputerDTO; bots: BotDT
         />
       ) : own?.state === "failed" ? (
         <PartLine dot="need" name="Could not get a browser" need hint={own.reason}>
-          <button type="button" className="pill" onClick={() => void api.post(`/api/computers/${c.id}/checks`, {}).catch(() => {})}>
+          <button type="button" className="pill" onClick={() => lookAgain(c)}>
             Try again
           </button>
+        </PartLine>
+      ) : own?.state === "lacks" ? (
+        <PartLine
+          dot="need"
+          name="Chrome cannot start here"
+          need
+          hint={
+            own.known
+              ? "This system lacks libraries it needs"
+              : "This system lacks libraries it needs. Install them there; the browser is then found by itself"
+          }
+        >
+          {own.known ? (
+            <button type="button" className="pill" onClick={() => setInstalling(true)}>
+              Install
+            </button>
+          ) : null}
         </PartLine>
       ) : (
         <PartLine dot="need" name="No Chrome, Edge or Chromium found" need hint="Install one there; it is found by itself" />
       )}
+      {installing ? (
+        <CommandDialog
+          title="Libraries for Chrome"
+          text={`Run this on ${c.name}. It installs the libraries and fonts Chrome needs from the system's packages and asks for your password there. The browser is then found by itself.`}
+          command="openbot-computer install-packages"
+          onClose={() => {
+            setInstalling(false);
+            lookAgain(c);
+          }}
+        />
+      ) : null}
     </PartCard>
   );
 }

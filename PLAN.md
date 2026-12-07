@@ -753,9 +753,13 @@ web port, and one UDP and one TCP port for the relay.
 139b. [x] On the Mac the input helper ships ready-made, so no compiler is needed there.
     First the cause is shown of what the trial saw: a shortcut, Delete and a scroll that did
     not arrive.
-140. [ ] A Linux computer without a monitor gets a screen of its own (the canvas first):
+140. [x] A Linux computer without a monitor gets a screen of its own (the canvas first):
     Xvfb and a small window manager from the system's packages, put there by OpenBot's
-    installer and started by the agent. Bots use it like any desktop.
+    installer and started by the agent. Bots use it like any desktop. Built with 140b: one
+    command (`openbot-computer install-packages`) adds both, the installer runs it, and the
+    app shows it wherever something is missing. Tried for real on a bare Ubuntu server: the
+    installer, the agent, and the owner's view with control, through a test server. Known:
+    Debian and Ubuntu; other systems are told what to install.
 140a. [x] Every desktop is shown one way, the way a bot's browser is: a hidden Chrome of
     the agent's takes the screen and sends it, and mouse and keyboard go in OpenBot's own
     words to the agent, which applies them with its own drivers. Sunshine and Moonlight Web
@@ -765,11 +769,15 @@ web port, and one UDP and one TCP port for the relay.
     Then measured on a Mac (50 to 55 frames a second) and on Windows (28 with something
     moving) too. Built and tried for real on Linux and on a Mac; on Windows only the video
     was tried, by hand: the agent's own start of it and its mouse and keyboard there are not.
-140b. [ ] The system libraries OpenBot's own browser needs on a bare Linux server come with
-    the installer too.
+140b. [x] The system libraries OpenBot's own browser needs on a bare Linux server come with
+    the installer too: the list its makers ship inside it, and fonts for Chinese, Japanese,
+    Korean and emoji. Not tried: a system that forbids a program outside its packages its
+    own sandbox (Ubuntu 23.10 and later, for a normal user); no such machine was at hand.
 140c. [x] A datagram that was sent and refused no longer ends the agent or the server on
     Linux. Found by the first real agent on a Linux server: it ended when an app looked at
     it. The branch had only ever run on a Mac, which never reports such a refusal.
+140d. [ ] Windows: the agent's own start of a desktop's video, and its owner's mouse and
+    keyboard there, tried on a real Windows computer (only the video was tried, by hand).
 
 ## Not planned yet
 

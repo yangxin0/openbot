@@ -365,4 +365,97 @@ describe.skipIf(!chrome)("Settings, Computers", () => {
     await page.goto(`${f.app.url}/#/settings/computers/${f.computerId}`);
     await set().getByText("Chrome for Testing 158").waitFor();
   }, 30_000);
+
+  test("a Linux server without a monitor: a screen of OpenBot's own, or the one command that adds what is missing", async () => {
+    // (The canvas's "A bot's computer" board, "A Linux server without a monitor".)
+    const say = (over: object) => f.send({ t: "capabilities", capabilities: { ...f.caps, tabs: true, ...over } });
+    const desktopRows = () => set().locator(".part-card", { hasText: "Bots see the screen" }).locator(".part-row");
+    const browserRows = () => set().locator(".part-card", { hasText: "Each bot has a Chrome of its own" }).locator(".part-row");
+    const linux = { driver: "x11", width: 1280, height: 800, scale: 1, screen: true, input: true };
+    const name = (await f.api("GET", "/api/computers")).body[0].name as string;
+    await page.goto(`${f.app.url}/#/settings/computers/${f.computerId}`);
+    // Its own screen runs: a desktop like any other, and Settings says whose it is.
+    say({ desktop: { ...linux, own: true } });
+    await set().getByText("OpenBot's own, 1280 × 800, kept in memory").waitFor();
+    expect(await desktopRows().allTextContents()).toEqual([
+      "Mouse and keyboardAllowed",
+      "ScreenOpenBot's own, 1280 × 800, kept in memoryAllowed",
+    ]);
+    // Said of what is allowed, so not in the colour of a fault.
+    expect(await desktopRows().last().locator(".row-hint.need").count()).toBe(0);
+    // A real screen says nothing of the kind.
+    say({ desktop: linux });
+    await set().getByText("OpenBot's own, 1280 × 800, kept in memory").waitFor({ state: "detached" });
+    // The two programs are not there: no fault, one button, and the command to run on that computer.
+    say({ desktop: null, ownScreen: { state: "missing", lacks: ["Xvfb", "Openbox"], known: true } });
+    await set().getByText("OpenBot can give it one of its own, kept in memory").waitFor();
+    expect(await desktopRows().last().textContent()).toBe(
+      "This computer has no screenOpenBot can give it one of its own, kept in memoryAdd a screen",
+    );
+    expect(await desktopRows().last().locator(".row-hint.need").count()).toBe(0);
+    await desktopRows().last().getByRole("button", { name: "Add a screen" }).click();
+    const modal = page.locator(".modal");
+    await modal.getByText("openbot-computer install-packages").waitFor();
+    expect(await modal.locator("h2, h3").first().textContent()).toBe(`A screen for ${name}`);
+    expect(await modal.locator("p").first().textContent()).toBe(
+      `Run this on ${name}. It installs what is missing from the system's packages (Xvfb and Openbox) and asks for your password there. OpenBot then starts a screen of its own.`,
+    );
+    // Done asks the computer to look again, and leaves Settings open.
+    f.got.length = 0;
+    await modal.getByRole("button", { name: "Done" }).click();
+    await modal.waitFor({ state: "detached" });
+    await waitFor(() => f.got.some((m) => m.t === "check"));
+    expect(await page.locator(".settings-dialog").count()).toBe(1);
+    // A system whose packages OpenBot does not know: what to install is named, and there is no button.
+    say({ desktop: null, ownScreen: { state: "missing", lacks: ["Openbox"], known: false } });
+    await set().getByText("Install Openbox there; the screen then starts by itself").waitFor();
+    expect(await desktopRows().last().locator("button").count()).toBe(0);
+    // It did not start: the program's own words, and Try again.
+    say({ desktop: null, ownScreen: { state: "failed", reason: "Xvfb ended at once: (EE) Cannot establish any listening sockets" } });
+    await set().getByText("Its screen did not start").waitFor();
+    expect(await desktopRows().last().locator(".row-hint.need").textContent()).toBe(
+      "Xvfb ended at once: (EE) Cannot establish any listening sockets",
+    );
+    f.got.length = 0;
+    await desktopRows().last().getByRole("button", { name: "Try again" }).click();
+    await waitFor(() => f.got.some((m) => m.t === "check"));
+    // The browser OpenBot brought cannot start: a fault, and the same command.
+    say({ desktop: null, browser: null, ownBrowser: { state: "lacks", known: true } });
+    await set().getByText("Chrome cannot start here").waitFor();
+    expect(await browserRows().last().textContent()).toBe("Chrome cannot start hereThis system lacks libraries it needsInstall");
+    await browserRows().last().getByRole("button", { name: "Install" }).click();
+    await modal.getByText("openbot-computer install-packages").waitFor();
+    expect(await modal.locator("h2, h3").first().textContent()).toBe("Libraries for Chrome");
+    await page.keyboard.press("Escape");
+    await modal.waitFor({ state: "detached" });
+    expect(await page.locator(".settings-dialog").count()).toBe(1);
+    say({ desktop: null, browser: null, ownBrowser: { state: "lacks", known: false } });
+    await set().getByText("Install them there; the browser is then found by itself").waitFor();
+    expect(await browserRows().last().locator("button").count()).toBe(0);
+    // In the bot's details: no screen is not amber and offers "Add"; the browser's fault is amber with "Fix". Both lead here.
+    say({
+      desktop: null,
+      browser: null,
+      ownScreen: { state: "missing", lacks: ["Xvfb", "Openbox"], known: true },
+      ownBrowser: { state: "lacks", known: true },
+    });
+    await page.goto(`${f.app.url}/#/bots/${bot.id}`);
+    await page.locator(".nameplate").waitFor();
+    await page.waitForTimeout(300);
+    if ((await page.locator(".parts-card").count()) === 0) await page.locator(".nameplate").click();
+    const part = (name: string) => page.locator(".parts-card .card-row", { hasText: name });
+    await part("Desktop").getByRole("link", { name: "Add" }).waitFor();
+    expect(await part("Desktop").locator(".row-hint").textContent()).toBe("This computer has no screen");
+    expect(await part("Desktop").locator(".row-hint.need").count()).toBe(0);
+    expect(await part("Browser").locator(".row-hint.need").textContent()).toBe("Chrome cannot start here");
+    expect(await part("Desktop").getByRole("link", { name: "Add" }).getAttribute("href")).toBe(`#/settings/computers/${f.computerId}`);
+    await part("Browser").getByRole("link", { name: "Fix" }).waitFor();
+    // A screen that did not start: amber, with Fix.
+    say({ desktop: null, ownScreen: { state: "failed", reason: "Xvfb did not start." } });
+    await page.locator(".parts-card .row-hint.need", { hasText: "Its screen did not start" }).waitFor();
+    await part("Desktop").getByRole("button", { name: "Fix" }).click();
+    await set().getByText("Xvfb did not start.").waitFor();
+    // Back as it was for whatever comes after.
+    say({});
+  }, 60_000);
 });

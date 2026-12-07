@@ -113,7 +113,10 @@ the mouse and keyboard.
 - **macOS:** allow the agent under System Settings > Privacy & Security > Screen Recording
   and Accessibility. Nothing else has to be installed: the small helper for mouse and
   keyboard ships inside OpenBot.
-- **Linux:** an X11 session; nothing else has to be installed (Wayland is not supported).
+- **Linux:** an X11 session; nothing else has to be installed (Wayland is not supported). A
+  server without a monitor gets a screen of OpenBot's own, which exists only in memory
+  (1280 × 800): bots open programs on it like on any desktop, and you watch and take over in
+  live view. See [Add a computer](#2-add-a-computer) for what the installer adds for it.
 - **Windows:** the helper is built with the .NET Framework's `csc.exe`, present on Windows 10
   and 11.
 - Screenshots are scaled to at most 1568 pixels on the long side; coordinates are scaled back,
@@ -383,6 +386,25 @@ openbot-computer install-service                            # keep it running
 
 On Linux servers, run `sudo loginctl enable-linger $USER` so the agent keeps running when you
 are logged out. Run the agent as a normal user, not root: bots act as that user.
+
+**A Linux server without a monitor.** Two things belong to the system and cannot ship inside
+OpenBot, so the installer adds them from the system's own packages (it names every package
+first, only ones that are missing, removes nothing, and asks for your password):
+
+- for a desktop: Xvfb (a screen in memory) and Openbox (a small window manager). The agent
+  starts both when it starts and ends them when it ends; nobody else on the server gets on
+  that screen.
+- for the browser OpenBot brings: the libraries Chrome's makers list for it, and fonts, so
+  that pages in Chinese, Japanese or Korean and emoji are not rows of empty boxes.
+
+Known today: Debian and Ubuntu (`apt`). On another system `openbot-computer doctor` names what
+is missing, you install it, and it is found by itself. If the installer could not add them (no
+password given), the computer still joins and its bots still run commands and edit files;
+Settings → Computers shows what is missing, and one command adds it later:
+
+```sh
+openbot-computer install-packages
+```
 
 ![Your computers, in Settings](docs/computers.png)
 

@@ -26,12 +26,15 @@ jobs:
       - run: bun run lint
       - run: bun run typecheck
       - run: bun run test
-      # A real screen in memory, and nothing else installed for it: the Linux driver, and a desktop as video.
-      - name: Desktop driver and desktop video on a virtual X display
+      # A real screen in memory, and nothing else installed for it: the Linux driver, and a desktop as
+      # video. Then the screen of OpenBot's own that a server without a monitor gets: its two programs,
+      # started by the agent itself, on a computer that has no screen (so not under xvfb-run).
+      - name: Desktop driver, desktop video and OpenBot's own screen on a virtual X display
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq xvfb
+          sudo apt-get install -y -qq xvfb openbox
           OPENBOT_TEST_X11=1 xvfb-run -a -s "-screen 0 1280x800x24 -noreset" bun test test/desktop-x11.test.ts test/screen-video.test.ts
+          OPENBOT_TEST_X11=1 bun test test/own-screen.test.ts test/e2e-own-screen.test.ts
 
   commits:
     name: Commit messages

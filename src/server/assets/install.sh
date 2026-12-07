@@ -37,6 +37,14 @@ mv "$BIN.tmp" "$BIN"
 
 "$BIN" join "$SERVER" "$CODE" --no-run
 
+if [ "$OS" = linux ]; then
+  # What a Linux server lacks for bots, from its system's own packages: a screen of OpenBot's
+  # own where it has none, and what the browser needs. It names every package before it asks
+  # for the password, and the computer works without them. (Its input is not this script's:
+  # a program that reads would otherwise take the rest of the script.)
+  "$BIN" install-packages </dev/null || true
+fi
+
 if "$BIN" install-service; then
   echo "Done. The agent runs in the background and starts again after a restart."
 else

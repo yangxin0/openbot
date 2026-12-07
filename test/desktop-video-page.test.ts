@@ -317,17 +317,15 @@ describe.skipIf(!chrome)("a desktop in the Watch dialog", () => {
     await waitFor(() => offers().length >= asked + 2, 20_000);
     await page.locator(".live-screen video:not(.stale)").waitFor({ timeout: 20_000 });
 
-    onOffer = { reason: "The programs that show this desktop could not start: no free ports for Sunshine" };
+    onOffer = { reason: "This computer has no browser yet, and its desktop is shown with one." };
     const again = offers().length;
     await page.locator(".live-switch button", { hasText: "Browser" }).click();
     await page.locator(".live-switch button", { hasText: "Desktop" }).click();
     await page
-      .locator(".live-empty", { hasText: "The programs that show this desktop could not start: no free ports for Sunshine" })
+      .locator(".live-empty", { hasText: "This computer has no browser yet, and its desktop is shown with one." })
       .waitFor({ timeout: 15_000 });
     await Bun.sleep(2500);
-    expect(await page.locator(".live-empty").textContent()).toBe(
-      "The programs that show this desktop could not start: no free ports for Sunshine",
-    );
+    expect(await page.locator(".live-empty").textContent()).toBe("This computer has no browser yet, and its desktop is shown with one.");
     expect(offers().length).toBe(again + 1);
     onOffer = "answer";
   }, 90_000);
