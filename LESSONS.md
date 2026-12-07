@@ -5,6 +5,29 @@ something new. Newest first.
 
 ## How to work
 
+- **A fault mended in one driver was in the next one too, and I had not looked.** On
+  Windows the wheel sent several notches as one message, and a program scrolls a page at
+  most for one. I mended the Windows helper and wrote the cause down. The Mac's helper did
+  the same thing in one line, and it took the developer's own run of the trial, a day's
+  work later, to show it (five notches moved 95 points where one moved 40). The three
+  drivers do one job. A fault found in one is looked for in the other two in the same
+  hour, by reading their code for the same shape, before the first is called mended.
+- **I asked for a yes with a reason that was not true.** "Push the branch so that GitHub's CI
+  runs it on Linux": the developer said yes, the branch went up, and nothing ran. CI here
+  runs for the main branch and for pull requests, which I had written down myself the same
+  day. A yes is given for what the question says will happen: read the workflow's own
+  first lines before putting its effect into a question.
+- **The guard was wrong in the other direction, and nothing showed it.** After the clicks
+  that went astray, the trial script stopped whenever its window was not in front. It then
+  stopped every time, also with the person ready to click: its check asked the system for
+  one field of the app in front, got an empty answer, and read a digit out of the rest.
+  Four runs and a minute's wait each went by before I looked at what the system really
+  answers. A check that says "no" is tried where the answer is "yes" too; and what waits
+  for a person says what it sees while it waits (the script now names the app in front).
+- **A window a background program opens on a Mac is behind the app the person is in.** The
+  system says "yes" to a request to bring it forward and leaves it where it is. So a
+  person asked to "click the small window" may never see it. What needs a person's window
+  in front is started by the person, from the terminal they are in.
 - **I clicked into the window of a person who was working.** To check a trial script I had
   changed, I ran it on the developer's own Mac while they were using it, with one line of
   warning in the same breath. Its test window was not in front, and its clicks, a drag and
@@ -966,6 +989,10 @@ developer saw it.
   scrolled 300 points, a page of the box, where five messages scrolled 500. And five
   messages with no time between them were taken as one by a page that listens to the
   wheel; 10 ms apart nearly all arrived, 20 ms apart all, in four kinds of page.
+- **The wheel on a Mac, as measured** (the developer's MacBook, Chrome, 7 Dec 2026): one
+  notch scrolls 40 of a page's points. Five notches said in one event moved 95, a page of
+  the trial's low box; sent one an event, 20 ms apart, they moved about five times one. It
+  is Chrome that cuts one event to a page, the same on Windows (above).
 - **A screen in memory for a Linux server, as built** (Ubuntu 22.04, 2 cores, 7 Dec 2026).
   - Xvfb told `-displayfd` picks a free number itself and says it when it can be connected
     to: 1.4 s the first time, 0.15 to 0.3 s after. With `-auth` and a file of one entry for "any

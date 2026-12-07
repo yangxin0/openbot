@@ -22,6 +22,20 @@ describe("the Mac's input helper", () => {
     expect(readFileSync(join(DIR, "mac-input.bin")).subarray(0, 4).toString("hex")).toBe("cafebabe");
   });
 
+  test("the wheel: a notch is an event of its own, a moment after the one before", () => {
+    // Measured on a real Mac with the trial script: five notches said in one event moved 95
+    // points of a low box where one notch moved 40. A program scrolls a page at most for one
+    // event, however many notches it says. No test can turn a wheel on a screen, so this holds
+    // the lines that mend it in their place.
+    const source = readFileSync(join(DIR, "mac-input.swift"), "utf8");
+    const scroll = source.slice(source.indexOf('case "scroll":'), source.indexOf('case "key":'));
+    expect(scroll).toContain("for n in 0..<max(abs(dx), abs(dy)) {");
+    expect(scroll).toContain("if n > 0 { usleep(20_000) }");
+    expect(scroll).toContain("wheel1: n < abs(dy) ? (dy > 0 ? -1 : 1) : 0, wheel2: n < abs(dx) ? (dx > 0 ? -1 : 1) : 0");
+    // Never the turn's whole amount in one event.
+    expect(scroll).not.toContain("wheel1: Int32(-num(4))");
+  });
+
   test.skipIf(process.platform !== "darwin")(
     "it is written into the agent's folder once, started once, and answers; no compiler is asked for",
     async () => {

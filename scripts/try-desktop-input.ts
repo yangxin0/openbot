@@ -37,12 +37,47 @@ if (!desktop.input) console.log("This computer does not let the agent use mouse 
 
 /** Whether the test's own window is the one in front (asked of the system on a Mac; elsewhere it is taken on trust). */
 function inFront(): boolean {
-  if (process.platform !== "darwin") return true;
+  return process.platform !== "darwin" || frontApp().mine;
+}
+
+/** The app in front on a Mac, as the system says it, and whether it is the trial's own browser. */
+function frontApp(): { name: string; mine: boolean } {
   const front = String(Bun.spawnSync(["lsappinfo", "front"]).stdout).trim();
-  const info = String(Bun.spawnSync(["lsappinfo", "info", "-only", "pid", front]).stdout);
-  const pid = /"pid"\s*=\s*(\d+)/.exec(info)?.[1] ?? /(\d+)/.exec(info)?.[1];
+  // The system's whole answer about that app: asked for the one field alone, it gave an empty
+  // answer (seen 7 Dec 2026), and the check then said "not in front" whatever was in front.
+  const info = String(Bun.spawnSync(["lsappinfo", "info", front]).stdout);
+  const pid = /\bpid = (\d+)/.exec(info)?.[1];
   const args = pid ? String(Bun.spawnSync(["ps", "-o", "command=", "-p", pid]).stdout) : "";
-  return args.includes("playwright_chromiumdev_profile") && !args.includes("--headless");
+  return {
+    name: `${/"([^"]+)"/.exec(info)?.[1] ?? "nothing the system names"}${pid ? "" : " (no process told)"}`,
+    mine: args.includes("playwright_chromiumdev_profile") && !args.includes("--headless"),
+  };
+}
+
+/**
+ * A Mac lets no program put its window in front of the one a person is in (asked to, the
+ * system says yes and leaves it where it is). So the person brings the test window there
+ * with one click, and the trial waits for that; it begins by itself where the window is in
+ * front already.
+ */
+async function untilInFront(ms = 60_000): Promise<boolean> {
+  if (inFront()) return true;
+  console.log("Click the small test window once to begin, then leave the mouse and keyboard alone.");
+  const end = Date.now() + ms;
+  let seen = "";
+  while (Date.now() < end) {
+    await sleep(250);
+    // Which app is in front, said when it changes: whoever runs this sees what the trial waits for.
+    const now = frontApp().name;
+    if (now !== seen) console.log(`  in front now: ${now}`);
+    seen = now;
+    if (inFront()) {
+      // The click that brought it there is over before anything is sent.
+      await sleep(800);
+      return true;
+    }
+  }
+  return false;
 }
 
 let failed = 0;
@@ -69,6 +104,7 @@ const rec = (e) => log.push({ t: e.type, x: Math.round(e.clientX), y: Math.round
 for (const n of ["mousemove", "mousedown", "mouseup", "click", "dblclick", "contextmenu", "wheel", "keydown", "keyup"]) addEventListener(n, (e) => { if (n === "contextmenu") e.preventDefault(); rec(e); }, true);
 </script>`);
   await sleep(700);
+  if (!(await untilInFront())) throw new Error("its window was never in front, so nothing was sent");
   type Seen = { t: string; x: number; y: number; sx: number; sy: number; b: number; bs: number; d: number; k: string; shift: boolean };
   const take = async () => (await page.evaluate("(() => { const l = window.log; window.log = []; return l; })()")) as Seen[];
   /** Nothing is sent while another window is in front: it would be clicked, dragged and scrolled instead. */

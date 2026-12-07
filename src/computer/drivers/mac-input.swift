@@ -84,10 +84,20 @@ func run(_ a: [String]) throws -> String {
   case "scroll":
     let p = CGPoint(x: num(1), y: num(2))
     mouse(.mouseMoved, p, .left); arrive(p)
-    let e = CGEvent(scrollWheelEvent2Source: src, units: .line, wheelCount: 2, wheel1: Int32(-num(4)), wheel2: Int32(-num(3)), wheel3: 0)
-    e?.location = p
-    e?.flags = flags(5)
-    post(e)
+    // One notch an event, a moment apart, as a hand turns a wheel. A program scrolls a page at
+    // most for one event however many notches it says (five in one moved 95 points of a low
+    // box where one moved 40), and takes notches with no time between them as one (measured
+    // in Chrome: 20 ms apart all arrived).
+    let (dx, dy) = (Int(num(3).rounded()), Int(num(4).rounded()))
+    for n in 0..<max(abs(dx), abs(dy)) {
+      if n > 0 { usleep(20_000) }
+      let e = CGEvent(
+        scrollWheelEvent2Source: src, units: .line, wheelCount: 2,
+        wheel1: n < abs(dy) ? (dy > 0 ? -1 : 1) : 0, wheel2: n < abs(dx) ? (dx > 0 ? -1 : 1) : 0, wheel3: 0)
+      e?.location = p
+      e?.flags = flags(5)
+      post(e)
+    }
   case "key":
     let f = flags(2)
     let codes = a.dropFirst(3).compactMap { CGKeyCode($0) }

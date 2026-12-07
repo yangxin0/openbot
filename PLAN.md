@@ -781,6 +781,14 @@ web port, and one UDP and one TCP port for the relay.
     and its video with control, that nothing runs on after the agent is ended, and its
     owner's mouse and keyboard on the desktop. Two faults of the wheel were found and
     mended there: it turned too far, and several notches at once counted as one.
+140f. [x] The trial of mouse and keyboard on a real desktop waits until its own window is
+    in front, says which app is in front meanwhile, and sends nothing otherwise. Its check
+    of "in front" was wrong on the developer's Mac and is mended. Started from a program in
+    the background, its window opens behind the app the person is in, so the person starts
+    it from their own terminal. Run so on a Mac, it found the wheel's fault there too
+    (five notches in one event moved 95 points where one moved 40): the Mac's helper now
+    sends a notch an event, as Windows does, and all twelve kinds of input arrive. Not
+    measured: Linux, which sends its notches with no time between them.
 140e. [x] On Windows every number about the screen counts its real pixels. Found in that
     trial: on a laptop that shows text at 125 %, a bot's picture was only the top left
     part of the screen (so it would have clicked beside what it saw), and the desktop's

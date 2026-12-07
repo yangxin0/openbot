@@ -381,8 +381,12 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   into its folder on first use. No compiler is needed on the Mac. The agent starts it once
   and tells it line by line what to do; it must stay running, because a program that posts
   an event and ends at once loses it. It waits until the pointer is where it was sent, tells
-  the wheel its place, lets a modifier go without its own mark, and drags while a button is
-  held. `bun scripts/try-desktop-input.ts` tries it on a real screen (manual).
+  the wheel its place, turns it one notch an event, 20 ms apart (a program scrolls a page at
+  most for one event, however many notches it says), lets a modifier go without its own
+  mark, and drags while a button is held. `bun scripts/try-desktop-input.ts` tries it on a
+  real screen (manual): a person starts it from their own terminal, because a window a
+  background program opens is behind the app they are in, and it sends nothing until its
+  own window is in front.
 - On Windows every number about the screen counts its real pixels (`drivers/windows.ts`,
   `detectDesktop`): the helper tells Windows so before anything else, and the agent asks
   for the screen's size the same way. A program that does not is given a smaller, made-up
