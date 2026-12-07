@@ -188,6 +188,10 @@ export class Relay {
             this.log(`relay: ${text(err)}`);
           }
         },
+        // Nor one that was sent and refused: Linux tells the socket when whoever asked is gone
+        // before the answer, and with nobody listening for that, it ended the whole server.
+        // Nothing is written down: anyone could fill the log with it.
+        error: () => {},
       },
     });
     this.sockets.set(address, socket);

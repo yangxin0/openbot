@@ -179,6 +179,10 @@ export class WayChecks {
                   this.log(`way check: ${err instanceof Error ? err.message : String(err)}`);
                 }
               },
+              // Linux tells a socket when something it sent was refused (nobody listens at an
+              // address the app named). That is an answer like any other "no way here", and
+              // with nobody listening for it, it ended the whole agent (seen on a real server).
+              error: () => {},
             },
           });
           check.sockets.push(socket);

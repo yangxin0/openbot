@@ -41,7 +41,8 @@ export class Side {
     side.socket = await Bun.udpSocket({
       port: 0,
       hostname: HOST,
-      socket: { data: (_s, raw) => side.arrived(Buffer.from(raw)) },
+      // (A refusal is told to a socket on Linux: to a side it is "nobody there", as to a browser.)
+      socket: { data: (_s, raw) => side.arrived(Buffer.from(raw)), error: () => {} },
     });
     return side;
   }

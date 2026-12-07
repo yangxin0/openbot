@@ -33,7 +33,8 @@ async function device() {
   const socket: Udp = await Bun.udpSocket({
     hostname: HOST,
     port: 0,
-    socket: { data: (_s, buf, port) => void got.push({ buf: Buffer.from(buf), port }) },
+    // (A refusal is told to a socket on Linux: to a device it is "no way here", as to a browser.)
+    socket: { data: (_s, buf, port) => void got.push({ buf: Buffer.from(buf), port }), error: () => {} },
   });
   const [ufrag, pwd] = ["dEv1", "devicePassword0123456789"];
   const offer = (candidates = [`a=candidate:1 1 udp 2122260223 ${HOST} ${socket.port} typ host`]) =>
@@ -271,6 +272,7 @@ describe("a computer's end of a check", () => {
             address,
           );
         },
+        error: () => {},
       },
     });
     const d = await device();
@@ -323,4 +325,14 @@ describe("a computer's end of a check", () => {
     },
     30_000,
   );
+
+  test("an address that refuses does not end the agent", async () => {
+    // Linux tells a socket when something it sent was refused. Nothing listened for that, so the
+    // first app that named an address where nobody listens ended the whole agent (seen on a real
+    // server; a Mac says nothing, which is why no test here had met it). Run as the agent runs.
+    const run = Bun.spawn([process.execPath, `${import.meta.dir}/fixtures/udp-refused.ts`, "way"], { stdout: "pipe", stderr: "pipe" });
+    const [out, code] = await Promise.all([new Response(run.stdout).text(), run.exited]);
+    expect(out).toContain("still running");
+    expect(code).toBe(0);
+  }, 20_000);
 });

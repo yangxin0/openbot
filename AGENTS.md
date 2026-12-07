@@ -393,8 +393,12 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   keeps a socket per address of its own throws such an answer away. A side that goes through
   the relay must know the other's place in it, so OpenBot's view sends an offer that already
   holds all its addresses. A datagram from anywhere never ends the
-  server. Each port is tried by itself: one that is taken leaves the other, and a server with
-  neither runs without the relay: a view then needs a direct way.
+  server, and neither does one it sent that was refused: Linux tells a UDP socket when
+  whoever it answered is gone, and a socket with nobody listening for that ends the whole
+  program (every UDP socket gets an `error` handler; `test/fixtures/udp-refused.ts` runs
+  the relay and the agent's check as they really run). Each port is tried by itself: one
+  that is taken leaves the other, and a server with neither runs without the relay: a view
+  then needs a direct way.
 - The way to a computer is checked before anyone opens a view (the canvas's "Live view as
   video" board, "How a view starts"; `ways.ts` in the web app and on the server,
   `way-check.ts` on the computer): when the app starts or connects again, when its network
@@ -410,8 +414,10 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   moment, and is free to take any way if that fails; otherwise, and for a computer that could
   not be asked, it tries every way, direct first. The agent answers only the app it was
   asked by (the name and password of that check), sends only to the addresses that app
-  named, runs at most eight checks at once, and each is over after 8 s. Not on Windows yet:
-  a program that listens there makes the system ask its user, and that was not tried.
+  named, runs at most eight checks at once, and each is over after 8 s. An address that
+  refuses is an answer like any other "no way here" and never ends the agent. Not on
+  Windows yet: a program that listens there makes the system ask its user, and that was
+  not tried.
 - A view never just waits (the canvas's "Watching a bot work" board): it shows a live picture
   or says why there is none. Chrome sends a picture only when the page repaints, so the
   computer keeps the newest one for whoever joins, takes a screenshot when none comes, shows

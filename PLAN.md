@@ -767,6 +767,9 @@ web port, and one UDP and one TCP port for the relay.
     was tried, by hand: the agent's own start of it and its mouse and keyboard there are not.
 140b. [ ] The system libraries OpenBot's own browser needs on a bare Linux server come with
     the installer too.
+140c. [x] A datagram that was sent and refused no longer ends the agent or the server on
+    Linux. Found by the first real agent on a Linux server: it ended when an app looked at
+    it. The branch had only ever run on a Mac, which never reports such a refusal.
 
 ## Not planned yet
 

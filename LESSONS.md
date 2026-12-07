@@ -5,6 +5,14 @@ something new. Newest first.
 
 ## How to work
 
+- **Fourteen commits had never run on Linux, and two faults there ended the program.** The
+  branch for the live view as video was written, tested and tried on a Mac; CI runs only for
+  the main branch and pull requests, and nothing had been pushed. The first real agent on a
+  Linux server ended the moment an app looked at it, and the server's relay could be ended
+  by anyone with one message (the cause is under Bun). Both had tests, all green, on a
+  system that never shows the fault. The agent and the server run on Linux: what a step
+  changes there is run there before the step is called done, the whole test set and the
+  real program, not only the files the step is about.
 - **A mix of two ways is a cost the developer sees and I did not count.** With our own video
   measured better than Sunshine on a Linux server, I proposed ours there and Sunshine on the
   Mac, where it had measured well. My short summary then said "Sunshine is only needed for
@@ -518,6 +526,13 @@ developer saw it.
 
 ## Tests
 
+- **A reproduction that waits at its top level hides what ends a program.** The agent died
+  of an error nothing listened for. My first reproduction printed the same error and went
+  on running, twice, also as a compiled program: its main part was still waiting for a
+  sleep, and Bun then only writes such an error down. The real agent's start is long over
+  when the error comes, and then it is ended. Reproduce a program's death in a program
+  shaped like it: started, idle, kept alive by what it waits for; and look at how it ended
+  (its exit code, not that of the last command in a pipe).
 - **A test passed alone and failed after another file, because the pointer is in the
   picture.** The desktop's video test looks at the colour of a place on the screen. The
   driver's test, run before it in the same go, had left the pointer exactly there, and the
@@ -1116,6 +1131,15 @@ developer saw it.
 
 ## Bun
 
+- **Linux tells a UDP socket when something it sent was refused, and Bun ends the program
+  unless the socket listens for errors** (Bun 1.4.5, 7 Dec 2026). A datagram to an address
+  where nobody listens comes back as "port unreachable"; Linux hands that to the socket
+  (`ECONNREFUSED ... recv ... errqueue`), and a socket of `Bun.udpSocket` without an `error`
+  handler makes it an error nothing caught: the process ends with code 1. A Mac says
+  nothing, so nothing showed there. The agent's check of the way sends to every address an
+  app names, and the relay answers whoever asks: an app that named a dead address ended
+  the agent, and anyone who asked the relay and left ended the server. Every UDP socket
+  gets an `error` handler, the tests' own too. The handler's second argument was undefined.
 - **`writeFileSync(path, data, { mode })` sets the mode only of a file it creates** (as in
   Node). Moonlight Web writes its settings file itself first, so my rewrite left it readable
   by everyone, with the relay's names about to go in. A file that may exist gets `chmodSync`.

@@ -417,7 +417,11 @@ describe("the relay on a server with more than one address", () => {
   /** Asks "at which address do you see me?" from a socket of `own`, at `asked`, and says where the answer came from. */
   async function answeredFrom(port: number, asked: string, own: string): Promise<string | null> {
     const from: string[] = [];
-    const socket = await Bun.udpSocket({ port: 0, hostname: own, socket: { data: (_s, _buf, _port, address) => void from.push(address) } });
+    const socket = await Bun.udpSocket({
+      port: 0,
+      hostname: own,
+      socket: { data: (_s, _buf, _port, address) => void from.push(address), error: () => {} },
+    });
     socket.send(buildStun(METHOD.binding, CLASS.request, randomBytes(12), []), port, asked);
     for (let i = 0; i < 50 && from.length === 0; i++) await sleep(10);
     socket.close();
@@ -622,4 +626,13 @@ describe("two Chrome pages with every direct way forbidden", () => {
     },
     40_000,
   );
+
+  test("someone who asks and is gone before the answer does not end the server", async () => {
+    // The answer is refused, and Linux tells the relay's socket so. Nothing listened for that:
+    // anyone who could reach the port could end the server with one message. Run as the server runs.
+    const run = Bun.spawn([process.execPath, `${import.meta.dir}/fixtures/udp-refused.ts`, "relay"], { stdout: "pipe", stderr: "pipe" });
+    const [out, code] = await Promise.all([new Response(run.stdout).text(), run.exited]);
+    expect(out).toContain("still running");
+    expect(code).toBe(0);
+  }, 20_000);
 });
