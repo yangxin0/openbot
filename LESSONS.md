@@ -5,6 +5,17 @@ something new. Newest first.
 
 ## How to work
 
+- **A number in the code that nobody measured was wrong by more than two times.** The Linux
+  driver said one notch of the wheel scrolls 53 points, with a confident comment ("three
+  lines"). I had written it from what I remembered of a browser's source. Measured in the
+  browser itself it is 120, so a viewer's wheel turned more than twice too far, since the
+  day it was written. A number that says how something outside behaves comes from asking
+  that thing, and its comment says when and where it was asked.
+- **One wrong text in three runs was a fault, not bad luck.** The trial on Linux printed
+  "中中" for "中文" once. Run twenty times with a longer text, seven arrived wrong. I had
+  called the same typing "seventeen of seventeen" hours before, with a text of five such
+  characters. Something that is right most of the time is counted until the rate is
+  known, with a text long enough to meet the fault, before it is called right.
 - **A fault mended in one driver was in the next one too, and I had not looked.** On
   Windows the wheel sent several notches as one message, and a program scrolls a page at
   most for one. I mended the Windows helper and wrote the cause down. The Mac's helper did
@@ -580,6 +591,11 @@ developer saw it.
   at 125 % those are not the pixels the driver counts. It now sends the pointer to two
   places and measures how the two measures stand (1.25 there, 1 on the other systems).
   When a trial fails, read the pattern of what it saw before blaming what it tries.
+- **A result that could not be read looked like "nothing failed".** Two deliberate breaks
+  of the typing came back with no line at all, three tries each. The broken code typed a
+  character with the number zero, the test's log held that byte, and `grep` then says
+  "binary file matches" and prints nothing. Run by hand, both breaks failed their test, as
+  they should. A run that says nothing is not a pass: look at the log itself (`grep -a`).
 - **A reproduction that waits at its top level hides what ends a program.** The agent died
   of an error nothing listened for. My first reproduction printed the same error and went
   on running, twice, also as a compiled program: its main part was still waiting for a
@@ -989,6 +1005,20 @@ developer saw it.
   scrolled 300 points, a page of the box, where five messages scrolled 500. And five
   messages with no time between them were taken as one by a page that listens to the
   wheel; 10 ms apart nearly all arrived, 20 ms apart all, in four kinds of page.
+- **Mouse wheel and typing on Linux, as measured in Chrome** (Chrome for Testing 158 with
+  GTK, on a screen in memory with Openbox, 7 Dec 2026).
+  - One notch scrolls 120 of a page's points. Notches sent with no time between them were
+    taken as one, in some runs and not in others (five moved 110 or 590 in a box 110 high;
+    ten moved 380 in one 380 high): 10 ms apart one of 96 was still lost, 20 ms apart none,
+    in five kinds of page.
+  - Typing a text of 36 characters, 29 of them different ones the layout has no key for:
+    with one key lent again for each character and pressed at once, 13 of 20 arrived whole
+    (870 ms a text; "气气" for "气很", "ß吃" for "你吃"). With 10 ms between lending and the
+    press 20 of 20, at 1160 ms. With a key for each character, 19 at a time: no pause 57
+    of 60 (wrong at the place where keys are lent a second time), 25 ms after lending and
+    before lending anew 60 of 60, at 446 ms a text. Chrome keeps what keys make and reads a
+    change a moment after it is told; a plain X program looks a key up when it gets to it,
+    which may be after the key was lent to another character. Both have to be right.
 - **The wheel on a Mac, as measured** (the developer's MacBook, Chrome, 7 Dec 2026): one
   notch scrolls 40 of a page's points. Five notches said in one event moved 95, a page of
   the trial's low box; sent one an event, 20 ms apart, they moved about five times one. It

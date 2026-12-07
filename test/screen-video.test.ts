@@ -135,10 +135,11 @@ describe.skipIf(!enabled)("a desktop as video", () => {
     seen = await w.take();
     expect(seen.filter((e) => e.type === 2).map((e) => e.means)).toEqual(["h", "é", "中", "<return>", "<ctrl>", "a"]);
 
-    // The wheel: said in pixels, turned in whole notches, and what is left over is kept for the next turn.
-    await say(one, { kind: "scroll", x: 300, y: 300, dx: 0, dy: 40 });
-    await say(one, { kind: "scroll", x: 300, y: 300, dx: 0, dy: 40 });
-    await say(one, { kind: "scroll", x: 300, y: 300, dx: 0, dy: 40 });
+    // The wheel: said in pixels, turned in whole notches, and what is left over is kept for the next
+    // turn. (A notch is 120 of a page's points on this system: 90, 180 and 270 make none, one, two.)
+    await say(one, { kind: "scroll", x: 300, y: 300, dx: 0, dy: 90 });
+    await say(one, { kind: "scroll", x: 300, y: 300, dx: 0, dy: 90 });
+    await say(one, { kind: "scroll", x: 300, y: 300, dx: 0, dy: 90 });
     await Bun.sleep(400);
     expect(buttons(await w.take())).toEqual(["down5@300,300", "up5@300,300", "down5@300,300", "up5@300,300"]);
 

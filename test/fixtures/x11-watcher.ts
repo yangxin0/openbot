@@ -9,8 +9,12 @@ const NAMES: Record<number, string> = { 65505: "<shift>", 65507: "<ctrl>", 65293
 /** What a key means, as a program reads it: the character, or a name for a key that makes none. */
 const meaning = (sym: number) => NAMES[sym] ?? String.fromCodePoint(sym > 0x01000000 ? sym - 0x01000000 : sym);
 
-/** A window on the screen that writes down the mouse and keyboard it gets. */
-export async function watcher() {
+/**
+ * A window on the screen that writes down the mouse and keyboard it gets. `keeps`: as a program
+ * that keeps what the keys make and reads it anew a moment after it is told of a change (so
+ * Chrome does it: a key pressed right after it was given a character makes what it made before).
+ */
+export async function watcher(opts: { keeps?: boolean } = {}) {
   const x = await X11.open();
   const id = x.newId();
   const body = Buffer.alloc(40);
@@ -32,10 +36,27 @@ export async function watcher() {
   await x.sync();
   const seen: (XEvent & { means?: string })[] = [];
   const reading: Promise<void>[] = [];
+  let kept = opts.keeps ? await x.keyboard() : null;
   x.onEvent = (e) => {
+    if (e.type === 34) {
+      // What the keys make has changed: a program that keeps it reads it anew, a moment later.
+      if (kept)
+        reading.push(
+          sleep(10)
+            .then(() => x.keyboard())
+            .then((now) => {
+              kept = now;
+            }),
+        );
+      return;
+    }
     const entry: XEvent & { means?: string } = { ...e };
     seen.push(entry);
-    if (e.type === 2 || e.type === 3) {
+    if (kept && (e.type === 2 || e.type === 3)) {
+      // By what it knows at this moment, right or not.
+      const at = (e.detail - x.minKeycode) * kept.per;
+      entry.means = meaning((e.state & 1 && kept.syms[at + 1] ? kept.syms[at + 1] : kept.syms[at]) as number);
+    } else if (e.type === 2 || e.type === 3) {
       // Looked up now, as a program does when the key arrives: a key may make another character a moment later.
       reading.push(
         // (Not at once: a program has other things to do first. The driver has to leave it the time.)

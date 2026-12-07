@@ -787,8 +787,14 @@ web port, and one UDP and one TCP port for the relay.
     the background, its window opens behind the app the person is in, so the person starts
     it from their own terminal. Run so on a Mac, it found the wheel's fault there too
     (five notches in one event moved 95 points where one moved 40): the Mac's helper now
-    sends a notch an event, as Windows does, and all twelve kinds of input arrive. Not
-    measured: Linux, which sends its notches with no time between them.
+    sends a notch an event, as Windows does, and all twelve kinds of input arrive.
+140g. [x] Linux, measured in Chrome on a screen in memory: the wheel had the same fault
+    (quick notches were taken as one, some runs and not others) and turned too far (a notch
+    scrolls 120 points, 53 had been assumed without measuring). And of twenty texts in
+    Chinese seven arrived with a character wrong: a key was pressed right after it was
+    lent a new character. Each character now gets a key of its own, with a moment for
+    programs to learn of it. The trial passes all twelve kinds of input on all three
+    systems.
 140e. [x] On Windows every number about the screen counts its real pixels. Found in that
     trial: on a laptop that shows text at 125 %, a bot's picture was only the top left
     part of the screen (so it would have clicked beside what it saw), and the desktop's

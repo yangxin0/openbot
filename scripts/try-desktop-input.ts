@@ -97,7 +97,7 @@ try {
 <button id="b" style="position:absolute;left:20px;top:20px;width:120px;height:40px">Button</button>
 <input id="t" style="position:absolute;left:160px;top:20px;width:300px;height:36px;font-size:16px">
 <div id="d" style="position:absolute;left:20px;top:80px;width:440px;height:90px;background:#dde"></div>
-<div id="s" style="position:absolute;left:20px;top:190px;width:440px;height:110px;overflow:auto;background:#eed"><div style="height:6000px;width:2000px"></div></div>
+<div id="s" style="position:absolute;left:20px;top:190px;width:440px;height:170px;overflow:auto;background:#eed"><div style="height:6000px;width:2000px"></div></div>
 <script>
 window.log = [];
 const rec = (e) => log.push({ t: e.type, x: Math.round(e.clientX), y: Math.round(e.clientY), sx: e.screenX, sy: e.screenY, b: e.button, bs: e.buttons, d: e.detail, k: e.key, shift: e.shiftKey });
@@ -226,7 +226,8 @@ for (const n of ["mousemove", "mousedown", "mouseup", "click", "dblclick", "cont
   );
 
   // Several notches in one turn move that many times as far (a program that is sent them as
-  // one message scrolls a page of the box at most, and this box is low).
+  // one message, or with no time between them, scrolls a page of the box at most; the box is
+  // taller than one notch on any system, 120 points on Linux, and lower than five).
   const top = async () => (await page.evaluate("document.getElementById('s').scrollTop")) as number;
   const turned = async (notches: number) => {
     const before = await top();
@@ -237,8 +238,7 @@ for (const n of ["mousemove", "mousedown", "mouseup", "click", "dblclick", "cont
   };
   const one = await turned(1);
   const five = await turned(5);
-  // (About five times: the first notch of a turn may be cut to a page of this low box.)
-  say("five notches of the wheel, about five times as far as one", one > 0 && Math.abs(five / one - 5) <= 0.5, { one, five });
+  say("five notches of the wheel, five times as far as one", one > 0 && Math.abs(five / one - 5) <= 0.25, { one, five });
 
   await after(() => driver.click(at(300, 38), "left", 1, []));
   const field = () =>

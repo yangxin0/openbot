@@ -407,9 +407,16 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   the screen and cuts, sizes and writes them as PNG in its own code. No xdotool, no
   ImageMagick, no other program. Only a screen of this computer (`:0`, `:99`), never
   another machine's. A character the keyboard's layout has no key for is typed by lending
-  it a key that makes nothing, for as long as a program needs to look it up, and the key is
-  given back. A Wayland session has no desktop for bots. `test/desktop-x11.test.ts` runs on
-  a real screen (CI: Xvfb and nothing else), read back by a window of the test's own.
+  it a key that makes nothing. Each such character gets a key of its own, as many at a time
+  as the keyboard has free keys, so no key changes what it makes while the text around it
+  is typed; and a program learns of a changed key a moment after it is told, so a lent key
+  is pressed only 25 ms after, and is lent anew or given back only 25 ms after its last
+  press (with one key lent again for each character and pressed at once, a third of texts
+  in Chinese arrived with a character wrong). The wheel goes one notch at a time, 20 ms
+  apart, and one notch scrolls 120 of a page's points there (`wheelPixels`). A Wayland
+  session has no desktop for bots. `test/desktop-x11.test.ts` runs on a real screen (CI:
+  Xvfb and nothing else), read back by windows of the test's own, one of which keeps what
+  keys make as a browser does, and by a real Chrome on that screen.
 - A computer without a browser gets one from OpenBot (`own-browser.ts`; the canvas's "A bot's
   computer" board, "No browser on it: OpenBot brings one"): Chrome for Testing, the build its
   makers publish for programs that drive it. An installed Chrome, Edge or Chromium is used

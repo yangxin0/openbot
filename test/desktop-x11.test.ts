@@ -3,10 +3,11 @@
 // own, the way any program on that screen would get it.
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { detectCapabilities } from "../src/computer/capabilities.ts";
+import { chromium } from "playwright-core";
+import { detectBrowser, detectCapabilities, realEnv } from "../src/computer/capabilities.ts";
 import { Desktop } from "../src/computer/desktop.ts";
 import { X11Driver } from "../src/computer/drivers/x11.ts";
-import type { XEvent } from "../src/computer/x11.ts";
+import { Keys, type XEvent } from "../src/computer/x11.ts";
 import { watcher } from "./fixtures/x11-watcher.ts";
 
 const enabled = process.env.OPENBOT_TEST_X11 === "1" && !!process.env.DISPLAY;
@@ -127,6 +128,42 @@ describe.skipIf(!enabled)("the Linux driver on a real screen", () => {
     expect(await w.x.keyboard()).toEqual(before);
   }, 20_000);
 
+  test("a long text in Chinese arrives whole in a program that learns of a changed key a moment late", async () => {
+    // Measured in Chrome on a screen in memory: with one key lent again for each character and
+    // pressed at once, seven of twenty such texts arrived with a character wrong ("气气" for
+    // "气很"): the program still took the key for what it had made before. The text has more
+    // different characters than the keyboard has free keys, so keys are lent a second time in
+    // the middle; and the last character before that is one whose key is lent again at once,
+    // as the very last one is the last to be given back.
+    const pool = [..."今天的气很好我们一起去公园散步吧你吃饭了吗明见晚上来家里喝茶聊书画琴棋诗酒花春夏秋冬"];
+    const layout = await w.x.keyboard();
+    const free = new Keys(w.x.minKeycode, layout.per, layout.syms).spares().length;
+    expect(free).toBeGreaterThan(2);
+    expect(pool.length).toBeGreaterThan(free + 6);
+    const text = `${pool.slice(0, free).join("")}${pool[0]}${pool.slice(free, free + 6).join("")}, Grüße! 😀`;
+    const before = await w.x.keyboard();
+    const typedInto = (l: (XEvent & { means?: string })[]) =>
+      keys(l)
+        .filter((k) => k.startsWith("+") && k !== "+<shift>")
+        .map((k) => k.slice(1))
+        .join("");
+    // A program that looks a key up a moment after it was pressed: the key must still make it then.
+    expect(typedInto(await run("type", { text }))).toBe(text);
+    // And one that keeps what keys make, and reads a change a moment after it is told.
+    const late = await watcher({ keeps: true });
+    try {
+      await driver.move({ x: 300, y: 300 });
+      const r = await d.exec("type", { text });
+      expect(r.isError).toBe(false);
+      expect(typedInto(await late.take())).toBe(text);
+    } finally {
+      late.x.close();
+    }
+    await w.take();
+    // Every key that was lent a character is given back.
+    expect(await w.x.keyboard()).toEqual(before);
+  }, 30_000);
+
   test("keys: a shortcut, a key that needs Shift, a key held", async () => {
     expect(keys(await run("key", { text: "ctrl+a" }))).toEqual(["+<ctrl>", "+a", "-a", "-<ctrl>"]);
     expect(keys(await run("key", { text: "ctrl+A" }))).toEqual(["+<shift>", "+<ctrl>", "+A", "-A", "-<ctrl>", "-<shift>"]);
@@ -137,4 +174,54 @@ describe.skipIf(!enabled)("the Linux driver on a real screen", () => {
     const none = await d.exec("key", { text: "ctrl+nosuchkey" });
     expect(none).toEqual({ isError: true, content: [{ type: "text", text: 'Error: "nosuchkey" is no key on this keyboard.' }] });
   });
+
+  // A real browser on the screen, where the two faults of 7 Dec 2026 were measured: the watcher
+  // windows above stand in for it, and this is the thing itself. (The tests' own Chrome, or the
+  // one a test run names; a Chrome that has GTK, as every installed one has.)
+  const chrome = process.env.OPENBOT_TEST_BROWSER ?? detectBrowser(null, realEnv())?.executable;
+  test.skipIf(!chrome)(
+    "in a real browser: the wheel turns as many notches as it is told, and a text in Chinese arrives whole",
+    async () => {
+      const browser = await chromium.launch({
+        executablePath: chrome,
+        headless: false,
+        args: ["--window-position=0,0", "--window-size=700,600"],
+      });
+      try {
+        const page = await (await browser.newContext({ viewport: null })).newPage();
+        // A page that listens to the wheel, as pages do: such a page took quick notches for one.
+        await page.setContent(
+          `<body style="margin:0"><div id="s" style="position:fixed;inset:60px 0 0 0;overflow:auto"><div style="height:30000px"></div></div>
+<input id="t" style="position:fixed;left:10px;top:10px;width:660px;font-size:16px">
+<script>addEventListener("wheel", () => {}, true)</script>`,
+        );
+        await Bun.sleep(700);
+        const top = async () => (await page.evaluate("document.getElementById('s').scrollTop")) as number;
+        const turned = async (notches: number) => {
+          const before = await top();
+          await driver.scroll({ x: 350, y: 400 }, 0, notches, []);
+          await Bun.sleep(1200);
+          return (await top()) - before;
+        };
+        const one = await turned(1);
+        expect(one).toBeGreaterThan(0);
+        // One notch scrolls what the driver says it does: a viewer's wheel is turned into notches by it.
+        expect(Math.abs(one - driver.wheelPixels)).toBeLessThanOrEqual(2);
+        for (const notches of [5, 10, 3]) expect(await turned(notches)).toBe(notches * one);
+        // The text, three times: before, about one in three arrived with a character wrong.
+        const text = "今天的天气很好，我们一起去公园散步吧！Grüße 你吃饭了吗？明天见 😀";
+        for (let i = 0; i < 3; i++) {
+          await page.evaluate("(() => { const t = document.getElementById('t'); t.value = ''; t.focus(); })()");
+          await driver.click({ x: 300, y: (await page.evaluate("screenY + (outerHeight - innerHeight) + 22")) as number }, "left", 1, []);
+          await Bun.sleep(200);
+          await driver.type(text);
+          await Bun.sleep(400);
+          expect(await page.evaluate("document.getElementById('t').value")).toBe(text);
+        }
+      } finally {
+        await browser.close();
+      }
+    },
+    90_000,
+  );
 });

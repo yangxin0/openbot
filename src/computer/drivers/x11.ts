@@ -15,11 +15,19 @@ const SHIFT = 0xffe1;
 /** Between two characters. */
 const TYPE_GAP_MS = 8;
 /**
- * How long a key that was lent a character keeps it after it was pressed: a program that gets
- * the key looks up what it means, and must find that character still there.
+ * The moment a program needs to learn what keys make after that was changed. A key that was
+ * lent a character is pressed only this long after, and keeps the character this long after
+ * its last press. Pressed at once it made what it had made before: of twenty texts in
+ * Chinese seven arrived with a character wrong in Chrome (measured; LESSONS.md).
  */
 const BIND_MS = 25;
 const DRAG_STEPS = 12;
+/**
+ * Between two notches of the wheel, as a hand turns it. Notches with no time between them
+ * are taken as one by a program, which then scrolls a page at most: of five, one arrived in
+ * some runs and all in others (measured in Chrome on a screen in memory; LESSONS.md).
+ */
+const NOTCH_GAP_MS = 20;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -119,8 +127,8 @@ export class X11Driver implements InputDriver {
     }
   }
 
-  /** One notch of the wheel moves a page about this many pixels (three lines). */
-  wheelPixels = 53;
+  /** How far one notch of the wheel scrolls a page there, in the page's own points (measured in Chrome; 53 had been assumed). */
+  wheelPixels = 120;
 
   async button(p: Point, button: Button, down: boolean) {
     const x = await this.screen();
@@ -155,14 +163,19 @@ export class X11Driver implements InputDriver {
     const held = await this.held(x, modifiers);
     x.fake(FAKE.motion, 0, Math.round(p.x), Math.round(p.y));
     for (const code of held) x.fake(FAKE.keyDown, code);
-    const turn = (button: number, times: number) => {
+    const turn = async (button: number, times: number) => {
       for (let i = 0; i < Math.abs(Math.round(times)); i++) {
+        if (i > 0) {
+          // The notch before is on its way before the pause begins.
+          await x.sync();
+          await sleep(NOTCH_GAP_MS);
+        }
         x.fake(FAKE.buttonDown, button);
         x.fake(FAKE.buttonUp, button);
       }
     };
-    turn(dy > 0 ? WHEEL.down : WHEEL.up, dy);
-    turn(dx > 0 ? WHEEL.right : WHEEL.left, dx);
+    await turn(dy > 0 ? WHEEL.down : WHEEL.up, dy);
+    await turn(dx > 0 ? WHEEL.right : WHEEL.left, dx);
     for (const code of held.reverse()) x.fake(FAKE.keyUp, code);
     await x.sync();
   }
@@ -171,44 +184,62 @@ export class X11Driver implements InputDriver {
     const x = await this.screen();
     const keys = await this.layout(x);
     const shift = keys.find(SHIFT)?.code;
-    let spare: number | null = null;
-    let bound = false;
+    // Characters this layout has no key for are typed with keys that make nothing: each such
+    // character gets a key of its own, as many at a time as there are such keys, so that no
+    // key changes what it makes while the text around it is typed.
+    const free = keys.spares();
+    const chars = [...text];
+    const lend = (code: number, sym: number) =>
+      x.setKey(
+        code,
+        Array.from({ length: keys.width }, (_, l) => (l < 2 ? sym : 0)),
+      );
+    let lent = new Map<number, number>();
+    let used = 0;
     try {
-      for (const ch of text) {
-        const sym = keysymOf(ch);
-        if (sym === null) continue;
-        let hit = keys.find(sym);
-        if (!hit) {
-          // A character this layout has no key for: a key that makes nothing makes it for a moment.
-          spare ??= keys.spare();
-          if (spare === null) throw new Error("This keyboard has no free key to type other characters with.");
-          x.setKey(
-            spare,
-            Array.from({ length: keys.width }, (_, i) => (i < 2 ? sym : 0)),
-          );
-          await x.sync();
-          bound = true;
-          hit = { code: spare, shift: false };
+      for (let i = 0; i < chars.length; ) {
+        // The next stretch of the text whose characters without a key fit the free keys.
+        const next = new Map<number, number>();
+        let end = i;
+        for (; end < chars.length; end++) {
+          const sym = keysymOf(chars[end] as string);
+          if (sym === null || keys.find(sym) || next.has(sym)) continue;
+          if (free.length === 0) throw new Error("This keyboard has no free key to type other characters with.");
+          if (next.size === free.length) break;
+          next.set(sym, free[next.size] as number);
         }
-        if (hit.shift && shift === undefined) throw new Error("This keyboard has no Shift key.");
-        if (hit.shift) x.fake(FAKE.keyDown, shift as number);
-        x.fake(FAKE.keyDown, hit.code);
-        x.fake(FAKE.keyUp, hit.code);
-        if (hit.shift) x.fake(FAKE.keyUp, shift as number);
-        await x.sync();
-        await sleep(hit.code === spare ? BIND_MS : TYPE_GAP_MS);
+        if (next.size > 0) {
+          // What was typed with the keys as they were has been read by then.
+          if (lent.size > 0) await sleep(BIND_MS);
+          for (const [sym, code] of next) lend(code, sym);
+          used = Math.max(used, next.size);
+          await x.sync();
+          // And what they make now is known before the first of them is pressed.
+          await sleep(BIND_MS);
+          lent = next;
+        }
+        for (; i < end; i++) {
+          const sym = keysymOf(chars[i] as string);
+          if (sym === null) continue;
+          const hit = keys.find(sym) ?? { code: lent.get(sym) as number, shift: false };
+          if (hit.shift && shift === undefined) throw new Error("This keyboard has no Shift key.");
+          if (hit.shift) x.fake(FAKE.keyDown, shift as number);
+          x.fake(FAKE.keyDown, hit.code);
+          x.fake(FAKE.keyUp, hit.code);
+          if (hit.shift) x.fake(FAKE.keyUp, shift as number);
+          await x.sync();
+          await sleep(TYPE_GAP_MS);
+        }
       }
     } finally {
-      if (bound && spare !== null) {
-        x.setKey(
-          spare,
-          Array.from({ length: keys.width }, () => 0),
-        );
+      if (used > 0) {
+        // The keys are given back, once their last press has been read.
+        await sleep(BIND_MS);
+        for (const code of free.slice(0, used)) lend(code, 0);
         await x.sync().catch(() => {});
       }
     }
   }
-
   async key(names: string[], down: boolean | "press") {
     const x = await this.screen();
     const keys = await this.layout(x);

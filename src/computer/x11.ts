@@ -366,7 +366,8 @@ export class X11 {
       return;
     }
     const type = kind & 0x7f;
-    if (type >= 2 && type <= 6)
+    // Keys, buttons and the pointer; and the word that what the keys make has changed (34), which every client is told.
+    if ((type >= 2 && type <= 6) || type === 34)
       this.onEvent?.({ type, detail: m[1] as number, x: m.readInt16LE(20), y: m.readInt16LE(22), state: m.readUInt16LE(28) });
   }
 }
@@ -431,15 +432,16 @@ export class Keys {
     return null;
   }
 
-  /** A key code that makes nothing: free to be given a character for a moment. Null when every key is used. */
-  spare(): number | null {
+  /** The key codes that make nothing: free to be given a character for a moment. None when every key is used. */
+  spares(): number[] {
+    const out: number[] = [];
     const n = this.syms.length / this.per;
     for (let i = n - 1; i >= 0; i--) {
       let free = true;
       for (let l = 0; l < this.per; l++) if (this.syms[i * this.per + l] !== NO_SYMBOL) free = false;
-      if (free) return this.min + i;
+      if (free) out.push(this.min + i);
     }
-    return null;
+    return out;
   }
 
   get width(): number {

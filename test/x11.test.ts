@@ -72,8 +72,8 @@ describe("keys", () => {
     expect(keys.find(0x21)).toEqual({ code: 9, shift: true });
     expect(keys.find(0x42)).toEqual({ code: 11, shift: true });
     expect(keys.find(0xfc)).toBeNull();
-    expect(keys.spare()).toBe(10);
-    expect(new Keys(8, 2, [0x61, 0x41]).spare()).toBeNull();
+    expect(keys.spares()[0]).toBe(10);
+    expect(new Keys(8, 2, [0x61, 0x41]).spares()).toEqual([]);
   });
 
   test("a request is its number, one byte, its length in words, and its body filled to whole words", () => {
