@@ -19,7 +19,7 @@ import type { AcpManager } from "./acp.ts";
 import type { BrowserManager } from "./browser.ts";
 import type { ComputerConfig } from "./config.ts";
 import type { Desktop } from "./desktop.ts";
-import type { ScreenVideo } from "./screen-video.ts";
+import { type ScreenVideo, VideoStopped } from "./screen-video.ts";
 import { runTool, type ToolOutcome } from "./tools.ts";
 import { ViewManager } from "./view.ts";
 import { WayChecks } from "./way-check.ts";
@@ -178,7 +178,8 @@ export class Connection {
     } catch (err) {
       const reason = (err instanceof Error ? err.message : String(err)).split("\n")[0] ?? "";
       this.log(`desktop video: ${reason}`);
-      this.send({ t: "stream.ended", id, reason: reason.slice(0, 300) });
+      // One that stopped by itself starts again when asked: the view hears that, and asks.
+      this.send({ t: "stream.ended", id, reason: reason.slice(0, 300), ...(err instanceof VideoStopped ? { again: true } : {}) });
     }
   }
 

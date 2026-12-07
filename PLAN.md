@@ -795,6 +795,16 @@ web port, and one UDP and one TCP port for the relay.
     lent a new character. Each character now gets a key of its own, with a moment for
     programs to learn of it. The trial passes all twelve kinds of input on all three
     systems.
+140h. [x] A desktop's video goes on when its screen is replaced. The developer's first
+    real view of a Mac mini said "Error: the screen is not being taken": half a second
+    after the capture began, another program there made a screen of its own, macOS ended
+    the capture of the old one, and the hidden Chrome went on answering with a fault's
+    own words, which the view showed for good. Now the page says when its capture ended,
+    that Chrome goes at once, whoever watches or asks is told that the video stopped and
+    asks again, and the next Chrome films the screen that is there. A test got the
+    developer's own message from the old code first; eleven deliberate breaks each fail
+    a test. Tried on Linux, where the capture is ended from inside. Not tried yet where
+    it happened: on a Mac whose screen is replaced, which only the developer's has.
 140e. [x] On Windows every number about the screen counts its real pixels. Found in that
     trial: on a laptop that shows text at 125 %, a bot's picture was only the top left
     part of the screen (so it would have clicked beside what it saw), and the desktop's

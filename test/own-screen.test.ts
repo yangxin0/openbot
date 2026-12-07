@@ -216,9 +216,11 @@ describe.skipIf(!real)("a screen of OpenBot's own, for real", () => {
       });
       expect({ x: b.x - a.x, y: b.y - a.y }).toEqual({ x: 200, y: 100 });
       await d.click({ x: b.x + 150, y: b.y - 10 }, "left", 2, []);
+      // As wide as the screen and where it belongs are two steps of the window manager's, too:
+      // read at the first, its place was still the old one (two runs in seven on a busy machine).
       const c = await until(async () => {
-        const now = await where();
-        return now.w === OWN_SCREEN.width ? now : null;
+        const now = await settled();
+        return now?.w === OWN_SCREEN.width ? now : null;
       });
       expect(c.x).toBe(0);
       expect(c.y + c.h).toBe(OWN_SCREEN.height);

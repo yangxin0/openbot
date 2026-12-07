@@ -5,6 +5,22 @@ something new. Newest first.
 
 ## How to work
 
+- **I installed a view nobody had seen work, and reported flags.** After the deploy I read
+  from the server that each Mac "has video" and wrote a table of green states, with a line
+  asking the developer to try the view, because I cannot open their windows. Their first
+  click on the Mac mini was an error ("You gives me a exetremely untable app!"). A flag
+  says what a computer offers, not that a view shows a picture. When the thing a deploy is
+  for cannot be looked at by me, that is the headline of the report, the old app stays
+  until the developer has seen the new one work, and I ask for that one look before
+  calling anything installed.
+- **"Why don't find this such simple issue?" Because I only asked what my code does, never
+  what ends under it.** The desktop's capture was taken once and assumed to stay. Three
+  lessons in this file already said the same of other parts (a stream that sends only
+  changes, a wait that needs its own end, a program that must end with the agent). For
+  each thing a part takes from outside (a capture, a browser, a socket, a screen's size),
+  write down who else can end or change it, and test that, before the part is called
+  built. The developer then asked for the whole feature to be reviewed again; two
+  readers who had not written it were given the code and that question.
 - **A number in the code that nobody measured was wrong by more than two times.** The Linux
   driver said one notch of the wheel scrolls 53 points, with a confident comment ("three
   lines"). I had written it from what I remembered of a browser's source. Measured in the
@@ -355,6 +371,26 @@ developer saw it.
 
 ## Live view
 
+- **A screen can be replaced under its capture, and every screen I had filmed stays.** On
+  the developer's Mac mini, half a second after the capture began, another program made a
+  screen of its own for a session of its own. The old screen was gone, macOS ended our
+  capture with it, and the hidden Chrome stayed, with a capture that was over: it answered
+  every later question with "the screen is not being taken", and each question kept it
+  alive. A MacBook's screen, a laptop's and one in memory never go away, so no trial met
+  it. Now that Chrome goes the moment its capture ends, and the next one films the screen
+  that is there.
+- **A fault said in the code's own words was final for the person.** A failed question for
+  a desktop's video went to the view with the exception's text and without "asking again
+  helps", so the view showed "Error: ..." and stopped. A bot's browser says "ask again"
+  for every failed question. Where two parts do one job, put side by side what each says
+  when it fails; and a failure that asking again mends has a type of its own
+  (`VideoStopped`), so that nothing has to read a message to know.
+- **A question on its way when its Chrome ends needs one answer, not two and not none.**
+  Whoever watches is told by the computer; whoever is still asking is told by the end of
+  their own question. Told both ways, a view would get "ask again" and then a final fault
+  for the same video. The tests meet the moment on purpose (a question sent with the stop, an end
+  placed between an answer and its arrival): three of eleven deliberate breaks passed
+  until they did.
 - **A view could wait for ever for a way that does not exist.** With addresses that are never
   answered, a browser's connection stays "checking": it did not say "failed" in a minute. The
   view sat at "Waiting for the first picture…", which the rule "a view never just waits"
@@ -584,6 +620,17 @@ developer saw it.
 
 ## Tests
 
+- **My new tests were slow only because they kept every viewer's page open.** After the
+  third restart of the capture a question took 20 s. Timed alone, the same steps took a
+  quarter of a second. The machine (1.7 GB, two cores) held 34 Chrome processes, one for
+  each viewer the file had ever made, and was reclaiming memory all the time. A test
+  closes a viewer's page when that video is over; and a step that is slow in a test is
+  timed outside it before the product is blamed.
+- **The same early read, twenty lines further down in the same test.** "A window's place
+  is read once it has stopped moving" was mended for where a new window appears. Where it
+  fills the screen, the test still read its place the moment its width was right, and
+  failed two runs in seven on a busy machine (20 of 20 since). A fault mended in one
+  place of a test is looked for in the rest of that test.
 - **Eight of eleven "faults" of a driver were the trial script's.** On the Windows laptop the
   driver's trial said that clicks, drags, the wheel and typing did not arrive. Every place
   was off by another amount, which no single fault of a driver does. The script took places
@@ -985,6 +1032,16 @@ developer saw it.
 
 ## Libraries
 
+- **macOS ends a screen capture when its display goes away, and its own log says so to the
+  millisecond** (macOS 27 on a Mac mini without a monitor, 7 Dec 2026). A program made a
+  virtual display there; it took the place of the screen that was (the display's number
+  went from 100 to 101), and 16 ms later the capture of the old one was stopped
+  ("Stopping stream due to stream frameStatus=7"). In Chrome the capture's track is then
+  "ended", for good. Read with `log show --start ... --end ... --style compact
+  --predicate 'process == "replayd" OR processID == <the hidden Chrome's>'`: every start
+  and stop of a capture and why; WindowServer's lines say when a display was made or
+  removed, and by which program. A time with parts of a second makes `log show` print
+  nothing at all. Not tried yet: our own new capture right after such a change, on a Mac.
 - **Windows gives a program a made-up screen unless the program says it counts real
   pixels** (Windows 11 on a laptop of 1920 x 1200 that shows text at 125 %, 7 Dec 2026).
   Asked for the screen's size, PowerShell and a plain C# program were told 1536 x 960; a

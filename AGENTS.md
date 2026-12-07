@@ -333,8 +333,17 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   says them first. And a screen with very many pixels is sent at most 1920 on its long
   side, in its own shape. Which way it is encoded is chosen per system by what was measured
   (a Mac: AV1; Windows: H.264 from the graphics card; Linux: Chrome's own choice).
+  The system can end the capture by itself: a Mac does when the screen that is filmed goes
+  away and another takes its place (a remote session's own screen, a monitor plugged in).
+  That Chrome then films nothing and cannot take the screen anew, so it goes at once;
+  whoever watched is told that the video stopped and asks again (`stream.ended` with
+  `again`), and the next Chrome takes the screen that is there now. A view that was asking
+  at that moment is told the same by its own question (`VideoStopped`), once, and never in
+  a fault's own words. Whatever a view's video is made from can end without us: each such
+  thing has its answer and a test that ends it.
   `test/screen-video.test.ts` runs on a real screen in memory (CI: Xvfb), never on a
-  person's own; `bun scripts/try-screen-video.ts` tries a real desktop (manual).
+  person's own (a capture is ended there from inside: a screen in memory is never
+  replaced); `bun scripts/try-screen-video.ts` tries a real desktop (manual).
 - Nothing but OpenBot has to be installed on a computer for bots to browse, to use its
   desktop, or for its owner to watch (decided 6 Dec 2026): no browser, no tool, no compiler.
   What is needed ships with OpenBot, or OpenBot fetches it itself. Two things on Linux

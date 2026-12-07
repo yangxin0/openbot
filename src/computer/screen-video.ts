@@ -33,6 +33,7 @@ import { X11 } from "./x11.ts";
 const IDLE_MS = 30_000;
 const ANSWER_MS = 15_000;
 const START_MS = 20_000;
+const STOPPED = "The video of this desktop stopped.";
 /** Where the sender starts before it has measured the way, in kbit/s. */
 const START_KBPS = 2000;
 const FPS = 60;
@@ -69,13 +70,15 @@ export interface ScreenVideoOptions {
 
 interface Told {
   id: string;
-  kind: "input" | "lost";
+  /** over: the system ended the capture, and this Chrome films nothing any more. */
+  kind: "input" | "lost" | "over";
   text?: string;
 }
 
 interface PageApi {
   start(width: number, height: number, fps: number): Promise<{ width: number; height: number }>;
-  offer(id: string, sdp: string, ice: RTCIceServer[]): Promise<string>;
+  /** The answer; null when the capture is over: no video can be made of it. */
+  offer(id: string, sdp: string, ice: RTCIceServer[]): Promise<string | null>;
   end(id: string): void;
 }
 
@@ -84,6 +87,19 @@ interface Host {
   page: Page;
   cdp: CDPSession;
   api: string;
+  /** It films nothing any more, and is gone or going (`over` below). */
+  over?: boolean;
+}
+
+/**
+ * The video stopped on this computer by itself, through no fault of the view's: its hidden
+ * Chrome ended, or the system ended that Chrome's capture. Asked again, a new one starts.
+ */
+export class VideoStopped extends Error {
+  readonly again = true;
+  constructor() {
+    super(STOPPED);
+  }
 }
 
 function within<T>(work: Promise<T>, ms: number, what: string): Promise<T> {
@@ -175,7 +191,11 @@ export async function letGo(d: InputDriver, held: Held): Promise<void> {
 
 export class ScreenVideo {
   private host: Promise<Host> | null = null;
+  /** The hidden Chrome that runs and films, once it has started. */
+  private live: Host | null = null;
   private videos = new Set<string>();
+  /** Whoever asks for a video and has no answer yet: what becomes of their Chrome meanwhile, their own asking tells them. */
+  private asking = new Set<string>();
   private idle: ReturnType<typeof setTimeout> | null = null;
   private controller: string | null = null;
   private held = nothingHeld();
@@ -197,20 +217,30 @@ export class ScreenVideo {
     if (this.idle) clearTimeout(this.idle);
     this.idle = null;
     this.videos.add(id);
+    this.asking.add(id);
+    this.host ??= this.start();
+    const asked = this.host;
     try {
-      this.host ??= this.start();
-      const host = await this.host;
+      const host = await asked;
       const answer = await within(
-        this.call<string>(host, "offer", [id, startingAt(sdp, START_KBPS), ice], true),
+        this.call<string | null>(host, "offer", [id, startingAt(sdp, START_KBPS), ice], true),
         ANSWER_MS,
         "The computer did not answer in time.",
       );
+      // Its capture is over and nobody had said so yet: this Chrome goes.
+      if (answer === null) this.over(host);
+      // An answer of a Chrome that films nothing is no answer.
+      if (answer === null || host.over) throw new VideoStopped();
       if (!this.videos.has(id)) throw new Error("The viewer left.");
       return answer;
     } catch (err) {
       this.videos.delete(id);
       this.rest();
-      throw err;
+      // The Chrome that was asked ended under the question: the view asks again and gets a new one.
+      const host = await asked.catch(() => null);
+      throw host?.over ? new VideoStopped() : err;
+    } finally {
+      this.asking.delete(id);
     }
   }
 
@@ -237,6 +267,7 @@ export class ScreenVideo {
     this.release();
     const host = this.host;
     this.host = null;
+    this.live = null;
     await (await host?.catch(() => null))?.browser.close().catch(() => {});
   }
 
@@ -295,7 +326,8 @@ export class ScreenVideo {
       );
       // Never opened: with it, Chrome offers every address of this computer (browser-video.ts).
       await page.context().grantPermissions(["microphone"], { origin: VIDEO_ORIGIN });
-      await page.exposeBinding("openbotTell", (_source, msg: Told) => this.told(msg));
+      let host: Host | null = null;
+      await page.exposeBinding("openbotTell", (_source, msg: Told) => this.told(msg, host));
       await page.goto(`${VIDEO_ORIGIN}/`);
       // Which way the video is encoded, by what was measured on each system (LESSONS.md, Libraries): a Mac makes AV1
       // at a fifth of a core and shows its first picture at once (its H.264 from the graphics card took two seconds
@@ -305,14 +337,16 @@ export class ScreenVideo {
       const cdp = await page.context().newCDPSession(page);
       const { result } = await cdp.send("Runtime.evaluate", { expression: "window.openbotScreen" });
       if (!result.objectId) throw new Error("the page did not start");
-      const host: Host = { browser, page, cdp, api: result.objectId };
+      host = { browser, page, cdp, api: result.objectId };
       // The screen, at its own size: asked for once, and shared by every viewer.
       const [w, h] = [screen.width * screen.scale, screen.height * screen.scale];
       const k = Math.min(1, LONG_SIDE / Math.max(w, h));
       const size = [Math.round((w * k) / 2) * 2, Math.round((h * k) / 2) * 2];
       await within(this.call(host, "start", [...size, FPS], true, true), START_MS, "This computer's screen could not be taken as video.");
-      browser.on("disconnected", () => this.gone(host));
-      return host;
+      const started = host;
+      browser.on("disconnected", () => this.over(started));
+      this.live = started;
+      return started;
     } catch (err) {
       await browser.close().catch(() => {});
       this.host = null;
@@ -334,7 +368,11 @@ export class ScreenVideo {
     return answer.result.value as T;
   }
 
-  private told(msg: Told) {
+  private told(msg: Told, host: Host | null) {
+    if (msg?.kind === "over") {
+      if (host) this.over(host);
+      return;
+    }
     const id = String(msg?.id ?? "");
     if (msg.kind === "lost") {
       if (!this.videos.has(id)) return;
@@ -354,16 +392,24 @@ export class ScreenVideo {
       .catch((err) => this.log(`desktop input: ${err instanceof Error ? err.message : err}`));
   }
 
-  /** The hidden Chrome ended without being asked to: its videos are over, and a view may ask again. */
-  private gone(host: Host) {
-    void this.host?.then((now) => {
-      if (now !== host) return;
-      this.host = null;
-      const ids = [...this.videos];
-      this.videos.clear();
-      this.release();
-      if (ids.length) this.opts.onEnded(ids, "The video of this desktop stopped.");
-    });
+  /**
+   * The hidden Chrome films nothing any more: it ended without being asked to, or the system
+   * ended its capture. A Mac does that when the screen that is filmed goes away and another
+   * takes its place (seen 7 Dec 2026, on a Mac whose screen a remote session replaced half a
+   * second after the capture began). Its videos are over and it goes; a view that asks again
+   * gets a new one, which takes the screen that is there now.
+   */
+  private over(host: Host) {
+    if (this.live !== host) return;
+    this.live = null;
+    this.host = null;
+    host.over = true;
+    // Whoever is asking right now is told by their own question.
+    const ids = [...this.videos].filter((id) => !this.asking.has(id));
+    for (const id of ids) this.videos.delete(id);
+    this.release();
+    void host.browser.close().catch(() => {});
+    if (ids.length) this.opts.onEnded(ids, STOPPED);
   }
 }
 
@@ -386,12 +432,15 @@ export function screenPage([maxChars, codec]: readonly [number, string]) {
       screen = stream.getVideoTracks()[0] as MediaStreamTrack;
       // Text has to stay sharp: when the way is narrow, fewer pictures, never blurred ones.
       screen.contentHint = "detail";
+      // The system can end a capture by itself; nothing films then, and nothing here can take the screen anew.
+      screen.addEventListener("ended", () => page.openbotTell({ id: "", kind: "over" }));
       const got = screen.getSettings();
       return { width: got.width ?? 0, height: got.height ?? 0 };
     },
     async offer(id, sdp, ice) {
       end(id, false);
-      if (screen?.readyState !== "live") throw new Error("the screen is not being taken");
+      // Over: said, not thrown. It is nobody's fault, and the agent starts anew.
+      if (screen?.readyState !== "live") return null;
       const pc = new RTCPeerConnection({ iceServers: ice });
       // Each viewer has a copy of the one capture: ending one viewer's ends nobody else's.
       const track = screen.clone();

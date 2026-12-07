@@ -7,11 +7,13 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Browser, chromium } from "playwright-core";
+import { type Browser, type CDPSession, chromium, type Page } from "playwright-core";
 import { detectBrowser, realEnv } from "../src/computer/capabilities.ts";
+import { Connection } from "../src/computer/connection.ts";
 import { X11Driver } from "../src/computer/drivers/x11.ts";
-import { ScreenVideo } from "../src/computer/screen-video.ts";
+import { ScreenVideo, VideoStopped } from "../src/computer/screen-video.ts";
 import type { XEvent } from "../src/computer/x11.ts";
+import type { ComputerCapabilities, ComputerInfo, ComputerToServer } from "../src/shared/protocol.ts";
 import { type VideoViewer, videoViewer } from "./fixtures/video-peer.ts";
 import { watcher } from "./fixtures/x11-watcher.ts";
 
@@ -51,6 +53,37 @@ describe.skipIf(!enabled)("a desktop as video", () => {
     await v.answer(await video.offer(id, v.offer, []));
     await waitFor("pictures", async () => (await v.seen()) > 3);
     return v;
+  };
+
+  /**
+   * What a system does when the screen that is filmed goes away: it ends the capture, inside the
+   * hidden Chrome, and tells nobody else. (A Mac does when another screen takes the place of the
+   * one that was filmed: seen on a Mac mini whose screen a remote session replaced, 7 Dec 2026.)
+   * A screen in memory is never replaced, so here the capture is ended from inside, which looks
+   * the same to the page. `word`: with what a page is told of it; without, it only finds out.
+   */
+  const systemEndsCapture = async (word: boolean) => {
+    const { cdp } = await (video as unknown as { host: Promise<{ cdp: CDPSession }> }).host;
+    const kind = await cdp.send("Runtime.evaluate", { expression: "MediaStreamTrack.prototype" });
+    const all = await cdp.send("Runtime.queryObjects", { prototypeObjectId: kind.result.objectId as string });
+    await cdp.send("Runtime.callFunctionOn", {
+      objectId: all.objects.objectId as string,
+      functionDeclaration: `function () {
+        for (const t of this) t.stop();
+        if (${word}) for (const t of this) t.dispatchEvent(new Event("ended"));
+      }`,
+    });
+  };
+  /** What an offer came to, in the words a view is told. */
+  const asked = (offer: Promise<string>) =>
+    offer.then(
+      () => "answered" as const,
+      (err: Error & { again?: boolean }) => ({ reason: err.message, again: err.again === true }),
+    );
+  const STOPPED = { reason: "The video of this desktop stopped.", again: true };
+  /** Pages of viewers whose video is over are closed: each is a process of its own. */
+  const leave = async (...pages: Page[]) => {
+    for (const p of pages) await p.close();
   };
 
   beforeAll(async () => {
@@ -188,7 +221,143 @@ describe.skipIf(!enabled)("a desktop as video", () => {
     // Asked again, it starts again.
     const three = await watch("three");
     expect((await three.look(300, 300))?.colour).toBe("blue");
+    // Stopped and asked again in one breath: the Chrome that is going takes nothing of the new one with it.
+    const four = await videoViewer(browser);
+    const stopping = video.stopAll();
+    const answer = video.offer("four", four.offer, []);
+    await stopping;
+    await four.answer(await answer);
+    await waitFor("pictures", async () => (await four.seen()) > 3);
+    // (Long enough for the old one's end to have been heard.)
+    await Bun.sleep(500);
+    expect(video.active).toBe(true);
+    expect((await (await watch("five")).look(300, 300))?.colour).toBe("blue");
+    expect(ended).toEqual([]);
     await video.stopAll();
     expect(video.active).toBe(false);
   }, 60_000);
+
+  test("a capture the system ended: whoever asks is told to ask again, never an error; asked again, the screen is filmed anew", async () => {
+    // (Every video so far is over: their pages go, a small machine has no room for them.)
+    await leave(...browser.contexts().flatMap((c) => c.pages()));
+    ended.length = 0;
+    const first = await watch("first");
+    const filming = await (video as unknown as { host: Promise<{ browser: Browser }> }).host;
+    await systemEndsCapture(false);
+    // Whoever asks now is not given an error to read: the video stopped, and asking again helps.
+    const second = await videoViewer(browser);
+    expect(await asked(video.offer("second", second.offer, []))).toEqual(STOPPED);
+    // Whoever was watching is told the same, once, and the Chrome that films nothing is gone.
+    expect(ended).toEqual([{ ids: ["first"], reason: STOPPED.reason }]);
+    expect(video.active).toBe(false);
+    await waitFor("the Chrome that films nothing to go", () => !filming.browser.isConnected(), 5000);
+    await leave(first.page, second.page);
+    // Asked again, each sees the screen that is there.
+    expect((await (await watch("second")).look(300, 300))?.colour).toBe("blue");
+    one = await watch("first");
+    expect((await one.look(300, 300))?.colour).toBe("blue");
+  }, 60_000);
+
+  test("the page's own word that its capture ended is enough: nobody has to ask first, and what was held is let go", async () => {
+    ended.length = 0;
+    const watching = browser.contexts().flatMap((c) => c.pages());
+    // One of them is in control, with a button held.
+    video.control("first", true);
+    await w.take();
+    await say(one, { kind: "down", x: 350, y: 350 });
+    await waitFor("the press", () => w.seen.some((e) => e.type === 4));
+    await w.take();
+    await systemEndsCapture(true);
+    await waitFor("the viewers to be told", () => ended.length > 0, 5000);
+    expect(ended).toEqual([{ ids: ["second", "first"], reason: STOPPED.reason }]);
+    expect(video.active).toBe(false);
+    await waitFor("the release", () => w.seen.some((e) => e.type === 5));
+    expect(buttons(await w.take())).toEqual(["up1@350,350"]);
+    await leave(...watching);
+    expect((await (await watch("first")).look(300, 300))?.colour).toBe("blue");
+  }, 60_000);
+
+  test("a capture that ends while a view is asking: that view is told to ask again, once", async () => {
+    ended.length = 0;
+    const watching = browser.contexts().flatMap((c) => c.pages());
+    const late = await videoViewer(browser);
+    const offer = asked(video.offer("late", late.offer, []));
+    await systemEndsCapture(true);
+    const came = await offer;
+    await waitFor("whoever watched to be told", () => ended.some((e) => e.ids.includes("first")), 5000);
+    const told = ended.filter((e) => e.ids.includes("late")).length;
+    // Either its question was still open (then the question's own end says it), or it had its answer just before
+    // (then it is told like whoever watches). Never both, and never neither.
+    if (came === "answered") expect(told).toBe(1);
+    else expect({ came, told }).toEqual({ came: STOPPED, told: 0 });
+    await leave(...watching, late.page);
+    expect((await (await watch("late")).look(300, 300))?.colour).toBe("blue");
+  }, 60_000);
+
+  test("an answer of a Chrome that ended while the answer was on its way is no answer: that view asks again", async () => {
+    ended.length = 0;
+    // The moment between an answer and its arrival cannot be met on purpose, so the Chrome is ended exactly then.
+    const inner = video as unknown as {
+      call(host: object, method: string, ...rest: unknown[]): Promise<unknown>;
+      over(host: object): void;
+    };
+    const call = inner.call;
+    inner.call = async function (this: unknown, host, method, ...rest) {
+      const answer = await call.call(this, host, method, ...rest);
+      if (method === "offer") inner.over(host);
+      return answer;
+    };
+    try {
+      const v = await videoViewer(browser);
+      expect(await asked(video.offer("next", v.offer, []))).toEqual(STOPPED);
+    } finally {
+      inner.call = call;
+    }
+    // Whoever watched is told, whoever asked is told by their own question, and nothing is left running.
+    expect(ended).toEqual([{ ids: ["late"], reason: STOPPED.reason }]);
+    expect(video.active).toBe(false);
+    await leave(...browser.contexts().flatMap((c) => c.pages()));
+    expect((await (await watch("next")).look(300, 300))?.colour).toBe("blue");
+    await video.stopAll();
+  }, 60_000);
+});
+
+// What the agent tells the server when a view's question came to nothing. (No screen is needed for this: the
+// video is a stand-in, the agent's own connection is the real one, with nothing at its other end.)
+describe("a view that asked for a desktop's video and got none", () => {
+  const told = async (offer: () => Promise<string>) => {
+    const sent: ComputerToServer[] = [];
+    const conn = new Connection(
+      { server: "http://127.0.0.1:9", computerId: "c", name: "c", token: "t" },
+      {} as ComputerInfo,
+      { desktop: { screen: true } } as unknown as ComputerCapabilities,
+      () => {},
+      () => {},
+    );
+    Object.assign(conn, { ws: { readyState: WebSocket.OPEN, send: (text: string) => sent.push(JSON.parse(text)) } });
+    conn.screen = { offer } as unknown as ScreenVideo;
+    (conn as unknown as { handle(msg: object): void }).handle({ t: "stream.offer", id: "v1", sdp: "v=0" });
+    await waitFor("the agent's word", () => sent.length > 0, 2000);
+    return sent;
+  };
+
+  test("a video that stopped by itself: the view is told that asking again helps", async () => {
+    expect(
+      await told(async () => {
+        throw new VideoStopped();
+      }),
+    ).toEqual([{ t: "stream.ended", id: "v1", reason: "The video of this desktop stopped.", again: true }]);
+  });
+
+  test("anything else is said as it is, and is not asked for again", async () => {
+    expect(
+      await told(async () => {
+        throw new Error("This computer does not let OpenBot see its screen.");
+      }),
+    ).toEqual([{ t: "stream.ended", id: "v1", reason: "This computer does not let OpenBot see its screen." }]);
+  });
+
+  test("an answer goes to the view", async () => {
+    expect(await told(async () => "v=0 answer")).toEqual([{ t: "stream.answer", id: "v1", sdp: "v=0 answer" }]);
+  });
 });
