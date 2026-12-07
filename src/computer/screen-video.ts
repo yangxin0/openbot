@@ -218,7 +218,7 @@ export class ScreenVideo {
     this.idle = null;
     this.videos.add(id);
     this.asking.add(id);
-    this.host ??= this.start();
+    this.host ??= this.begin();
     const asked = this.host;
     try {
       const host = await asked;
@@ -265,10 +265,14 @@ export class ScreenVideo {
     this.idle = null;
     this.videos.clear();
     this.release();
-    const host = this.host;
+    const starting = this.host;
     this.host = null;
     this.live = null;
-    await (await host?.catch(() => null))?.browser.close().catch(() => {});
+    const host = await starting?.catch(() => null);
+    if (!host) return;
+    // Whoever is asking it right now asks again, like anyone whose video stopped.
+    host.over = true;
+    await host.browser.close().catch(() => {});
   }
 
   private release() {
@@ -287,6 +291,25 @@ export class ScreenVideo {
       if (this.videos.size === 0) void this.stopAll();
     }, this.opts.idleMs ?? IDLE_MS);
     this.idle.unref?.();
+  }
+
+  /**
+   * Starts a hidden Chrome. It is the one that films only if nothing let go of it while it
+   * started (`stopAll`): one that was let go must take nothing of the next one with it when it
+   * ends. And one that could not start is forgotten at once: asked again, it is started anew.
+   */
+  private begin(): Promise<Host> {
+    const starting: Promise<Host> = this.start().then(
+      (host) => {
+        if (this.host === starting) this.live = host;
+        return host;
+      },
+      (err) => {
+        if (this.host === starting) this.host = null;
+        throw err;
+      },
+    );
+    return starting;
   }
 
   private async start(): Promise<Host> {
@@ -345,11 +368,9 @@ export class ScreenVideo {
       await within(this.call(host, "start", [...size, FPS], true, true), START_MS, "This computer's screen could not be taken as video.");
       const started = host;
       browser.on("disconnected", () => this.over(started));
-      this.live = started;
       return started;
     } catch (err) {
       await browser.close().catch(() => {});
-      this.host = null;
       throw err;
     }
   }

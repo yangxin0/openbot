@@ -5,6 +5,16 @@ something new. Newest first.
 
 ## How to work
 
+- **My fix for one hole made another, and a reader who had not written it found it in an
+  hour.** To end a Chrome whose capture is over, I kept which Chrome "is the one that
+  films" in a field of its own, set when a start finishes. A start that had been let go
+  meanwhile set it too; when that Chrome then ended, the agent forgot the one started
+  after it, and a Chrome that films a screen ran on with nobody knowing. The code I
+  replaced had asked the right question (is this still the start I am waiting for?) and I
+  had not noticed that it did. I had run eleven deliberate breaks and three clean runs and
+  called it proven; none of my tests let go of a Chrome while it was starting. When a fix
+  replaces a check, write down what the old check guarded before it goes; and a change to
+  what can see a person's screen gets a second reader before it is installed, not after.
 - **I installed a view nobody had seen work, and reported flags.** After the deploy I read
   from the server that each Mac "has video" and wrote a table of green states, with a line
   asking the developer to try the view, because I cannot open their windows. Their first

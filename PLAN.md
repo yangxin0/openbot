@@ -805,6 +805,14 @@ web port, and one UDP and one TCP port for the relay.
     developer's own message from the old code first; eleven deliberate breaks each fail
     a test. Tried on Linux, where the capture is ended from inside. Not tried yet where
     it happened: on a Mac whose screen is replaced, which only the developer's has.
+140i. [x] A mistake in 140h, found the same day by a reader who had not written it: a
+    hidden Chrome that was let go while it was still starting (the connection to the
+    server broke) counted as the one that films once it had started, and its end then made
+    the agent forget the Chrome started after it, which filmed on with nobody knowing. A
+    start now counts only while nothing has let go of it; one that could not start is
+    forgotten at once (it stayed remembered for 30 s, and every question renewed that);
+    and whoever asks a Chrome that is being stopped is told to ask again, not the fault's
+    own words. Each shown by a test that failed first; six deliberate breaks each fail one.
 140e. [x] On Windows every number about the screen counts its real pixels. Found in that
     trial: on a laptop that shows text at 125 %, a bot's picture was only the top left
     part of the screen (so it would have clicked beside what it saw), and the desktop's

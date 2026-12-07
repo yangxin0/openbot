@@ -320,6 +320,90 @@ describe.skipIf(!enabled)("a desktop as video", () => {
     expect((await (await watch("next")).look(300, 300))?.colour).toBe("blue");
     await video.stopAll();
   }, 60_000);
+
+  test("let go while it was still starting, and asked again at once: the new Chrome stays the agent's to end", async () => {
+    await leave(...browser.contexts().flatMap((c) => c.pages()));
+    ended.length = 0;
+    const [a, b] = [await videoViewer(browser), await videoViewer(browser)];
+    // One Chrome is starting; it is let go (as when the connection to the server breaks); another is asked for.
+    const first = asked(video.offer("a", a.offer, []));
+    const stopping = video.stopAll();
+    const second = video.offer("b", b.offer, []);
+    await stopping;
+    const came = await first;
+    await b.answer(await second);
+    await waitFor("pictures", async () => (await b.seen()) > 3);
+    // (Long enough for the first one's end to have been heard.)
+    await Bun.sleep(500);
+    // The agent knows the Chrome that films, so it ends with its last viewer: nothing that sees the screen runs on.
+    expect(video.active).toBe(true);
+    const filming = await (video as unknown as { host: Promise<{ browser: Browser }> }).host;
+    await video.end("b");
+    await waitFor("the hidden Chrome to go", () => !video.active, 5000);
+    await waitFor("its process to end", () => !filming.browser.isConnected(), 5000);
+    // Whoever asked the one that was let go asks again, told in words, like anyone whose video stopped.
+    expect(came).toEqual(STOPPED);
+    expect(ended).toEqual([]);
+  }, 60_000);
+
+  test("one that could not start after it was let go takes nothing of the next one with it either", async () => {
+    await leave(...browser.contexts().flatMap((c) => c.pages()));
+    // A computer whose browser is found only at the second look.
+    let looks = 0;
+    const other = new ScreenVideo({
+      home: mkdtempSync(join(tmpdir(), "openbot-screen-video-")),
+      executable: () => (looks++ === 0 ? null : (chrome?.executable ?? null)),
+      screen: () => SCREEN,
+      driver: () => null,
+      onEnded: () => {},
+      idleMs: 400,
+      sandbox: SANDBOX,
+    });
+    try {
+      const [a, b] = [await videoViewer(browser), await videoViewer(browser)];
+      const first = asked(other.offer("a", a.offer, []));
+      const stopping = other.stopAll();
+      const second = other.offer("b", b.offer, []);
+      await stopping;
+      expect(await first).toEqual({ reason: "This computer has no browser yet, and its desktop is shown with one.", again: false });
+      await b.answer(await second);
+      await waitFor("pictures", async () => (await b.seen()) > 3);
+      expect(other.active).toBe(true);
+    } finally {
+      await other.stopAll();
+    }
+  }, 60_000);
+});
+
+describe("a hidden Chrome that could not start", () => {
+  test("is forgotten at once: asked again, it is started anew, not answered from what failed before", async () => {
+    let executable: string | null = null;
+    let starts = 0;
+    const video = new ScreenVideo({
+      home: mkdtempSync(join(tmpdir(), "openbot-screen-video-")),
+      executable: () => {
+        starts++;
+        return executable;
+      },
+      screen: () => SCREEN,
+      driver: () => null,
+      onEnded: () => {},
+    });
+    const none = { reason: "This computer has no browser yet, and its desktop is shown with one.", again: false };
+    const ask = () =>
+      video.offer("v", "v=0", []).then(
+        () => "answered",
+        (err: Error & { again?: boolean }) => ({ reason: err.message, again: err.again === true }),
+      );
+    expect(await ask()).toEqual(none);
+    expect(video.active).toBe(false);
+    // The computer gets a browser meanwhile (here: one that is not there, which is another fault than "none").
+    executable = "/nowhere/chrome";
+    const next = await ask();
+    expect(starts).toBe(2);
+    expect(next).not.toEqual(none);
+    expect(video.active).toBe(false);
+  }, 30_000);
 });
 
 // What the agent tells the server when a view's question came to nothing. (No screen is needed for this: the
