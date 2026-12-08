@@ -1,7 +1,7 @@
 // A slow, lossy link for tests: a relay in front of a test server that limits speed, adds
 // delay and cuts connections. Every test before it ran on localhost, where nothing waits; the
 // developer's relayed link carried 8 KB a second with 0.6 s per round trip, and the app
-// broke there in ways no test had seen (LESSONS.md, "The app was never tried on a slow link").
+// broke there in ways no test had seen (LESSONS.md, Project).
 //
 // It works below HTTP, so pages, requests and the live socket all go through it:
 //

@@ -593,8 +593,8 @@ bun run check        # lint (Biome), type check, tests; CI runs the same
 bun run computer -- join http://localhost:8080 <code> --home /tmp/agent-test
 ```
 
-`AGENTS.md` describes the layout, design rules and workflow; `LESSONS.md` lists mistakes worth
-not repeating; `PLAN.md` shows how the first version was built.
+`AGENTS.md` holds the rules agents work by; `LESSONS.md` what the project has taught about its
+code, tools and systems; `PLAN.md` shows how the first version was built.
 
 Releases: push a `v*` tag. The release workflow publishes the agent binaries for Linux, macOS
 and Windows, and the server image at `ghcr.io/yangxin0/openbot`.

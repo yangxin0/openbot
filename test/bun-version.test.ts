@@ -1,4 +1,4 @@
-// The project runs one Bun, the one in `.bun-version` (AGENTS.md, Commands). The Docker image builds the server and
+// The project runs one Bun, the one in `.bun-version` (AGENTS.md, Project). The Docker image builds the server and
 // the agents a Docker-made server hands out: an older Bun there would ship its faults with them (LESSONS.md, Bun:
 // 1.3.11 closed a finished program's pipes twice, which killed bots' browsers).
 
