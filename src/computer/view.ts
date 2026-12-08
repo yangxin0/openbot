@@ -145,7 +145,9 @@ export class ViewManager {
     try {
       this.browserStream(st);
     } catch (err) {
-      this.end(st, `The view could not start: ${text(err)}`);
+      // In words for people; the fault's own are for the log.
+      this.log(`live view: ${text(err)}`);
+      this.end(st, "The view could not start.");
     }
   }
 
@@ -200,7 +202,7 @@ export class ViewManager {
       // A browser that closed meanwhile is no failure: the view says that it is not open.
       if (!this.browser()?.isOpen(botId)) return;
       this.log(`browser video: ${text(err)}`);
-      failed(`The picture could not start: ${text(err)}`);
+      failed("The picture could not start.");
     }
   }
 

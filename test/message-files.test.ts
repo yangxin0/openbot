@@ -324,7 +324,10 @@ describe.skipIf(!chrome)("a file in a chat", () => {
 
       await page.locator(".composer textarea").fill("Can you tighten these?");
       await page.keyboard.press("Enter");
-      const cards = page.locator(".user-files .file-card");
+      // Looked at once it is a message in the chat, where its card can be opened (a button). On its way, and while it
+      // waits for the bot, the same card is drawn by another part of the page, as another element, which leaves the page
+      // the moment the message is stored: a place taken across that moment is no place.
+      const cards = page.locator(".user-files button.file-card");
       await cards.nth(1).waitFor();
       expect(await page.locator(".bubble.me").allTextContents()).toEqual(["Can you tighten these?"]);
       expect(await cards.nth(0).locator(".file-name").textContent()).toBe("launch-notes.md");

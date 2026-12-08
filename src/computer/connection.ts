@@ -19,7 +19,7 @@ import type { AcpManager } from "./acp.ts";
 import type { BrowserManager } from "./browser.ts";
 import type { ComputerConfig } from "./config.ts";
 import type { Desktop } from "./desktop.ts";
-import { type ScreenVideo, VideoStopped } from "./screen-video.ts";
+import { NOT_STARTED, NoVideo, type ScreenVideo } from "./screen-video.ts";
 import { runTool, type ToolOutcome } from "./tools.ts";
 import { ViewManager } from "./view.ts";
 import { WayChecks } from "./way-check.ts";
@@ -168,18 +168,20 @@ export class Connection {
     if (msg.view !== undefined) return this.views.offer(msg, relayIce(new URL(this.config.server).hostname, msg.relay ?? null));
     const desktop = this.capabilities.desktop;
     try {
-      if (!this.screen || !desktop?.screen) throw new Error("This computer cannot show its desktop as video.");
+      if (!this.screen || !desktop?.screen) throw new NoVideo("This computer cannot show its desktop as video.", false);
       if (typeof msg.sdp !== "string" || msg.sdp.length > 100_000)
-        throw new Error("The view asked in a way this computer does not understand.");
+        throw new NoVideo("The view asked in a way this computer does not understand.", false);
       // The relay is on the host this computer reaches the server at.
       const ice = relayIce(new URL(this.config.server).hostname, msg.relay ?? null);
       const sdp = await this.screen.offer(id, msg.sdp, ice);
       this.send({ t: "stream.answer", id, sdp });
     } catch (err) {
-      const reason = (err instanceof Error ? err.message : String(err)).split("\n")[0] ?? "";
-      this.log(`desktop video: ${reason}`);
-      // One that stopped by itself starts again when asked: the view hears that, and asks.
-      this.send({ t: "stream.ended", id, reason: reason.slice(0, 300), ...(err instanceof VideoStopped ? { again: true } : {}) });
+      // A view is told words for people and whether asking again helps (`NoVideo`), never a fault's own words: those
+      // are for this log. One that stopped by itself starts again when asked: the view hears that, and asks.
+      const no = err instanceof NoVideo ? err : new NoVideo(NOT_STARTED, true);
+      if (no !== err) this.log(`desktop video: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`);
+      this.log(`desktop video: ${no.message}`);
+      this.send({ t: "stream.ended", id, reason: no.message, ...(no.again ? { again: true } : {}) });
     }
   }
 

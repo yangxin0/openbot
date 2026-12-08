@@ -832,9 +832,22 @@ web port, and one UDP and one TCP port for the relay.
     connection's own state, which says nothing for half a minute when the way dies, and
     nothing at all when the other end stops sending. Both drawn on the "Watching a bot
     work" board first.
-141b. [ ] The computer: one ending for a hidden Chrome whatever ended it (its page too),
+141b. [x] The computer: one ending for a hidden Chrome whatever ended it (its page too),
     and every reason from a short list with fixed words; a fault's own words only in the
-    log.
+    log. A page that crashed with its Chrome still running was noticed by nobody, and one
+    that stopped answering held every question for 15 s and then said so in the code's
+    own words, for good; a goodbye to it was waited for without end, so that Chrome
+    filmed on for nobody. A view's question now ends before the server stops waiting
+    (12 s for a start and 6 s for an answer, under its 20 s): until now a browser that
+    never spoke was waited for three minutes, and a screen that was never taken for 20 s,
+    the server's own limit, so a view heard "The computer is not answering" in place of
+    the reason. The start itself goes on, for a minute at most, and the view's next try
+    finds it. (A first version ended the start with the question; a second reader saw
+    that a computer which is slow just then would never get its video.) The agent, when
+    it leaves, waits for a Chrome that is still going, also when it is asked twice. A
+    bot's browser view says its two faults in fixed words too. Tried on a real screen on
+    Linux; the older test of a drag got a page that keeps the browser from selecting,
+    which it needs there.
 141c. [ ] A screen's size is asked at each start of a capture and when control is taken.
 141d. [ ] A desktop's mouse and keyboard take the rules a browser's have: moves folded, a
     limit on what waits, a release never dropped.

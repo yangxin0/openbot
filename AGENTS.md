@@ -341,6 +341,25 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   at that moment is told the same by its own question (`VideoStopped`), once, and never in
   a fault's own words. Whatever a view's video is made from can end without us: each such
   thing has its answer and a test that ends it.
+  A hidden Chrome is ended in one place (`shut`), whatever ended it: its last viewer left,
+  the agent leaves, it ended by itself, its page crashed, its page did not answer a
+  question in 6 s (it then films for nobody, and would never go by itself), or the system
+  ended its capture. Whoever leaves waits for every one that is still going. What a view
+  is told when it gets no video comes from a short list (`NoVideo`): words for people, and
+  whether asking again can help. A fault's own words (a program's message, a path) go to
+  the agent's log and never to a view; the same holds for a bot's browser. A view's
+  question waits 12 s for a start and 6 s for the page's answer, together less than the
+  20 s the server waits: a view hears this computer's own word, not that the computer is
+  not answering. The start itself may take a minute and goes on meanwhile; a view that
+  asks again finds the same start further on (ended with the question, a start on a
+  computer that is slow just then would begin anew each time, for ever). One that still
+  did not get as far as filming is ended, also a browser that was started and never said
+  a word (not on Windows, where that was not tried: there it goes with the agent). The
+  view is told when the start ran out, not when that Chrome is gone: one that answers
+  nobody takes half a minute to be ended. Nothing of a question that failed, or whose
+  viewer left under it, is kept in that Chrome. A viewer who leaves under their question
+  is answered at once, with nothing: what was asked of a connection that is then closed
+  may never come back, and a page that leaves a question unanswered is ended.
   `test/screen-video.test.ts` runs on a real screen in memory (CI: Xvfb), never on a
   person's own (a capture is ended there from inside: a screen in memory is never
   replaced); `bun scripts/try-screen-video.ts` tries a real desktop (manual).
@@ -440,8 +459,10 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   reason and tried again only when the computer is asked to look again (the owner's "Try
   again", or the look every ten minutes), never by itself at once. On a bare Linux server
   it needs libraries of the system's, which the installer adds (above); as root it only
-  runs without its sandbox. Not tried: Windows, and a Linux system that forbids programs
-  outside its packages their own sandbox (Ubuntu 23.10 and later, for a normal user).
+  runs without its sandbox. Not tried: Windows. Open: on a Linux system that forbids
+  programs outside its packages their own sandbox (Ubuntu 23.10 and later), it does not
+  start for a normal user at all ("No usable sandbox"; tried on Ubuntu 24.04, 8 Dec 2026),
+  while the installer says that bots there have a browser. As root it works.
 
 - The relay (`relay.ts`; the canvas's "Live view as video" board) is how a live view's video,
   mouse and keyboard travel when the owner's device and the computer find no direct way: one

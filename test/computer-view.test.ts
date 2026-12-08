@@ -98,9 +98,10 @@ describe.skipIf(!chrome)("browser view", () => {
           : new URL(req.url).pathname === "/pick"
             ? `<!doctype html><title>Pick</title><body style="margin:40px;font:20px sans-serif"><select id="s" style="font:20px sans-serif"><option>Apple</option><option>Banana</option><option>Cherry</option></select><p id="v">Apple</p><script>s.onchange=()=>{v.textContent=s.value}</script>`
             : new URL(req.url).pathname === "/drag"
-              ? // A box that follows the pointer while it is pressed, as a slider or a puzzle piece does.
+              ? // A box that follows the pointer while it is pressed, as a slider or a puzzle piece does. Like those, it
+                // keeps the browser from selecting: a press on what is selected is, on Linux, the start of a drag of it.
                 `<!doctype html><title>Drag</title><body style="margin:0"><div id="box" style="position:absolute;left:20px;top:20px;width:60px;height:60px;background:#c00"></div><p id="where" style="margin-top:120px">not moved</p>
-               <script>let held=false;box.ondblclick=()=>{where.textContent="double click"};box.onmousedown=()=>{held=true};document.onmousemove=(e)=>{if(held)box.style.left=(e.clientX-30)+"px"};document.onmouseup=(e)=>{if(held){held=false;where.textContent="dropped at "+e.clientX}}</script>`
+               <script>let held=false;box.ondblclick=()=>{where.textContent="double click"};box.onmousedown=(e)=>{e.preventDefault();held=true};document.onmousemove=(e)=>{if(held)box.style.left=(e.clientX-30)+"px"};document.onmouseup=(e)=>{if(held){held=false;where.textContent="dropped at "+e.clientX}}</script>`
               : new URL(req.url).pathname === "/sign-in"
                 ? `<!doctype html><title>Sign in</title><body style="margin:0"><input id="u" value="me@example" style="position:absolute;left:0;top:0;width:200px;height:40px"><iframe src="/inner" style="position:absolute;left:0;top:60px;width:300px;height:120px;border:0"></iframe><p id="t" style="position:absolute;top:200px">Copy this line</p>`
                 : new URL(req.url).pathname === "/inner"
@@ -561,6 +562,47 @@ describe("browser view, with a fake tab", () => {
     await waitFor(() => tab.calls.filter((m) => m === "Page.startScreencast").length >= 2);
     expect(logged).toEqual(["live view: Target is busy"]);
     views.stopAll();
+  });
+
+  test("a video that could not be made is said in words for people, and asked for again; the fault's own words are for the log", async () => {
+    const tab = fakeTab((method) => (method === "Page.captureScreenshot" ? { data: "U0hPVA==" } : {}));
+    const sent: ComputerToServer[] = [];
+    const logged: string[] = [];
+    const video = recorder();
+    const views = new ViewManager(
+      (msg) => sent.push(msg),
+      () => tab.bm,
+      (line) => logged.push(line),
+      (said, lost) => ({
+        ...video.make(said, lost),
+        offer: async () => {
+          throw new TypeError("Cannot read properties of undefined (reading 'pc')\n    at offer (/somewhere/browser-video.ts:1:1)");
+        },
+      }),
+    );
+    views.start({ t: "view.start", id: "f1", botId: "b" });
+    await views.offer({ t: "stream.offer", id: "sv", sdp: "an offer", relay: null, view: "f1" }, []);
+    expect(sent.filter((m) => m.t === "stream.ended")).toEqual([
+      { t: "stream.ended", id: "sv", reason: "The picture could not start.", again: true },
+    ]);
+    expect(logged.join("\n")).toContain("Cannot read properties of undefined");
+    views.stopAll();
+  });
+
+  test("a view that could not start says so in words for people; the fault's own words are for the log", async () => {
+    const sent: ComputerToServer[] = [];
+    const logged: string[] = [];
+    const views = new ViewManager(
+      (msg) => sent.push(msg),
+      () => {
+        throw new TypeError("Cannot read properties of undefined (reading 'pageOf')");
+      },
+      (line) => logged.push(line),
+      recorder().make,
+    );
+    views.start({ t: "view.start", id: "f2", botId: "b" });
+    expect(sent).toEqual([{ t: "view.end", id: "f2", reason: "The view could not start." }]);
+    expect(logged.join("\n")).toContain("Cannot read properties of undefined");
   });
 
   test("after a tab switch, the picture of the tab before is not shown again", async () => {

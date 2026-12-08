@@ -4,14 +4,14 @@
 // (It never runs on a developer's own screen: that would film it.)
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtempSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Browser, type CDPSession, chromium, type Page } from "playwright-core";
 import { detectBrowser, realEnv } from "../src/computer/capabilities.ts";
 import { Connection } from "../src/computer/connection.ts";
 import { X11Driver } from "../src/computer/drivers/x11.ts";
-import { ScreenVideo, VideoStopped } from "../src/computer/screen-video.ts";
+import { NoVideo, ScreenVideo, VideoStopped } from "../src/computer/screen-video.ts";
 import type { XEvent } from "../src/computer/x11.ts";
 import type { ComputerCapabilities, ComputerInfo, ComputerToServer } from "../src/shared/protocol.ts";
 import { type VideoViewer, videoViewer } from "./fixtures/video-peer.ts";
@@ -43,6 +43,10 @@ describe.skipIf(!enabled)("a desktop as video", () => {
   let video: ScreenVideo;
   let browser: Browser;
   const ended: { ids: string[]; reason: string }[] = [];
+  /** Done at the very moment viewers are told that their video ended. */
+  let atEnd: (() => void) | null = null;
+  /** What the agent wrote into its own log. */
+  const logged: string[] = [];
   const say = (v: VideoViewer, input: object, channel: "keys" | "pointer" = "keys") =>
     v.says(JSON.stringify({ w: 1280, h: 800, ...input }), channel);
   const buttons = (l: XEvent[]) =>
@@ -81,6 +85,20 @@ describe.skipIf(!enabled)("a desktop as video", () => {
       (err: Error & { again?: boolean }) => ({ reason: err.message, again: err.again === true }),
     );
   const STOPPED = { reason: "The video of this desktop stopped.", again: true };
+  /** The hidden Chrome that films now, and the agent's own line to its page. */
+  const filmingNow = () => (video as unknown as { host: Promise<{ cdp: CDPSession; browser: Browser }> }).host;
+  /** How many captures live in the hidden Chrome: the screen's one, and a copy for each viewer. */
+  const captures = async () => {
+    const { cdp } = await filmingNow();
+    const kind = await cdp.send("Runtime.evaluate", { expression: "MediaStreamTrack.prototype" });
+    const all = await cdp.send("Runtime.queryObjects", { prototypeObjectId: kind.result.objectId as string });
+    const n = await cdp.send("Runtime.callFunctionOn", {
+      objectId: all.objects.objectId as string,
+      functionDeclaration: "function () { return this.filter((t) => t.readyState === 'live').length; }",
+      returnByValue: true,
+    });
+    return n.result.value as number;
+  };
   /** Pages of viewers whose video is over are closed: each is a process of its own. */
   const leave = async (...pages: Page[]) => {
     for (const p of pages) await p.close();
@@ -94,9 +112,13 @@ describe.skipIf(!enabled)("a desktop as video", () => {
       executable: () => chrome?.executable ?? null,
       screen: () => SCREEN,
       driver: () => driver,
-      onEnded: (ids, reason) => ended.push({ ids, reason }),
+      onEnded: (ids, reason) => {
+        ended.push({ ids, reason });
+        atEnd?.();
+      },
       idleMs: 400,
       sandbox: SANDBOX,
+      log: (line) => logged.push(line),
     });
     browser = await chromium.launch({
       executablePath: chrome?.executable,
@@ -346,6 +368,160 @@ describe.skipIf(!enabled)("a desktop as video", () => {
     expect(ended).toEqual([]);
   }, 60_000);
 
+  test("a question the page cannot answer is that view's alone: it is told in words for people and asks again, and who watches goes on watching", async () => {
+    await leave(...browser.contexts().flatMap((c) => c.pages()));
+    ended.length = 0;
+    logged.length = 0;
+    const v = await watch("steady");
+    const filming = await filmingNow();
+    const before2 = await captures();
+    expect(await asked(video.offer("garbled", "this is no offer", []))).toEqual({ reason: "The picture could not start.", again: true });
+    // The fault's own words are in the log, for whoever looks after the computer.
+    expect(logged.join("\n")).toContain("setRemoteDescription");
+    // Nothing of the question that failed is kept in that Chrome: a view that asks again and again leaves nothing behind.
+    expect(await captures()).toBe(before2);
+    // A viewer who leaves while it is asked is no fault: nobody is told to ask again, and nothing is logged.
+    logged.length = 0;
+    const leaver = await videoViewer(browser);
+    const leaving = asked(video.offer("leaver", leaver.offer, []));
+    await video.end("leaver");
+    expect(await leaving).toEqual({ reason: "The picture could not start.", again: false });
+    expect(logged).toEqual([]);
+    // Whichever reached the page first, their goodbye or their question: nothing of them stays.
+    await waitFor("the page to let go of the one who left", async () => (await captures()) === before2, 5000);
+    // And one who leaves in the middle of their question, at a moment when what the page waits for will never come
+    // (a connection that is closed under a question may leave it hanging: made to, here). They are answered at once.
+    const hang = (on: boolean) =>
+      filming.cdp.send("Runtime.evaluate", {
+        expression: `(() => {
+          const p = RTCPeerConnection.prototype;
+          if (${on}) { p.realSet = p.setLocalDescription; p.setLocalDescription = () => new Promise(() => {}); }
+          else if (p.realSet) { p.setLocalDescription = p.realSet; delete p.realSet; }
+        })()`,
+      });
+    await hang(true);
+    try {
+      const slow = await videoViewer(browser);
+      const midway = asked(video.offer("midway", slow.offer, []));
+      await waitFor("the page to be at their question", async () => (await captures()) === before2 + 1, 5000);
+      const at = Date.now();
+      await video.end("midway");
+      expect(await midway).toEqual({ reason: "The picture could not start.", again: false });
+      expect(Date.now() - at).toBeLessThan(2000);
+      expect(logged).toEqual([]);
+      expect(await captures()).toBe(before2);
+    } finally {
+      await hang(false);
+    }
+    // It was no fault of the Chrome that films: the same one goes on, and so do its viewer's pictures.
+    const before = await v.seen();
+    await waitFor("more pictures", async () => (await v.seen()) > before + 3);
+    expect(await filmingNow()).toBe(filming);
+    expect(ended).toEqual([]);
+    await video.end("steady");
+  }, 60_000);
+
+  test("its page crashes while the browser stays: that Chrome goes like any that films nothing, and whoever watched asks again", async () => {
+    await leave(...browser.contexts().flatMap((c) => c.pages()));
+    ended.length = 0;
+    const v = await watch("crash");
+    const filming = await filmingNow();
+    // The agent leaves at the very moment the viewers are told: it waits for this Chrome too, which is on its way out.
+    const left: { stillThere?: Promise<boolean> } = {};
+    atEnd = () => {
+      atEnd = null;
+      left.stillThere = video.stopAll().then(() => filming.browser.isConnected());
+    };
+    void filming.cdp.send("Page.crash").catch(() => {});
+    await waitFor("the viewer to be told", () => ended.length > 0, 8000);
+    expect(ended).toEqual([{ ids: ["crash"], reason: STOPPED.reason }]);
+    expect(await left.stillThere).toBe(false);
+    expect(video.active).toBe(false);
+    await leave(v.page);
+    expect((await (await watch("crash")).look(300, 300))?.colour).toBe("blue");
+  }, 60_000);
+
+  test("its page stops answering: a question is not left waiting, that Chrome goes and the views ask again", async () => {
+    ended.length = 0;
+    const filming = await filmingNow();
+    void filming.cdp.send("Runtime.evaluate", { expression: "for (;;) {}" }).catch(() => {});
+    const v = await videoViewer(browser);
+    const at = Date.now();
+    expect(await asked(video.offer("hang", v.offer, []))).toEqual(STOPPED);
+    // (In time for the server, which waits twenty seconds for an answer.)
+    expect(Date.now() - at).toBeLessThan(9000);
+    expect(ended).toEqual([{ ids: ["crash"], reason: STOPPED.reason }]);
+    await waitFor("that Chrome to go", () => !filming.browser.isConnected(), 5000);
+    expect(video.active).toBe(false);
+    await leave(...browser.contexts().flatMap((c) => c.pages()));
+  }, 60_000);
+
+  test("its page stops answering and its last viewer leaves: it is not left filming for nobody", async () => {
+    ended.length = 0;
+    await watch("last");
+    const filming = await filmingNow();
+    void filming.cdp.send("Runtime.evaluate", { expression: "for (;;) {}" }).catch(() => {});
+    await Bun.sleep(200);
+    // The goodbye to the page is never answered: the wait for it ends, and so does that Chrome.
+    await video.end("last");
+    await waitFor("that Chrome to go", () => !filming.browser.isConnected(), 5000);
+    expect(video.active).toBe(false);
+    expect(ended).toEqual([]);
+    await leave(...browser.contexts().flatMap((c) => c.pages()));
+  }, 60_000);
+
+  test("a screen that is never taken, by a Chrome that then answers nobody: the view is told at once, and that Chrome still goes", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "openbot-screen-video-"));
+    // The real browser, but nobody answers its question which screen to share: the screen's name it is told is no screen's.
+    const asking = join(dir, "browser-that-asks");
+    writeFileSync(
+      asking,
+      `#!/bin/sh\necho $$ > "${dir}/pid"\nexec "${chrome?.executable}" "$@" --auto-select-desktop-capture-source=NoSuchScreen\n`,
+    );
+    chmodSync(asking, 0o755);
+    const never = new ScreenVideo({
+      home: dir,
+      executable: () => asking,
+      screen: () => SCREEN,
+      driver: () => driver,
+      onEnded: () => {},
+      sandbox: SANDBOX,
+      startMs: 8000,
+    });
+    const v = await videoViewer(browser);
+    const at = Date.now();
+    const told = asked(never.offer("never", v.offer, []));
+    // Once it runs and waits for an answer about the screen, it stops in its tracks: asked to end, it will not answer either.
+    const pid = await waitFor(
+      "that Chrome to be started",
+      () => existsSync(join(dir, "pid")) && Number(readFileSync(join(dir, "pid"), "utf8")),
+    );
+    await Bun.sleep(3000);
+    process.kill(pid, "SIGSTOP");
+    try {
+      expect(await told).toEqual({ reason: "This computer's screen could not be taken as video.", again: true });
+      // When its start ran out, not when it was gone. (The server waits twenty seconds for an answer.)
+      expect(Date.now() - at).toBeLessThan(12_000);
+      expect(never.active).toBe(false);
+    } finally {
+      process.kill(pid, "SIGCONT");
+    }
+    // It is on its way out, and whoever leaves waits until it is gone.
+    await never.stopAll();
+    expect(() => process.kill(pid, 0)).toThrow();
+    await leave(v.page);
+  }, 60_000);
+
+  test("stopped twice in one breath, the second waits like the first: nothing is said to be gone that is still going", async () => {
+    await watch("twice");
+    const filming = await filmingNow();
+    const first = video.stopAll();
+    await video.stopAll();
+    expect(filming.browser.isConnected()).toBe(false);
+    await first;
+    await leave(...browser.contexts().flatMap((c) => c.pages()));
+  }, 60_000);
+
   test("one that could not start after it was let go takes nothing of the next one with it either", async () => {
     await leave(...browser.contexts().flatMap((c) => c.pages()));
     // A computer whose browser is found only at the second look.
@@ -375,10 +551,14 @@ describe.skipIf(!enabled)("a desktop as video", () => {
   }, 60_000);
 });
 
+/** On Linux a hidden Chrome is started only where there is a screen to ask first: without one, a start ends before its browser. */
+const reachesBrowser = process.platform !== "linux" || !!process.env.DISPLAY;
+
 describe("a hidden Chrome that could not start", () => {
   test("is forgotten at once: asked again, it is started anew, not answered from what failed before", async () => {
     let executable: string | null = null;
     let starts = 0;
+    const said: string[] = [];
     const video = new ScreenVideo({
       home: mkdtempSync(join(tmpdir(), "openbot-screen-video-")),
       executable: () => {
@@ -388,6 +568,7 @@ describe("a hidden Chrome that could not start", () => {
       screen: () => SCREEN,
       driver: () => null,
       onEnded: () => {},
+      log: (line) => said.push(line),
     });
     const none = { reason: "This computer has no browser yet, and its desktop is shown with one.", again: false };
     const ask = () =>
@@ -401,21 +582,79 @@ describe("a hidden Chrome that could not start", () => {
     executable = "/nowhere/chrome";
     const next = await ask();
     expect(starts).toBe(2);
-    expect(next).not.toEqual(none);
+    // Another fault than "none", told in words for people; the program's own words are for the log.
+    expect(next).toEqual({ reason: "This computer's screen could not be taken as video.", again: true });
+    expect(said.length).toBeGreaterThan(0);
+    for (const line of said) expect(line).toStartWith("desktop video: ");
+    // (Which browser could not be started is said further down in the fault's words: it is still in the line.)
+    if (reachesBrowser) expect(said.join("\n")).toContain("/nowhere/chrome");
     expect(video.active).toBe(false);
   }, 30_000);
+
+  // (Not on Windows: the stand-in is a shell script.)
+  test.skipIf(process.platform === "win32" || !reachesBrowser)(
+    "one that is slow to start: the view is told to ask again before the server stops waiting, and finds the same start; one that never films is ended",
+    async () => {
+      const dir = mkdtempSync(join(tmpdir(), "openbot-screen-video-"));
+      // A browser that starts and then says nothing, for longer than anyone waits.
+      const stuck = join(dir, "stuck-browser");
+      writeFileSync(stuck, `#!/bin/sh\necho $$ > "${dir}/pid"\nexec sleep 120\n`);
+      chmodSync(stuck, 0o755);
+      let starts = 0;
+      const video = new ScreenVideo({
+        home: dir,
+        executable: () => {
+          starts++;
+          return stuck;
+        },
+        screen: () => SCREEN,
+        driver: () => null,
+        onEnded: () => {},
+        startMs: 17_000,
+      });
+      const ask = (id: string) =>
+        video.offer(id, "v=0", []).then(
+          () => null,
+          (err: Error & { again?: boolean }) => ({ reason: err.message, again: err.again === true }),
+        );
+      const at = Date.now();
+      // The server waits twenty seconds and then says "The computer is not answering": this computer's own word comes first.
+      expect(await ask("v1")).toEqual({ reason: "The picture could not start.", again: true });
+      expect(Date.now() - at).toBeLessThan(15_000);
+      // The start goes on, and whoever asks again finds it: no second one is begun.
+      expect(video.active).toBe(true);
+      const pid = Number(readFileSync(join(dir, "pid"), "utf8"));
+      expect(() => process.kill(pid, 0)).not.toThrow();
+      expect(await ask("v2")).toEqual({ reason: "This computer's screen could not be taken as video.", again: true });
+      expect(starts).toBe(1);
+      expect(Date.now() - at).toBeLessThan(21_000);
+      expect(video.active).toBe(false);
+      // And what was started is not left running.
+      await waitFor("the stand-in browser to be ended", () => {
+        try {
+          process.kill(pid, 0);
+          return false;
+        } catch {
+          return true;
+        }
+      });
+    },
+    45_000,
+  );
 });
 
 // What the agent tells the server when a view's question came to nothing. (No screen is needed for this: the
 // video is a stand-in, the agent's own connection is the real one, with nothing at its other end.)
 describe("a view that asked for a desktop's video and got none", () => {
+  const logged: string[] = [];
   const told = async (offer: () => Promise<string>) => {
     const sent: ComputerToServer[] = [];
+    logged.length = 0;
     const conn = new Connection(
       { server: "http://127.0.0.1:9", computerId: "c", name: "c", token: "t" },
       {} as ComputerInfo,
       { desktop: { screen: true } } as unknown as ComputerCapabilities,
-      () => {},
+      (line) => logged.push(line),
       () => {},
     );
     Object.assign(conn, { ws: { readyState: WebSocket.OPEN, send: (text: string) => sent.push(JSON.parse(text)) } });
@@ -433,12 +672,21 @@ describe("a view that asked for a desktop's video and got none", () => {
     ).toEqual([{ t: "stream.ended", id: "v1", reason: "The video of this desktop stopped.", again: true }]);
   });
 
-  test("anything else is said as it is, and is not asked for again", async () => {
+  test("a reason that asking again does not mend is said as it is, and is not asked for again", async () => {
     expect(
       await told(async () => {
-        throw new Error("This computer does not let OpenBot see its screen.");
+        throw new NoVideo("This computer does not let OpenBot see its screen.", false);
       }),
     ).toEqual([{ t: "stream.ended", id: "v1", reason: "This computer does not let OpenBot see its screen." }]);
+  });
+
+  test("a fault in a program's own words never reaches the view: it gets words for people and asks again; the fault's own are in the log", async () => {
+    expect(
+      await told(async () => {
+        throw new TypeError("Cannot read properties of undefined (reading 'send')\n    at offer (/somewhere/screen-video.ts:226:14)");
+      }),
+    ).toEqual([{ t: "stream.ended", id: "v1", reason: "The picture could not start.", again: true }]);
+    expect(logged.join("\n")).toContain("Cannot read properties of undefined");
   });
 
   test("an answer goes to the view", async () => {

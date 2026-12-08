@@ -381,6 +381,28 @@ developer saw it.
 
 ## Live view
 
+- **A new rule turned an old, harmless hang into everyone's problem.** What is asked of
+  a connection that is closed under the question may never come back. That was always
+  so: a viewer who left at the wrong millisecond left their question hanging in the
+  hidden Chrome's page, and nobody was there to mind. Then came "a page that does not
+  answer a question is ended". The same hang would now have ended the video of everyone
+  who watches that desktop. One run in four of the real-screen tests met it, by timing
+  alone; the test now makes that moment on purpose, and a viewer who leaves is answered
+  at once. When a new rule punishes something ("no answer: end it"), go through what
+  already causes it innocently, before the rule is on.
+- **How long a view waits and how long the work may take are two limits, and I had made
+  them one.** To get the computer's own word to a view before the server stops waiting, I
+  ended the hidden Chrome's start at 12 s. A start that needs 13 s on a computer that is
+  slow just then would have been ended and begun anew at every try, for ever, where the
+  old code let the next try find the same start further on. I had weighed exactly this
+  and taken the simpler way; a reader who had not written it named the cost in one line.
+  The view's question now gives up at 12 s and the start goes on. When a wait gets a
+  limit, ask what becomes of the work that was waited for, and of whoever asks next.
+- **"Told when it is over" hid half a minute.** A start that failed closed its Chrome and
+  only then said so. A Chrome that answers nobody is ended by Playwright after 30 s (read
+  in its code, not timed here), so the view would have heard at 42 s what it should hear
+  at 12. The test stops that Chrome in its tracks (SIGSTOP) to meet it. Telling and
+  cleaning up are done side by side, and whoever leaves waits for the cleaning.
 - **A rule I made for one kind of screen broke the other, and a second reader saw it, not
   my tests.** The count of a video's pictures (none for 5 s: a lost connection) rests on
   "a screen that sits still keeps sending about one a second". True of a desktop, and of a
@@ -680,6 +702,43 @@ developer saw it.
 
 ## Tests
 
+- **A card was measured while its message changed hands, and I had called it chance.** A
+  message on its way is drawn by one part of the page and, once the server has it, by
+  another: the same card, another element. A test took the card's place right after
+  sending. When the server's answer fell between two of its lines, the element it had
+  found was gone and its place was nothing. Twice in seven full checks, never alone;
+  after the first time I wrote "passes alone" and left it. Asked directly, the page said
+  it at once (a DIV that is on its way, then a BUTTON that is stored). My first mend
+  waited for "not on its way" and failed the very next full check: between the two there
+  is a third state (the server has it, the bot has not read it), drawn by the first part
+  still. I had mended from two states I knew of, without reading who draws what, when.
+  What is replaced when something arrives is looked at after it arrived, by a locator
+  that cannot mean the one before; and a test that fails once in a while gets its
+  question asked the first time.
+- **Two tests had never run on Linux, and both failed there every time.** The page tests
+  need a browser, the Linux runs so far had only the one for the real screen, and CI has
+  not run this branch. One wants more than 15 pictures a second of a page that keeps
+  moving and gets 12 to 15 on a server with two cores: the machine. The other drags a box
+  twice, and the second drag never ended. Timing was my first guess and a longer wait
+  changed nothing; what the page itself got showed it: `dragstart` in place of `mouseup`.
+  The first drag had selected text (the test's page did not prevent that), and a press on
+  what is selected starts a drag of it on Linux, where on a Mac it starts a new
+  selection. Chrome did what Chrome does there; the page now prevents it, as a real
+  slider does. When a test fails on one system only, write down what the page received
+  before guessing at time.
+- **Each safeguard was asked: which test fails without you?** Before any was broken on
+  purpose, three had no answer: a goodbye to a page that does not answer (without its
+  limit that Chrome films on for nobody), the wait for a Chrome that ended by itself,
+  and the limit on taking the screen (the test I had was of a stand-in browser that
+  never speaks, which is another fault with another limit). Each got a test, the last
+  with the real Chrome asked which screen to share and nobody answering. A fourth line
+  (a page that "closes") went: nothing closes that page but its Chrome ending. The
+  breaks then found one more that my asking had missed: a question that fails inside the
+  page while its Chrome is fine (a garbled offer) was told in fixed words by code no test
+  reached. Asking finds what I can think of; breaking finds the rest. Both, every time.
+- **Build output beside the folder that is ignored failed the linter.** New apps were
+  built into `apps/desktop/release.next`, as on earlier days, and the full check stopped
+  at files inside them, eight minutes in. Build into `release/next`.
 - **My new tests were slow only because they kept every viewer's page open.** After the
   third restart of the capture a question took 20 s. Timed alone, the same steps took a
   quarter of a second. The machine (1.7 GB, two cores) held 34 Chrome processes, one for
@@ -1092,6 +1151,24 @@ developer saw it.
 
 ## Libraries
 
+- **Playwright does not end a browser that does not answer, and waits three minutes for
+  one to start** (playwright-core as pinned, under Bun 1.4.5, 8 Dec 2026). A browser that
+  was started and never said a word: `launch` gives up after `timeout` (180 s unless
+  told), and the process runs on. It goes only when our own program ends, which is when
+  Playwright ends what it started. `browser.close()` asks the browser to close, waits,
+  and ends it outright only after 30 s (read in its code). So the limit of 20 s on
+  "taking the screen" had bounded only the last step: a browser that never spoke was
+  waited for three minutes, with the view long gone. The
+  process's number is in the fault's own words (`<launched> pid=`), and a child started
+  this way is a group of its own, which Bun can end (`process.kill(-pid)`, tried on a Mac
+  and on Linux).
+- **On Ubuntu 24.04 the browser OpenBot brings does not start for a normal user** (a
+  server, 8 Dec 2026): "No usable sandbox". The system forbids a sandbox of its own to
+  programs outside its packages. An installed Chrome has the system's leave; Chrome for
+  Testing, unpacked into a folder, has not. As root it runs (without its sandbox, as
+  everywhere). `install-packages` still ended with "Bots here have a screen and a
+  browser": it asks whether the libraries are there, not whether the browser starts.
+  Found because the Linux tests moved to such a machine; not mended, it needs a decision.
 - **macOS ends a screen capture when its display goes away, and its own log says so to the
   millisecond** (macOS 27 on a Mac mini without a monitor, 7 Dec 2026). A program made a
   virtual display there; it took the place of the screen that was (the display's number
