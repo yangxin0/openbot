@@ -550,7 +550,8 @@ export function LiveView({
         <>
           <div className={control.you ? "live-frame controlling" : "live-frame"}>
             {source === "browser" && list.length ? (
-              <>
+              // One row: the tabs, the address at its end, and the way back to the bot's tab after it.
+              <div className="live-bar">
                 <TabStrip
                   bot={bot}
                   tabs={list}
@@ -575,13 +576,13 @@ export function LiveView({
                   ) : (
                     <span className="part-cut">{shown ? readableUrl(shown.url) : ""}</span>
                   )}
-                  {away && !control.you ? (
-                    <button type="button" className="live-follow" onClick={() => look(botTab)}>
-                      Back to {bot.name}'s tab
-                    </button>
-                  ) : null}
                 </div>
-              </>
+                {away && !control.you ? (
+                  <button type="button" className="live-follow" onClick={() => look(botTab)}>
+                    Back to {bot.name}'s tab
+                  </button>
+                ) : null}
+              </div>
             ) : null}
             <div className={control.you ? "live-screen controlling" : "live-screen"}>
               {secret ? (

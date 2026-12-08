@@ -9,7 +9,8 @@ Add a line in the commit that found it, or sharpen an old line instead of repeat
 - The developer's link may be relayed (570 ms, 8 KB/s). Heavy things get their own address, fetched two at a time.
 - Render canvas boards with the artifact's `artifact-type/dc-runtime.js`, served as `support.js` beside `.dc.html`.
 - Boards measure boxes without padding; the app uses `border-box`. Headless screenshots show no scrollbars.
-- Check built boxes against the board by measuring them: `button { min-height: 40px }` outgrew a 26 px button.
+- Check built boxes against the board by measuring the element itself, not its holder:
+  `button { min-height: 40px }` outgrew a 26 px button, and a tab's button grew out of its 32 px slot.
   Reference screenshots from a Mac are 2×: halve what you measure in them.
 
 ## Tests

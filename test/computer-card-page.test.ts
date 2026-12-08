@@ -127,6 +127,23 @@ describe.skipIf(!chrome)("the view", () => {
     expect(starts().at(-1)).toMatchObject({ tab: "tab-2" });
     expect(await hint()).toBe("another tab; Pal stays on its own");
     expect(await page.locator(".live-address").textContent()).toContain("flights.example/search");
+    // One row (the canvas's "The live view, after Grok Bot's" board): the tabs, 32 high, the address at its
+    // end, 300 wide, the way back after it; the picture's panel under the row.
+    const row = await page.evaluate(() => {
+      const box = (sel: string) => (document.querySelector(sel) as Element).getBoundingClientRect();
+      const [tab, address, back, panel] = [".live-tabs li.on .live-tab", ".live-address", ".live-follow", ".live-screen"].map(
+        box,
+      ) as DOMRect[];
+      return {
+        oneRow: tab.top === address.top && address.top === back.top,
+        order: tab.right < address.left && address.right < back.left,
+        tab: tab.height,
+        address: [address.width, address.height],
+        under: panel.top - tab.bottom,
+        chosen: getComputedStyle(document.querySelector(".live-tabs li.on") as Element).backgroundColor,
+      };
+    });
+    expect(row).toEqual({ oneRow: true, order: true, tab: 32, address: [300, 32], under: 8, chosen: "rgb(31, 31, 31)" });
     // Back to the bot's tab: the pill's few words go, and nothing of it moves the picture (they are inside the pill).
     const frame = async () => JSON.stringify(await page.locator(".live-frame").boundingBox());
     const before = await frame();

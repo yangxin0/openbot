@@ -917,6 +917,10 @@ web port, and one UDP and one TCP port for the relay.
     with Grok Bot's view: "incorrect. RGB 29"): grey 29, a hairline edge, corners of 6, 8 from
     the sides and 64 above the bottom; the pill as measured there (38 high, its button 26,
     words grey while watching). The board was corrected first.
+148. [x] A bot's browser in the live view: its tabs and its address in one row, as the board
+    draws it (the app had two rows with lines between them): tabs 32 high, the chosen one on
+    the pill's grey, the address 300 wide at the row's end, and "Back to Pal's tab" after it
+    while you look at another tab (the developer chose B of the two ways drawn).
 
 ## Not planned yet
 

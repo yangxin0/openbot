@@ -4740,13 +4740,26 @@ button.file-card:hover:not(:disabled) {
   color: #161616;
 }
 
-.live-tabs {
+/* A bot's browser: one row over the picture's panel (the canvas's "The live view, after Grok
+   Bot's" board): the tabs, 32 high, the address at the row's end, and the way back to the bot's
+   tab after it while you look at another. */
+.live-bar {
   display: flex;
-  gap: 4px;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  box-sizing: border-box;
+  padding-bottom: 8px;
+}
+
+.live-tabs {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  gap: 6px;
   margin: 0;
-  padding: 6px;
+  padding: 0;
   list-style: none;
-  border-bottom: 1px solid #2f2f2f;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -4756,15 +4769,17 @@ button.file-card:hover:not(:disabled) {
   align-items: center;
   flex: 0 1 200px;
   min-width: 0;
+  height: 32px;
   border-radius: 8px;
 }
 
 .live-tabs li.on {
-  background: #2f2f2f;
+  background: #1f1f1f;
 }
 
 .live-tabs button {
-  min-height: 40px;
+  height: 32px;
+  min-height: 0;
   border: 0;
   border-radius: 8px;
   background: transparent;
@@ -4811,48 +4826,71 @@ button.file-card:hover:not(:disabled) {
 }
 
 .live-tabs .live-plus button {
-  width: 40px;
+  width: 32px;
   padding: 0;
   display: grid;
   place-items: center;
 }
 
 .live-address {
+  flex: 0 1 300px;
+  min-width: 140px;
+  height: 32px;
+  box-sizing: border-box;
   display: flex;
   align-items: center;
-  gap: 8px;
-  min-height: 35px;
-  padding: 7px 14px;
-  border-bottom: 1px solid #2f2f2f;
+  padding: 0 12px;
+  border-radius: 8px;
+  background: #1f1f1f;
   font-size: 13px;
   color: #a3a3a3;
 }
 
+/* In control the address is the field itself. */
+.live-address:has(form) {
+  padding: 0;
+  background: transparent;
+}
+
 .live-address form {
+  position: relative;
   flex: 1;
   min-width: 0;
   display: flex;
-  align-items: center;
-  gap: 10px;
 }
 
 .live-address .live-field {
   flex: 1;
   min-width: 0;
-  min-height: 34px;
+  height: 32px;
+  min-height: 0;
   padding: 0 12px;
   border: 1px solid #3d3d3d;
-  border-radius: 9px;
+  border-radius: 8px;
   background: #141414;
   color: #f2f2f2;
   font-size: 13px;
 }
 
-.live-address .live-follow {
+/* An address that is not one is said under the field. */
+.live-address form [role="alert"] {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 2;
+  padding: 6px 10px;
+  border: 1px solid #2f2f2f;
+  border-radius: 8px;
+  background: #1f1f1f;
+  color: #f2f2f2;
+  white-space: nowrap;
+}
+
+.live-bar .live-follow {
   flex: none;
+  height: 32px;
   min-height: 0;
-  margin-left: auto;
-  padding: 0;
+  padding: 0 4px;
   border: 0;
   background: transparent;
   color: #7aa7ff;
