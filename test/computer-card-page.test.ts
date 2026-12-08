@@ -88,7 +88,8 @@ describe.skipIf(!chrome)("the card", () => {
     await card("Open").click();
     await page.locator(".live-dialog").waitFor();
     await live();
-    expect(await page.locator(".live-status").textContent()).toBe("Pal's browser on mac-mini");
+    // Which screen this is, the switch says (the title line went: the canvas's "The live view, after Grok Bot's").
+    expect(await page.locator(".live-switch button[aria-pressed=true]").textContent()).toBe("Browser1");
     await page.locator(".live-top button[title=Close]").click();
   }, 30_000);
 
@@ -124,13 +125,15 @@ describe.skipIf(!chrome)("the view", () => {
     await card("Flights").click();
     await live();
     expect(starts().at(-1)).toMatchObject({ tab: "tab-2" });
-    expect(await hint()).toBe("You are looking at another tab. Pal stays on its own.");
+    expect(await hint()).toBe("another tab; Pal stays on its own");
     expect(await page.locator(".live-address").textContent()).toContain("flights.example/search");
+    // Back to the bot's tab: the pill's few words go, and nothing of it moves the picture (they are inside the pill).
+    const frame = async () => JSON.stringify(await page.locator(".live-frame").boundingBox());
+    const before = await frame();
     await page.locator(".live-follow").click();
     await waitFor(() => starts().at(-1).tab === undefined || starts().filter((m) => m.tab === undefined).length > 1);
-    // The line under the picture never goes away while a tab's picture is on its way.
-    expect(await page.locator(".live-hint").count()).toBe(1);
-    await waitFor(async () => (await hint()) === "You are following Pal.");
+    await waitFor(async () => (await page.locator(".live-hint").count()) === 0);
+    expect(await frame()).toBe(before);
     await live();
     await page.locator(".live-tab", { hasText: "Inbox" }).click();
     await waitFor(() => starts().at(-1).tab === "tab-3");
@@ -195,14 +198,15 @@ describe.skipIf(!chrome)("the view", () => {
     tell([tabs[0], tabs[2], { id: "tab-4", title: "", url: "about:blank" }]);
     await page.locator(".live-tabs li.on", { hasText: "New tab" }).waitFor();
     await live();
-    expect(await hint()).toBe("You are in control. Pal waits until you give it back.");
-    await page.getByRole("button", { name: "Give back to Pal" }).click();
+    // The pill says it, with nothing more to add here.
+    expect(await page.locator(".live-state").textContent()).toBe("You're in control");
+    await page.getByRole("button", { name: "Stop" }).click();
     await waitFor(() => !f.app.views.controlled(bot.id, "browser"));
     // Its tab closes: the view follows the bot again.
     tell(tabs);
     await waitFor(() => starts().at(-1).tab === undefined);
     await live();
-    expect(await hint()).toBe("You are following Pal.");
+    expect(await page.locator(".live-hint").count()).toBe(0);
   }, 30_000);
 
   test("an agent's task, its question answered there, and stopping it", async () => {
@@ -211,7 +215,7 @@ describe.skipIf(!chrome)("the view", () => {
     await f.api("POST", `/api/bots/${bot.id}/inbox`, { text: "/code codex Fix the login test" });
     const call = await waitFor(() => f.got.find((m) => m.t === "tool.call"));
     await page.locator(".live-switch button", { hasText: "Agents1" }).click();
-    expect(await page.locator(".live-status").textContent()).toBe("Agents on mac-mini");
+    expect(await page.locator(".live-switch button[aria-pressed=true]").textContent()).toContain("Agents");
     f.send({
       t: "agent.steps",
       id: call.id,
@@ -253,7 +257,7 @@ describe.skipIf(!chrome)("the view", () => {
     await waitFor(async () => (await page.locator(".parts-card .row-hint", { hasText: "Turned off in Settings" }).count()) === 2);
     await page.locator(".parts-card .pill", { hasText: "Watch" }).click();
     // The desktop's view is open; its video comes from the computer itself, which this test does not play.
-    await page.locator(".live-hint", { hasText: "Every bot on this computer shares this desktop." }).waitFor();
+    await page.locator(".live-switch button[aria-pressed=true]", { hasText: "Desktop" }).waitFor();
     await page.locator(".live-switch button", { hasText: "Browser" }).click();
     await page.getByText("The browser of this computer is turned off.").waitFor();
     await page.locator(".live-switch button", { hasText: "Agents" }).click();

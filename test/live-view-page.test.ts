@@ -125,7 +125,7 @@ afterAll(async () => {
 describe.skipIf(!chrome)("the Watch dialog", () => {
   test("in control, typing, keys, scrolling and clicks reach the computer with the video, as they should", async () => {
     await picturedView(0);
-    await page.locator(".live-control button", { hasText: "Take control" }).click();
+    await page.locator(".live-pill button", { hasText: "Take control" }).click();
     await page.locator(".live-screen.controlling").waitFor();
     // What you type goes to the screen at once, without a click on the picture first.
     expect(await page.evaluate(() => document.activeElement?.className)).toBe("live-keys");
@@ -283,6 +283,54 @@ describe.skipIf(!chrome)("the Watch dialog", () => {
     await waitFor(() => offers() === before + 1);
     await page.locator(".live-screen video:not(.stale)").waitFor({ timeout: 20_000 });
     expect(await page.locator(".live-note, .live-empty").count()).toBe(0);
+  }, 60_000);
+
+  test("someone else in control: the pill says so, and offers nothing to press", async () => {
+    // Another window of the same sign-in is someone else, as far as control goes.
+    await page.locator(".live-screen video:not(.stale)").waitFor({ timeout: 20_000 });
+    const take = page.locator(".live-pill button", { hasText: "Take control" });
+    if (await take.count()) await take.click();
+    await page.locator(".live-state", { hasText: "You're in control" }).waitFor();
+    const other = await page.context().newPage();
+    try {
+      await other.goto(page.url());
+      await other.locator(".nameplate").click();
+      await other.locator(".side-panel button", { hasText: "Watch" }).click();
+      await other.locator(".live-state", { hasText: "Someone else is in control" }).waitFor({ timeout: 20_000 });
+      expect(await other.locator(".live-pill button").count()).toBe(0);
+    } finally {
+      await other.close();
+    }
+    await page.locator(".live-pill button", { hasText: "Stop" }).click();
+    await page.locator(".live-state", { hasText: "Watching" }).waitFor();
+  }, 60_000);
+
+  test("the view looks as the board draws it: Grok Bot's greys, the picture without a frame, one pill, no title line", async () => {
+    await page.locator(".live-screen video:not(.stale)").waitFor({ timeout: 20_000 });
+    const look = await page.evaluate(() => {
+      const css = (sel: string) => getComputedStyle(document.querySelector(sel) as Element);
+      return {
+        ground: css(".live-dialog").backgroundColor,
+        pill: css(".live-pill").backgroundColor,
+        frame: css(".live-frame").borderTopWidth,
+        frameGround: css(".live-frame").backgroundColor,
+        corners: css(".live-screen video").borderTopLeftRadius,
+        pills: document.querySelectorAll(".live-pill").length,
+        titles: document.querySelectorAll(".live-status").length,
+      };
+    });
+    expect(look).toEqual({
+      ground: "rgb(20, 20, 20)",
+      pill: "rgb(31, 31, 31)",
+      frame: "0px",
+      frameGround: "rgba(0, 0, 0, 0)",
+      corners: "9px",
+      pills: 1,
+      titles: 0,
+    });
+    // Watching: the pill says so and offers one step.
+    expect(await page.locator(".live-state").textContent()).toBe("Watching");
+    expect(await page.locator(".live-pill button").allTextContents()).toEqual(["Take control"]);
   }, 60_000);
 
   test("in the Mac app the Watch dialog's top row leaves room for the window's buttons", async () => {

@@ -199,7 +199,8 @@ describe.skipIf(!chrome)("a desktop in the Watch dialog", () => {
       false,
     ]);
     expect(await page.locator(".live-screen img").count()).toBe(0);
-    expect(await page.locator(".live-status.on").count()).toBe(1);
+    // Live: the picture is not dimmed.
+    expect(await page.locator(".live-screen video:not(.stale)").count()).toBe(1);
     expect(await page.locator(".live-note, .live-empty").count()).toBe(0);
     // The picture moves: the video's clock goes on.
     const before = await video.evaluate((el: HTMLVideoElement) => el.currentTime);
@@ -218,7 +219,7 @@ describe.skipIf(!chrome)("a desktop in the Watch dialog", () => {
   }, 60_000);
 
   test("in control, pointer, clicks, wheel, keys and text go to the computer with the video, not through the server", async () => {
-    await page.locator(".live-control button", { hasText: "Take control" }).click();
+    await page.locator(".live-pill button", { hasText: "Take control" }).click();
     await page.locator(".live-screen.controlling").waitFor();
     const box = (await page.locator(".live-screen video").boundingBox()) as { x: number; y: number; width: number; height: number };
     // The middle of the picture is the middle of the screen, whatever size the view shows it at.
@@ -275,7 +276,7 @@ describe.skipIf(!chrome)("a desktop in the Watch dialog", () => {
     expect(app.views.controlled(botId, "desktop")).toBe(true);
 
     // Giving back: the bot may use the desktop again, and your mouse on the picture is sent nowhere.
-    await page.locator(".live-control button", { hasText: "Give back" }).click();
+    await page.locator(".live-pill button", { hasText: "Stop" }).click();
     await waitFor(() => !app.views.controlled(botId, "desktop"));
     await page.locator(".live-screen:not(.controlling)").waitFor();
     // (On its way to the button the pointer crossed the picture, still in control: that has arrived by now.)
@@ -475,7 +476,7 @@ describe.skipIf(!chrome)("a desktop in the Watch dialog", () => {
     await page.locator(".live-switch button", { hasText: "Browser" }).click();
     await page.locator(".live-switch button", { hasText: "Desktop" }).click();
     await page.locator(".live-screen video:not(.stale)").waitFor({ timeout: 20_000 });
-    await waitFor(async () => await page.locator(".live-control button", { hasText: "Take control" }).isDisabled());
+    await waitFor(async () => await page.locator(".live-pill button", { hasText: "Take control" }).isDisabled());
     expect(await page.locator(".live-hint").textContent()).toBe("This computer does not let OpenBot use its mouse and keyboard.");
 
     computer.send(JSON.stringify({ t: "capabilities", capabilities: hello({ stream: false }) }));

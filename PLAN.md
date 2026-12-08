@@ -907,6 +907,12 @@ web port, and one UDP and one TCP port for the relay.
     8 Dec 2026). On the canvas first (every board and the colour table), then the app, the
     desktop app's first paint, its server picker and the page's theme colour. Light is
     unchanged; the other greys (lines, hover, the chosen row) stay as they were.
+146. [x] The live view takes Grok Bot's look (the developer: Grok Bot's "is more mature and
+    good looking"; ours "is totally different from main GUI"). Its own blue-tinted palette
+    becomes the main window's neutral greys, with Grok Bot's 20 around the picture and 31
+    for the control; the picture without a frame; the top row without the line that named
+    the screen; one pill at the bottom in place of the segmented control and its hints.
+    Drawn on the canvas first ("The live view, after Grok Bot's").
 
 ## Not planned yet
 

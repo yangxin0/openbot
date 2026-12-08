@@ -503,9 +503,22 @@ export function LiveView({
   };
   const working = (runs ?? []).filter((r) => r.status === "working").length;
   const badges: Record<Part, number> = { desktop: 0, browser: list.length, agents: working };
-  const where = computer?.name ?? "its computer";
-  const title =
-    part === "agents" ? `Agents on ${where}` : part === "desktop" ? `The desktop of ${where}` : `${bot.name}'s browser on ${where}`;
+  // What only matters now, said in the pill after its words.
+  const hint = problem
+    ? problem
+    : word === "copied" && control.you
+      ? "copied to this device"
+      : word === "idle" && !control.you
+        ? `control went back to ${bot.name} after 5 minutes without input`
+        : secret
+          ? "a password field: only the page gets it"
+          : control.you && handoff
+            ? `${bot.name} asks: ${handoff.title}`
+            : fixed
+              ? NO_INPUT
+              : away && !control.you
+                ? `another tab; ${bot.name} stays on its own`
+                : null;
 
   return (
     <dialog
@@ -525,8 +538,6 @@ export function LiveView({
             </button>
           ))}
         </fieldset>
-        {/* Always whose screen this is; the light means the picture is live. */}
-        <span className={(source ? live : working > 0) ? "live-status on" : "live-status"}>{title}</span>
         <button type="button" className="round-icon dark" aria-label="Close" title="Close" onClick={onClose}>
           <Icon name="minimize" />
         </button>
@@ -615,21 +626,37 @@ export function LiveView({
             </div>
           </div>
           <div className="live-bottom">
-            <fieldset className="live-control" aria-label="Control">
-              <button type="button" aria-pressed={!control.you} onClick={() => control.you && void giveBack()}>
-                <Icon name="eye" size={18} />{" "}
-                {control.you ? (handoff ? `Done, give back to ${bot.name}` : `Give back to ${bot.name}`) : "Watching"}
-              </button>
-              <button
-                type="button"
-                aria-pressed={control.you}
-                disabled={(!live && !asks) || fixed || (control.held && !control.you)}
-                onClick={() => !control.you && send({ type: "control", take: true })}
-                title={fixed ? NO_INPUT : "Use the mouse and keyboard yourself; the bot waits"}
-              >
-                <Icon name="pointer" size={18} />{" "}
-                {control.held && !control.you ? "Someone else is in control" : control.you ? "In control" : "Take control"}
-              </button>
+            {/* One pill: how you stand with the screen, and the one next step. */}
+            <fieldset className="live-pill" aria-label="Control">
+              <span className="live-state">
+                <Icon name={control.you ? "pointer" : "eye"} size={17} />
+                <span>{control.you ? "You're in control" : control.held ? "Someone else is in control" : "Watching"}</span>
+                {hint ? (
+                  <small className="live-hint" role={problem ? "alert" : word ? "status" : undefined} title={hint}>
+                    {hint}
+                  </small>
+                ) : null}
+              </span>
+              {control.you ? (
+                <button
+                  type="button"
+                  className="live-act quiet"
+                  onClick={() => void giveBack()}
+                  title={`Give the screen back to ${bot.name}`}
+                >
+                  {handoff ? "Done, give back" : "Stop"}
+                </button>
+              ) : control.held ? null : (
+                <button
+                  type="button"
+                  className="live-act"
+                  disabled={(!live && !asks) || fixed}
+                  onClick={() => send({ type: "control", take: true })}
+                  title={fixed ? NO_INPUT : "Use the mouse and keyboard yourself; the bot waits"}
+                >
+                  Take control
+                </button>
+              )}
             </fieldset>
             {touch && control.you && live ? (
               <input
@@ -641,39 +668,6 @@ export function LiveView({
                 // The key next to the space bar sends Enter to the page, whatever it says.
                 enterKeyHint="enter"
               />
-            ) : null}
-            {problem ? (
-              <p className="live-hint" role="alert">
-                {problem}
-              </p>
-            ) : word === "copied" && control.you ? (
-              <p className="live-hint" role="status">
-                Copied to this device.
-              </p>
-            ) : word === "idle" && !control.you ? (
-              <p className="live-hint" role="status">
-                Control went back to {bot.name} after 5 minutes without input.
-              </p>
-            ) : secret ? (
-              <p className="live-hint">You are in a password field. What you type goes to the page only.</p>
-            ) : control.you && handoff ? (
-              <p className="live-hint">
-                <b>{bot.name} asks: </b>
-                {handoff.title}
-              </p>
-            ) : control.you ? (
-              <p className="live-hint">You are in control. {bot.name} waits until you give it back.</p>
-            ) : fixed ? (
-              <p className="live-hint">{NO_INPUT}</p>
-            ) : asks || (phase === "open" && state === "live") ? (
-              // Also while a tab's first picture is on its way: a line that comes and goes would move the picture.
-              <p className="live-hint">
-                {source === "desktop"
-                  ? "Every bot on this computer shares this desktop."
-                  : away
-                    ? `You are looking at another tab. ${bot.name} stays on its own.`
-                    : `You are following ${bot.name}.`}
-              </p>
             ) : null}
           </div>
         </>

@@ -167,7 +167,7 @@ describe.skipIf(!chrome)("in control of a page", () => {
     await page.locator("textarea.live-keys:focus").waitFor({ state: "attached" });
     say({ t: "view.focus", field: "password" });
     await page.locator("input.live-keys[type=password]:focus").waitFor({ state: "attached" });
-    expect(await hint()).toBe("You are in a password field. What you type goes to the page only.");
+    expect(await hint()).toBe("a password field: only the page gets it");
     const from = (await browserInputs(peer)).length;
     await page.keyboard.type("hunter2");
     const typed = async () =>
@@ -191,9 +191,11 @@ describe.skipIf(!chrome)("in control of a page", () => {
       Object.defineProperty(navigator, "clipboard", { value: { writeText } });
     });
     say({ t: "view.copied", text: "IBAN 123" });
-    await waitFor(async () => (await hint()) === "Copied to this device.");
+    await waitFor(async () => (await hint()) === "copied to this device");
     expect(await page.evaluate(() => (window as any).__copied)).toBe("IBAN 123");
-    await waitFor(async () => (await hint())!.startsWith("You are in control"), 5000);
+    // "Copied" is a word for a moment: then the pill says only that you are in control.
+    await waitFor(async () => (await page.locator(".live-hint").count()) === 0, 5000);
+    expect(await page.locator(".live-state").textContent()).toBe("You're in control");
     await page.locator(".live-top button[title=Close]").click();
   }, 30_000);
 
@@ -250,12 +252,12 @@ describe.skipIf(!chrome)("a step handed over", () => {
 
     await card().getByRole("button", { name: "Take over" }).click();
     await pictured(before + 1);
-    await page.getByRole("button", { name: "Done, give back to Pal" }).click();
+    await page.getByRole("button", { name: "Done, give back" }).click();
     const [r] = await waitFor(async () => ((await results()).length ? await results() : null));
     expect(r.is_error).toBeUndefined();
     expect(app.views.controlled(bot.id, "browser")).toBe(false);
     // The view stays, watching: what the bot does next can be seen.
-    await page.getByRole("button", { name: "Watching" }).waitFor();
+    await page.locator(".live-state", { hasText: "Watching" }).waitFor();
     await page.locator(".live-top button[title=Close]").click();
     await card().waitFor({ state: "detached" });
   }, 30_000);

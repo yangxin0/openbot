@@ -546,6 +546,13 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   the server died with the video's, nobody answers that goodbye. A video that finds no way to its
   computer in 15 s says so ("No way to the computer was found.") and is tried again like any
   other. Input in control is applied in order, never to a stuck page.
+- How the live view looks (the canvas's "The live view, after Grok Bot's" board): dark in both
+  themes, on the main window's neutral greys, never a palette of its own; the ground is 20
+  and its one pill 31 (Grok Bot's, measured by the developer, 8 Dec 2026). The picture stands
+  without a frame. The top row has what to watch and the way out, nothing that names the
+  screen. One pill says how you stand with the screen and offers the one next step (Take
+  control; Stop, or "Done, give back" in a step the bot handed over; nothing while someone
+  else is in control), and says after a dot only what matters at that moment.
 - Taking over changes what an approval is about. A tool call waits for a screen the owner
   holds before its approval is decided, never after; what the server knew of the bot's
   browser (its address, for per-site approvals) is dropped the moment the owner takes it, and
