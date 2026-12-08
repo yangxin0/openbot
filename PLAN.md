@@ -855,8 +855,12 @@ web port, and one UDP and one TCP port for the relay.
     the next look. Tried on a real screen on Linux, with a stand-in for what the agent
     finds when it looks (a screen in memory cannot be made another size); the three lines
     that wire the look into the agent's start are read, not tested.
-141d. [ ] A desktop's mouse and keyboard take the rules a browser's have: moves folded, a
-    limit on what waits, a release never dropped.
+141d. [x] A desktop's mouse and keyboard take the rules a browser's have: moves folded, a
+    limit on what waits, a release never dropped. A desktop applied everything it was
+    sent, one by one: a sweep of the hand over a slow desktop was a hundred moves, and the
+    press at its end landed ten seconds late; nothing limited what waited. The rules were
+    in the browser's view only. They are one small part now (`input-queue.ts`), used by
+    both, with tests of its own.
 141e. [x] The server, three faults, each shown by a test first. A computer that connects
     anew ends what its old connection was doing, at once: its views, tabs and way checks,
     and the tools that waited for it (the old socket's own end is ignored on purpose, so

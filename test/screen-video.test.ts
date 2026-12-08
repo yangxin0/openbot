@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { type Browser, type CDPSession, chromium, type Page } from "playwright-core";
 import { detectBrowser, realEnv } from "../src/computer/capabilities.ts";
 import { Connection } from "../src/computer/connection.ts";
+import type { InputDriver } from "../src/computer/desktop.ts";
 import { X11Driver } from "../src/computer/drivers/x11.ts";
 import { NoVideo, ScreenVideo, VideoStopped } from "../src/computer/screen-video.ts";
 import type { XEvent } from "../src/computer/x11.ts";
@@ -512,6 +513,38 @@ describe.skipIf(!enabled)("a desktop as video", () => {
     await leave(v.page);
   }, 60_000);
 
+  test("the agent leaves while a Chrome is still starting, and the start then fails: that Chrome is waited for all the same", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "openbot-screen-video-"));
+    // The real browser again, asked which screen to share by nobody: its start runs out after it was let go.
+    const asking = join(dir, "browser-that-asks");
+    writeFileSync(
+      asking,
+      `#!/bin/sh\necho $$ > "${dir}/pid"\nexec "${chrome?.executable}" "$@" --auto-select-desktop-capture-source=NoSuchScreen\n`,
+    );
+    chmodSync(asking, 0o755);
+    const never = new ScreenVideo({
+      home: dir,
+      executable: () => asking,
+      screen: () => SCREEN,
+      driver: () => driver,
+      onEnded: () => {},
+      sandbox: SANDBOX,
+      startMs: 4000,
+    });
+    const v = await videoViewer(browser);
+    const told = asked(never.offer("never", v.offer, []));
+    const pid = await waitFor(
+      "that Chrome to be started",
+      () => existsSync(join(dir, "pid")) && Number(readFileSync(join(dir, "pid"), "utf8")),
+    );
+    await Bun.sleep(1500);
+    // It leaves now; the start fails two seconds later, and only then is that Chrome ended.
+    await never.stopAll();
+    expect(() => process.kill(pid, 0)).toThrow();
+    expect(await told).toEqual({ reason: "This computer's screen could not be taken as video.", again: true });
+    await leave(v.page);
+  }, 60_000);
+
   test("stopped twice in one breath, the second waits like the first: nothing is said to be gone that is still going", async () => {
     await watch("twice");
     const filming = await filmingNow();
@@ -584,6 +617,82 @@ describe.skipIf(!enabled)("a desktop as video", () => {
       expect(await c.look(300, 300)).toMatchObject({ width: 1280, height: 800 });
     } finally {
       await sized.stopAll();
+    }
+  }, 90_000);
+
+  test("what an owner's hand does waits for a slow desktop as it does for a slow page: moves folded, a limit, a release never dropped", async () => {
+    await leave(...browser.contexts().flatMap((c) => c.pages()));
+    // A desktop that takes a tenth of a second for each thing a hand does.
+    const done: string[] = [];
+    const slowly = async (what: string) => {
+      await Bun.sleep(100);
+      done.push(what);
+    };
+    const hand = {
+      move: (p) => slowly(`move ${p.x},${p.y}`),
+      button: (p, _button, down) => slowly(`${down ? "down" : "up"} ${p.x},${p.y}`),
+      key: (keys, how) => slowly(`key ${keys.join("+")} ${how}`),
+      type: (text) => slowly(`type ${text}`),
+    } as InputDriver;
+    const slow = new ScreenVideo({
+      home: mkdtempSync(join(tmpdir(), "openbot-screen-video-")),
+      executable: () => chrome?.executable ?? null,
+      screen: () => SCREEN,
+      driver: () => hand,
+      onEnded: () => {},
+      sandbox: SANDBOX,
+    });
+    try {
+      const v = await videoViewer(browser);
+      await v.answer(await slow.offer("a", v.offer, []));
+      await waitFor("pictures", async () => (await v.seen()) > 3);
+      slow.control("a", true);
+
+      // One sweep of the hand is a hundred places, then a press and its release: the desktop is told where the hand
+      // ended, not every place on the way, and the press lands there without waiting for all of them.
+      for (let i = 1; i <= 100; i++) await say(v, { kind: "move", x: i * 10, y: 100 });
+      await say(v, { kind: "down", x: 1000, y: 100 });
+      await say(v, { kind: "up", x: 1000, y: 100 });
+      await waitFor("the release", () => done.includes("up 1000,100"), 15_000);
+      const moves = done.filter((d) => d.startsWith("move"));
+      expect(moves.length).toBeLessThan(15);
+      expect(moves.at(-1)).toBe("move 1000,100");
+      expect(done.slice(-2)).toEqual(["down 1000,100", "up 1000,100"]);
+
+      // Sixty keys far ahead of what it can take, with a button held: what is too far ahead is dropped, and the
+      // release is not, whatever waits before it.
+      done.length = 0;
+      await say(v, { kind: "down", x: 500, y: 300 });
+      for (let i = 0; i < 60; i++) await say(v, { kind: "key", key: "a" });
+      await say(v, { kind: "up", x: 500, y: 300 });
+      await waitFor("the release", () => done.includes("up 500,300"), 15_000);
+      expect(done[0]).toBe("down 500,300");
+      expect(done.at(-1)).toBe("up 500,300");
+      const keys = done.filter((d) => d.startsWith("key")).length;
+      expect(keys).toBeGreaterThan(20);
+      expect(keys).toBeLessThanOrEqual(31);
+
+      // Control ends while a press still waits for its turn: it is let go after the press, not before it
+      // (let go first, there would be nothing to let go of yet, and the button would stay down for good).
+      done.length = 0;
+      for (let i = 0; i < 5; i++) await say(v, { kind: "key", key: "b" });
+      await say(v, { kind: "down", x: 200, y: 200 });
+      await Bun.sleep(150);
+      expect(done.some((d) => d.startsWith("down"))).toBe(false);
+      slow.control("a", false);
+      await waitFor("the release", () => done.some((d) => d.startsWith("up")), 5000);
+      expect(done.filter((d) => !d.startsWith("key"))).toEqual(["down 200,200", "up 200,200"]);
+
+      // The agent leaves while a button is held: it is let go by the time the agent is done, not some time after
+      // (an agent that has left lets go of nothing).
+      done.length = 0;
+      slow.control("a", true);
+      await say(v, { kind: "down", x: 300, y: 300 });
+      await waitFor("the press", () => done.includes("down 300,300"), 5000);
+      await slow.stopAll();
+      expect(done).toEqual(["down 300,300", "up 300,300"]);
+    } finally {
+      await slow.stopAll();
     }
   }, 90_000);
 

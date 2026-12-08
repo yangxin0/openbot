@@ -381,6 +381,15 @@ developer saw it.
 
 ## Live view
 
+- **"Waits for every one that is still going" looked at who was going at that moment.**
+  The agent, leaving, waited for the Chromes that were ending when it began to leave. A
+  start that it had let go of could still fail a moment later and only then end its
+  Chrome: the agent said it was done with that Chrome still closing. And it queued the
+  letting go of a held button without waiting for it, so an agent that left in the
+  middle of a press left the button down (that one is older than this work). A second
+  reader, asked once more after the rework, found both in the code that had passed
+  twenty-three deliberate breaks: a break only removes what is there. "Every" over
+  something that can still grow is a loop, not a list taken once.
 - **A new rule turned an old, harmless hang into everyone's problem.** What is asked of
   a connection that is closed under the question may never come back. That was always
   so: a viewer who left at the wrong millisecond left their question hanging in the

@@ -24,9 +24,10 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "n
 import { join } from "node:path";
 import { type Browser, type CDPSession, chromium, type Page } from "playwright-core";
 import type { RelayIce } from "../shared/relay-ice.ts";
-import { MAX_INPUT_CHARS, sizedInput, type ViewInput } from "../shared/view-input.ts";
+import { MAX_INPUT_CHARS, placed, type Size, saidInput, type ViewInput } from "../shared/view-input.ts";
 import { startingAt, VIDEO_ORIGIN } from "./browser-video.ts";
 import { type Button, type InputDriver, type Point, parseChord } from "./desktop.ts";
+import { InputQueue } from "./input-queue.ts";
 import { X11 } from "./x11.ts";
 
 /** How long the hidden Chrome stays after its last viewer (a view that is opened again finds it there). */
@@ -297,7 +298,15 @@ export class ScreenVideo {
   private controller: string | null = null;
   private held = nothingHeld();
   /** Input is applied one after another, in the order it came. */
-  private applying: Promise<void> = Promise.resolve();
+  private inputs = new InputQueue<{ of: Size | null; held: Held }>(
+    ({ of, held, ...input }) => {
+      // A place in the picture is counted in the screen as it is at this input's turn: a look at it may have come before.
+      const screen = this.opts.screen();
+      const d = this.opts.driver();
+      if (screen && d) return applyToDesktop(d, placed(input as ViewInput, of, screen), held);
+    },
+    (err) => this.log(`desktop input: ${err instanceof Error ? err.message : err}`),
+  );
   private log: (line: string) => void;
 
   constructor(private opts: ScreenVideoOptions) {
@@ -356,8 +365,8 @@ export class ScreenVideo {
     if (on) {
       this.controller = id;
       // Before the first thing their hand does is applied: a place in the picture is a place on the screen as it is now.
-      this.applying = this.applying.then(() => this.look());
-    } else if (this.controller === id) this.release();
+      void this.inputs.after(() => this.look());
+    } else if (this.controller === id) void this.release();
   }
 
   /** The agent looks at its screen again. One that fails, or takes too long, leaves what was known. */
@@ -369,7 +378,7 @@ export class ScreenVideo {
   /** A viewer is gone: its connection closes, and what it held is let go. */
   async end(id: string) {
     if (!this.videos.delete(id)) return;
-    if (this.controller === id) this.release();
+    if (this.controller === id) void this.release();
     const host = await this.host?.catch(() => null);
     if (host && !host.over) await this.ask(host, "end", [id]).catch(() => {});
     this.rest();
@@ -384,7 +393,8 @@ export class ScreenVideo {
     if (this.idle) clearTimeout(this.idle);
     this.idle = null;
     this.videos.clear();
-    this.release();
+    // What their owner held is let go before this is done: an agent that has left lets go of nothing.
+    const released = this.release();
     const starting = this.host;
     this.host = null;
     this.live = null;
@@ -401,7 +411,9 @@ export class ScreenVideo {
         .finally(() => this.leaving.delete(let_go));
       this.leaving.add(let_go);
     }
-    await Promise.all([...this.leaving]);
+    await released;
+    // Until nothing is going: a start that was let go may fail, and end its Chrome, only now.
+    while (this.leaving.size) await Promise.all([...this.leaving]);
   }
 
   /**
@@ -425,12 +437,13 @@ export class ScreenVideo {
     return new NoVideo(words, true);
   }
 
-  private release() {
+  /** Control ends: what was held is let go, in its turn after what still waits. Done when it is. */
+  private release(): Promise<void> {
     this.controller = null;
     const d = this.opts.driver();
     const held = this.held;
     this.held = nothingHeld();
-    if (d) this.applying = this.applying.then(() => letGo(d, held));
+    return d ? this.inputs.after(() => letGo(d, held)) : Promise.resolve();
   }
 
   /** With no viewer left the hidden Chrome stays a little, then goes: nothing that can see the screen runs on. */
@@ -583,17 +596,10 @@ export class ScreenVideo {
     }
     // Only whoever is in control, and only what is input: checked here, the server never sees it.
     if (msg.kind !== "input" || typeof msg.text !== "string" || id !== this.controller) return;
-    const text = msg.text;
-    const held = this.held;
-    this.applying = this.applying
-      .then(() => {
-        // Counted in the screen as it is at this input's turn: a look at it may have come before.
-        const screen = this.opts.screen();
-        const d = this.opts.driver();
-        const input = screen && d ? sizedInput(text, screen) : null;
-        if (input && d) return applyToDesktop(d, input, held);
-      })
-      .catch((err) => this.log(`desktop input: ${err instanceof Error ? err.message : err}`));
+    // By the rules every screen has for input that waits (input-queue.ts). A desktop's has no time of its own: its
+    // driver does one thing at a time, and typing a long text must not be overtaken by what comes after it.
+    const said = saidInput(msg.text);
+    if (said) void this.inputs.add({ ...said.input, of: said.of, held: this.held });
   }
 
   /**
@@ -610,7 +616,7 @@ export class ScreenVideo {
     // Whoever is asking right now is told by their own question.
     const ids = [...this.videos].filter((id) => !this.asking.has(id));
     for (const id of ids) this.videos.delete(id);
-    this.release();
+    void this.release();
     host.over = true;
     void this.shut(host.browser);
     if (ids.length) this.opts.onEnded(ids, STOPPED);

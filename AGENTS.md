@@ -46,6 +46,8 @@ src/computer/    the computer agent (runs on each of the user's computers)
                  system's packages that add it; install-packages.ts: the command that does
   screen-video.ts  this desktop as video for whoever watches, made by a hidden Chrome of the
                  agent's own; applies its owner's mouse and keyboard with the desktop driver
+  input-queue.ts what an owner's hand does, waiting for a screen that is slower than the
+                 hand: one set of rules for a bot's browser and for a desktop
   agents.ts      how each coding agent really stands; agent-commands.ts: `agents ...`
   desktop.ts     computer use; drivers/ per OS (macOS helper, built ahead; X11 by the agent itself;
                  Windows C#); x11.ts: the X server's own protocol; picture.ts: pixels to PNG
@@ -344,7 +346,9 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   A hidden Chrome is ended in one place (`shut`), whatever ended it: its last viewer left,
   the agent leaves, it ended by itself, its page crashed, its page did not answer a
   question in 6 s (it then films for nobody, and would never go by itself), or the system
-  ended its capture. Whoever leaves waits for every one that is still going. What a view
+  ended its capture. Whoever leaves waits for every one that is still going, also one
+  whose start fails only after the agent began to leave, and for what its owner held to
+  be let go: an agent that has left lets go of nothing. What a view
   is told when it gets no video comes from a short list (`NoVideo`): words for people, and
   whether asking again can help. A fault's own words (a program's message, a path) go to
   the agent's log and never to a view; the same holds for a bot's browser. A view's
@@ -568,7 +572,14 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   click count and the keys held), so a drag, a double click and a press that is held are
   what they would be anywhere; never a "click" made up afterwards. Moves that wait are
   folded together, a release is never dropped, and a button held when control ends is let
-  go. Dropdown lists are drawn inside the page
+  go. What a hand does faster than the screen takes it waits by one set of rules, for a
+  bot's browser and for a desktop alike (`input-queue.ts`): in the order it came, moves
+  and scrolling folded while nothing else came after them, at most thirty things waiting
+  and what is further ahead dropped, never a release; and what is no input keeps its place
+  among it (letting go when control ends comes after the press that still waited, never
+  before it). A page has 5 s for each thing; a desktop's driver has no such limit, because
+  it does one thing at a time and typing a long text must not be overtaken.
+  Dropdown lists are drawn inside the page
   (a headless browser draws no windows), so they show in the picture and in bots'
   screenshots.
 - Control ends cleanly: what is held down is let go by the computer, where it is held

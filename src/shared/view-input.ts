@@ -77,11 +77,17 @@ export function withSize(input: ViewInput, size: { width: number; height: number
   return JSON.stringify({ ...input, w: size.width, h: size.height });
 }
 
+export interface Size {
+  width: number;
+  height: number;
+}
+
 /**
- * What arrived on a channel, checked, with its place counted in the page's own size; null for
+ * What arrived on a channel, checked, as it was said: its place still counted in the picture
+ * it was pointed at, with that picture's size (`of`; null for what has no place). Null for
  * anything that is not input.
  */
-export function sizedInput(text: string, page: { width: number; height: number }): ViewInput | null {
+export function saidInput(text: string): { input: ViewInput; of: Size | null } | null {
   if (text.length > MAX_INPUT_CHARS) return null;
   let raw: unknown;
   try {
@@ -90,11 +96,27 @@ export function sizedInput(text: string, page: { width: number; height: number }
     return null;
   }
   const input = cleanInput(raw);
-  if (!input || !("x" in input)) return input;
+  if (!input) return null;
+  if (!("x" in input)) return { input, of: null };
   const { w, h } = raw as { w?: unknown; h?: unknown };
   if (typeof w !== "number" || typeof h !== "number" || !(w >= 1) || !(h >= 1) || w > 20_000 || h > 20_000) return null;
-  const at = (v: number, of: number, to: number) => Math.min(to, Math.max(0, Math.round((v * to) / of)));
-  return { ...input, x: at(input.x, w, page.width), y: at(input.y, h, page.height) };
+  return { input, of: { width: w, height: h } };
+}
+
+/** A place in a picture of one size is that place on a page, or a screen, of another. */
+export function placed(input: ViewInput, of: Size | null, page: Size): ViewInput {
+  if (!of || !("x" in input)) return input;
+  const at = (v: number, from: number, to: number) => Math.min(to, Math.max(0, Math.round((v * to) / from)));
+  return { ...input, x: at(input.x, of.width, page.width), y: at(input.y, of.height, page.height) };
+}
+
+/**
+ * What arrived on a channel, checked, with its place counted in the page's own size; null for
+ * anything that is not input.
+ */
+export function sizedInput(text: string, page: Size): ViewInput | null {
+  const said = saidInput(text);
+  return said ? placed(said.input, said.of, page) : null;
 }
 
 /** What the computer's end writes back on the keys channel: a picture of this view is in the video now. */

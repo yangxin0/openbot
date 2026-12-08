@@ -30,6 +30,7 @@ import { sizedInput, type ViewInput } from "../shared/view-input.ts";
 import { type BrowserManager, VIEWPORT } from "./browser.ts";
 import { BrowserVideo } from "./browser-video.ts";
 import { focusedField, selectedText } from "./focus.ts";
+import { InputQueue } from "./input-queue.ts";
 
 /** The owner used the screen in the last few seconds: what their typing goes into is looked at. */
 const ACTING_MS = 4000;
@@ -46,7 +47,6 @@ const ANSWER_MS = 2500;
 const FIRST_FRAME_MS = 1500;
 /** Take over: how long one click or key may take, and how many may wait. */
 const INPUT_MS = 5000;
-const MAX_QUEUED_INPUTS = 30;
 
 interface Stream {
   msg: ViewStartMessage;
@@ -58,14 +58,8 @@ interface Stream {
   /** What was last said about the picture (null: nothing yet), and what the page asks. */
   state: ViewState | null;
   dialog: PageDialog | null;
-  /** The owner's input, applied one after another. */
-  inputs: Promise<void>;
-  queued: number;
-  /**
-   * The newest input that still waits for its turn, when more of its kind can be folded
-   * into it: scrolling is added up, of pointer moves only the last place matters.
-   */
-  tail: Extract<ViewInput, { kind: "scroll" | "move" }> | null;
+  /** The owner's input, waiting for its turn (input-queue.ts). */
+  queue: InputQueue;
   /** When the owner last did something, and the keys they hold with a press. */
   actedAt: number;
   mods: string[];
@@ -131,9 +125,11 @@ export class ViewManager {
       shownAt: 0,
       state: null,
       dialog: null,
-      inputs: Promise.resolve(),
-      queued: 0,
-      tail: null,
+      // Each has its time: a page that takes longer is left with it, and the next has its turn.
+      queue: new InputQueue(
+        (input) => (this.streams.has(msg.id) ? within(this.apply(st, input), INPUT_MS) : undefined),
+        (err) => this.log(`live view input: ${text(err)}`),
+      ),
       actedAt: 0,
       mods: [],
       down: null,
@@ -165,7 +161,7 @@ export class ViewManager {
    * them held. Done here, where they are held: a release sent from elsewhere can come too late.
    */
   private letGo(st: Stream) {
-    void st.inputs.then(() => {
+    void st.queue.after(() => {
       if (st.down) return within(this.apply(st, { kind: "up", ...st.down }), INPUT_MS).catch(() => {});
     });
   }
@@ -309,43 +305,14 @@ export class ViewManager {
   }
 
   /**
-   * The owner took over: their input goes to the bot's tab, one
-   * after another (a click, then typing, must land in that order). Nothing is
-   * sent to a page that is stuck, and input far ahead of a slow page is dropped.
-   * Scrolling and pointer moves that wait are folded together (a trackpad or a drag sends
-   * dozens a second, which must not push clicks and keys out of the queue), but only while
-   * nothing else was queued after them: a move after a release is not a move before it.
+   * The owner took over: their input goes to the bot's tab, one after another, by the rules
+   * every screen has for it (input-queue.ts). Nothing is sent to a page that is stuck.
    */
   input(id: string, input: ViewInput): Promise<void> {
     const st = this.streams.get(id);
     if (!st || (st.state !== null && st.state !== "live")) return Promise.resolve();
     st.actedAt = Date.now();
-    const tail = st.tail;
-    if (tail && tail.kind === input.kind) {
-      if (tail.kind === "scroll" && input.kind === "scroll") {
-        tail.dx += input.dx;
-        tail.dy += input.dy;
-      }
-      tail.x = input.x;
-      tail.y = input.y;
-      return st.inputs;
-    }
-    // A release is never dropped: a button must not stay down.
-    if (st.queued >= MAX_QUEUED_INPUTS && input.kind !== "up") return Promise.resolve();
-    const next = input.kind === "scroll" || input.kind === "move" ? { ...input } : input;
-    st.tail = next.kind === "scroll" || next.kind === "move" ? next : null;
-    st.queued++;
-    st.inputs = st.inputs
-      .then(() => {
-        // Its turn: what comes from now on waits as a new one.
-        if (st.tail === next) st.tail = null;
-        return this.streams.has(id) ? within(this.apply(st, next), INPUT_MS) : undefined;
-      })
-      .catch((err) => this.log(`live view input: ${text(err)}`))
-      .finally(() => {
-        st.queued--;
-      });
-    return st.inputs;
+    return st.queue.add(input);
   }
 
   private async apply(st: Stream, input: ViewInput) {
