@@ -26,7 +26,7 @@ export interface ButtonColors {
 
 /** Before the page has said what is there: its own ground, dark or light. */
 export function firstColors(dark: boolean): ButtonColors {
-  return dark ? { color: "#1e1e1e", symbol: "#f2f2f2" } : { color: "#ffffff", symbol: "#161616" };
+  return dark ? { color: "#121212", symbol: "#f2f2f2" } : { color: "#ffffff", symbol: "#161616" };
 }
 
 /** The part of a window's options that makes its top. */

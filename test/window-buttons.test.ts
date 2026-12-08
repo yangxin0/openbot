@@ -200,7 +200,7 @@ describe.skipIf(!chrome)("the Windows window without a title bar", () => {
     const dark = await open(`bots/${bot.id}`);
     await dark.locator(".nameplate").waitFor();
     const ground = await told(dark);
-    expect(ground).toEqual({ color: "#1e1e1e", symbol: "#f2f2f2" });
+    expect(ground).toEqual({ color: "#121212", symbol: "#f2f2f2" });
     // An opened picture covers the window with a ground of its own.
     await dark.locator(".user-pictures button").first().click();
     await dark.locator(".picture-top").waitFor();

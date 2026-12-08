@@ -151,7 +151,7 @@ function createWindow(showNow: boolean) {
     // On a Mac and on Windows the page fills the whole window, as in the design: no title bar, the window's
     // own buttons over the page's top row (the page leaves room and makes its top rows draggable).
     ...windowChrome(process.platform, firstColors(nativeTheme.shouldUseDarkColors)),
-    backgroundColor: nativeTheme.shouldUseDarkColors ? "#171717" : "#f6f6f6",
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#0e0e0e" : "#f6f6f6",
     webPreferences: {
       preload: join(APP_DIR, "dist", "preload.cjs"),
       contextIsolation: true,
@@ -211,7 +211,7 @@ function openBotWindow(botId: string) {
     show: false,
     icon: join(ASSETS, "icon.png"),
     ...windowChrome(process.platform, firstColors(nativeTheme.shouldUseDarkColors)),
-    backgroundColor: nativeTheme.shouldUseDarkColors ? "#1e1e1e" : "#ffffff",
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#121212" : "#ffffff",
     webPreferences: {
       preload: join(APP_DIR, "dist", "preload.cjs"),
       contextIsolation: true,

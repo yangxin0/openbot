@@ -653,7 +653,9 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   fresh copy the ones on screen are asked for again.
 - A dialog inside a dialog: React's `onClose` is passed on to the ones around it, so each checks
   that it is its own (`e.target === ref.current`).
-- The web UI takes Grok Bot's structure but never its look; its design language (header of
+- The web UI takes Grok Bot's structure but never its look, except four greys: in the dark the
+  sidebar, the page, a bot's reply and the message box are Grok Bot's own (14, 18, 29 and 31
+  of 255, measured by the developer, 8 Dec 2026). Its design language (header of
   `styles.css`) is neutral and soft: the bots bring the colour, only pictures and the live
   label move on their own, steps fold, only menus and dialogs float. The sidebar lists bots only
   ("Needs you" first), each with its picture and last message (`preview` on BotDTO); it

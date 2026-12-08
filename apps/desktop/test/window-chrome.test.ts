@@ -20,7 +20,7 @@ describe("the top of the window", () => {
     });
     expect(BUTTONS_HEIGHT).toBe(58);
     // Before the page has said anything: its own ground, dark or light.
-    expect(firstColors(true)).toEqual({ color: "#1e1e1e", symbol: "#f2f2f2" });
+    expect(firstColors(true)).toEqual({ color: "#121212", symbol: "#f2f2f2" });
     expect(firstColors(false)).toEqual({ color: "#ffffff", symbol: "#161616" });
   });
 

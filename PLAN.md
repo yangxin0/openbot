@@ -902,6 +902,11 @@ web port, and one UDP and one TCP port for the relay.
     "DeepSeek deepseek-flash"). With more than one provider, each one's models stand under
     its name. The server sends whose a model is and its own name beside the label it had.
     Drawn on the canvas first ("The model in a chat's top row").
+145. [x] In the dark, the sidebar, the page, a bot's reply and the message box take Grok
+    Bot's own greys: 14, 18, 29 and 31 of 255 (the developer measured them in Grok Bot,
+    8 Dec 2026). On the canvas first (every board and the colour table), then the app, the
+    desktop app's first paint, its server picker and the page's theme colour. Light is
+    unchanged; the other greys (lines, hover, the chosen row) stay as they were.
 
 ## Not planned yet
 
