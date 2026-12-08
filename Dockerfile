@@ -7,7 +7,8 @@ FROM --platform=$BUILDPLATFORM oven/bun:1.3.11 AS agents
 WORKDIR /app
 COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile
-COPY tsconfig.json ./
+# The agent reads which browser it may fetch from the lock file at the top (own-browser.ts).
+COPY tsconfig.json browser-runtime.lock.json ./
 COPY src src
 COPY scripts scripts
 RUN bun scripts/build-computer.ts

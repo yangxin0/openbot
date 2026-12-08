@@ -711,6 +711,13 @@ developer saw it.
 
 ## Tests
 
+- **A file at the top of the repository that the agent imports was missing from the two
+  places that copy only some files.** The agent reads `browser-runtime.lock.json`. The
+  server's deploy archives a list of paths, and I added it there by hand on the first
+  deploy and wrote it down; the Dockerfile copies a list of paths too, and nobody looked.
+  The Docker build failed on the first CI run of main, thirty commits later ("Could not
+  resolve"). When a new file outside `src` is imported, grep for every list that copies
+  files (Dockerfile, deploy notes, workflows) in the same commit.
 - **My own test helper made the real command see a browser that is not there.** So that
   page tests find a browser on the Linux test machine, I had put a two-line script named
   `chromium` on the path there. The installer, run for real on that machine, then found
