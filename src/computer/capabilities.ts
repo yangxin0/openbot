@@ -256,6 +256,15 @@ export async function detectDesktop(env: DetectEnv): Promise<DesktopCapability |
   return null;
 }
 
+/**
+ * A look at the desktop alone: whether it is another than the one that is known (another size,
+ * another screen, gone, or there now). Quick enough to ask whenever its size matters (measured:
+ * 80 ms on a Mac; one question to the X server on Linux; a second or two on Windows).
+ */
+export async function desktopChanged(known: DesktopCapability | null, env: DetectEnv = realEnv()): Promise<boolean> {
+  return JSON.stringify(await detectDesktop(env)) !== JSON.stringify(known);
+}
+
 /** `own`: the browser OpenBot brought to this computer, when it is there; used only where no other is found. */
 export async function detectCapabilities(
   config: ComputerConfig | null,

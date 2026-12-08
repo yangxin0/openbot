@@ -848,7 +848,13 @@ web port, and one UDP and one TCP port for the relay.
     bot's browser view says its two faults in fixed words too. Tried on a real screen on
     Linux; the older test of a drag got a page that keeps the browser from selecting,
     which it needs there.
-141c. [ ] A screen's size is asked at each start of a capture and when control is taken.
+141c. [x] A screen's size is asked at each start of a capture and when control is taken.
+    The agent knew its screen from a look every ten minutes. A video that started after
+    the screen had changed (another size, a monitor plugged in) was made at the old size,
+    and a place in the picture was counted in a screen that was no longer there, until
+    the next look. Tried on a real screen on Linux, with a stand-in for what the agent
+    finds when it looks (a screen in memory cannot be made another size); the three lines
+    that wire the look into the agent's start are read, not tested.
 141d. [ ] A desktop's mouse and keyboard take the rules a browser's have: moves folded, a
     limit on what waits, a release never dropped.
 141e. [x] The server, three faults, each shown by a test first. A computer that connects

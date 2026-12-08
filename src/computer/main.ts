@@ -11,7 +11,7 @@ import { AcpManager } from "./acp.ts";
 import { agentsCommand } from "./agent-commands.ts";
 import { Agents } from "./agents.ts";
 import { BrowserManager } from "./browser.ts";
-import { agentsFolder, describeCapabilities, detectCapabilities, realEnv } from "./capabilities.ts";
+import { agentsFolder, describeCapabilities, desktopChanged, detectCapabilities, realEnv } from "./capabilities.ts";
 import { agentHome, configPath, loadComputerConfig, saveComputerConfig } from "./config.ts";
 import { Connection } from "./connection.ts";
 import { Desktop } from "./desktop.ts";
@@ -202,6 +202,10 @@ async function run(home: string) {
     home,
     executable: () => found.browser?.executable ?? null,
     screen: () => (found.desktop?.screen ? { width: found.desktop.width, height: found.desktop.height, scale: found.desktop.scale } : null),
+    // Only a screen that is another than the one known is looked into further (its driver, what the computer offers).
+    look: async () => {
+      if (await desktopChanged(found.desktop)) await look();
+    },
     driver: () => driver,
     onEnded: (ids, reason) => conn.streamsEnded(ids, reason),
     log,

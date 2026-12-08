@@ -48,6 +48,8 @@ const ANSWER_MS = 6_000;
  * seen to need this long; OpenBot-NC gives a first picture as long.)
  */
 const START_MS = 60_000;
+/** A look at the screen that takes longer than this is not waited for: what was known of it is used. */
+const LOOK_MS = 5_000;
 // What a view is told when it gets no video: these words and no others (`NoVideo`).
 const STOPPED = "The video of this desktop stopped.";
 const NOT_TAKEN = "This computer's screen could not be taken as video.";
@@ -80,6 +82,12 @@ export interface ScreenVideoOptions {
   executable: () => string | null;
   /** This desktop, in the screen's own points and how many pixels a point is; null when there is none to show. */
   screen: () => { width: number; height: number; scale: number } | null;
+  /**
+   * Looks at the screen again, so that `screen` says how it is now. What the agent knows of it may
+   * be minutes old, and a screen changes behind its back (another size, a monitor plugged in). Asked
+   * when a video of it starts and when its owner takes it: the two moments its size is counted in.
+   */
+  look?: () => Promise<void>;
   /** This computer's mouse and keyboard. */
   driver: () => InputDriver | null;
   /** The videos that ended by themselves, and why. */
@@ -345,8 +353,17 @@ export class ScreenVideo {
   /** The server says who is in control: only their mouse and keyboard are applied. */
   control(id: string, on: boolean) {
     if (!this.videos.has(id)) return;
-    if (on) this.controller = id;
-    else if (this.controller === id) this.release();
+    if (on) {
+      this.controller = id;
+      // Before the first thing their hand does is applied: a place in the picture is a place on the screen as it is now.
+      this.applying = this.applying.then(() => this.look());
+    } else if (this.controller === id) this.release();
+  }
+
+  /** The agent looks at its screen again. One that fails, or takes too long, leaves what was known. */
+  private async look(): Promise<void> {
+    const looking = (async () => this.opts.look?.())().catch((err) => this.log(`desktop video: looking at the screen: ${own(err)}`));
+    await inTime(looking, LOOK_MS);
   }
 
   /** A viewer is gone: its connection closes, and what it held is let go. */
@@ -452,9 +469,12 @@ export class ScreenVideo {
    */
   private async start(): Promise<Host> {
     const executable = this.opts.executable();
-    const screen = this.opts.screen();
     if (!executable) throw new NoVideo(NO_BROWSER, false);
-    if (!screen) throw new NoVideo(NO_SCREEN, false);
+    // The screen is looked at anew, beside the browser's start: the video is made at the size it has now.
+    const looked = this.look();
+    // (None was known: looked at first, so that no browser is started for a screen that is not there.)
+    if (!this.opts.screen()) await looked;
+    if (!this.opts.screen()) throw new NoVideo(NO_SCREEN, false);
     const until = Date.now() + (this.opts.startMs ?? START_MS);
     const left = () => Math.max(1, until - Date.now());
     const mac = process.platform === "darwin";
@@ -475,6 +495,9 @@ export class ScreenVideo {
           ...(mac ? [] : ["--lang=en-US"]),
         ],
       });
+      await looked;
+      const screen = this.opts.screen();
+      if (!screen) throw new NoVideo(NO_SCREEN, false);
       return await within(this.film(browser, screen), left(), "the hidden Chrome did not film the screen in time");
     } catch (err) {
       // Ended, and the view is told now: the end of a Chrome that does not answer is not waited for.
@@ -560,13 +583,16 @@ export class ScreenVideo {
     }
     // Only whoever is in control, and only what is input: checked here, the server never sees it.
     if (msg.kind !== "input" || typeof msg.text !== "string" || id !== this.controller) return;
-    const screen = this.opts.screen();
-    const d = this.opts.driver();
-    const input = screen && d ? sizedInput(msg.text, screen) : null;
-    if (!input || !d) return;
+    const text = msg.text;
     const held = this.held;
     this.applying = this.applying
-      .then(() => applyToDesktop(d, input, held))
+      .then(() => {
+        // Counted in the screen as it is at this input's turn: a look at it may have come before.
+        const screen = this.opts.screen();
+        const d = this.opts.driver();
+        const input = screen && d ? sizedInput(text, screen) : null;
+        if (input && d) return applyToDesktop(d, input, held);
+      })
       .catch((err) => this.log(`desktop input: ${err instanceof Error ? err.message : err}`));
   }
 

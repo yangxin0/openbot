@@ -522,6 +522,71 @@ describe.skipIf(!enabled)("a desktop as video", () => {
     await leave(...browser.contexts().flatMap((c) => c.pages()));
   }, 60_000);
 
+  test("the screen is looked at anew when a video of it starts and when its owner takes it: it may be another size by then", async () => {
+    await leave(...browser.contexts().flatMap((c) => c.pages()));
+    // A computer whose screen changes behind the agent's back. (The screen here stays as it is: what changes is what
+    // the agent finds when it looks, which is all this is about.) At first it knows of no screen at all.
+    let found = { ...SCREEN };
+    let known: typeof SCREEN | null = null;
+    let looks = 0;
+    let answers = true;
+    const sized = new ScreenVideo({
+      home: mkdtempSync(join(tmpdir(), "openbot-screen-video-")),
+      executable: () => chrome?.executable ?? null,
+      screen: () => known,
+      // A look takes its time, longer than a browser needs to start: nothing may go ahead of it with an old size.
+      look: async () => {
+        looks++;
+        if (!answers) await new Promise(() => {});
+        await Bun.sleep(1500);
+        known = { ...found };
+      },
+      driver: () => driver,
+      onEnded: () => {},
+      sandbox: SANDBOX,
+    });
+    try {
+      // A screen that was not known is looked for before anyone is told that there is none.
+      const a = await videoViewer(browser);
+      await a.answer(await sized.offer("a", a.offer, []));
+      await waitFor("pictures", async () => (await a.seen()) > 3);
+      expect(looks).toBe(1);
+      expect(await a.look(300, 300)).toMatchObject({ width: 1280, height: 800 });
+
+      // The screen is half as big now. Its owner takes it: the middle of the picture is the middle of that screen,
+      // also for what their hand does while the look is still on its way.
+      found = { width: 640, height: 400, scale: 1 };
+      sized.control("a", true);
+      await say(a, { kind: "move", x: 640, y: 400 }, "pointer");
+      await waitFor("the pointer", async () => (await driver.position()).x === 320, 5000);
+      expect(await driver.position()).toEqual({ x: 320, y: 200 });
+      expect(looks).toBe(2);
+
+      // A video that starts now is made at the size the screen has now: it is big again.
+      await sized.stopAll();
+      await leave(a.page);
+      found = { ...SCREEN };
+      const b = await videoViewer(browser);
+      await b.answer(await sized.offer("b", b.offer, []));
+      await waitFor("pictures", async () => (await b.seen()) > 3);
+      expect(looks).toBe(3);
+      expect(await b.look(300, 300)).toMatchObject({ width: 1280, height: 800 });
+      await sized.stopAll();
+      await leave(b.page);
+
+      // A look that never ends holds nobody up for good: what was known is used.
+      answers = false;
+      const c = await videoViewer(browser);
+      const at = Date.now();
+      await c.answer(await sized.offer("c", c.offer, []));
+      await waitFor("pictures", async () => (await c.seen()) > 3);
+      expect(Date.now() - at).toBeLessThan(11_000);
+      expect(await c.look(300, 300)).toMatchObject({ width: 1280, height: 800 });
+    } finally {
+      await sized.stopAll();
+    }
+  }, 90_000);
+
   test("one that could not start after it was let go takes nothing of the next one with it either", async () => {
     await leave(...browser.contexts().flatMap((c) => c.pages()));
     // A computer whose browser is found only at the second look.

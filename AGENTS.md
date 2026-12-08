@@ -360,6 +360,12 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   viewer left under it, is kept in that Chrome. A viewer who leaves under their question
   is answered at once, with nothing: what was asked of a connection that is then closed
   may never come back, and a page that leaves a question unanswered is ended.
+  The screen's size is asked when it is counted in, not taken from the agent's last look,
+  which may be ten minutes old (`look`): when a video of it starts, beside the browser's
+  start, and when its owner takes it, before the first thing their hand does is applied.
+  A place in the picture is counted in the screen as it is at that input's turn. Only a
+  screen that is another than the one known is looked into further (`desktopChanged`);
+  a look that takes more than 5 s is not waited for, and what was known is used.
   `test/screen-video.test.ts` runs on a real screen in memory (CI: Xvfb), never on a
   person's own (a capture is ended there from inside: a screen in memory is never
   replaced); `bun scripts/try-screen-video.ts` tries a real desktop (manual).

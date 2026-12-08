@@ -3,6 +3,7 @@ import {
   acpCommand,
   type DetectEnv,
   describeCapabilities,
+  desktopChanged,
   detectAcp,
   detectBrowser,
   detectCapabilities,
@@ -107,6 +108,21 @@ describe("live view", () => {
 });
 
 describe("desktop", () => {
+  test("a look at the desktop alone says whether it is another than the one that is known", async () => {
+    const screen = (width: number, height: number) => ({
+      ...fakeEnv({ env: { DISPLAY: ":7" } }),
+      screen: async () => ({ width, height, read: true, input: true }),
+    });
+    const known = (await detectCapabilities(null, screen(1280, 800))).desktop;
+    expect(known).toMatchObject({ width: 1280, height: 800 });
+    expect(await desktopChanged(known, screen(1280, 800))).toBe(false);
+    // Another size, a screen that is gone, a screen where there was none.
+    expect(await desktopChanged(known, screen(1920, 1080))).toBe(true);
+    expect(await desktopChanged(known, { ...fakeEnv({ env: { DISPLAY: ":7" } }), screen: async () => null })).toBe(true);
+    expect(await desktopChanged(null, screen(1280, 800))).toBe(true);
+    expect(await desktopChanged(null, fakeEnv())).toBe(false);
+  });
+
   test("Linux needs an X screen and nothing else; a Wayland session has no desktop for bots", async () => {
     const screen = async () => ({ width: 1920, height: 1080, read: true, input: true });
     const caps = await detectCapabilities(null, { ...fakeEnv({ env: { DISPLAY: ":0" } }), screen });
