@@ -55,7 +55,8 @@ src/web/         the web UI (React, bundled by Bun)
 apps/desktop/    the desktop app (Electron, its own package.json): main.ts (window, tray,
                  links), tray.ts (tray glyphs and what the page sends), preload.ts (the
                  bridge), profiles.ts (servers and their sessions), agent.ts (the computer
-                 agent as a child process)
+                 agent as a child process), window-chrome.ts (the top of the window on
+                 each system)
 apps/ios/        the iPhone app (Swift; project.yml for XcodeGen): the web app in a WKWebView,
                  share extension, App Intents, APNs
 apps/android/    the Android app (Kotlin, Gradle): the web app in a WebView, share target,
@@ -605,7 +606,21 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   the sidebar's top row, above the rail and the console's sections) and marks its top rows as
   drag regions with `no-drag` on anything clickable. A new top bar or full page needs the same.
   Whatever can lie over a top row (a dialog, a panel, a menu) is `no-drag` too and comes after
-  the row in the page; `test/window-drag.test.ts` checks. Being a computer is the default; the tray and
+  the row in the page; `test/window-drag.test.ts` checks. On Windows the window has no title
+  bar either, and no row of menus (the canvas's "The Windows app's window" board;
+  `window-chrome.ts`): the bridge says `titleBar: "buttons"`, Windows itself draws the
+  window's three buttons over the page's top right corner, as tall as a top row, and the
+  page (`titlebar-win`) keeps 138 px free there: each row that reaches that corner ends
+  before them (the chat's, the details panel's, the live view's, an opened picture's or
+  file's), pages with a heading of their own begin under their row, and Settings keeps clear
+  of it. What both systems share is under `titlebar-hidden` (the rows that move the window),
+  the Mac's own room under `titlebar-mac`. The page tells the app what lies under the
+  buttons, so that they take its colours (`window-buttons.ts`: the page's ground, a view
+  that covers the window, a dialog's dimming; under an open dialog the page cannot be
+  pointed at and is gone through by itself). The menus stay the app's, for their keys; what
+  only they held (your servers, start at login, updates) is in the tray icon's menu there.
+  Linux keeps the system's title bar. A new row or page at the top needs both rooms;
+  `test/window-buttons.test.ts` goes through every state. Being a computer is the default; the tray and
   Settings → Computers only turn it off. Machines without a desktop use `openbot-computer` itself.
 - UI follows the design canvas exactly (the boards are the spec; LESSONS.md, Design, says how
   to render them). Before calling UI work done, put the app in a board's state at the board's

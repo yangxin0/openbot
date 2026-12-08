@@ -146,9 +146,9 @@ describe.skipIf(!chrome)("a bot's chat in a window of its own", () => {
 
       // Where the window has a title bar of its own (Windows, Linux), the row starts at its edge:
       // no room is kept for a button that opens a list.
-      await a.page.evaluate(() => document.documentElement.classList.remove("titlebar-hidden"));
+      await a.page.evaluate(() => document.documentElement.classList.remove("titlebar-hidden", "titlebar-mac"));
       expect((await a.page.locator(".nameplate").boundingBox())!.x).toBeLessThan(30);
-      await a.page.evaluate(() => document.documentElement.classList.add("titlebar-hidden"));
+      await a.page.evaluate(() => document.documentElement.classList.add("titlebar-hidden", "titlebar-mac"));
 
       // It is a chat like any other: you can write, and the bot's name opens its details.
       await a.page.locator(".composer textarea").fill("/say Still here.");

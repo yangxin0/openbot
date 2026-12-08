@@ -880,6 +880,17 @@ web port, and one UDP and one TCP port for the relay.
     connection to the server and waited to hear that it was closed: with the way to the
     server gone too, nobody answers, and the frozen picture stayed marked live until the
     browser gave up. It is called lost at once.
+142. [x] The Windows app's window has no title bar and no row of menus (the developer,
+    8 Dec 2026, with a picture: "you should fix windows design!"; drawn on the canvas
+    first, "The Windows app's window"). The page fills the window from its top edge as on
+    a Mac. Windows draws the window's three buttons over the page's top right corner, and
+    every row and page that reaches that corner leaves them room. The menus' entries that
+    had no other place (your servers, start at login, updates) are in the tray icon's menu
+    there. What the references taught: OpenMausBot hides the title bar and draws its own
+    buttons, OpenBot-NC keeps the system's frame and hides only the menus; OpenBot lets
+    Windows draw them, so that they stay the system's own. Tried in a browser as the
+    Windows app shows the page, state by state; on a Windows computer only once it is
+    installed there.
 
 ## Not planned yet
 

@@ -7,8 +7,13 @@ import { contextBridge, ipcRenderer } from "electron";
 
 contextBridge.exposeInMainWorld("openbotDesktop", {
   platform: process.platform,
-  /** "hidden" on macOS: the page draws the top of the window and leaves room for the traffic lights. */
-  titleBar: process.platform === "darwin" ? "hidden" : "native",
+  /**
+   * Who draws the top of the window (window-chrome.ts): "hidden" on macOS, where the page leaves room for the
+   * traffic lights at its left; "buttons" on Windows, where it leaves room for the window's three buttons at its right.
+   */
+  titleBar: process.platform === "darwin" ? "hidden" : process.platform === "win32" ? "buttons" : "native",
+  /** Windows: the colours of what lies under the window's buttons now, so that they are of a piece with it. */
+  setWindowButtons: (colors: { color: string; symbol: string }) => ipcRenderer.send("openbot:window-buttons", colors),
   /** A notification from the server's live events; shown when the window is not in front. */
   notify: (n: { title: string; body: string; url?: string; tag?: string }) => ipcRenderer.send("openbot:notify", n),
   /** Approvals and vault requests waiting for you: the tray and the dock badge show the count. */

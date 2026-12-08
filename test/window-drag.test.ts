@@ -65,12 +65,15 @@ const blocked = () =>
     return { bad: [...bad], controls, rows: areas.filter((a) => a.region === "drag").length };
   });
 
+/** Whose window it is: the Mac's (its lights at the left) or Windows's (its buttons at the right). */
+let system: "titlebar-mac" | "titlebar-win" = "titlebar-mac";
+
 async function open(width: number, height = 760) {
   await page.setViewportSize({ width, height });
   await page.goto("about:blank");
   await page.goto(`${app.url}/#/bots/${bot.id}`);
   await page.locator(".nameplate").waitFor();
-  await page.evaluate(() => document.documentElement.classList.add("titlebar-hidden"));
+  await page.evaluate((cls) => document.documentElement.classList.add("titlebar-hidden", cls), system);
   await page.addStyleTag({ content: "* { transition: none !important; animation: none !important; }" });
 }
 
@@ -171,7 +174,7 @@ describe.skipIf(!chrome)("the Mac window without a title bar", () => {
       await page.goto("about:blank");
       await page.goto(`${app.url}/?window=bot#/bots/${bot.id}`);
       await page.locator(".nameplate").waitFor();
-      await page.evaluate(() => document.documentElement.classList.add("titlebar-hidden"));
+      await page.evaluate(() => document.documentElement.classList.add("titlebar-hidden", "titlebar-mac"));
       await page.addStyleTag({ content: "* { transition: none !important; animation: none !important; }" });
       await expectAllClickable();
       expect((await blocked()).rows).toBeGreaterThan(0);
@@ -198,4 +201,38 @@ describe.skipIf(!chrome)("the Mac window without a title bar", () => {
     await expectAllClickable();
     await page.keyboard.press("Escape");
   }, 60_000);
+});
+
+// The same rows move the Windows app's window (its buttons are at the right, drawn by the system: window-buttons.test.ts).
+describe.skipIf(!chrome)("the Windows window without a title bar", () => {
+  beforeAll(() => {
+    system = "titlebar-win";
+  });
+  afterAll(() => {
+    system = "titlebar-mac";
+  });
+
+  for (const width of [1040, 600]) {
+    test(`every control can be clicked in a window ${width} px wide`, async () => {
+      await open(width);
+      await expectAllClickable();
+      expect((await blocked()).rows).toBeGreaterThan(0);
+
+      await page.locator(".nameplate").click();
+      await page.locator(".side-panel").waitFor();
+      await expectAllClickable();
+
+      await open(width);
+      await page.evaluate(() => {
+        location.hash = "#/settings/vault";
+      });
+      await page.getByLabel("Close settings").waitFor();
+      await expectAllClickable();
+
+      await open(width);
+      await page.locator(".user-pictures button").first().click();
+      await page.locator(".picture-count, .picture-top").first().waitFor();
+      await expectAllClickable();
+    }, 60_000);
+  }
 });

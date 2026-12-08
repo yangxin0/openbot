@@ -19,10 +19,15 @@ import { Share } from "./views/Share.tsx";
 import { Sidebar } from "./views/Sidebar.tsx";
 import { SharedTemplate, Templates } from "./views/Templates.tsx";
 import { VaultPage } from "./views/Vault.tsx";
+import { watchWindowButtons } from "./window-buttons.ts";
 
-// In the macOS desktop app the page draws the top of the window (no title bar).
-if ((window as unknown as { openbotDesktop?: { titleBar?: string } }).openbotDesktop?.titleBar === "hidden") {
-  document.documentElement.classList.add("titlebar-hidden");
+// In the desktop app on a Mac and on Windows the page draws the top of the window (no title bar), and leaves
+// room for the window's own buttons: the Mac's at its left ("hidden"), Windows's at its right ("buttons").
+const titleBar = (window as unknown as { openbotDesktop?: { titleBar?: string } }).openbotDesktop?.titleBar;
+if (titleBar === "hidden") document.documentElement.classList.add("titlebar-hidden", "titlebar-mac");
+if (titleBar === "buttons") {
+  document.documentElement.classList.add("titlebar-hidden", "titlebar-win");
+  watchWindowButtons();
 }
 
 const readRoute = () => location.hash.replace(/^#\/?/, "");

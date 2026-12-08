@@ -45,6 +45,7 @@ import {
   tint,
 } from "./tray.ts";
 import { Updates } from "./updates.ts";
+import { BUTTONS_HEIGHT, buttonColors, firstColors, windowChrome } from "./window-chrome.ts";
 
 const SHORTCUT = "CommandOrControl+Shift+O";
 /** Tests: hidden windows, no system integration, and hooks to look inside. */
@@ -124,6 +125,15 @@ function openExternal(url: string) {
 
 // ---------- the window ----------
 
+/**
+ * Windows shows an app's menus as a row inside its window. OpenBot's window has none (the canvas's "The Windows
+ * app's window" board): the menu stays the app's, so that its keys go on working, and what it alone held is in
+ * the tray icon's menu there (`trayItems`).
+ */
+function noMenuRow(w: BrowserWindow) {
+  if (process.platform === "win32") w.setMenuBarVisibility(false);
+}
+
 function createWindow(showNow: boolean) {
   const profile = profiles.current;
   // Grok Bot's first window, comfortable on a laptop (the canvas's "first window" board).
@@ -138,9 +148,9 @@ function createWindow(showNow: boolean) {
     // counts as looked at, and what its bot writes as read.
     paintWhenInitiallyHidden: showNow,
     icon: join(ASSETS, "icon.png"),
-    // On macOS the page fills the whole window, as in the design: no title bar, the traffic
-    // lights in the sidebar's top row (the page leaves room and makes its top rows draggable).
-    ...(process.platform === "darwin" ? { titleBarStyle: "hidden" as const, trafficLightPosition: { x: 18, y: 23 } } : {}),
+    // On a Mac and on Windows the page fills the whole window, as in the design: no title bar, the window's
+    // own buttons over the page's top row (the page leaves room and makes its top rows draggable).
+    ...windowChrome(process.platform, firstColors(nativeTheme.shouldUseDarkColors)),
     backgroundColor: nativeTheme.shouldUseDarkColors ? "#171717" : "#f6f6f6",
     webPreferences: {
       preload: join(APP_DIR, "dist", "preload.cjs"),
@@ -151,6 +161,7 @@ function createWindow(showNow: boolean) {
     },
   });
   win = w;
+  noMenuRow(w);
   guard(w, profile);
   w.once("ready-to-show", () => {
     if (showNow && !TEST) w.show();
@@ -199,7 +210,7 @@ function openBotWindow(botId: string) {
     title: "OpenBot",
     show: false,
     icon: join(ASSETS, "icon.png"),
-    ...(process.platform === "darwin" ? { titleBarStyle: "hidden" as const, trafficLightPosition: { x: 18, y: 23 } } : {}),
+    ...windowChrome(process.platform, firstColors(nativeTheme.shouldUseDarkColors)),
     backgroundColor: nativeTheme.shouldUseDarkColors ? "#1e1e1e" : "#ffffff",
     webPreferences: {
       preload: join(APP_DIR, "dist", "preload.cjs"),
@@ -210,6 +221,7 @@ function openBotWindow(botId: string) {
     },
   });
   botWindows.set(botId, w);
+  noMenuRow(w);
   guard(w, profile);
   w.once("ready-to-show", () => {
     if (!TEST) w.show();
@@ -573,8 +585,13 @@ function trayItems(): MenuItemConstructorOptions[] {
   if (computer.length) items.push(...computer, { type: "separator" });
   items.push(
     { label: "Open OpenBot", accelerator: SHORTCUT, click: () => show() },
-    { label: "Settings…", accelerator: "CommandOrControl+,", click: () => show("settings") },
-    ...(updates?.state.status === "ready" ? [{ label: updates.label(), click: () => updates?.install() }] : []),
+    // Windows has no row of menus: what only that row held is here (start at login, updates, your servers).
+    ...(process.platform === "win32"
+      ? [...appItems(), { label: "Server", submenu: serverItems() }]
+      : [
+          { label: "Settings…", accelerator: "CommandOrControl+,", click: () => show("settings") },
+          ...(updates?.state.status === "ready" ? [{ label: updates.label(), click: () => updates?.install() }] : []),
+        ]),
     { type: "separator" },
     { label: "Quit OpenBot", accelerator: "CommandOrControl+Q", click: () => app.quit() },
   );
@@ -732,6 +749,15 @@ ipcMain.on("openbot:notify", (e, n: unknown) => {
   const route = text(url, 500).replace(/^#\/?/, "");
   notification.on("click", () => show(route));
   notification.show();
+});
+
+// Windows draws the window's three buttons over the page's top right corner: the page says what lies under them
+// now (its own ground, a view that covers the window), and they take those colours. Each window for itself.
+ipcMain.on("openbot:window-buttons", (e, raw: unknown) => {
+  const colors = buttonColors(raw);
+  const w = BrowserWindow.fromWebContents(e.sender);
+  if (!fromServer(e) || !colors || !w || process.platform !== "win32") return;
+  w.setTitleBarOverlay({ color: colors.color, symbolColor: colors.symbol, height: BUTTONS_HEIGHT });
 });
 
 ipcMain.on("openbot:waiting", (e, count: unknown) => {

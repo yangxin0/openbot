@@ -288,8 +288,23 @@ describe.skipIf(!chrome)("the Watch dialog", () => {
   test("in the Mac app the Watch dialog's top row leaves room for the window's buttons", async () => {
     // In the Mac app (no title bar) the switch starts right of the traffic lights.
     expect(await page.locator(".live-switch").evaluate((el) => getComputedStyle(el).marginLeft)).toBe("0px");
-    await page.evaluate(() => document.documentElement.classList.add("titlebar-hidden"));
+    await page.evaluate(() => document.documentElement.classList.add("titlebar-hidden", "titlebar-mac"));
     expect(await page.locator(".live-switch").evaluate((el) => getComputedStyle(el).marginLeft)).toBe("72px");
     expect((await page.locator(".live-switch").boundingBox())!.x).toBe(88);
+  }, 60_000);
+
+  test("in the Windows app the Watch dialog's top row ends before the window's buttons, which are at its right", async () => {
+    await page.evaluate(() => {
+      document.documentElement.classList.remove("titlebar-mac");
+      document.documentElement.classList.add("titlebar-hidden", "titlebar-win");
+    });
+    // Nothing of the Mac's: the switch starts at the row's own edge.
+    expect(await page.locator(".live-switch").evaluate((el) => getComputedStyle(el).marginLeft)).toBe("0px");
+    const width = page.viewportSize()?.width ?? 0;
+    const last = await page
+      .locator(".live-top")
+      .evaluate((row) => Math.max(...[...row.querySelectorAll("button")].map((b) => b.getBoundingClientRect().right)));
+    expect(last).toBeLessThanOrEqual(width - 138);
+    expect(await page.locator(".live-top").evaluate((el) => getComputedStyle(el).getPropertyValue("-webkit-app-region"))).toBe("drag");
   }, 60_000);
 });

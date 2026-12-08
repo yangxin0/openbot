@@ -4444,11 +4444,11 @@ button.file-card:hover:not(:disabled) {
   }
 
   /* The macOS desktop app's traffic lights sit at the top left. */
-  .titlebar-hidden .phone-bar {
+  .titlebar-mac .phone-bar {
     left: 84px;
   }
 
-  .titlebar-hidden .chat-head {
+  .titlebar-mac .chat-head {
     padding-left: 130px;
   }
 
@@ -6282,29 +6282,67 @@ button.file-card:hover:not(:disabled) {
   }
 }
 
-/* ---------- the macOS desktop app: no title bar ---------- */
+/* ---------- the desktop app on a Mac and on Windows: no title bar ---------- */
 
-/* The traffic lights sit in the sidebar's top row; the page's top rows move the window. */
-.titlebar-hidden .sidebar-top {
+/* The page fills the window from its top edge (`titlebar-hidden`), and its top rows move the
+   window. The system still draws the window's own buttons over the page: a Mac its traffic
+   lights at the top left (`titlebar-mac`), Windows its three buttons at the top right
+   (`titlebar-win`). Each top row leaves them room. */
+
+/* A Mac: the traffic lights sit in the sidebar's top row. */
+.titlebar-mac .sidebar-top {
   padding-left: 88px;
 }
 
-.titlebar-hidden .sidebar.rail {
+.titlebar-mac .sidebar.rail {
   padding-top: 44px;
 }
 
 /* A bot's chat in a window of its own (the desktop app's "New window"): no list of bots, so the
    traffic lights sit in the chat's own top row. */
-.titlebar-hidden .app.alone :is(.chat-head, .page-head) {
+.titlebar-mac .app.alone :is(.chat-head, .page-head) {
   padding-left: 88px;
 }
 
-.titlebar-hidden .console-nav {
+.titlebar-mac .console-nav {
   padding-top: 44px;
 }
 
-.titlebar-hidden .login {
+.titlebar-mac .login {
   padding-top: 40px;
+}
+
+/* Windows: the window's three buttons lie over the page's top right corner, 138 px wide and
+   as tall as a top row (the app asks Windows for that height: window-chrome.ts). Whatever is
+   at that corner leaves them their room (the canvas's "The Windows app's window" board). */
+.titlebar-win {
+  --win-buttons: 138px;
+  --win-row: 58px;
+}
+
+/* A row that reaches the corner ends before them: the chat's, the details panel's (it lies
+   over the chat's right end), the live view's, an opened picture's and an opened file's. */
+.titlebar-win .chat-head {
+  padding-right: calc(12px + var(--win-buttons));
+}
+
+.titlebar-win .side-top {
+  padding-right: var(--win-buttons);
+}
+
+.titlebar-win :is(.live-top, .picture-top) {
+  padding-right: calc(16px + var(--win-buttons));
+}
+
+/* A page with a heading of its own (a bot's settings, templates, the server console) begins
+   under their row. */
+.titlebar-win :is(.page, .bot-page-body, .console-main) {
+  padding-top: calc(var(--win-row) + 6px);
+}
+
+/* Settings is nearly as big as a small window: it stays clear of their row, above and below. */
+.titlebar-win .settings-dialog {
+  height: min(740px, calc(100dvh - 2 * var(--win-row)));
 }
 
 .titlebar-hidden :is(.sidebar-top, .chat-head, .page-head, .console-nav, .sidebar.rail, .console-head) {
@@ -6343,7 +6381,7 @@ button.file-card:hover:not(:disabled) {
   -webkit-app-region: no-drag;
 }
 
-.titlebar-hidden .live-switch {
+.titlebar-mac .live-switch {
   margin-left: 72px;
 }
 
@@ -6357,7 +6395,7 @@ button.file-card:hover:not(:disabled) {
   -webkit-app-region: no-drag;
 }
 
-.titlebar-hidden .picture-caption {
+.titlebar-mac .picture-caption {
   margin-left: 72px;
 }
 
