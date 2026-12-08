@@ -470,10 +470,12 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   reason and tried again only when the computer is asked to look again (the owner's "Try
   again", or the look every ten minutes), never by itself at once. On a bare Linux server
   it needs libraries of the system's, which the installer adds (above); as root it only
-  runs without its sandbox. Not tried: Windows. Open: on a Linux system that forbids
-  programs outside its packages their own sandbox (Ubuntu 23.10 and later), it does not
-  start for a normal user at all ("No usable sandbox"; tried on Ubuntu 24.04, 8 Dec 2026),
-  while the installer says that bots there have a browser. As root it works.
+  runs without its sandbox. Not tried: Windows. On a Linux system that forbids programs
+  outside its packages their own sandbox (Ubuntu 23.10 and later), it does not start for
+  a normal user at all ("No usable sandbox"; tried on Ubuntu 24.04, 8 Dec 2026). As root it
+  works, and that is how OpenBot is installed there (the developer, 8 Dec 2026): for a
+  normal user `install-packages` claims no browser and says "On this system the browser
+  needs the root account. Install OpenBot as root." (`sandboxRefused`).
 
 - The relay (`relay.ts`; the canvas's "Live view as video" board) is how a live view's video,
   mouse and keyboard travel when the owner's device and the computer find no direct way: one

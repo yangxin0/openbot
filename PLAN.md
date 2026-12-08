@@ -891,6 +891,12 @@ web port, and one UDP and one TCP port for the relay.
     Windows draw them, so that they stay the system's own. Tried in a browser as the
     Windows app shows the page, state by state; on a Windows computer only once it is
     installed there.
+143. [x] On Ubuntu 23.10 and later the installer says that the browser needs the root
+    account. The browser OpenBot brings does not start for a normal user there (the
+    system keeps a sandbox from programs outside its packages), and the installer still
+    ended with "Bots here have a screen and a browser." The developer: installed as root
+    it is fine; for a normal user the installer says so (on the canvas first, "A bot's
+    computer"). Tried with the real command on Ubuntu 24.04, as both.
 
 ## Not planned yet
 

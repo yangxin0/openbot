@@ -5,7 +5,7 @@
 // wherever something is missing. It names every package before it asks for the password,
 // only ones that are missing, and removes nothing.
 
-import { utimesSync } from "node:fs";
+import { readFileSync, utimesSync } from "node:fs";
 import { detectBrowser, realEnv } from "./capabilities.ts";
 import { configPath, loadComputerConfig } from "./config.ts";
 import { OwnBrowser } from "./own-browser.ts";
@@ -33,6 +33,25 @@ export interface InstallOptions {
   admin?: (cmd: string[]) => Promise<number>;
   /** OpenBot's own browser on this computer, when it has no other: fetched first if it is not there. Null: it has a browser. */
   ownBrowser?: () => Promise<string | null>;
+  /** Whether this system keeps a sandbox of their own from programs outside its packages (`sandboxRefused`). */
+  sandboxRefused?: () => boolean;
+}
+
+/** Said where the browser OpenBot brought cannot start for a normal user (the canvas's "A bot's computer" board). */
+const ROOT_ONLY = "On this system the browser needs the root account. Install OpenBot as root.";
+
+/**
+ * Ubuntu 23.10 and later let only programs from their own packages have what a browser needs
+ * to shut web pages in, and say so here. The browser OpenBot brought is unpacked into a
+ * folder: for a normal user it then does not start at all ("No usable sandbox": tried on
+ * Ubuntu 24.04, 8 Dec 2026). As root it runs, without its sandbox as for any root user.
+ */
+function sandboxRefused(): boolean {
+  try {
+    return readFileSync("/proc/sys/kernel/apparmor_restrict_unprivileged_userns", "utf8").trim() === "1";
+  } catch {
+    return false;
+  }
 }
 
 const list = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : (names[0] ?? ""));
@@ -70,6 +89,8 @@ export async function installPackages(home: string, opts: InstallOptions = {}): 
   // The browser OpenBot brought, on a computer that has no other.
   const browser = await (opts.ownBrowser ?? (() => ownBrowser(home, say)))();
   const libraries = browser ? await missingLibraries(system, browser) : [];
+  // The browser OpenBot brought, for a normal user, on a system that keeps it from one: it will not start.
+  const rootOnly = !!browser && !root && (opts.sandboxRefused ?? sandboxRefused)();
   const wanted = [...screenWants(programs), ...(browser ? [...browserWants(system, browser), ...FONT_PACKAGES.map((f) => [f])] : [])];
 
   const programNames = programs.map((p) => SCREEN_PROGRAMS.find((s) => s.program === p)?.name ?? p);
@@ -88,7 +109,8 @@ export async function installPackages(home: string, opts: InstallOptions = {}): 
 
   let plan = await aptPlan(system, wanted);
   if (plan.packages.length === 0 && plan.unknown.length === 0) {
-    say("Nothing to install: this computer has what OpenBot needs.");
+    say(rootOnly ? "Nothing to install." : "Nothing to install: this computer has what OpenBot needs.");
+    if (rootOnly) say(ROOT_ONLY);
     return 0;
   }
   const admin =
@@ -146,9 +168,11 @@ export async function installPackages(home: string, opts: InstallOptions = {}): 
   if (left.packages.length) say(`Still missing: ${left.packages.join(" ")}`);
   if (left.unknown.length) say(`This system's packages do not have: ${left.unknown.join(" ")}`);
   if (left.packages.length || left.unknown.length) return 1;
-  // Said of what was added: a browser that was whole before is not this command's doing.
-  const has = [programs.length ? "a screen" : "", forChrome ? "a browser" : ""].filter(Boolean);
+  // Said of what was added: a browser that was whole before is not this command's doing. And nothing is claimed
+  // of a browser that cannot start here.
+  const has = [programs.length ? "a screen" : "", forChrome && !rootOnly ? "a browser" : ""].filter(Boolean);
   say(`Installed.${has.length ? ` Bots here have ${list(has)}.` : ""}`);
+  if (rootOnly) say(ROOT_ONLY);
   return 0;
 }
 

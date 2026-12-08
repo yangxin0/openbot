@@ -103,6 +103,8 @@ function made(m: Made) {
         browser?: string | null;
         fail?: boolean;
         platform?: NodeJS.Platform;
+        /** A system that keeps a sandbox of their own from programs outside its packages (Ubuntu 23.10 and later). */
+        refuses?: boolean;
       } = {},
     ) =>
       installPackages("/nonexistent-home", {
@@ -112,6 +114,7 @@ function made(m: Made) {
         root: over.root ?? false,
         say: (line) => said.push(line),
         ownBrowser: async () => (over.browser === undefined ? CHROME : over.browser),
+        sandboxRefused: () => over.refuses === true,
         admin: async (cmd) => {
           asAdmin.push(cmd);
           if (over.fail) return 1;
@@ -248,6 +251,33 @@ describe("openbot-computer install-packages", () => {
       "Installed. Bots here have a screen and a browser.",
     ]);
     expect([...m.installed].sort()).toEqual([...ALL].sort());
+  });
+
+  test("where the system keeps the browser from a normal user, the installer says so and claims no browser; as root it is as everywhere", async () => {
+    const ROOT_ONLY = "On this system the browser needs the root account. Install OpenBot as root.";
+    // A normal user: everything is installed, and the browser OpenBot brought still cannot start there.
+    const user = made({ installed: ["ca-certificates", "libc6"], available: ALL });
+    expect(await user.run({ refuses: true })).toBe(0);
+    expect(user.said.slice(-2)).toEqual(["Installed. Bots here have a screen.", ROOT_ONLY]);
+    // Run again, with nothing left to install: it does not say that the computer has what OpenBot needs.
+    user.said.length = 0;
+    expect(await user.run({ refuses: true })).toBe(0);
+    expect(user.said).toEqual(["Nothing to install.", ROOT_ONLY]);
+    // Only the browser was missing its libraries: nothing is claimed of it.
+    const noScreen = made({ installed: ["ca-certificates", "libc6"], available: ALL });
+    expect(await noScreen.run({ refuses: true, env: { DISPLAY: ":0" } })).toBe(0);
+    expect(noScreen.said.slice(-2)).toEqual(["Installed.", ROOT_ONLY]);
+
+    // As root the browser runs: said as on any system.
+    const root = made({ installed: ["ca-certificates", "libc6"], available: ALL });
+    expect(await root.run({ refuses: true, root: true })).toBe(0);
+    expect(root.said.at(-1)).toBe("Installed. Bots here have a screen and a browser.");
+    expect(root.said).not.toContain(ROOT_ONLY);
+    // A computer with a browser of its own is not using OpenBot's: nothing is said of it.
+    const own = made({ installed: ["libc6"], available: ALL });
+    expect(await own.run({ refuses: true, browser: null })).toBe(0);
+    expect(own.said).not.toContain(ROOT_ONLY);
+    expect(own.said.at(-1)).toBe("Installed. Bots here have a screen.");
   });
 
   test("nothing is missing: nothing is asked of the admin", async () => {

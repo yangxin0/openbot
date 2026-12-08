@@ -711,6 +711,13 @@ developer saw it.
 
 ## Tests
 
+- **My own test helper made the real command see a browser that is not there.** So that
+  page tests find a browser on the Linux test machine, I had put a two-line script named
+  `chromium` on the path there. The installer, run for real on that machine, then found
+  "an installed browser", brought none of its own into the matter, and said that nothing
+  was missing: the new sentence did not come, and for a moment the change looked wrong.
+  What is set up for tests on a machine is taken off the path before the product is run
+  there as a person would run it.
 - **A card was measured while its message changed hands, and I had called it chance.** A
   message on its way is drawn by one part of the page and, once the server has it, by
   another: the same card, another element. A test took the card's place right after
