@@ -3,7 +3,7 @@
 #   docker run -p 8080:8080 -v openbot-data:/data -e ANTHROPIC_API_KEY=... openbot
 
 # The agent binaries are cross-compiled once, on the build machine's own platform.
-FROM --platform=$BUILDPLATFORM oven/bun:1.3.11 AS agents
+FROM --platform=$BUILDPLATFORM oven/bun:1.4.5 AS agents
 WORKDIR /app
 COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile
@@ -13,12 +13,12 @@ COPY src src
 COPY scripts scripts
 RUN bun scripts/build-computer.ts
 
-FROM oven/bun:1.3.11 AS deps
+FROM oven/bun:1.4.5 AS deps
 WORKDIR /app
 COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile --production
 
-FROM oven/bun:1.3.11-slim
+FROM oven/bun:1.4.5-slim
 WORKDIR /app
 ENV NODE_ENV=production \
     OPENBOT_DATA=/data \

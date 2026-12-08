@@ -1502,6 +1502,12 @@ developer saw it.
 
 ## Bun
 
+- **The Docker image stayed on the old Bun for six days.** The project moved to 1.4.5 on
+  2 Dec, because 1.3.11 closed a finished program's pipes twice and killed bots'
+  browsers. `.bun-version`, CI and the deploys moved; the Dockerfile names its Bun three
+  times by hand, and kept 1.3.11, so every agent a Docker-made server handed out carried
+  the fault. Found only because the Docker build failed for another reason. A version
+  written in more than one place gets a test that compares them (`test/bun-version.test.ts`).
 - **Linux tells a UDP socket when something it sent was refused, and Bun ends the program
   unless the socket listens for errors** (Bun 1.4.5, 7 Dec 2026). A datagram to an address
   where nobody listens comes back as "port unreachable"; Linux hands that to the socket
