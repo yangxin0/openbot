@@ -21,6 +21,7 @@ Plan: PLAN.md. UI spec: the design canvas. Full detail and history behind both f
 - When a file goes, remove its name from these files and from the README in the same commit.
 
 ## Design first
+- The canvas is the artifact https://claude.ai/artifact/4snqxconZwq3unLgrXz5ha (open to the developer).
 - Draw and publish every visible change on the canvas first, even a small fix; then build it to match.
 - Never add a feature on your own. A fix restores the design; anything new needs the developer's yes.
 - UI is done only when the app matches its board, in the same state and at the same size, dark and light.

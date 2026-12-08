@@ -4674,29 +4674,15 @@ button.file-card:hover:not(:disabled) {
   color: #f2f2f2;
 }
 
-.live-status {
-  font-size: 13px;
-  color: #a3a3a3;
-}
-
-.live-status.on::before {
-  content: "";
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: #35c27a;
-  margin-right: 8px;
-  vertical-align: 1px;
-  animation: led-pulse 1.4s ease-in-out infinite;
-}
-
-/* The picture takes the room: a margin of 6, rounded corners, nothing around it. A browser's
-   tabs and address stand in one slim row over it. */
+/* The picture's place is a panel of its own, Grok Bot's grey 29 with a hairline edge (52, one device
+   pixel) and corners of 6, 8 from the window's sides (measured in Grok Bot's view at 1040 x 760; the
+   canvas's "The live view, after Grok Bot's" board). The picture fills it, inside its corners, and
+   covers the edge; before the first picture it holds the words that say why there is none. A
+   browser's tabs and address stand over it, on the ground. */
 .live-frame {
   flex: 1;
   min-height: 0;
-  margin: 0 6px;
+  margin: 0 8px;
   display: flex;
   flex-direction: column;
 }
@@ -4710,6 +4696,10 @@ button.file-card:hover:not(:disabled) {
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
   overflow: hidden;
+  border-radius: 6px;
+  /* Inset: painted under the picture, which covers it. */
+  box-shadow: inset 0 0 0 0.5px #343434;
+  background: #1d1d1d;
   outline: none;
 }
 
@@ -5233,12 +5223,7 @@ button.file-card:hover:not(:disabled) {
 /* On a phone: whose screen it is is said by the picture; the agents' list first, one opens over it. */
 @media (max-width: 680px) {
   .live-top {
-    grid-template-columns: 1fr auto;
     padding: 10px 12px;
-  }
-
-  .live-top .live-status {
-    display: none;
   }
 
   .live-switch button {
@@ -5295,7 +5280,6 @@ button.file-card:hover:not(:disabled) {
   display: block;
   max-width: 100%;
   max-height: 100%;
-  border-radius: 9px;
   object-fit: contain;
   user-select: none;
   transition: opacity 0.2s;
@@ -5401,24 +5385,24 @@ button.file-card:hover:not(:disabled) {
   flex-direction: column;
   align-items: center;
   gap: 8px;
-  padding: 14px 16px calc(16px + env(safe-area-inset-bottom));
+  padding: 7px 16px calc(19px + env(safe-area-inset-bottom));
 }
 
 /* One pill says how you stand with the screen and offers the one next step. */
 .live-pill {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
   margin: 0;
   min-width: 0;
-  min-height: 40px;
+  min-height: 38px;
   max-width: calc(100% - 16px);
   box-sizing: border-box;
   padding: 5px 5px 5px 14px;
-  border: 1px solid #2a2a2a;
+  border: 1px solid #2e2e2e;
   border-radius: 999px;
   background: #1f1f1f;
-  color: #f2f2f2;
+  color: #f5f5f5;
   font-size: 14px;
 }
 
@@ -5427,12 +5411,18 @@ button.file-card:hover:not(:disabled) {
   padding-right: 14px;
 }
 
+/* Grey while you watch, white once the screen is yours (Grok Bot's 172 and 245). */
 .live-state {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   min-width: 0;
   white-space: nowrap;
+  color: #acacac;
+}
+
+.live-pill.yours .live-state {
+  color: #f5f5f5;
 }
 
 .live-state > :last-child {
@@ -5451,11 +5441,12 @@ button.file-card:hover:not(:disabled) {
 
 .live-act {
   flex: none;
-  height: 30px;
-  padding: 0 14px;
+  height: 26px;
+  min-height: 0;
+  padding: 0 8px;
   border: 0;
   border-radius: 999px;
-  background: #f2f2f2;
+  background: #f5f5f5;
   color: #161616;
   font-size: 14px;
   font-weight: 500;
@@ -5466,16 +5457,16 @@ button.file-card:hover:not(:disabled) {
 }
 
 .live-act.quiet {
-  background: #2c2c2c;
-  color: #f2f2f2;
+  background: #303030;
+  color: #f5f5f5;
 }
 
 .live-act.quiet:hover:not(:disabled) {
-  background: #363636;
+  background: #3a3a3a;
 }
 
 .live-act:disabled {
-  background: #2c2c2c;
+  background: #303030;
   color: #6f6f6f;
 }
 
@@ -5576,7 +5567,6 @@ button.file-card:hover:not(:disabled) {
   .working i,
   .status-line::before,
   .nameplate-status::before,
-  .live-status.on::before,
   .part-dot.busy,
   .menu {
     animation: none;

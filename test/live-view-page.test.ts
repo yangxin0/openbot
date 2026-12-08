@@ -305,32 +305,55 @@ describe.skipIf(!chrome)("the Watch dialog", () => {
     await page.locator(".live-state", { hasText: "Watching" }).waitFor();
   }, 60_000);
 
-  test("the view looks as the board draws it: Grok Bot's greys, the picture without a frame, one pill, no title line", async () => {
+  test("the view looks as the board draws it: Grok Bot's greys, the picture in a panel of 29, one pill, no title line", async () => {
+    // Measured in Grok Bot's own view at 1040 x 760 (the canvas's "The live view, after Grok Bot's" board).
     await page.locator(".live-screen video:not(.stale)").waitFor({ timeout: 20_000 });
     const look = await page.evaluate(() => {
       const css = (sel: string) => getComputedStyle(document.querySelector(sel) as Element);
+      const box = (sel: string) => (document.querySelector(sel) as Element).getBoundingClientRect();
+      const [dialog, panel, pill, act] = [".live-dialog", ".live-screen", ".live-pill", ".live-act"].map(box) as DOMRect[];
       return {
         ground: css(".live-dialog").backgroundColor,
+        panel: css(".live-screen").backgroundColor,
+        edge: css(".live-screen").boxShadow,
+        corners: css(".live-screen").borderTopLeftRadius,
+        pictureCorners: css(".live-screen video").borderTopLeftRadius,
+        sides: [panel.left - dialog.left, dialog.right - panel.right],
+        under: dialog.bottom - panel.bottom,
         pill: css(".live-pill").backgroundColor,
-        frame: css(".live-frame").borderTopWidth,
-        frameGround: css(".live-frame").backgroundColor,
-        corners: css(".live-screen video").borderTopLeftRadius,
+        pillHeight: pill.height,
+        buttonHeight: act.height,
+        words: css(".live-state").color,
         pills: document.querySelectorAll(".live-pill").length,
         titles: document.querySelectorAll(".live-status").length,
       };
     });
     expect(look).toEqual({
       ground: "rgb(20, 20, 20)",
+      panel: "rgb(29, 29, 29)",
+      edge: "rgb(52, 52, 52) 0px 0px 0px 0.5px inset",
+      corners: "6px",
+      // The panel's corners hold the picture.
+      pictureCorners: "0px",
+      sides: [8, 8],
+      under: 64,
       pill: "rgb(31, 31, 31)",
-      frame: "0px",
-      frameGround: "rgba(0, 0, 0, 0)",
-      corners: "9px",
+      pillHeight: 38,
+      buttonHeight: 26,
+      // Grey while you watch.
+      words: "rgb(172, 172, 172)",
       pills: 1,
       titles: 0,
     });
     // Watching: the pill says so and offers one step.
     expect(await page.locator(".live-state").textContent()).toBe("Watching");
     expect(await page.locator(".live-pill button").allTextContents()).toEqual(["Take control"]);
+    // In control the words are white.
+    await page.locator(".live-pill button", { hasText: "Take control" }).click();
+    await page.locator(".live-state", { hasText: "You're in control" }).waitFor();
+    expect(await page.locator(".live-state").evaluate((el) => getComputedStyle(el).color)).toBe("rgb(245, 245, 245)");
+    await page.locator(".live-pill button", { hasText: "Stop" }).click();
+    await page.locator(".live-state", { hasText: "Watching" }).waitFor();
   }, 60_000);
 
   test("in the Mac app the Watch dialog's top row leaves room for the window's buttons", async () => {

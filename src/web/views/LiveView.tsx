@@ -627,9 +627,9 @@ export function LiveView({
           </div>
           <div className="live-bottom">
             {/* One pill: how you stand with the screen, and the one next step. */}
-            <fieldset className="live-pill" aria-label="Control">
+            <fieldset className={control.you ? "live-pill yours" : "live-pill"} aria-label="Control">
               <span className="live-state">
-                <Icon name={control.you ? "pointer" : "eye"} size={17} />
+                <Icon name={control.you ? "pointer" : "eye"} size={15} />
                 <span>{control.you ? "You're in control" : control.held ? "Someone else is in control" : "Watching"}</span>
                 {hint ? (
                   <small className="live-hint" role={problem ? "alert" : word ? "status" : undefined} title={hint}>

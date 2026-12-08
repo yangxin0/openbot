@@ -913,6 +913,10 @@ web port, and one UDP and one TCP port for the relay.
     for the control; the picture without a frame; the top row without the line that named
     the screen; one pill at the bottom in place of the segmented control and its hints.
     Drawn on the canvas first ("The live view, after Grok Bot's").
+147. [x] The live view's picture sits in a panel of its own, as in Grok Bot's (the developer,
+    with Grok Bot's view: "incorrect. RGB 29"): grey 29, a hairline edge, corners of 6, 8 from
+    the sides and 64 above the bottom; the pill as measured there (38 high, its button 26,
+    words grey while watching). The board was corrected first.
 
 ## Not planned yet
 
