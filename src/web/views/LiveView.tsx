@@ -119,6 +119,9 @@ export function LiveView({
   }, [fresh]);
   const [phase, setPhase] = useState<Phase>("connecting");
   const [state, setState] = useState<ViewState>("live");
+  /** The same, for what runs between two drawings of this dialog: the count of the video's pictures. */
+  const stateNow = useRef<ViewState>("live");
+  stateNow.current = state;
   /** What the page asks (with the state "dialog"): it stands still until it is answered. */
   const [dialogAsks, setDialogAsks] = useState<PageDialog | null>(null);
   const [reason, setReason] = useState("");
@@ -169,6 +172,8 @@ export function LiveView({
       ws.current = socket;
       // The server said that waiting will not help.
       let final = false;
+      // This connection is over for the view, whether or not the browser has said so yet.
+      let over = false;
       /**
        * The view your video shows, as the computer's end last said on the video's own connection.
        * That word and the server's (which view you are on now) come two ways and in any order:
@@ -198,12 +203,16 @@ export function LiveView({
           relayOnly: v.relayOnly === true || through,
           offer: (sdp) => socket.readyState === WebSocket.OPEN && socket.send(JSON.stringify({ type: "offer", sdp })),
           onVideo: setVideo,
+          pictures: () => stateNow.current === "live",
           // No way to the computer, or it broke: the view starts again by itself, as after any lost connection.
           onLost: (why) => {
             if (viaRelay) relayFailed = true;
             // Said in words (the server has none for this: it never sees the video's way).
             if (why === "none") setReason("No way to the computer was found.");
             socket.close();
+            // Not waited for: when the way to the server died with the video's, nobody answers that goodbye,
+            // and a browser waits a long time for the answer before it calls the connection closed.
+            lost();
           },
           onPictured: (view) => {
             if (ws.current !== socket) return;
@@ -213,6 +222,7 @@ export function LiveView({
         });
       };
       socket.onmessage = (ev) => {
+        if (over) return;
         const m = JSON.parse(String(ev.data));
         if (m.type === "started") {
           tabNow.current = m.tab ?? null;
@@ -262,8 +272,10 @@ export function LiveView({
           setReason(String(m.reason));
         }
       };
-      socket.onclose = () => {
-        if (left || ws.current !== socket) return;
+      /** The view's connection is over: closed, or its video gave no picture any more. Once. */
+      const lost = () => {
+        if (left || over || ws.current !== socket) return;
+        over = true;
         // The video went with the view; its last picture stays, dimmed, until the next one.
         rtc.current?.close();
         rtc.current = null;
@@ -274,6 +286,7 @@ export function LiveView({
         setPhase("lost");
         again = setTimeout(connect, Math.min(10_000, 1500 * 2 ** tries.current++));
       };
+      socket.onclose = lost;
     };
     connect();
     return () => {

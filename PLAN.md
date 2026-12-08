@@ -848,6 +848,15 @@ web port, and one UDP and one TCP port for the relay.
     minutes and which held control from its own owner. Another window of the same
     sign-in stays someone else: a first try that let any connection of a sign-in take
     control from another failed three older tests, and they were right.
+141f. [x] Two faults of 141a's count of pictures, found by a reader who had not written
+    it, before it was installed anywhere. It counted in every state of a bot's browser
+    view, also where the computer sends no picture on purpose and says so (a page that
+    does not answer, a page that asks something): after 5 s the view gave up what it
+    said, started anew, and took control from whoever had it. It counts only while the
+    computer says the view is live. And a view whose picture stopped closed its
+    connection to the server and waited to hear that it was closed: with the way to the
+    server gone too, nobody answers, and the frozen picture stayed marked live until the
+    browser gave up. It is called lost at once.
 
 ## Not planned yet
 

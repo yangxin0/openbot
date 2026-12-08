@@ -501,7 +501,11 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   it is open (the developer, 7 Dec 2026). A view that is connected and gets no new picture
   for 5 s is a lost connection like any other (`STILL_MS`; pictures are counted as they are
   decoded, only on a page that is looked at, and never in a browser that does not count
-  them): a screen that sits still keeps sending about one a second. A video that finds no way to its
+  them): a screen that sits still keeps sending about one a second. They are counted only
+  while the computer says the view is live: a bot's page that does not answer, or that asks
+  something, sends no picture and says so, and the view stays on what it says. A view that
+  is called lost does not wait for its connection to the server to close: when the way to
+  the server died with the video's, nobody answers that goodbye. A video that finds no way to its
   computer in 15 s says so ("No way to the computer was found.") and is tried again like any
   other. Input in control is applied in order, never to a stuck page.
 - Taking over changes what an approval is about. A tool call waits for a screen the owner

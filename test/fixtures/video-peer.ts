@@ -21,6 +21,8 @@ export interface VideoPeer {
   drop(id: string): Promise<void>;
   /** How many videos are connected right now. */
   connected(): Promise<number>;
+  /** A new picture this often, in milliseconds; 0: none at all, with every connection left standing. */
+  pace(ms: number): Promise<void>;
 }
 
 /** The browser this is made in must allow loopback addresses in WebRTC (`--allow-loopback-in-peer-connection`). */
@@ -34,10 +36,16 @@ export async function videoPeer(browser: Browser, size = { width: 1280, height: 
       canvas.height = height;
       const g = canvas.getContext("2d") as CanvasRenderingContext2D;
       let n = 0;
-      setInterval(() => {
+      const draw = () => {
         g.fillStyle = `hsl(${n++ % 360} 60% 50%)`;
         g.fillRect(0, 0, width, height);
-      }, 33);
+      };
+      let drawing = setInterval(draw, 33);
+      // (A canvas sends a picture only when it was drawn on.)
+      w.pace = (ms: number) => {
+        clearInterval(drawing);
+        if (ms > 0) drawing = setInterval(draw, ms);
+      };
       const stream = canvas.captureStream(30);
       w.got = [];
       w.videos = new Map();
@@ -82,6 +90,7 @@ export async function videoPeer(browser: Browser, size = { width: 1280, height: 
     say: (id, text, channel = KEYS_CHANNEL) => page.evaluate(([i, t, c]) => (window as any).say(i, t, c), [id, text, channel] as const),
     drop: (id) => page.evaluate((i) => (window as any).drop(i), id),
     connected: () => page.evaluate(() => (window as any).connected()),
+    pace: (ms) => page.evaluate((every) => (window as any).pace(every), ms),
   };
 }
 

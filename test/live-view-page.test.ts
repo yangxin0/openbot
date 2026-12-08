@@ -225,6 +225,45 @@ describe.skipIf(!chrome)("the Watch dialog", () => {
     expect(toComputer.filter((m) => m.t === "stream.control")).toEqual([{ t: "stream.control", id: expect.any(String), on: true }]);
   }, 90_000);
 
+  test("a page that does not answer, or asks something, sends no picture and says so: the view stays on what it says", async () => {
+    const view = starts().at(-1) as Extract<ServerToComputer, { t: "view.start" }>;
+    const offers = () => toComputer.filter((m) => m.t === "stream.offer").length;
+    const live = page.locator(".live-screen video:not(.stale)");
+    await live.waitFor({ timeout: 20_000 });
+    const before = { views: starts().length, offers: offers() };
+    try {
+      // The page is stuck: the computer says so, and has no picture to send while it is.
+      computer.send(JSON.stringify({ t: "view.state", id: view.id, state: "not-responding" }));
+      await peer.pace(0);
+      await page.getByText("The page is not responding.").waitFor();
+      // Much longer than a live view may go without a picture.
+      await Bun.sleep(9000);
+      expect(await page.locator(".live-note, .live-empty").allTextContents()).toEqual(["The page is not responding."]);
+      // The page asks something: no picture either, and the question in its place.
+      computer.send(JSON.stringify({ t: "view.state", id: view.id, state: "dialog", dialog: { type: "confirm", message: "Delete it?" } }));
+      await page.getByText("Delete it?").waitFor();
+      await Bun.sleep(9000);
+      expect(await page.getByText("Delete it?").count()).toBe(1);
+      expect(await page.getByText("Trying again").count()).toBe(0);
+      // All that time it was one view and one video: nothing was started anew, on the computer or here.
+      expect({ views: starts().length, offers: offers() }).toEqual(before);
+      // The page answers again: pictures, and live, with the video it had.
+      await peer.pace(33);
+      computer.send(JSON.stringify({ t: "view.state", id: view.id, state: "live" }));
+      await live.waitFor({ timeout: 20_000 });
+      expect({ views: starts().length, offers: offers() }).toEqual(before);
+
+      // Said to be live, a picture that stops is a lost connection here as for a desktop.
+      await peer.pace(0);
+      await page.locator(".live-screen video.stale").waitFor({ timeout: 12_000 });
+      expect(await page.locator(".live-note").textContent()).toBe("Connection lost. Trying again…");
+    } finally {
+      await peer.pace(33);
+    }
+    await waitFor(() => starts().length > before.views, 20_000);
+    await picturedView(before.views);
+  }, 120_000);
+
   test("the bot's browser closes and opens again: the view says so, and its video comes back by itself", async () => {
     const view = starts().at(-1) as Extract<ServerToComputer, { t: "view.start" }>;
     const offers = () => toComputer.filter((m) => m.t === "stream.offer").length;

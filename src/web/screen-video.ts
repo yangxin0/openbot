@@ -53,6 +53,12 @@ export interface ScreenVideoOptions {
    * connection stands and no picture arrives any more ("still").
    */
   onLost: (why: "broke" | "none" | "still") => void;
+  /**
+   * Whether the computer says it has pictures to send right now. A bot's page that does not
+   * answer, or that asks something, sends none and says so: the view stays on what it says,
+   * and no picture is missed while it does.
+   */
+  pictures?: () => boolean;
   /** A browser's video shows this view (this tab) now: said once each time it changes. */
   onPictured?: (view: string) => void;
 }
@@ -106,8 +112,9 @@ export function watchScreen(opts: ScreenVideoOptions): ScreenVideo {
     let decoded = -1;
     let since = Date.now();
     counting = setInterval(async () => {
-      // A page nobody looks at is shown nothing; a connection that does not stand has its own end.
-      if (document.visibilityState !== "visible" || pc.connectionState !== "connected") {
+      // A page nobody looks at is shown nothing; a connection that does not stand has its own end; and a
+      // computer that says it has no picture to send right now is taken at its word.
+      if (document.visibilityState !== "visible" || pc.connectionState !== "connected" || opts.pictures?.() === false) {
         since = Date.now();
         return;
       }

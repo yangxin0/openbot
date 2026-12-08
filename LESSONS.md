@@ -381,6 +381,23 @@ developer saw it.
 
 ## Live view
 
+- **A rule I made for one kind of screen broke the other, and a second reader saw it, not
+  my tests.** The count of a video's pictures (none for 5 s: a lost connection) rests on
+  "a screen that sits still keeps sending about one a second". True of a desktop, and of a
+  bot's page while it is live. A bot's page that does not answer, or asks something,
+  sends none on purpose and says so: there the count would have ended the view every six
+  seconds, put "Connection lost" where "The page is not responding." belongs, and taken
+  control from whoever had it. I had tried it in the desktop's dialog only. Code that
+  both kinds of screen share is tried on both, in every state each can be in; and what a
+  rule rests on is written beside it as a claim, to be checked state by state. The reader
+  was asked before the install this time, so no person met it.
+- **What ends a wait must not wait itself.** The view that found its picture frozen
+  closed its connection to the server, and did the rest when the browser said that the
+  connection was closed. With the network under both gone, nobody answers that goodbye,
+  and the browser says "closed" only when it gives up waiting (how long that is in Chrome
+  was not measured; the test stands in for it with a goodbye that is never answered).
+  Whoever decides that something is over acts on it at once, and makes a late word from
+  what it gave up count for nothing.
 - **Three older tests failed, and they were right.** A page whose network changes connects
   anew, and the server goes on believing in its old connection for two minutes: held by
   that, its own owner was told "someone else is in control". My first mend let any

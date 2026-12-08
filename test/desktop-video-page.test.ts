@@ -431,6 +431,37 @@ describe.skipIf(!chrome)("a desktop in the Watch dialog", () => {
     await page.locator(".live-screen video:not(.stale)").waitFor({ timeout: 30_000 });
   }, 200_000);
 
+  test("a view whose picture stopped is called lost at once: it does not wait for its connection to the server to close", async () => {
+    const pace = (ms: number) => peer.evaluate((every) => (window as any).pace(every), ms);
+    await page.locator(".live-screen video:not(.stale)").waitFor({ timeout: 30_000 });
+    const asked = offers().length;
+    // The way to the server died with the video's: a goodbye on it is answered by nobody (a browser waits for
+    // that answer for a long time before it calls the connection closed).
+    await page.evaluate(() => {
+      const proto = WebSocket.prototype as WebSocket & { real?: WebSocket["close"] };
+      proto.real = proto.close;
+      proto.close = () => {};
+    });
+    try {
+      await pace(0);
+      await page.locator(".live-screen video.stale").waitFor({ timeout: 12_000 });
+      expect(await page.locator(".live-note").textContent()).toBe("Connection lost. Trying again…");
+      // What still arrives on the connection that was given up is not the view's any more.
+      computer.send(JSON.stringify({ t: "stream.ended", id: offers().at(-1)?.id, reason: "Said to a view that is over." }));
+      await Bun.sleep(400);
+      expect(await page.locator(".live-note").textContent()).toBe("Connection lost. Trying again…");
+    } finally {
+      await page.evaluate(() => {
+        const proto = WebSocket.prototype as WebSocket & { real?: WebSocket["close"] };
+        if (proto.real) proto.close = proto.real;
+      });
+      await pace(33);
+    }
+    // It tries again by itself, on a new connection, and is live once pictures come.
+    await waitFor(() => offers().length > asked, 20_000);
+    await page.locator(".live-screen video:not(.stale)").waitFor({ timeout: 30_000 });
+  }, 90_000);
+
   test("every connection of the view says which page it is, by one name: the server knows the page that connects anew", () => {
     const names = sockets.filter((u) => u.includes("/view?")).map((u) => new URL(u).searchParams.get("viewer"));
     // (The tests before this one lost the connection and came back several times.)
