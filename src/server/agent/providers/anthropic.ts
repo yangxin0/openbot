@@ -1,8 +1,8 @@
 import Anthropic from "@anthropic-ai/sdk";
-import type { ModelOption } from "../../../shared/api.ts";
 import type { ProxyRoute } from "../../proxy.ts";
 import {
   type ConversationMessage,
+  type ListedModel,
   type ModelProvider,
   ProviderError,
   type StopReason,
@@ -107,9 +107,9 @@ export class AnthropicProvider implements ModelProvider {
   }
 
   /** What Anthropic lists for this key (the Models API), unless an admin wrote the list. */
-  async listModels(): Promise<ModelOption[]> {
+  async listModels(): Promise<ListedModel[]> {
     if (this.models?.length) return this.models.map((m) => ({ id: `${this.id}/${m}`, label: `${this.label} ${m}` }));
-    const found: ModelOption[] = [];
+    const found: ListedModel[] = [];
     try {
       for await (const m of this.client.models.list({}, { timeout: this.route ? 25_000 : 15_000, maxRetries: 1 })) {
         found.push({ id: `${this.id}/${m.id}`, label: m.display_name });

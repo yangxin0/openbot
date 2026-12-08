@@ -170,7 +170,11 @@ spec the app is compared against (LESSONS.md, Design, says how to render and com
   admin wrote the list (no built-in model list); its light is how its last real call went
   ("not tried yet" until one was made), with the provider's own words on failure; Test asks
   one of its models to answer, as a bot would. A provider that cannot be asked offers no
-  models. New bots get a model the server has.
+  models. New bots get a model the server has. Each model the apps get says whose it is
+  (`provider`, the provider's name) and its own name (`name`, what its provider calls it): a
+  chat's top row names the provider of the bot's model, and the picker's menu the models by
+  their own names, under each provider's name when the server has more than one (the
+  canvas's "The model in a chat's top row" board).
 - A provider's proxy (`src/server/proxy.ts`; HTTP, HTTPS, SOCKS5; none by default; also for one
   from the environment, table `provider_proxies`): nothing ever goes around it. `fetch` goes to a
   Unix socket of ours that carries the connection on, never Bun's `proxy` option (NO_PROXY turns

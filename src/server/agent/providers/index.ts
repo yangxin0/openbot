@@ -5,7 +5,17 @@ import { AnthropicProvider } from "./anthropic.ts";
 import { MockProvider } from "./mock.ts";
 import { OpenAIChatProvider } from "./openai-chat.ts";
 import { OpenAIResponsesProvider } from "./openai-responses.ts";
-import { type ModelProvider, ProviderError } from "./types.ts";
+import { type ListedModel, type ModelProvider, ProviderError } from "./types.ts";
+
+/**
+ * A listed model, with whose it is and its own name: the chat's top row says the one, the picker's menu the other.
+ * A provider that lists its models by id writes "<its name> <model>"; one that names them itself (Anthropic:
+ * "Claude Opus 5.5") is taken at its word.
+ */
+function named(m: ListedModel, provider: string): ModelOption {
+  const model = m.id.slice(m.id.indexOf("/") + 1);
+  return { ...m, provider, name: m.label === `${provider} ${model}` ? model : m.label };
+}
 
 export function createProvider(p: ProviderConfig): ModelProvider {
   const label = p.label ?? p.id;
@@ -97,7 +107,7 @@ export class Models {
     const lists = await Promise.all(
       [...this.providers.values()].map(async (p) => {
         try {
-          const models = await p.listModels();
+          const models = (await p.listModels()).map((m) => named(m, p.label));
           if (p.asksForModels) this.note(p.id, null);
           return models;
         } catch (err) {
@@ -108,7 +118,14 @@ export class Models {
     );
     const seen = new Set<string>();
     const all: ModelOption[] = [];
-    for (const opt of [...lists.flat(), ...this.config.extraModels.map((id) => ({ id, label: id }))]) {
+    // A model an admin names by hand ("<provider>/<model>"): its provider is the one its id names, where the server has
+    // it, and its own name is what follows the slash.
+    const extra = this.config.extraModels.map((id): ModelOption => {
+      const slash = id.indexOf("/");
+      const owner = slash > 0 ? id.slice(0, slash) : id;
+      return { id, label: id, provider: this.providers.get(owner)?.label ?? owner, name: id.slice(slash + 1) };
+    });
+    for (const opt of [...lists.flat(), ...extra]) {
       if (!seen.has(opt.id)) {
         seen.add(opt.id);
         all.push(opt);

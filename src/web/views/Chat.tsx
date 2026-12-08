@@ -203,9 +203,9 @@ export const EFFORTS: [string, string][] = [
   ["max", "Max"],
 ];
 
-/** A model's name without the vendor's prefix, and a few words on what it is good for. */
-export function modelWords(m: { id: string; label: string }): { name: string; note: string | null } {
-  const name = m.label.replace(/^Claude /, "");
+/** A model's own name (Anthropic's without "Claude"), and a few words on what it is good for. */
+export function modelWords(m: { id: string; name: string }): { name: string; note: string | null } {
+  const name = m.name.replace(/^Claude /, "");
   const id = m.id.toLowerCase();
   const note = id.includes("opus")
     ? "Most capable"
@@ -221,13 +221,19 @@ export function modelWords(m: { id: string; label: string }): { name: string; no
   return { name, note };
 }
 
-/** The model picker in the header: each model with a few words, then the effort. */
+/**
+ * The model picker in the header (the canvas's "The model in a chat's top row" board): the top row names who makes
+ * the bot's model, the menu names the models, each with a few words, then the effort. With more than one provider,
+ * each provider's models stand under its name.
+ */
 function ModelPill({ bot }: { bot: BotDTO }) {
   const config = useStore((s) => s.config);
   const [open, setOpen] = useState<"models" | "effort" | null>(null);
   const models = config?.models ?? [];
   const current = models.find((m) => m.id === bot.model);
-  const label = current ? modelWords(current).name : (bot.model.split("/").pop() ?? bot.model);
+  // A model the server no longer offers: its own name, so that its owner sees what the bot was on.
+  const label = current ? current.provider : (bot.model.split("/").pop() ?? bot.model);
+  const providers = [...new Set(models.map((m) => m.provider))];
   const effort = EFFORTS.find(([v]) => v === bot.effort)?.[1] ?? bot.effort;
   return (
     <span className="menu-anchor">
@@ -238,26 +244,33 @@ function ModelPill({ bot }: { bot: BotDTO }) {
       {open === "models" ? (
         <Menu onClose={() => setOpen(null)} align="right">
           <div className="model-menu">
-            {models.map((m) => {
+            {models.map((m, i) => {
               const w = modelWords(m);
+              const heading = providers.length > 1 && models[i - 1]?.provider !== m.provider;
               return (
-                <button
-                  key={m.id}
-                  type="button"
-                  role="menuitemradio"
-                  aria-checked={m.id === bot.model}
-                  className={m.id === bot.model ? "model-item on" : "model-item"}
-                  onClick={() => {
-                    patchBot(bot, { model: m.id });
-                    setOpen(null);
-                  }}
-                >
-                  <span className="menu-label">
-                    {w.name}
-                    {w.note ? <small>{w.note}</small> : null}
-                  </span>
-                  {m.id === bot.model ? <Icon name="check" size={15} /> : null}
-                </button>
+                <Fragment key={m.id}>
+                  {heading ? (
+                    <div className="model-heading" role="presentation">
+                      {m.provider}
+                    </div>
+                  ) : null}
+                  <button
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={m.id === bot.model}
+                    className={m.id === bot.model ? "model-item on" : "model-item"}
+                    onClick={() => {
+                      patchBot(bot, { model: m.id });
+                      setOpen(null);
+                    }}
+                  >
+                    <span className="menu-label">
+                      {w.name}
+                      {w.note ? <small>{w.note}</small> : null}
+                    </span>
+                    {m.id === bot.model ? <Icon name="check" size={15} /> : null}
+                  </button>
+                </Fragment>
               );
             })}
             {bot.model.includes("claude") ? (

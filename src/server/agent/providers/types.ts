@@ -1,5 +1,8 @@
 import type { Effort, ModelOption } from "../../../shared/api.ts";
 
+/** A model as its provider lists it; the server adds whose it is and its own name (`Models`). */
+export type ListedModel = Pick<ModelOption, "id" | "label">;
+
 /** A stored conversation message, in the Anthropic Messages format. */
 export interface ConversationMessage {
   role: "user" | "assistant";
@@ -54,7 +57,7 @@ export interface ModelProvider {
    * The models this provider offers. Never a list of our own: the provider is asked,
    * unless an admin wrote the list. Throws, with the provider's words, when it cannot be asked.
    */
-  listModels(): Promise<ModelOption[]>;
+  listModels(): Promise<ListedModel[]>;
   turn(req: TurnRequest): Promise<TurnResult>;
   /** It is replaced or removed: what it holds open may go. */
   close?(): void;

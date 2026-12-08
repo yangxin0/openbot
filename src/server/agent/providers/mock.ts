@@ -20,16 +20,15 @@
 // From a channel a line looks like "Name: text"; the name and leading
 // @mentions are skipped, so "alex: @Ops /sh uptime" runs the command.
 
-import type { ModelOption } from "../../../shared/api.ts";
 import { stripContext } from "../context.ts";
-import type { ConversationMessage, ModelProvider, TurnRequest, TurnResult } from "./types.ts";
+import type { ConversationMessage, ListedModel, ModelProvider, TurnRequest, TurnResult } from "./types.ts";
 
 export class MockProvider implements ModelProvider {
   readonly id = "mock";
   readonly label = "Mock";
   readonly asksForModels = false;
 
-  async listModels(): Promise<ModelOption[]> {
+  async listModels(): Promise<ListedModel[]> {
     return [{ id: "mock/scripted", label: "Mock (scripted, no API key)" }];
   }
 

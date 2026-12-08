@@ -475,6 +475,10 @@ export interface RoutineDTO {
 export interface ModelOption {
   id: string; // "<provider>/<model>"
   label: string;
+  /** Who makes it: its provider's name, as the server's console calls it (the chat's top row says this). */
+  provider: string;
+  /** The model's own name, as its provider calls it (the picker's menu says this). */
+  name: string;
 }
 
 export interface ConfigDTO {

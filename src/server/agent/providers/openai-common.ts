@@ -1,6 +1,5 @@
-import type { ModelOption } from "../../../shared/api.ts";
 import type { ProxyRoute } from "../../proxy.ts";
-import { ProviderError } from "./types.ts";
+import { type ListedModel, ProviderError } from "./types.ts";
 
 export interface OpenAIProviderOptions {
   id: string;
@@ -70,7 +69,7 @@ export abstract class OpenAIBase {
   }
 
   /** What the service lists at /models, unless an admin wrote the list. */
-  async listModels(): Promise<ModelOption[]> {
+  async listModels(): Promise<ListedModel[]> {
     const configured = this.fallbackModels.map((m) => ({ id: `${this.id}/${m}`, label: `${this.label} ${m}` }));
     if (configured.length) return configured;
     let res: Response;

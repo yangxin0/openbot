@@ -897,6 +897,11 @@ web port, and one UDP and one TCP port for the relay.
     ended with "Bots here have a screen and a browser." The developer: installed as root
     it is fine; for a normal user the installer says so (on the canvas first, "A bot's
     computer"). Tried with the real command on Ubuntu 24.04, as both.
+144. [x] A chat's top row names the provider of the bot's model, and the picker's menu the
+    models by their own names (the developer, 8 Dec 2026, with a picture: both said
+    "DeepSeek deepseek-flash"). With more than one provider, each one's models stand under
+    its name. The server sends whose a model is and its own name beside the label it had.
+    Drawn on the canvas first ("The model in a chat's top row").
 
 ## Not planned yet
 
