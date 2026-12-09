@@ -19,6 +19,7 @@ Add a line in the commit that found it, or sharpen an old line instead of repeat
 - `getByText` in a chat also finds your own bubble. Streamed words show before the message does.
 - `setOffline` is not offline: cut the link with `link.down()` of `test/slow-link.ts`.
 - `boundingBox` measures hidden elements. A button under growing text needs `force`.
+- A pseudo-element's computed size is there without `content`: check `content` to know it is drawn.
 - `requestVideoFrameCallback` counts paints, not decoded frames: use `framesDecoded`.
 - `startApp` serves pages only with `{ routes: await webRoutes() }`. Hooks have the 5 s limit too.
 - Xvfb resets when its last client leaves (CI uses `-noreset`). A test that means "no screen" says so.

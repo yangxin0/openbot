@@ -923,6 +923,10 @@ web port, and one UDP and one TCP port for the relay.
     while you look at another tab (the developer chose B of the two ways drawn).
 149. [x] The opened picture and the opened file take the live view's neutral greys (the
     developer: "use consistent design"); their old blue palette goes, on the boards too.
+150. [x] The details panel's gear and close stand on round buttons in the raised colour, and on
+    Windows a thin line marks where the window's own buttons begin (the developer: "the GUI is
+    weird", with Grok Bot's panel beside ours): the panel's close no longer reads as a fourth
+    window button. Drawn on the "The Windows app's window" board first.
 
 ## Not planned yet
 

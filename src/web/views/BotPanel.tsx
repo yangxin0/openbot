@@ -20,10 +20,10 @@ export function BotPanel({ bot, onClose, onWatch }: { bot: BotDTO; onClose: () =
     <aside className="side-panel" aria-label={`${bot.name} details`}>
       <div className="side-top">
         <a className="round-icon" href={`#/bots/${bot.id}/settings`} aria-label="Bot settings" title="Bot settings">
-          <Icon name="gear" />
+          <Icon name="gear" size={16} />
         </a>
         <button type="button" className="round-icon" aria-label="Close details" title="Close" onClick={onClose}>
-          <Icon name="close" />
+          <Icon name="close" size={16} />
         </button>
       </div>
       <div className="side-hero">

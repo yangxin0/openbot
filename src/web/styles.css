@@ -3297,7 +3297,19 @@ button.file-card:hover:not(:disabled) {
 
 .side-top {
   display: flex;
+  align-items: center;
   justify-content: space-between;
+  min-height: 36px;
+}
+
+/* The panel's gear and its close stand on round buttons in the raised colour, so the close never
+   reads as one of the window's own buttons (Grok Bot's way; the canvas's "The Windows app's
+   window" board, "The details panel's corner"). */
+.side-top .round-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--raised);
 }
 
 .side-hero {
@@ -6415,7 +6427,21 @@ button.file-card:hover:not(:disabled) {
 }
 
 .titlebar-win .side-top {
+  position: relative;
+  min-height: 38px;
   padding-right: var(--win-buttons);
+}
+
+/* A thin line where the window's own buttons begin (the panel reaches the window's right edge
+   past its padding of 18), level with them: they are 58 high, the row begins 10 down. */
+.titlebar-win .side-top::after {
+  content: "";
+  position: absolute;
+  top: 9px;
+  right: calc(var(--win-buttons) - 18px);
+  width: 1px;
+  height: 20px;
+  background: var(--line);
 }
 
 .titlebar-win :is(.live-top, .picture-top) {
