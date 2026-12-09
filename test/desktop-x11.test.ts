@@ -211,6 +211,16 @@ describe.skipIf(!enabled)("the Linux driver on a real screen", () => {
           await page.evaluate(
             "window.__wheels = []; addEventListener('wheel', (e) => __wheels.push([e.deltaY, e.clientX, e.clientY, e.target.id || e.target.tagName]), { capture: true, passive: true })",
           );
+        // DIAGNOSTIC: a wait before the first notch, or one warm-up notch before the one that is measured.
+        const wait = Number(process.env.OPENBOT_DIAG_WHEEL_WAIT ?? 0);
+        if (wait > 0) await Bun.sleep(wait);
+        let warmup: number | null = null;
+        if (process.env.OPENBOT_DIAG_WHEEL_WARMUP === "1") {
+          const before = await top();
+          await driver.scroll({ x: 350, y: 400 }, 0, 1, []);
+          await Bun.sleep(300);
+          warmup = (await top()) - before;
+        }
         const one = await turned(1);
         if (diag) {
           mkdirSync(diag, { recursive: true });
@@ -232,7 +242,18 @@ describe.skipIf(!enabled)("the Linux driver on a real screen", () => {
           const second = await turned(1);
           const after = await page.evaluate("window.__wheels");
           const pointer = await driver.position();
-          const report = { one, lateAfter, second, after, pointer, version: browser.version(), wheelPixels: driver.wheelPixels, facts };
+          const report = {
+            wait,
+            warmup,
+            one,
+            lateAfter,
+            second,
+            after,
+            pointer,
+            version: browser.version(),
+            wheelPixels: driver.wheelPixels,
+            facts,
+          };
           writeFileSync(join(diag, "wheel.json"), JSON.stringify(report, null, 2));
           writeFileSync(join(diag, "wheel-screen.png"), await driver.resize(await driver.capture(), 1280, 800));
           console.log("DIAG wheel", JSON.stringify(report));
