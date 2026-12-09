@@ -40,6 +40,12 @@ jobs:
           OPENBOT_TEST_X11=1 OPENBOT_DIAG_DIR="$RUNNER_TEMP/diag" DEBUG=pw:browser xvfb-run -a -s "-screen 0 1280x800x24 -noreset" bun test test/desktop-x11.test.ts test/screen-video.test.ts > "$RUNNER_TEMP/diag/run.log" 2>&1
           echo "exit $?"
           grep -a -E "^\(fail\)|^ *[0-9]+ (pass|fail)|DIAG" "$RUNNER_TEMP/diag/run.log" | cut -c1-2000
+          # The same two files with GitHub's Chromium 158 in place of Google Chrome 158.
+          OPENBOT_TEST_X11=1 OPENBOT_TEST_BROWSER=/usr/bin/chromium OPENBOT_DIAG_DIR="$RUNNER_TEMP/diag/chromium" xvfb-run -a -s "-screen 0 1280x800x24 -noreset" bun test test/desktop-x11.test.ts test/screen-video.test.ts > "$RUNNER_TEMP/diag/chromium.log" 2>&1
+          echo "with Chromium: exit $?"; grep -a -E "^\(fail\)|^ *[0-9]+ (pass|fail)|DIAG" "$RUNNER_TEMP/diag/chromium.log" | cut -c1-2000
+          # And Google Chrome once more, to see whether it fails each time.
+          OPENBOT_TEST_X11=1 OPENBOT_DIAG_DIR="$RUNNER_TEMP/diag/again" xvfb-run -a -s "-screen 0 1280x800x24 -noreset" bun test test/desktop-x11.test.ts test/screen-video.test.ts > "$RUNNER_TEMP/diag/again.log" 2>&1
+          echo "Google Chrome again: exit $?"; grep -a -E "^\(fail\)|^ *[0-9]+ (pass|fail)|DIAG wheel" "$RUNNER_TEMP/diag/again.log" | cut -c1-600
           for t in "in a real browser" "its page crashes"; do
             OPENBOT_TEST_X11=1 OPENBOT_DIAG_DIR="$RUNNER_TEMP/diag/alone" xvfb-run -a -s "-screen 0 1280x800x24 -noreset" bun test test/desktop-x11.test.ts test/screen-video.test.ts -t "$t" > "$RUNNER_TEMP/diag/alone-$(echo $t | tr ' ' -).log" 2>&1
             echo "alone, \"$t\": exit $?"; grep -a -E "^\(fail\)|^ *[0-9]+ (pass|fail)|DIAG" "$RUNNER_TEMP/diag/alone-$(echo $t | tr ' ' -).log" | cut -c1-2000
