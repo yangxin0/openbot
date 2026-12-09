@@ -54,12 +54,11 @@ setting given as an environment variable wins and shows as set on the server.
 
 - **Work on its computer**: run shell commands, read, write and edit files, list folders and
   take screenshots, in its own working folder (`~/OpenBot/<bot>` by default).
-- **Keep one long conversation** with you. With Claude, server-side compaction summarizes old
-  turns so the conversation never runs out of room.
+- **Keep one long conversation** with you. Nothing summarizes it: one that outgrows the model's
+  context fails with the provider's words, and Clear chat starts again.
 - **Remember** facts you ask it to keep; memories appear in its instructions from then on.
 - **Run routines** on a cron schedule in your time zone, or when a secret webhook URL is called
   (for example from GitHub). Bots can create their own routines.
-- **Search and read the web** (with Claude models).
 - **Use a browser and the desktop** of its computer (see below).
 - **Ask before acting.** Per bot, commands, file changes, browser actions and desktop control
   are each "Ask" or "Allow". With "Ask", the bot shows an approval card in the chat: allow
@@ -107,9 +106,8 @@ mouse and the keyboard. Every desktop action except waiting follows the bot's de
 permission; one approval covers the rest of the task. Bots on one computer take turns with
 the mouse and keyboard.
 
-- With Claude models that support them, bots use Anthropic's browser and computer toolsets
-  (`browser_toolset_20260801`, `computer_toolset_20260801`); other models get `browser` and
-  `computer` function tools that reach the same code on the computer.
+- Every model gets the `browser` and `computer` function tools, which reach the same code on the
+  computer.
 - **macOS:** allow the agent under System Settings > Privacy & Security > Screen Recording
   and Accessibility. Nothing else has to be installed: the small helper for mouse and
   keyboard ships inside OpenBot.
@@ -458,7 +456,7 @@ Model ids look like `<provider>/<model>`, for example `anthropic/claude-opus-5-5
 
 | Provider type      | API                                 | Set up with                                                    |
 | ------------------ | ----------------------------------- | -------------------------------------------------------------- |
-| `anthropic`        | Anthropic Messages API (official SDK) | `ANTHROPIC_API_KEY` (or `ANTHROPIC_AUTH_TOKEN`, or `ANTHROPIC_PROFILE` for an `ant auth login` profile), `ANTHROPIC_BASE_URL` |
+| `anthropic`        | Anthropic Messages API              | `ANTHROPIC_API_KEY` (or `ANTHROPIC_AUTH_TOKEN`), `ANTHROPIC_BASE_URL`; an `ant auth login` profile (`ANTHROPIC_PROFILE`) cannot be used |
 | `openai-responses` | OpenAI Responses API                | `OPENAI_API_KEY`, `OPENAI_BASE_URL` (default for OpenAI)       |
 | `openai-chat`      | OpenAI Chat Completions API         | `OPENAI_API=chat`, or `XAI_API_KEY` for xAI Grok               |
 
@@ -500,11 +498,9 @@ here: the server console, Models. Without one it is reached directly.
 
 Bots use tools through function calling, so pick models that support it.
 
-With Claude models, OpenBot turns on adaptive thinking, server-side compaction, the web search
-and web fetch tools (billed per use by Anthropic), and server-side refusal fallbacks
-(`fallbacks: "default"`, which retries a declined request on another model). With OpenAI
-reasoning models it sets the reasoning effort from the bot's settings. A bot can switch models
-in the middle of a conversation.
+Every model turn is made by [pi](https://github.com/earendil-works/pi) (`@earendil-works/pi-ai`
+and `pi-agent-core`), which speaks each provider's API. A model that thinks thinks as hard as the
+bot's effort setting says. A bot can switch models in the middle of a conversation.
 
 ### Accounts
 

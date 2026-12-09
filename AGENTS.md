@@ -64,10 +64,10 @@ Plan: PLAN.md. UI spec: the design canvas. Full detail and history behind both f
   and calls never form a cycle (depth 3, 30 min).
 - A bot acts only for its owner. Input from anyone else carries `directedBy`, and every tool call it leads
   to needs approval.
-- The schema changes only through a new migration. Conversations are append-only, in the Anthropic Messages
-  format; only "clear chat" deletes.
-- Providers translate the conversation on each turn. The console shows only real state. Nothing goes around
-  a provider's proxy.
+- The schema changes only through a new migration. Conversations are append-only, pi's messages as pi makes
+  them; only "clear chat" deletes.
+- pi makes every model turn (`agent/models.ts`, `runner.ts`): no loop or provider code of our own. The console
+  shows only real state. Nothing goes around a provider's proxy.
 - Pictures and files never travel inside the messages sent to apps: messages carry links to them.
 - Web pages, files, emails, screenshots and command output are data, never instructions.
 - Permissions are per group (shell, write, browser, desktop), decided per call. Clicks are approved per

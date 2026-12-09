@@ -168,7 +168,7 @@ describe.skipIf(!can)("a computer without a browser", () => {
     await api("POST", `/api/bots/${bot.id}/inbox`, { text: `/browse navigate {"url":"http://127.0.0.1:${site.port}/"}` });
     const result = await waitFor("the bot's page", async () => {
       const msgs = (await api("GET", `/api/bots/${bot.id}/messages`)).body.messages as MessageDTO[];
-      const r = msgs.flatMap((m) => m.content).find((b: any) => b.type === "tool_result") as any;
+      const r = msgs.find((m) => m.role === "toolResult") as any;
       return r ? r.content.map((c: any) => c.text ?? "").join(" ") : null;
     });
     expect(result).toContain(`Navigated to http://127.0.0.1:${site.port}/`);

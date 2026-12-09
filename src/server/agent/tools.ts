@@ -2,7 +2,12 @@ import { z } from "zod";
 import { agentUsable, type ComputerCapabilities, type ComputerToolName } from "../../shared/protocol.ts";
 import { BROWSER_MEMBERS, BROWSER_READ_MEMBERS, COMPUTER_MEMBERS } from "../../shared/toolsets.ts";
 import type { BotRow, PermissionGroup } from "../db.ts";
-import type { ToolSpec } from "./providers/types.ts";
+/** A tool as the model is told about it. */
+export interface ToolSpec {
+  name: string;
+  description: string;
+  input_schema: Record<string, unknown>;
+}
 
 export type { PermissionGroup };
 
@@ -27,8 +32,6 @@ export interface ComputerTool extends BaseTool {
   timeoutSeconds: (input: any) => number;
   /** The input the computer gets, when it differs from what the model sent. */
   toComputer?: (input: any) => Record<string, unknown>;
-  /** The Anthropic client toolset this tool stands for. */
-  toolset?: "browser" | "computer";
 }
 
 export interface ServerTool extends BaseTool {
@@ -127,7 +130,6 @@ export const TOOLS: ToolDef[] = [
   {
     where: "computer",
     name: "browser",
-    toolset: "browser",
     permission: (input) => (BROWSER_READ_MEMBERS.has(String(input?.action)) ? null : "browser"),
     requires: (caps) => caps.browser !== null,
     description:
@@ -193,7 +195,6 @@ export const TOOLS: ToolDef[] = [
   {
     where: "computer",
     name: "computer",
-    toolset: "computer",
     // Screenshots show the user's screen, so everything but waiting needs the desktop permission.
     permission: (input) => (input?.action === "wait" ? null : "desktop"),
     requires: (caps) => caps.desktop !== null,
@@ -357,8 +358,7 @@ export function toolSpecs(defs: ToolDef[] = TOOLS): ToolSpec[] {
   return defs.map((t) => {
     const schema = z.toJSONSchema(t.schema) as Record<string, unknown>;
     delete schema.$schema;
-    const toolset = t.where === "computer" ? t.toolset : undefined;
-    return { name: t.name, description: t.description, input_schema: schema, ...(toolset ? { toolset } : {}) };
+    return { name: t.name, description: t.description, input_schema: schema };
   });
 }
 

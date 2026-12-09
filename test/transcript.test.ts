@@ -12,9 +12,15 @@ const msg = (role: MessageDTO["role"], content: any[], secondsIn: number): Messa
   meta: null,
   createdAt: T0 + secondsIn * 1000,
 });
+/** A tool's result: a message of its own (pi's), as the chat reads it. */
+const result = (toolCallId: string, text: string, secondsIn: number, isError = false): MessageDTO => ({
+  ...msg("toolResult", [{ type: "text", text }], secondsIn),
+  toolCallId,
+  isError,
+});
 const resultsOf = (messages: MessageDTO[]) => {
   const map = new Map<string, any>();
-  for (const m of messages) for (const b of m.content) if (b.type === "tool_result") map.set(b.tool_use_id, b);
+  for (const m of messages) if (m.role === "toolResult" && m.toolCallId) map.set(m.toolCallId, m);
   return map;
 };
 
@@ -22,17 +28,17 @@ describe("the transcript", () => {
   test("steps fold between bubbles; calls and routine runs become markers; close replies join up", () => {
     const messages = [
       msg("user", [{ type: "text", text: "Write the notes." }], 0),
-      msg("assistant", [{ type: "tool_use", id: "a", name: "shell", input: { command: "git log" } }], 2),
-      msg("user", [{ type: "tool_result", tool_use_id: "a", content: "ok" }], 5),
+      msg("assistant", [{ type: "toolCall", id: "a", name: "shell", arguments: { command: "git log" } }], 2),
+      result("a", "ok", 5),
       msg(
         "assistant",
         [
           { type: "text", text: "Read them." },
-          { type: "tool_use", id: "b", name: "ask_bot", input: { bot: "Ops", message: "When?" } },
+          { type: "toolCall", id: "b", name: "ask_bot", arguments: { bot: "Ops", message: "When?" } },
         ],
         26,
       ),
-      msg("user", [{ type: "tool_result", tool_use_id: "b", content: "Thursday." }], 40),
+      result("b", "Thursday.", 40),
       msg(
         "assistant",
         [
@@ -72,10 +78,10 @@ describe("the transcript", () => {
     const messages = [
       msg(
         "assistant",
-        [{ type: "tool_use", id: "r", name: "routine_create", input: { name: "Daily", cron: "0 8 * * *", prompt: "x" } }],
+        [{ type: "toolCall", id: "r", name: "routine_create", arguments: { name: "Daily", cron: "0 8 * * *", prompt: "x" } }],
         0,
       ),
-      msg("user", [{ type: "tool_result", tool_use_id: "r", content: "Created. Next run: 2026-12-02T08:00:00.000Z" }], 1),
+      result("r", "Created. Next run: 2026-12-02T08:00:00.000Z", 1),
     ];
     const card = itemsOf(messages, resultsOf(messages)).find((i) => i.kind === "routine") as any;
     expect(card).toMatchObject({ name: "Daily", cron: "0 8 * * *", nextRunAt: Date.UTC(2026, 11, 2, 8) });

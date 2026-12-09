@@ -16,9 +16,7 @@ const computer = async () => (await f.api("GET", "/api/computers")).body[0];
 const parts = (p: object) => f.api("PATCH", `/api/computers/${f.computerId}`, { parts: p });
 const lastResult = (botId: string) =>
   waitFor(async () => {
-    const all = ((await f.api("GET", `/api/bots/${botId}/messages`)).body.messages as MessageDTO[])
-      .flatMap((m) => m.content)
-      .filter((b: any) => b.type === "tool_result");
+    const all = ((await f.api("GET", `/api/bots/${botId}/messages`)).body.messages as MessageDTO[]).filter((m) => m.role === "toolResult");
     return all.at(-1) as any;
   });
 
@@ -379,7 +377,7 @@ describe("turning a part off", () => {
     f.got.length = 0;
     await f.api("POST", `/api/bots/${b.id}/inbox`, { text: '/browse navigate {"url":"https://example.com"}' });
     const result = await lastResult(b.id);
-    expect(result.is_error).toBe(true);
+    expect(result.isError).toBe(true);
     expect(result.content[0].text).toContain("turned this off");
     expect(f.got.some((m) => m.t === "tool.call")).toBe(false);
 
@@ -426,7 +424,7 @@ describe("turning a part off", () => {
     await parts({ desktop: false });
     f.got.length = 0;
     await f.api("PATCH", `/api/approvals/${card.id}`, { decision: "allow" });
-    expect((await lastResult(b.id)).is_error).toBe(true);
+    expect((await lastResult(b.id)).isError).toBe(true);
     expect(f.got.some((m) => m.t === "tool.call")).toBe(false);
     await parts({ desktop: true });
   });

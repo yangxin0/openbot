@@ -9,6 +9,7 @@ import { detectBrowser, realEnv } from "../src/computer/capabilities.ts";
 import { type App, startApp } from "../src/server/app.ts";
 import { loadConfig } from "../src/server/config.ts";
 import { webRoutes } from "../src/server/web.ts";
+import { botMessage, toolCall, toolResult, userMessage } from "./fixtures/messages.ts";
 
 const chrome = detectBrowser(null, realEnv());
 const LINE = "Getting earlier messages…";
@@ -43,7 +44,7 @@ async function longChat(name: string, count: number) {
     body: JSON.stringify({ name }),
   });
   const bot = (await res.json()) as { id: string };
-  for (let i = 1; i <= count; i++) app.store.addMessage(bot.id, "assistant", [{ type: "text", text: `line ${i}.` }]);
+  for (let i = 1; i <= count; i++) app.store.addMessage(bot.id, "assistant", botMessage(`line ${i}.`));
   return bot.id;
 }
 
@@ -218,12 +219,12 @@ describe.skipIf(!chrome)("earlier messages as you scroll", () => {
     });
     const bot = (await res.json()) as { id: string };
     // One request and two hundred steps: steps fold, so the newest page is a line or two.
-    app.store.addMessage(bot.id, "user", [{ type: "text", text: "Count the files." }]);
+    app.store.addMessage(bot.id, "user", userMessage("Count the files."));
     for (let i = 1; i <= 200; i++) {
-      app.store.addMessage(bot.id, "assistant", [{ type: "tool_use", id: `t${i}`, name: "shell", input: { command: `ls part-${i}` } }]);
-      app.store.addMessage(bot.id, "user", [{ type: "tool_result", tool_use_id: `t${i}`, content: [{ type: "text", text: "ok" }] }]);
+      app.store.addMessage(bot.id, "assistant", toolCall(`t${i}`, "shell", { command: `ls part-${i}` }));
+      app.store.addMessage(bot.id, "toolResult", toolResult(`t${i}`, "shell", [{ type: "text", text: "ok" }]));
     }
-    app.store.addMessage(bot.id, "assistant", [{ type: "text", text: "Done: 200 parts." }]);
+    app.store.addMessage(bot.id, "assistant", botMessage("Done: 200 parts."));
     const o = await open(bot.id);
     try {
       const transcript = o.page.locator(".transcript");

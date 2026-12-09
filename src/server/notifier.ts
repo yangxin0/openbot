@@ -110,10 +110,11 @@ export class Notifier {
       }
       case "message": {
         const m = e.message;
+        // A reply: the bot's words in its main chat, with no tool call after them (the run is over).
         const replied =
           m.role === "assistant" &&
-          m.meta?.stopReason === "end_turn" &&
           m.threadId === "main" &&
+          !m.content.some((b: any) => b.type === "toolCall") &&
           m.content.some((b: any) => b.type === "text" && b.text);
         if (!replied) return null;
         const bot = this.store.bot(e.botId);

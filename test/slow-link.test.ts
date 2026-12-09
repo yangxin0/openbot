@@ -8,6 +8,7 @@ import { type App, startApp } from "../src/server/app.ts";
 import { loadConfig } from "../src/server/config.ts";
 import { webRoutes } from "../src/server/web.ts";
 import { PROTOCOL_VERSION, type ServerToComputer } from "../src/shared/protocol.ts";
+import { botMessage } from "./fixtures/messages.ts";
 import { playBrowser, videoPeer } from "./fixtures/video-peer.ts";
 import { FAST, RELAYED, type SlowLink, slowLink } from "./slow-link.ts";
 
@@ -268,7 +269,7 @@ describe.skipIf(!chrome)("the app on the developer's link", () => {
     const word = () => Array.from({ length: 3 + Math.floor(next() * 7) }, () => String.fromCharCode(97 + Math.floor(next() * 26))).join("");
     for (let i = 1; i <= 320; i++) {
       const text = Array.from({ length: 30 }, word).join(" ");
-      app.store.addMessage(bot.id, "assistant", [{ type: "text", text: `Line ${i}: ${text}.` }]);
+      app.store.addMessage(bot.id, "assistant", botMessage(`Line ${i}: ${text}.`));
     }
 
     const browser = await chromium.launch({ executablePath: chrome!.executable, headless: true });

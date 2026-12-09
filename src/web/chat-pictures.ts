@@ -153,14 +153,6 @@ export function retryPicture(p: ChatPicture, atOnce = false) {
   wantPicture(p, atOnce);
 }
 
-/** Keeps a picture this device already has (one from a chat copy of an older version). */
-export function keepPicture(copy: string, mediaType: string, base64: string) {
-  const text = atob(base64);
-  const bytes = new Uint8Array(text.length);
-  for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i);
-  return savedPictures.put(copy, { type: mediaType, bytes: bytes.buffer });
-}
-
 /** Signing out: nothing of the pictures stays in the page either. */
 export function forgetPictures() {
   for (const stop of loads.values()) stop.abort();

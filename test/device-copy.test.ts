@@ -9,6 +9,7 @@ import { detectBrowser, realEnv } from "../src/computer/capabilities.ts";
 import { type App, startApp } from "../src/server/app.ts";
 import { loadConfig } from "../src/server/config.ts";
 import { webRoutes } from "../src/server/web.ts";
+import { botMessage } from "./fixtures/messages.ts";
 
 const chrome = detectBrowser(null, realEnv());
 let app: App;
@@ -274,89 +275,65 @@ describe.skipIf(!chrome)("the copy on a device", () => {
     }
   }, 60_000);
 
-  test("a copy an older version saved whole becomes records, shows at once, and its holes are filled", async () => {
-    const bot = await newBot("Kept");
-    await bot.say("k0");
-    await bot.say("k1");
+  test("a copy kept before the messages were pi's is dropped whole, and the chat comes again", async () => {
+    const bot = await newBot("Before");
+    await bot.say("fresh");
     const d = await device();
     try {
-      // The device as an older version of the app left it: each chat in one value, without
-      // saying how far it is complete, and with a hole ("Echo: k0" is missing).
-      const session = (await call("GET", "/api/session")) as { user: { id: string } };
-      const bots = await call("GET", "/api/bots");
-      const page0 = (await call("GET", `/api/bots/${bot.id}/messages?limit=150`)) as { messages: { id: number; content: unknown }[] };
-      const kept = page0.messages.filter((m) => !JSON.stringify(m.content).includes("Echo: k0"));
-      await d.page.goto(`${app.url}/api/session`);
-      await d.page.evaluate(
-        async ({ user, bots, key, messages }) => {
-          await new Promise<void>((resolve, reject) => {
-            const open = indexedDB.open("openbot-history", 2);
-            open.onupgradeneeded = () => {
-              open.result.createObjectStore("lists");
-              open.result.createObjectStore("pictures");
-            };
-            open.onerror = () => reject(open.error);
-            open.onsuccess = () => {
-              const tx = open.result.transaction("lists", "readwrite");
-              tx.objectStore("lists").put({ user, config: null, bots, computers: [] }, "session");
-              tx.objectStore("lists").put({ messages, hasMore: false }, key);
-              tx.oncomplete = () => {
-                open.result.close();
-                resolve();
-              };
-              tx.onerror = () => reject(tx.error);
-            };
-          });
-        },
-        { user: session.user, bots, key: `${session.user.id}|bot|${bot.id}|main`, messages: kept },
-      );
-
-      // The server answers slowly, as over a relay; the saved messages show meanwhile.
-      let answer = () => {};
-      const answered = new Promise<void>((resolve) => {
-        answer = resolve;
-      });
-      await d.page.route(`**/api/bots/${bot.id}/messages*`, async (route) => {
-        await answered;
-        await route.continue();
-      });
       const transcript = d.page.locator(".transcript");
       await d.page.goto(`${app.url}/#/bots/${bot.id}`);
-      await transcript.getByText("Echo: k1").waitFor({ timeout: 5000 });
-      expect(await d.page.getByText("Loading…").count()).toBe(0);
-      expect(await transcript.getByText("Echo: k0").count()).toBe(0);
-      // Its copy stood for no number: it said so, and asked for the chat.
-      expect(d.hellos).toEqual([{ type: "hello", have: null }]);
-
-      // Once the server answers, the chat has all it has: the hole is filled.
-      await bot.say("k2");
-      answer();
-      await transcript.getByText("Echo: k2").waitFor();
-      await transcript.getByText("Echo: k0").waitFor();
+      await transcript.getByText("Echo: fresh").waitFor();
       await d.page.waitForTimeout(SAVED);
-      // The copy holds one record per message now, the whole chat, and says how far it is whole.
-      const copy = await d.page.evaluate(async (id) => {
-        const db = await new Promise<IDBDatabase>((resolve, reject) => {
-          const r = indexedDB.open("openbot-history");
-          r.onsuccess = () => resolve(r.result);
-          r.onerror = () => reject(r.error);
-        });
-        const ask = <T>(req: IDBRequest<T>) =>
-          new Promise<T>((resolve, reject) => {
-            req.onsuccess = () => resolve(req.result);
-            req.onerror = () => reject(req.error);
+
+      // The same copy as the version before kept it (version 3), its messages in Anthropic's format.
+      await d.page.goto(`${app.url}/api/config`);
+      const rewritten = await d.page.evaluate(async () => {
+        const open = (version?: number, upgrade?: (db: IDBDatabase) => void) =>
+          new Promise<IDBDatabase>((resolve, reject) => {
+            const r = version ? indexedDB.open("openbot-history", version) : indexedDB.open("openbot-history");
+            if (upgrade) r.onupgradeneeded = () => upgrade(r.result);
+            r.onsuccess = () => resolve(r.result);
+            r.onerror = () => reject(r.error);
           });
-        const records = (await ask(db.transaction("messages").objectStore("messages").getAllKeys())).filter((k) =>
-          String(k).includes(`|bot|${id}|main|`),
-        );
-        const lists = db.transaction("lists").objectStore("lists");
-        const key = (await ask(lists.getAllKeys())).find((k) => String(k).endsWith(`|bot|${id}|main`));
-        return { records: records.length, note: await ask(lists.get(key as IDBValidKey)), have: await ask(lists.get("have")) };
-      }, bot.id);
-      expect(copy.records).toBe(6);
-      expect(copy.note.messages).toBeUndefined();
-      expect(copy.note.upTo).toBeGreaterThan(0);
-      expect(copy.have.seq).toBeGreaterThan(0);
+        const entries = (db: IDBDatabase, name: string) =>
+          new Promise<[IDBValidKey, any][]>((resolve) => {
+            const out: [IDBValidKey, any][] = [];
+            const walk = db.transaction(name).objectStore(name).openCursor();
+            walk.onsuccess = () => {
+              const at = walk.result;
+              if (!at) return resolve(out);
+              out.push([at.key, at.value]);
+              at.continue();
+            };
+          });
+        const now = await open();
+        const lists = await entries(now, "lists");
+        const messages = await entries(now, "messages");
+        now.close();
+        await new Promise((resolve) => (indexedDB.deleteDatabase("openbot-history").onsuccess = resolve));
+        const old = await open(3, (db) => {
+          for (const name of ["lists", "messages", "pictures"]) db.createObjectStore(name);
+        });
+        const tx = old.transaction(["lists", "messages"], "readwrite");
+        for (const [k, v] of lists) tx.objectStore("lists").put(v, k);
+        for (const [k, v] of messages) tx.objectStore("messages").put({ ...v, content: [{ type: "text", text: "from the old copy" }] }, k);
+        await new Promise((resolve) => (tx.oncomplete = resolve));
+        old.close();
+        return { have: lists.some(([k]) => k === "have"), messages: messages.length };
+      });
+      expect(rewritten.have).toBe(true);
+      expect(rewritten.messages).toBeGreaterThan(0);
+
+      d.hellos.length = 0;
+      await d.page.goto(`${app.url}/#/bots/${bot.id}`);
+      await transcript.getByText("Echo: fresh").waitFor();
+      // Nothing of the old copy was believed: the app asked from the start, and shows none of it.
+      expect(d.hellos[0]).toEqual({ type: "hello", have: null });
+      expect(await transcript.getByText("from the old copy").count()).toBe(0);
+      await d.page.waitForTimeout(SAVED);
+      expect(await d.page.evaluate(() => indexedDB.databases().then((all) => all.find((x) => x.name === "openbot-history")?.version))).toBe(
+        4,
+      );
     } finally {
       await d.ctx.close();
     }
@@ -456,7 +433,7 @@ describe.skipIf(!chrome)("the copy on a device", () => {
   test("keeps the newest 500 messages of a chat: older ones leave the copy when it is opened", async () => {
     const bot = await newBot("Endless");
     // A long chat, written straight into the server's store.
-    for (let i = 1; i <= 640; i++) app.store.addMessage(bot.id, "assistant", [{ type: "text", text: `line ${i}.` }]);
+    for (let i = 1; i <= 640; i++) app.store.addMessage(bot.id, "assistant", botMessage(`line ${i}.`));
     const d = await device();
     try {
       const transcript = d.page.locator(".transcript");

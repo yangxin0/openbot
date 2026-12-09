@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import type { ModelProvider, TurnRequest, TurnResult } from "../src/server/agent/providers/types.ts";
 import { groupAllowed } from "../src/server/agent/tools.ts";
 import { type App, startApp } from "../src/server/app.ts";
 import { loadConfig } from "../src/server/config.ts";
 import type { BotRow } from "../src/server/db.ts";
-import type { ApprovalDTO, BotDTO, MessageDTO, ModelOption } from "../src/shared/api.ts";
+import type { ApprovalDTO, BotDTO, MessageDTO } from "../src/shared/api.ts";
 import { PROTOCOL_VERSION, type ServerToComputer } from "../src/shared/protocol.ts";
+import { scriptedModel } from "./fixtures/scripted-model.ts";
 
 let app: App;
 let cookie = "";
@@ -37,22 +37,18 @@ async function waitFor<T>(fn: () => Promise<T | undefined | null | false>, ms = 
   throw new Error("timed out");
 }
 
-/** Runs `shell` twice in one turn sequence, then ends. */
-class TwoCommands implements ModelProvider {
-  readonly id = "two";
-  readonly label = "Two";
-  async listModels(): Promise<ModelOption[]> {
-    return [];
-  }
-  async turn(req: TurnRequest): Promise<TurnResult> {
-    const done = req.messages.flatMap((m) => m.content).filter((b: any) => b.type === "tool_result").length;
-    if (done >= 2) return { content: [{ type: "text", text: "both done" }], stopReason: "end_turn" };
-    return {
-      content: [{ type: "tool_use", id: `toolu_two_${done}_${Date.now()}`, name: "shell", input: { command: `echo ${done}` } }],
-      stopReason: "tool_use",
-    };
-  }
-}
+/** Runs `shell` twice, one call a turn, then ends. */
+const twoCommands = () => {
+  const step = (turn: { context: { messages: readonly any[] } }) => {
+    const done = turn.context.messages.filter((m) => m.role === "toolResult").length;
+    if (done >= 2) return { text: "both done" };
+    return { calls: [{ id: `toolu_two_${done}_${Date.now()}`, name: "shell", input: { command: `echo ${done}` } }] };
+  };
+  return scriptedModel(
+    Array.from({ length: 50 }, () => step),
+    "two",
+  ).entry;
+};
 
 beforeAll(async () => {
   app = await startApp({
@@ -63,7 +59,7 @@ beforeAll(async () => {
     mockModel: true,
     defaultModel: "mock/scripted",
   });
-  app.models.add(new TwoCommands());
+  app.models.add(twoCommands());
   await api("POST", "/api/users", { username: "owner", password: "password123" });
   const { body: pair } = await api("POST", "/api/pairing-codes", {});
   const { body: enrolled } = await api("POST", "/api/computers", { code: pair.code });
@@ -104,14 +100,13 @@ const reply = (id: string, text: string) =>
 const pending = async () => (await api("GET", "/api/approvals")).body as ApprovalDTO[];
 const results = async (botId: string) =>
   ((await api("GET", `/api/bots/${botId}/messages`)).body.messages as MessageDTO[])
-    .flatMap((m) => m.content)
-    .filter((b: any) => b.type === "tool_result")
-    .map((b: any) => b.content.map((c: any) => c.text).join(""));
+    .filter((m) => m.role === "toolResult")
+    .map((m) => m.content.map((c: any) => c.text).join(""));
 
 describe("approval scopes", () => {
   test("“for this task” covers the rest of the run, and only that run", async () => {
     onCall = (msg) => reply(msg.id, `ran ${msg.input.command}`);
-    const bot = (await api("POST", "/api/bots", { name: "Runner", computerId, model: "two/x" })).body as BotDTO;
+    const bot = (await api("POST", "/api/bots", { name: "Runner", computerId, model: "two/any" })).body as BotDTO;
     await api("POST", `/api/bots/${bot.id}/inbox`, { text: "go" });
     const [card] = await waitFor(async () => {
       const p = await pending();
@@ -170,166 +165,6 @@ describe("approval scopes", () => {
     await api("PATCH", `/api/approvals/${second.id}`, { decision: "deny" });
     expect(await waitFor(async () => responses.find((r) => r.id === "req3"))).toMatchObject({ allow: false });
     await api("DELETE", `/api/bots/${bot.id}/run`);
-  });
-});
-
-describe("browser toolset calls", () => {
-  /** One turn with three browser toolset calls, then a final answer. */
-  class Browsing implements ModelProvider {
-    readonly id = "browsing";
-    readonly label = "Browsing";
-    async listModels(): Promise<ModelOption[]> {
-      return [];
-    }
-    async turn(req: TurnRequest): Promise<TurnResult> {
-      if (req.messages.at(-1)!.content.some((b: any) => b.type === "tool_result"))
-        return { content: [{ type: "text", text: "done" }], stopReason: "end_turn" };
-      return {
-        content: [
-          { type: "tool_use", id: "toolu_b1", name: "navigate", toolset_name: "browser", input: { url: "https://shop.example/cart" } },
-          {
-            type: "tool_use",
-            id: "toolu_b2",
-            name: "left_click",
-            toolset_name: "browser",
-            input: { target: { type: "ref", ref: "ref_1" } },
-          },
-          { type: "tool_use", id: "toolu_b3", name: "type", toolset_name: "browser", input: { text: "never typed" } },
-        ],
-        stopReason: "tool_use",
-      };
-    }
-  }
-
-  test("a batch runs in order, asks per site for clicks, and halts after a failure", async () => {
-    app.models.add(new Browsing());
-    app.store.setComputerCapabilities(computerId, {
-      tools: ["shell", "read_file", "write_file", "edit_file", "list_files"],
-      acp: [],
-      browser: { engine: "chromium", executable: "/x" },
-      desktop: null,
-    });
-    const calls: any[] = [];
-    onCall = (msg) => {
-      calls.push(msg.input);
-      const input = msg.input as { member: string };
-      if (input.member === "navigate") {
-        ws.send(
-          JSON.stringify({
-            t: "tool.result",
-            id: msg.id,
-            isError: false,
-            content: [{ type: "text", text: "Navigated" }],
-            meta: { url: "https://shop.example/cart" },
-          }),
-        );
-      } else {
-        ws.send(
-          JSON.stringify({ t: "tool.result", id: msg.id, isError: true, content: [{ type: "text", text: "Error: ref_1 is stale" }] }),
-        );
-      }
-    };
-    const bot = (await api("POST", "/api/bots", { name: "Shopper", computerId, model: "browsing/x" })).body as BotDTO;
-    await api("POST", `/api/bots/${bot.id}/inbox`, { text: "buy socks" });
-    const card = await waitFor(async () => (await pending()).find((a) => a.botId === bot.id));
-    expect(card).toMatchObject({ group: "browser", site: "shop.example", tool: "browser" });
-    await api("PATCH", `/api/approvals/${card.id}`, { decision: "site" });
-    await app.runner.idle(bot.id);
-
-    expect(calls.map((c) => c.member)).toEqual(["navigate", "left_click"]);
-    const blocks = ((await api("GET", `/api/bots/${bot.id}/messages`)).body.messages as MessageDTO[])
-      .flatMap((m) => m.content)
-      .filter((b: any) => b.type === "tool_result");
-    expect(blocks.map((b: any) => [b.tool_use_id, b.toolset_name, !!b.is_error])).toEqual([
-      ["toolu_b1", "browser", false],
-      ["toolu_b2", "browser", true],
-      ["toolu_b3", "browser", true],
-    ]);
-    expect(blocks[2].content[0].text).toBe("Not executed: an earlier action in this turn failed.");
-    expect(app.store.siteGrants(bot.id)).toEqual(["shop.example"]);
-  });
-});
-
-describe("computer toolset calls", () => {
-  /** "first": a batch of desktop actions; anything else: one screenshot. */
-  class Desktop implements ModelProvider {
-    readonly id = "desktop";
-    readonly label = "Desktop";
-    async listModels(): Promise<ModelOption[]> {
-      return [];
-    }
-    async turn(req: TurnRequest): Promise<TurnResult> {
-      const last = req.messages.at(-1)!;
-      if (last.content.some((b: any) => b.type === "tool_result"))
-        return { content: [{ type: "text", text: "done" }], stopReason: "end_turn" };
-      const text = last.content.map((b: any) => b.text ?? "").join("");
-      const use = (id: string, name: string, input: object) => ({ type: "tool_use", id, name, toolset_name: "computer", input });
-      return {
-        content: text.includes("first")
-          ? [
-              use("toolu_c1", "wait", { duration: 1 }),
-              use("toolu_c2", "screenshot", {}),
-              use("toolu_c3", "left_click", { coordinate: [10, 20] }),
-              use("toolu_c4", "type", { text: "fails" }),
-              use("toolu_c5", "key", { text: "Return" }),
-            ]
-          : [use("toolu_c6", "screenshot", {})],
-        stopReason: "tool_use",
-      };
-    }
-  }
-
-  const toolResults = async (botId: string) =>
-    ((await api("GET", `/api/bots/${botId}/messages`)).body.messages as MessageDTO[])
-      .flatMap((m) => m.content)
-      .filter((b: any) => b.type === "tool_result") as any[];
-
-  test("one approval covers the task, a failure halts the batch, and the next task asks again", async () => {
-    app.models.add(new Desktop());
-    app.store.setComputerCapabilities(computerId, {
-      tools: ["shell", "read_file", "write_file", "edit_file", "list_files"],
-      acp: [],
-      browser: null,
-      desktop: { driver: "x11", width: 1280, height: 800, scale: 1, screen: true, input: true },
-    });
-    const calls: any[] = [];
-    onCall = (msg) => {
-      calls.push(msg.input);
-      const { member } = msg.input as { member: string };
-      const content =
-        member === "screenshot"
-          ? [{ type: "image", mediaType: "image/png", data: "iVBORw0KGgo=" }]
-          : [{ type: "text", text: member === "type" ? "Error: no focus" : "OK" }];
-      ws.send(JSON.stringify({ t: "tool.result", id: msg.id, isError: member === "type", content }));
-    };
-    const bot = (await api("POST", "/api/bots", { name: "Desk", computerId, model: "desktop/x" })).body as BotDTO;
-    await api("POST", `/api/bots/${bot.id}/inbox`, { text: "first" });
-    const card = await waitFor(async () => (await pending()).find((a) => a.botId === bot.id));
-    expect(card).toMatchObject({ group: "desktop", tool: "computer", title: "control the desktop (screenshot)" });
-    expect(calls.map((c) => c.member)).toEqual(["wait"]);
-    await api("PATCH", `/api/approvals/${card.id}`, { decision: "run" });
-    await app.runner.idle(bot.id);
-
-    expect(calls.map((c) => c.member)).toEqual(["wait", "screenshot", "left_click", "type"]);
-    expect(calls[2]).toEqual({ member: "left_click", input: { coordinate: [10, 20] } });
-    const blocks = await toolResults(bot.id);
-    expect(blocks.map((b) => [b.tool_use_id, b.toolset_name, !!b.is_error])).toEqual([
-      ["toolu_c1", "computer", false],
-      ["toolu_c2", "computer", false],
-      ["toolu_c3", "computer", false],
-      ["toolu_c4", "computer", true],
-      ["toolu_c5", "computer", true],
-    ]);
-    expect(blocks[1].content[0]).toMatchObject({ type: "image", source: { type: "url", media_type: "image/png" } });
-    expect(blocks[4].content[0].text).toBe("Not executed: an earlier computer action in this turn failed.");
-
-    // The grant ended with the task.
-    await api("POST", `/api/bots/${bot.id}/inbox`, { text: "look again" });
-    const again = await waitFor(async () => (await pending()).find((a) => a.botId === bot.id));
-    await api("PATCH", `/api/approvals/${again.id}`, { decision: "deny" });
-    await app.runner.idle(bot.id);
-    expect(calls).toHaveLength(4);
-    expect((await toolResults(bot.id)).at(-1)).toMatchObject({ tool_use_id: "toolu_c6", toolset_name: "computer", is_error: true });
   });
 });
 

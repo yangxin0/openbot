@@ -11,6 +11,7 @@ import { loadConfig } from "../src/server/config.ts";
 import { webRoutes } from "../src/server/web.ts";
 import type { ServerEvent } from "../src/shared/api.ts";
 import { imageBlocks, linkPictures, pictureLinks, pictureSize } from "../src/shared/message-pictures.ts";
+import { botMessage, toolCall, toolResult } from "./fixtures/messages.ts";
 import { base64, noisePng } from "./png.ts";
 import { FAST, RELAYED, type SlowLink, slowLink } from "./slow-link.ts";
 
@@ -52,23 +53,14 @@ const newBot = async (name: string) => (await call("POST", "/api/bots", { name }
 
 /** A step with a screenshot, stored and told as the bot's loop does. */
 function screenshotStep(botId: string, id: string, png: Uint8Array) {
-  const tell = (row: ReturnType<App["store"]["addMessage"]>) => app.runner.tell(row);
-  tell(app.store.addMessage(botId, "assistant", [{ type: "tool_use", id, name: "screenshot", toolset_name: "browser", input: {} }]));
-  tell(
-    app.store.addMessage(botId, "user", [
-      {
-        type: "tool_result",
-        tool_use_id: id,
-        toolset_name: "browser",
-        content: [
-          { type: "text", text: "Screenshot of tab 1" },
-          { type: "image", source: { type: "base64", media_type: "image/png", data: base64(png) } },
-        ],
-      },
-    ]),
-  );
+  app.runner.tell(app.store.addMessage(botId, "assistant", toolCall(id, "browser", { action: "screenshot" })));
+  const shot = [
+    { type: "text" as const, text: "Screenshot of tab 1" },
+    { type: "image" as const, data: base64(png), mimeType: "image/png" },
+  ];
+  app.runner.tell(app.store.addMessage(botId, "toolResult", toolResult(id, "browser", shot)));
 }
-const reply = (botId: string, text: string) => app.runner.tell(app.store.addMessage(botId, "assistant", [{ type: "text", text }]));
+const reply = (botId: string, text: string) => app.runner.tell(app.store.addMessage(botId, "assistant", botMessage(text)));
 
 describe("what a picture's first bytes say", () => {
   test("its size in pixels: PNG, JPEG, GIF, WebP", () => {
@@ -85,19 +77,16 @@ describe("what a picture's first bytes say", () => {
     expect(pictureSize(new Uint8Array([1, 2, 3, 4]))).toBeNull();
   });
 
-  test("a message's pictures are counted through it, also inside results", () => {
-    const img = (data: string) => ({ type: "image", source: { type: "base64", media_type: "image/png", data } });
-    const content = [
-      { type: "tool_result", tool_use_id: "a", content: [{ type: "text", text: "one" }, img("AAAA")] },
-      { type: "text", text: "two" },
-      img("BBBBBBBB"),
-    ];
-    expect(imageBlocks(content).map((b) => b.source.data)).toEqual(["AAAA", "BBBBBBBB"]);
-    const linked = linkPictures(content, (n) => `/p/${n}`) as any[];
-    expect(linked[0].content[1].source).toEqual({ type: "url", url: "/p/0", media_type: "image/png", bytes: 3 });
+  test("a message's pictures are counted through it, and an app gets their links in their place", () => {
+    const img = (data: string) => ({ type: "image", data, mimeType: "image/png" });
+    const stored = { role: "toolResult", toolCallId: "a", content: [{ type: "text", text: "one" }, img("AAAA"), img("BBBBBBBB")] };
+    expect(imageBlocks(stored).map((b) => b.data)).toEqual(["AAAA", "BBBBBBBB"]);
+    const linked = linkPictures(stored.content, (n) => `/p/${n}`) as any[];
+    expect(linked[0]).toEqual({ type: "text", text: "one" });
+    expect(linked[1]).toEqual({ type: "image", source: { type: "url", url: "/p/0", media_type: "image/png", bytes: 3 } });
     expect(linked[2].source).toEqual({ type: "url", url: "/p/1", media_type: "image/png", bytes: 6 });
     // The stored message is not touched.
-    expect((content[2] as any).source.data).toBe("BBBBBBBB");
+    expect((stored.content[2] as any).data).toBe("BBBBBBBB");
   });
 });
 
@@ -112,8 +101,8 @@ describe("pictures of messages", () => {
     const text = await res.text();
     expect(text.length).toBeLessThan(2000);
     const { messages } = JSON.parse(text);
-    const result = messages.find((m: any) => m.content[0]?.type === "tool_result");
-    const picture = result.content[0].content[1];
+    const result = messages.find((m: any) => m.role === "toolResult");
+    const picture = result.content[1];
     expect(picture).toEqual({
       type: "image",
       source: {
@@ -142,8 +131,8 @@ describe("pictures of messages", () => {
     reply(other, "Nothing here.");
     const { messages } = await call("GET", `/api/bots/${bot}/messages?limit=50`);
     const { messages: others } = await call("GET", `/api/bots/${other}/messages?limit=50`);
-    const withPicture = messages.find((m: any) => m.content[0]?.type === "tool_result").id;
-    const without = messages.find((m: any) => m.content[0]?.type === "tool_use").id;
+    const withPicture = messages.find((m: any) => m.role === "toolResult").id;
+    const without = messages.find((m: any) => m.content[0]?.type === "toolCall").id;
     const at = (b: string, m: number | string, n: number | string) => ask("GET", `/api/bots/${b}/messages/${m}/pictures/${n}`);
 
     expect((await at(bot, withPicture, 0)).status).toBe(200);
@@ -358,79 +347,6 @@ describe.skipIf(!chrome)("a picture that is still loading", () => {
       await view.locator("img").waitFor({ timeout: 20_000 });
       // The same picture: fetched once.
       expect(asked.length).toBe(1);
-    } finally {
-      link.set(FAST);
-      await browser.close();
-    }
-  }, 90_000);
-
-  test("a chat copy from before, with pictures inside its messages, keeps them: nothing is fetched again", async () => {
-    const browser = await chromium.launch({ executablePath: chrome!.executable, headless: true });
-    try {
-      const { page, asked, bot, png, openStep, place } = await chatWithScreenshot(browser, "Before");
-      await page.waitForTimeout(800); // the copy is written a moment after the messages arrive
-
-      // The copy as a version before saved it: the picture inside the message, and no picture kept apart.
-      const rewritten = await page.evaluate(
-        async ({ id, data }) => {
-          const db = await new Promise<IDBDatabase>((resolve, reject) => {
-            const r = indexedDB.open("openbot-history");
-            r.onsuccess = () => resolve(r.result);
-            r.onerror = () => reject(r.error);
-          });
-          const done = <T>(req: IDBRequest<T>) =>
-            new Promise<T>((resolve, reject) => {
-              req.onsuccess = () => resolve(req.result);
-              req.onerror = () => reject(req.error);
-            });
-          const records = () => db.transaction("messages", "readwrite").objectStore("messages");
-          const keys = (await done(records().getAllKeys())).filter((k) => String(k).includes(`|bot|${id}|main|`));
-          let n = 0;
-          for (const key of keys) {
-            const m = await done(records().get(key));
-            for (const b of m.content)
-              if (b.type === "tool_result")
-                for (const c of b.content)
-                  if (c.type === "image") {
-                    c.source = { type: "base64", media_type: "image/png", data };
-                    n++;
-                  }
-            await done(records().put(m, key));
-          }
-          await done(db.transaction("pictures", "readwrite").objectStore("pictures").clear());
-          db.close();
-          return n;
-        },
-        { id: bot, data: base64(png) },
-      );
-      expect(rewritten).toBe(1);
-
-      await page.reload();
-      await page.locator(".transcript").getByText("Before: done.").waitFor();
-      await page.locator(".steps-toggle").click();
-      await openStep();
-      await place.locator("img.tool-image").waitFor();
-      expect(asked).toEqual([]);
-
-      // The copy is saved again as it is kept now: the message points to its picture.
-      await page.waitForTimeout(800);
-      const inside = await page.evaluate(async (id) => {
-        const db = await new Promise<IDBDatabase>((resolve, reject) => {
-          const r = indexedDB.open("openbot-history");
-          r.onsuccess = () => resolve(r.result);
-          r.onerror = () => reject(r.error);
-        });
-        const done = <T>(req: IDBRequest<T>) =>
-          new Promise<T>((resolve, reject) => {
-            req.onsuccess = () => resolve(req.result);
-            req.onerror = () => reject(req.error);
-          });
-        const records = db.transaction("messages").objectStore("messages");
-        const keys = (await done(records.getAllKeys())).filter((k) => String(k).includes(`|bot|${id}|main|`));
-        const saved = await Promise.all(keys.map((k) => done(records.get(k))));
-        return saved.length === 0 || JSON.stringify(saved).includes('"base64"');
-      }, bot);
-      expect(inside).toBe(false);
     } finally {
       link.set(FAST);
       await browser.close();

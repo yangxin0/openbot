@@ -19,23 +19,23 @@ export interface PictureLink {
 /** Where an app gets a picture of a message (`n` counted through the message, as `imageBlocks` does). */
 export const messagePictureUrl = (botId: string, messageId: number, n: number) => `/api/bots/${botId}/messages/${messageId}/pictures/${n}`;
 
-const isPicture = (b: any) => b?.type === "image" && b.source?.type === "base64" && typeof b.source.data === "string";
+/** A stored picture: pi's image part (`data` in base64, `mimeType`). */
+const isPicture = (b: any) => b?.type === "image" && typeof b.data === "string";
 
-/** The stored pictures of a message's content, in order: its own, and those inside tool results. */
-export function imageBlocks(content: unknown): any[] {
-  if (!Array.isArray(content)) return [];
-  return content.flatMap((b: any) =>
-    isPicture(b) ? [b] : b?.type === "tool_result" && Array.isArray(b.content) ? b.content.filter(isPicture) : [],
-  );
+/** A stored message's parts: pi's message (its content), or a notice's own parts. */
+export const partsOf = (stored: unknown): unknown[] =>
+  Array.isArray(stored) ? stored : Array.isArray((stored as any)?.content) ? (stored as any).content : [];
+
+/** The stored pictures of a message, in order (a tool result is a message of its own). */
+export function imageBlocks(stored: unknown): any[] {
+  return partsOf(stored).filter(isPicture);
 }
 
 /** The pictures an app was told of (their links), in the same order. */
 export function pictureLinks(content: unknown): PictureLink[] {
   if (!Array.isArray(content)) return [];
   const linked = (b: any) => b?.type === "image" && b.source?.type === "url";
-  return content
-    .flatMap((b: any) => (linked(b) ? [b] : b?.type === "tool_result" && Array.isArray(b.content) ? b.content.filter(linked) : []))
-    .map((b: any) => b.source as PictureLink);
+  return content.filter(linked).map((b: any) => b.source as PictureLink);
 }
 
 /** How many bytes base64 text stands for. */
@@ -104,13 +104,11 @@ export function linkPictures(content: unknown, urlOf: (n: number) => string): un
     const source: PictureLink = {
       type: "url",
       url: urlOf(n++),
-      media_type: String(b.source.media_type ?? "image/png"),
-      bytes: base64Bytes(b.source.data),
-      ...sizeOf(b.source.data),
+      media_type: String(b.mimeType ?? "image/png"),
+      bytes: base64Bytes(b.data),
+      ...sizeOf(b.data),
     };
-    return { ...b, source };
+    return { type: "image", source };
   };
-  return content.map((b: any) =>
-    b?.type === "tool_result" && Array.isArray(b.content) ? { ...b, content: b.content.map(link) } : link(b),
-  );
+  return content.map(link);
 }

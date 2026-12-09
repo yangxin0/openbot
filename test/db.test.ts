@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MAIN_THREAD, MIGRATIONS, SCHEMA_VERSION, Store } from "../src/server/db.ts";
+import { userMessage } from "./fixtures/messages.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -38,9 +39,36 @@ describe("migrations", () => {
     old.close();
 
     const store = new Store(path);
-    const [m] = store.messages("bot_1");
-    expect(m.thread_id).toBe(MAIN_THREAD);
-    expect(JSON.parse(m.content_json)[0].text).toBe("hi");
+    expect(store.bot("bot_1")?.name).toBe("B");
+    // Its chat went with the move to pi's messages (version 30); a new one is in the main thread.
+    expect(store.messages("bot_1")).toEqual([]);
+    store.addMessage("bot_1", "user", userMessage("hi"));
+    expect(store.messages("bot_1")[0]?.thread_id).toBe(MAIN_THREAD);
+    store.close();
+  });
+
+  test("the move to pi's messages drops the old chats and keeps the rest", () => {
+    const path = tempDb();
+    const old = new Database(path);
+    for (const m of MIGRATIONS.filter((m) => m.version < 30)) old.exec(m.sql);
+    // Written by the version before: a chat in Anthropic's format and a memory.
+    old.exec("INSERT INTO users (id, username, password_hash, is_admin, timezone, created_at) VALUES ('usr_1', 'old', 'x', 1, NULL, 1)");
+    old.exec(
+      "INSERT INTO bots (id, user_id, name, color, instructions, model, effort, workspace, created_at, updated_at) VALUES ('bot_1', 'usr_1', 'B', '#000', '', 'mock/scripted', 'high', '~/w', 1, 1)",
+    );
+    old.exec(
+      `INSERT INTO messages (bot_id, role, content_json, created_at) VALUES ('bot_1', 'user', '[{"type":"tool_result","tool_use_id":"t"}]', 1)`,
+    );
+    old.exec("INSERT INTO memories (id, bot_id, text, created_at) VALUES ('mem_1', 'bot_1', 'likes tea', 1)");
+    old.exec("PRAGMA user_version = 29");
+    old.close();
+
+    const store = new Store(path);
+    expect(store.messages("bot_1")).toEqual([]);
+    expect(store.memories("bot_1").map((m) => m.text)).toEqual(["likes tea"]);
+    // Ids go on counting: a read mark never points past a new message.
+    const row = store.addMessage("bot_1", "user", userMessage("new"));
+    expect(row.id).toBeGreaterThan(1);
     store.close();
   });
 
@@ -69,7 +97,8 @@ describe("migrations", () => {
     const db = new Database(path);
     const tables = (db.query("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]).map((t) => t.name);
     expect(tables.filter((t) => /^chat|federated|invitation/.test(t))).toEqual([]);
-    expect(db.query("SELECT thread_id FROM messages").all()).toEqual([{ thread_id: "main" }]);
+    // The chats themselves went later, with the move to pi's messages (version 30).
+    expect(db.query("SELECT thread_id FROM messages").all()).toEqual([]);
     expect(db.query("SELECT * FROM settings WHERE key = 'federation'").get()).toBeNull();
     db.close();
   });
@@ -99,9 +128,9 @@ describe("threads", () => {
       perm_shell: "ask",
       perm_write: "ask",
     });
-    store.addMessage(bot.id, "user", [{ type: "text", text: "main" }]);
-    store.addMessage(bot.id, "user", [{ type: "text", text: "call" }], undefined, "call:b1");
-    expect(store.messages(bot.id).map((m) => JSON.parse(m.content_json)[0].text)).toEqual(["main"]);
+    store.addMessage(bot.id, "user", userMessage("main"));
+    store.addMessage(bot.id, "user", userMessage("call"), undefined, "call:b1");
+    expect(store.messages(bot.id).map((m) => JSON.parse(m.content_json).content[0].text)).toEqual(["main"]);
     expect(store.conversation(bot.id, "call:b1")).toHaveLength(1);
     expect(store.lastConversationMessage(bot.id, "call:b1")?.thread_id).toBe("call:b1");
 

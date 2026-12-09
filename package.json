@@ -21,7 +21,8 @@
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "2.12.0",
-    "@anthropic-ai/sdk": "^1.14.0",
+    "@earendil-works/pi-agent-core": "1.8.0",
+    "@earendil-works/pi-ai": "1.8.0",
     "@fontsource/inter": "5",
     "croner": "^11.0.1",
     "imapflow": "^2.12.2",

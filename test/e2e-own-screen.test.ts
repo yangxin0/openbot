@@ -56,12 +56,12 @@ async function result(bot: BotDTO, text: string) {
   await api("POST", `/api/bots/${bot.id}/inbox`, { text });
   return waitFor(`the result of ${text}`, async () => {
     const msgs = ((await api("GET", `/api/bots/${bot.id}/messages`)).body.messages as MessageDTO[]).slice(before);
-    const r = msgs.flatMap((m) => m.content).find((b: any) => b.type === "tool_result") as any;
+    const r = msgs.find((m) => m.role === "toolResult") as any;
     if (!r) return null;
     return {
       text: r.content.map((c: any) => c.text ?? "").join(" "),
       pictures: r.content.filter((c: any) => c.type === "image").length,
-      isError: r.is_error === true,
+      isError: r.isError === true,
     };
   });
 }

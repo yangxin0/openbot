@@ -32,10 +32,10 @@ export function bubbleColors(color: string): { background: string; color: string
   return { background: hex, color: "#fff" };
 }
 
-/** One step of a bot's work: a tool call, a thought or a web search. */
+/** One step of a bot's work: a tool call or a thought. */
 export interface Step {
   key: string;
-  kind: "tool" | "thinking" | "search";
+  kind: "tool" | "thinking";
   block: any;
   at: number;
 }
@@ -69,6 +69,8 @@ export function itemsOf(messages: MessageDTO[], results: Map<string, any>): Item
     steps = [];
   };
   for (const m of messages) {
+    // A tool's result shows inside its tool's step.
+    if (m.role === "toolResult") continue;
     if (m.createdAt - prevAt > 60 * 60_000 && (m.role !== "user" || shows(m))) {
       flush(m.createdAt);
       items.push({ kind: "time", key: `t-${m.id}`, at: m.createdAt });
@@ -111,52 +113,43 @@ export function itemsOf(messages: MessageDTO[], results: Map<string, any>): Item
       if (b.type === "text" && b.text?.trim()) {
         flush(m.createdAt);
         items.push({ kind: "bot", key: `b-${key}`, text: b.text, at: m.createdAt, joinUp: false, joinDown: false });
-      } else if ((b.type === "thinking" && b.thinking?.trim()) || (b.type === "openai_reasoning" && b.summary?.trim())) {
+      } else if (b.type === "thinking" && b.thinking?.trim()) {
         steps.push({ key, kind: "thinking", block: b, at: m.createdAt });
-      } else if (b.type === "server_tool_use") {
-        steps.push({ key, kind: "search", block: b, at: m.createdAt });
-      } else if (b.type === "tool_use" && b.name === "ask_bot") {
+      } else if (b.type === "toolCall" && b.name === "ask_bot") {
         flush(m.createdAt);
         items.push({
           kind: "marker",
           key: `a-${key}`,
           icon: "call-out",
           before: "Asked",
-          bot: b.input?.bot,
-          after: b.input?.message,
+          bot: b.arguments?.bot,
+          after: b.arguments?.message,
           at: m.createdAt,
         });
         const r = results.get(b.id);
-        if (r && !r.is_error)
+        if (r && !r.isError)
           items.push({
             kind: "marker",
             key: `r-${key}`,
             icon: "call-in",
             before: "",
-            bot: b.input?.bot,
+            bot: b.arguments?.bot,
             after: "answered",
             at: m.createdAt,
           });
-      } else if (b.type === "tool_use") {
+      } else if (b.type === "toolCall") {
         steps.push({ key, kind: "tool", block: b, at: m.createdAt });
         const r = results.get(b.id);
-        if (b.name === "routine_create" && r && !r.is_error) {
+        if (b.name === "routine_create" && r && !r.isError) {
           flush(m.createdAt);
           items.push({
             kind: "routine",
             key: `rc-${key}`,
-            name: b.input?.name ?? "Routine",
-            cron: b.input?.cron ?? "",
+            name: b.arguments?.name ?? "Routine",
+            cron: b.arguments?.cron ?? "",
             nextRunAt: nextRunOf(r),
           });
         }
-      } else if (b.type === "compaction") {
-        flush(m.createdAt);
-        items.push({
-          kind: "divider",
-          key: `c-${key}`,
-          text: "Earlier messages were summarized to keep the conversation within the model's memory.",
-        });
       }
     });
   }
@@ -174,7 +167,7 @@ export function itemsOf(messages: MessageDTO[], results: Map<string, any>): Item
 
 /** The next run a routine_create result mentions, if any. */
 function nextRunOf(result: any): number | null {
-  const text = typeof result.content === "string" ? result.content : (result.content ?? []).map((c: any) => c.text ?? "").join(" ");
+  const text = (result.content ?? []).map((c: any) => c.text ?? "").join(" ");
   const iso = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z/.exec(text);
   return iso ? Date.parse(iso[0]) : null;
 }

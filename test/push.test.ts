@@ -8,6 +8,7 @@ import { type App, startApp } from "../src/server/app.ts";
 import { loadConfig } from "../src/server/config.ts";
 import { allowedEndpoint, b64url, encryptPush, fromB64url, loadVapid, vapidAuthorization } from "../src/server/push.ts";
 import type { BotDTO, PushDeviceDTO } from "../src/shared/api.ts";
+import { scriptedModel } from "./fixtures/scripted-model.ts";
 
 describe("encryption and signing", () => {
   test("matches the worked example of RFC 8291", () => {
@@ -187,6 +188,26 @@ describe("notifications", () => {
     });
     ws.close();
     await Bun.sleep(50);
+  });
+
+  test("a step of the bot's work is no reply: only its last words notify", async () => {
+    // Words and a tool call in one message, as models often answer; then the reply.
+    const model = scriptedModel(
+      [
+        () => ({ text: "Let me note that.", calls: [{ id: "toolu_n", name: "memory_save", input: { text: "tea" } }] }),
+        () => ({ text: "Noted." }),
+      ],
+      "steps",
+    );
+    app.models.add(model.entry);
+    await api("PATCH", `/api/bots/${bot.id}`, { model: "steps/any" });
+    received.length = 0;
+    await api("POST", `/api/bots/${bot.id}/inbox`, { text: "remember tea" });
+    await app.runner.idle(bot.id);
+    await waitFor(() => received.find((r) => r.path === "/p/phone"));
+    await Bun.sleep(150);
+    expect(received.filter((r) => r.path === "/p/phone")).toHaveLength(1);
+    await api("PATCH", `/api/bots/${bot.id}`, { model: "mock/scripted" });
   });
 
   test("approvals carry their id so the notification can answer; preferences are respected", async () => {

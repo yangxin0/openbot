@@ -26,7 +26,7 @@ import type {
   VaultItemDTO,
   VaultUseDTO,
 } from "../shared/api.ts";
-import { fileBlocks, MAX_FILE_BYTES, MAX_FILES, textBytes } from "../shared/message-files.ts";
+import { fileBlocks, fileText, MAX_FILE_BYTES, MAX_FILES, textBytes } from "../shared/message-files.ts";
 import { imageBlocks } from "../shared/message-pictures.ts";
 import { PICTURE_COLORS, PICTURE_MAX_BYTES, PICTURE_STYLES, PICTURE_TYPES, pictureTypeOf, shapeFits } from "../shared/pictures.ts";
 import { PARTS } from "../shared/protocol.ts";
@@ -911,8 +911,8 @@ route("GET", "/api/bots/:id/messages/:messageId/pictures/:n", (ctx) => {
   const row = Number.isSafeInteger(id) && Number.isSafeInteger(n) && n >= 0 ? ctx.app.store.message(id) : null;
   const picture = row && row.bot_id === bot.id ? imageBlocks(JSON.parse(row.content_json))[n] : null;
   if (!picture) throw new HttpError(404, "No such picture.");
-  const type = String(picture.source.media_type);
-  return new Response(new Uint8Array(Buffer.from(picture.source.data, "base64")), {
+  const type = String(picture.mimeType);
+  return new Response(new Uint8Array(Buffer.from(picture.data, "base64")), {
     headers: {
       "content-type": MESSAGE_PICTURE_TYPES.has(type) ? type : "application/octet-stream",
       "cache-control": "private, no-store",
@@ -930,7 +930,7 @@ route("GET", "/api/bots/:id/messages/:messageId/files/:n", (ctx) => {
   const row = Number.isSafeInteger(id) && Number.isSafeInteger(n) && n >= 0 ? ctx.app.store.message(id) : null;
   const file = row && row.bot_id === bot.id ? fileBlocks(JSON.parse(row.content_json))[n] : null;
   if (!file) throw new HttpError(404, "No such file.");
-  return new Response(String(file.source.data), {
+  return new Response(fileText(file), {
     headers: {
       "content-type": "text/plain; charset=utf-8",
       "cache-control": "private, no-store",
@@ -2199,21 +2199,25 @@ route("POST", "/api/server/providers/:id/tests", async (ctx) => {
   const done = (result: Omit<ProviderTestDTO, "ms" | "proxied">) =>
     created({ ...result, proxied, ms: Date.now() - started } satisfies ProviderTestDTO, `/api/server/providers/${provider.id}`);
   try {
-    const offered = await provider.listModels();
-    if (offered.length === 0) throw new Error(`${provider.label} lists no models: check its address and key.`);
+    // Its own list, asked anew; then one of its models answers, as a bot's would.
+    await ctx.app.models.refresh();
+    const offered = ctx.app.models.list().filter((m) => m.id.startsWith(`${provider.id}/`));
+    if (offered.length === 0) {
+      throw new Error(ctx.app.models.health.get(provider.id)?.error ?? `${provider.label} lists no models: check its address and key.`);
+    }
     const preferred = defaultModel(ctx.app);
     const model = offered.find((m) => m.id === preferred) ?? offered[0];
-    await provider.turn({
-      model: model.id.slice(provider.id.length + 1),
-      system: "This is a connection test from the OpenBot server.",
-      messages: [{ role: "user", content: [{ type: "text", text: "Reply with the one word OK." }] }],
-      tools: [],
-      effort: "low",
-      signal: AbortSignal.timeout(60_000),
-      onText: () => {},
-      onThinking: () => {},
-      onReset: () => {},
-    });
+    const target = ctx.app.models.resolve(model.id);
+    const answer = await ctx.app.models.pi.completeSimple(
+      target.model,
+      {
+        systemPrompt: "This is a connection test from the OpenBot server.",
+        messages: [{ role: "user", content: "Reply with the one word OK.", timestamp: Date.now() }],
+      },
+      { ...(target.fetch ? { fetch: target.fetch } : {}), signal: AbortSignal.timeout(60_000) },
+    );
+    if (answer.stopReason === "error" || answer.stopReason === "aborted")
+      throw new Error(answer.errorMessage || `${provider.label} did not answer.`);
     ctx.app.models.note(provider.id, null);
     // A provider that could not be asked before has its models now.
     await ctx.app.models.refresh();

@@ -1,4 +1,5 @@
-// Members of Anthropic's client toolsets, shared by the server and the computer agent.
+// The actions of the `browser` and `computer` tools, shared by the server and the computer agent. They
+// follow the members of Anthropic's browser and computer toolsets, whose formats the agent keeps.
 
 /** browser_toolset_20260801: 27 default members and file_upload; the other optional ones stay off. */
 export const BROWSER_MEMBERS = [
@@ -51,8 +52,6 @@ export const BROWSER_READ_MEMBERS: ReadonlySet<string> = new Set([
   "hover",
 ]);
 
-export const BROWSER_HALT_TEXT = "Not executed: an earlier action in this turn failed.";
-
 /** computer_toolset_20260801: 17 members. */
 export const COMPUTER_MEMBERS = [
   "screenshot",
@@ -73,5 +72,3 @@ export const COMPUTER_MEMBERS = [
   "hold_key",
   "wait",
 ] as const;
-
-export const COMPUTER_HALT_TEXT = "Not executed: an earlier computer action in this turn failed.";

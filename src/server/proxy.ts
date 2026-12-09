@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import tls from "node:tls";
 import { type ProxyKind, proxyAddress } from "../shared/proxy.ts";
-import { ProviderError } from "./agent/providers/types.ts";
+import { ProviderError } from "./agent/provider-error.ts";
 
 export interface ProxySettings {
   kind: ProxyKind;

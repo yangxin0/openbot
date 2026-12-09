@@ -2,7 +2,7 @@
 
 import type { Server, ServerWebSocket } from "bun";
 import { Calls } from "./agent/calls.ts";
-import { Models } from "./agent/providers/index.ts";
+import { Models } from "./agent/models.ts";
 import { Runner } from "./agent/runner.ts";
 import { AgentRuns } from "./agent-runs.ts";
 import { bearerToken, readCookie, SESSION_COOKIE, sameOrigin, sessionUser } from "./auth.ts";

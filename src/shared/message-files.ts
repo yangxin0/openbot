@@ -1,9 +1,11 @@
-// Text files of a message. A stored message holds each file whole, as a document block,
-// because the model reads it. What goes to the apps says only that it is there: its name,
+// Text files of a message. A stored message holds each file whole, as a text part of pi's marked as a
+// file, because the model reads it. What goes to the apps says only that it is there: its name,
 // where it is and how big, so a file costs a chat nothing until somebody opens it (the
 // canvas's "A file in a message" board; pictures go the same way, message-pictures.ts).
 // Measured on 5 Dec 2026 with files still pasted into the words: a 90 KB file added 92 KB to
 // every page of its chat, and a 4 KB file made its bubble 1,250 px tall.
+
+import { partsOf } from "./message-pictures.ts";
 
 /** A text file somebody adds to a message. */
 export interface SentFile {
@@ -33,23 +35,36 @@ export interface LinkedFile extends FileLink {
 /** How many bytes a text is as a file (UTF-8). */
 export const textBytes = (text: string) => new TextEncoder().encode(text).length;
 
-/** A file as a message stores it: a plain text document, which Anthropic's models read as it is. */
-export const fileBlock = (file: SentFile) => ({
-  type: "document",
-  source: { type: "text", media_type: "text/plain", data: file.text },
-  title: file.name,
-});
-
-/** Whether a block of a stored message is a text file somebody added. */
-export const isStoredFile = (b: any) => b?.type === "document" && b.source?.type === "text" && typeof b.source.data === "string";
-
-/** The stored files of a message's content, in order. */
-export function fileBlocks(content: unknown): any[] {
-  return Array.isArray(content) ? content.filter(isStoredFile) : [];
+/** What a stored file part says it is: the file's name and its size in bytes. */
+export interface FileMark {
+  name: string;
+  bytes: number;
 }
 
-/** A stored file as words, for a model that takes no documents: its name, then its text. */
-export const fileAsText = (block: any) => `${block.title ?? "file"}:\n\`\`\`\n${block.source.data}\n\`\`\``;
+/**
+ * A file as a message stores it: a text part of pi's that the model reads whole (its name, then its
+ * text), marked as a file, so the apps show its card and fetch the text only when it is opened.
+ */
+export const filePart = (file: SentFile): { type: "text"; text: string; file: FileMark } => ({
+  type: "text",
+  text: `File "${file.name}":\n\`\`\`\n${file.text}\n\`\`\``,
+  file: { name: file.name, bytes: textBytes(file.text) },
+});
+
+/** The file's own text, without the name and the fence the model reads around it. */
+export const fileText = (part: any): string => {
+  const text = String(part?.text ?? "");
+  const m = text.match(/^File "[^\n]*":\n```\n([\s\S]*)\n```$/);
+  return m ? (m[1] as string) : text;
+};
+
+/** Whether a part of a stored message is a text file somebody added. */
+export const isStoredFile = (b: any) => b?.type === "text" && typeof b.file?.name === "string";
+
+/** The stored files of a message (or of its parts), in order. */
+export function fileBlocks(stored: unknown): any[] {
+  return partsOf(stored).filter(isStoredFile);
+}
 
 /** Where an app gets a file of a message (`n` counted through the message, as `fileBlocks` does). */
 export const messageFileUrl = (botId: string, messageId: number, n: number) => `/api/bots/${botId}/messages/${messageId}/files/${n}`;
@@ -63,13 +78,9 @@ export function linkFiles(content: unknown, urlOf: (n: number) => string): unkno
   let n = 0;
   return content.map((b: any) => {
     if (!isStoredFile(b)) return b;
-    const source: FileLink = {
-      type: "url",
-      url: urlOf(n++),
-      media_type: String(b.source.media_type ?? "text/plain"),
-      bytes: textBytes(b.source.data),
-    };
-    return { ...b, source };
+    // In the app a file is a card: its name, its size and where it is; its text stays on the server.
+    const source: FileLink = { type: "url", url: urlOf(n++), media_type: "text/plain", bytes: Number(b.file.bytes) };
+    return { type: "document", source, title: b.file.name };
   });
 }
 

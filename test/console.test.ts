@@ -271,10 +271,11 @@ describe("the server console, part 2", () => {
     // Listing models is not the same as being able to use them: the default model is the one
     // tried, and its refusal is what the test reports.
     await ada("PATCH", "/api/server/models", { defaultModel: "fakeai/fake-small" });
-    expect((await ada("POST", "/api/server/providers/fakeai/tests")).body).toMatchObject({
-      ok: false,
-      error: "Fake AI returned HTTP 403: this model is not on your plan",
-    });
+    const refused = (await ada("POST", "/api/server/providers/fakeai/tests")).body;
+    // In pi's words for the API: its status and what the service said.
+    expect(refused.ok).toBe(false);
+    expect(refused.error).toContain("403");
+    expect(refused.error).toContain("this model is not on your plan");
 
     // Hidden models leave the pickers; the default model is a setting.
     const models = (await ada("PATCH", "/api/server/models", { hidden: ["fakeai/fake-small"], defaultModel: "fakeai/fake-large" }))

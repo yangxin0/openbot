@@ -463,10 +463,8 @@ function Transcript(props: {
 
   const results = useMemo(() => {
     const map = new Map<string, any>();
-    for (const m of messages ?? []) {
-      if (m.role !== "user") continue;
-      for (const b of m.content) if (b.type === "tool_result") map.set(b.tool_use_id, b);
-    }
+    // A tool's result is a message of its own (pi's), answering the call it names.
+    for (const m of messages ?? []) if (m.role === "toolResult" && m.toolCallId) map.set(m.toolCallId, m);
     return map;
   }, [messages]);
   const items = useMemo(() => itemsOf(messages ?? [], results), [messages, results]);
@@ -781,47 +779,28 @@ function StepRow({ step, ctx }: { step: Step; ctx: StepContext }) {
       </li>
     );
   }
-  if (step.kind === "search") {
-    return (
-      <li className="step">
-        <span className="step-head">
-          <Icon name="globe" size={15} />
-          <span className="step-title">
-            {b.name === "web_search"
-              ? `Searched the web for “${b.input?.query ?? ""}”`
-              : b.name === "web_fetch"
-                ? `Read ${b.input?.url ?? "a page"}`
-                : b.name}
-          </span>
-        </span>
-      </li>
-    );
-  }
   const result = ctx.results.get(b.id);
   const waiting = ctx.approvalFor.has(b.id) || ctx.vaultRequests.some((r) => r.toolUseId === b.id);
-  const status = waiting ? "waiting" : result ? (result.is_error ? "failed" : "done") : "running";
-  const content: any[] = result
-    ? typeof result.content === "string"
-      ? [{ type: "text", text: result.content }]
-      : (result.content ?? [])
-    : [];
+  const status = waiting ? "waiting" : result ? (result.isError ? "failed" : "done") : "running";
+  const content: any[] = result?.content ?? [];
   const output = result
     ? content
-        .filter((c) => c.type === "text")
+        // The browser's tabs are for the model only.
+        .filter((c) => c.type === "text" && !c.tabs)
         .map((c) => c.text)
         .join("\n")
     : (ctx.toolOutput[b.id] ?? "");
   const pictures = content
     .filter((c) => c.type === "image" && c.source?.type === "url")
     .map((c) => pictureOf(ctx.bot.id, ctx.threadId, c.source));
-  const icon = isUpload(b, b.input)
+  const icon = isUpload(b, b.arguments)
     ? "upload"
-    : b.toolset_name === "browser"
+    : b.name === "browser"
       ? "globe"
-      : b.toolset_name === "computer"
+      : b.name === "computer"
         ? "monitor"
         : (STEP_ICON[b.name] ?? "tool");
-  const title = toolTitle(b.name, b.input, b.toolset_name);
+  const title = toolTitle(b.name, b.arguments);
   return (
     <li className={`step ${status}`}>
       <details>
@@ -896,7 +875,7 @@ function LiveRow({
     : waitingSteps.length
       ? "Waiting for you"
       : current
-        ? toolTitle(current.block.name, current.block.input, current.block.toolset_name)
+        ? toolTitle(current.block.name, current.block.arguments)
         : text
           ? "Writing"
           : thinking
@@ -1067,8 +1046,8 @@ function YourMessage({
 export function doingLabel(messages: MessageDTO[] | undefined, streaming: Streaming | undefined): string {
   const last = messages?.at(-1);
   if (last?.role === "assistant") {
-    const tool = [...last.content].reverse().find((c) => c?.type === "tool_use");
-    if (tool) return toolTitle(tool.name, tool.input, tool.toolset_name);
+    const tool = [...last.content].reverse().find((c) => c?.type === "toolCall");
+    if (tool) return toolTitle(tool.name, tool.arguments);
   }
   if (streaming?.text) return "Writing";
   if (streaming?.thinking) return "Thinking";
@@ -1127,12 +1106,11 @@ function RoutineCard({ bot, name, cron, nextRunAt }: { bot: BotDTO; name: string
 function neededComputer(messages: MessageDTO[]): boolean {
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i];
-    if (m.role !== "user") continue;
-    const results = m.content.filter((b: any) => b?.type === "tool_result");
     // Your own message: what came before it is over.
-    if (!results.length) return false;
-    const text = (b: any) => (typeof b.content === "string" ? b.content : (b.content ?? []).map((c: any) => c?.text ?? "").join(""));
-    if (results.some((b: any) => b.is_error && saysComputerOff(text(b)))) return true;
+    if (m.role === "user") return false;
+    if (m.role !== "toolResult") continue;
+    const text = (m.content ?? []).map((c: any) => c?.text ?? "").join("");
+    if (m.isError && saysComputerOff(text)) return true;
   }
   return false;
 }
@@ -1220,9 +1198,7 @@ function desktopTitle(action: string, input: any): string {
   return `Desktop: ${action.replace(/_/g, " ")}${detail ? ` ${detail}` : ""}`;
 }
 
-export function toolTitle(name: string, input: any, toolset?: string): string {
-  if (toolset === "browser") return browserTitle(name, input);
-  if (toolset === "computer") return desktopTitle(name, input);
+export function toolTitle(name: string, input: any): string {
   if (name === "browser") return browserTitle(String(input?.action ?? ""), input);
   if (name === "computer") return desktopTitle(String(input?.action ?? ""), input);
   switch (name) {
@@ -1287,7 +1263,7 @@ const uploadNames = (input: any): string[] => (Array.isArray(input?.paths) ? inp
 
 /** What an approval asks, in words: a title, a line under it and the code it would run. */
 function approvalWords(a: ApprovalDTO, block: any, bot: BotDTO, computer: ComputerDTO | null) {
-  const input = (block?.input ?? a.input) as Record<string, any>;
+  const input = (block?.arguments ?? a.input) as Record<string, any>;
   const purpose = typeof input.purpose === "string" && input.purpose.trim() ? input.purpose.trim() : null;
   const on = computer?.name ?? "its computer";
   if (a.title)
@@ -1327,14 +1303,14 @@ function approvalWords(a: ApprovalDTO, block: any, bot: BotDTO, computer: Comput
       return {
         title: a.site ? `Use the browser on ${a.site}` : "Use the browser",
         sub: "Clicking or typing on a page",
-        code: toolTitle(a.tool, input, block?.toolset_name),
+        code: toolTitle(a.tool, input),
         where: null,
       };
     case "desktop":
       return {
         title: "Use the desktop",
         sub: `Mouse and keyboard on ${computer?.name ?? "its computer"}, for this task`,
-        code: toolTitle(a.tool, input, block?.toolset_name),
+        code: toolTitle(a.tool, input),
         where: null,
       };
     case "vault":
@@ -1361,7 +1337,7 @@ export function ApprovalCard({
   computer: ComputerDTO | null;
 }) {
   const w = approvalWords(approval, block, bot, computer);
-  const input = (block?.input ?? approval.input) as Record<string, any>;
+  const input = (block?.arguments ?? approval.input) as Record<string, any>;
   return (
     <section className="card-in-chat approval-card" aria-label={`Approval for ${bot.name}`}>
       <div className="approval-top">

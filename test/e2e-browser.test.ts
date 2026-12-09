@@ -56,10 +56,11 @@ async function step(bot: BotDTO, text: string, approve?: (card: ApprovalDTO) => 
   return waitFor("the tool result", async () => {
     const state = (await api("GET", `/api/bots/${bot.id}`)).body.state;
     const msgs = ((await api("GET", `/api/bots/${bot.id}/messages`)).body.messages as MessageDTO[]).slice(before);
-    const r = msgs.flatMap((m) => m.content).find((b: any) => b.type === "tool_result");
+    const r = msgs.find((m) => m.role === "toolResult");
     return state === "idle" && r
       ? r.content
-          .filter((c: any) => c.type === "text")
+          // What the chat shows: the browser's tabs are for the model only.
+          .filter((c: any) => c.type === "text" && !c.tabs)
           .map((c: any) => c.text)
           .join("\n")
       : null;

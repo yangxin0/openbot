@@ -26,12 +26,12 @@ import type {
 } from "../shared/api.ts";
 import { follow } from "../shared/changes.ts";
 import type { FileLink, SentFile } from "../shared/message-files.ts";
-import { imageBlocks, linkPictures, messagePictureUrl, type PictureLink } from "../shared/message-pictures.ts";
+import type { PictureLink } from "../shared/message-pictures.ts";
 import { previewText } from "../shared/preview.ts";
 import type { BrowserTab } from "../shared/protocol.ts";
 import { ALONE } from "./alone.ts";
 import { ApiError, api, errorText } from "./api.ts";
-import { type ChatPicture, chatFile, chatPicture, forgetPictures, keepPicture } from "./chat-pictures.ts";
+import { type ChatPicture, chatFile, chatPicture, forgetPictures } from "./chat-pictures.ts";
 import { type ChatNote, type CopyWrite, history, savedPictures } from "./history.ts";
 import { type MoodFacts, moodOf } from "./moods.ts";
 import type { Mood } from "./pictures.tsx";
@@ -579,20 +579,6 @@ export const pictureOf = (botId: string, threadId: string, link: PictureLink): C
 export const fileOf = (botId: string, threadId: string, link: FileLink): ChatPicture => chatFile(link, threadKey(botId, threadId));
 
 /**
- * A chat copy saved before pictures left the messages holds them inside: they go to the
- * pictures this device keeps (nothing is fetched again), and the messages point to them.
- */
-function movePictures(botId: string, list: string, messages: MessageDTO[]): MessageDTO[] | null {
-  if (!messages.some((m) => imageBlocks(m.content).length)) return null;
-  return messages.map((m) => {
-    const inside = imageBlocks(m.content);
-    if (!inside.length) return m;
-    inside.forEach((b, n) => void keepPicture(savedPictures.key(list, m.id, n), String(b.source.media_type), b.source.data));
-    return { ...m, content: linkPictures(m.content, (n) => messagePictureUrl(botId, m.id, n)) as any[] };
-  });
-}
-
-/**
  * A request that did not reach the server, with a saved copy shown: not an error worth a
  * notice. The chat goes on showing its copy, and what it missed comes by itself.
  */
@@ -685,13 +671,7 @@ async function readCopy(botId: string, threadId: string, key: string) {
   const saved = await history.messages<MessageDTO>(key);
   reading.delete(k);
   if (state.messages[k]) return;
-  let list = mergeById(mine.cleared ? [] : saved.messages, mine.live);
-  // A copy from before pictures left the messages: they are kept, and the records point to them.
-  const moved = movePictures(botId, key, list);
-  if (moved) {
-    list = moved;
-    keepMessages(k, moved);
-  }
+  const list = mergeById(mine.cleared ? [] : saved.messages, mine.live);
   const note = notes.get(k);
   // More than is read: the older ones leave the copy, with their pictures.
   if (saved.more && list.length) {

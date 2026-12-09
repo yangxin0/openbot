@@ -48,7 +48,7 @@ async function say(bot: BotDTO, text: string): Promise<any> {
   return waitFor("the tool result", async () => {
     if ((await api("GET", `/api/bots/${bot.id}`)).body.state !== "idle") return null;
     const msgs = ((await api("GET", `/api/bots/${bot.id}/messages`)).body.messages as MessageDTO[]).slice(before);
-    return msgs.flatMap((m) => m.content).find((b: any) => b.type === "tool_result") ?? null;
+    return msgs.find((m) => m.role === "toolResult") ?? null;
   });
 }
 
@@ -63,11 +63,11 @@ beforeAll(async () => {
     defaultModel: "mock/scripted",
   });
   // Record what the model is sent and what browsers receive.
-  const { provider } = app.models.resolve("mock/scripted");
-  const turn = provider.turn.bind(provider);
-  provider.turn = (req) => {
-    modelSaw.push(JSON.stringify({ system: req.system, messages: req.messages }));
-    return turn(req);
+  const pi = app.models.pi;
+  const stream = pi.streamSimple.bind(pi);
+  pi.streamSimple = (model, context, options) => {
+    modelSaw.push(JSON.stringify({ system: context.systemPrompt, messages: context.messages }));
+    return stream(model, context, options);
   };
   const toUser = app.events.toUser.bind(app.events);
   app.events.toUser = (userId, event) => {
@@ -116,7 +116,7 @@ test("a vault value is used on the computer and never seen anywhere else", async
 
   // The command prints the value; the agent and the server hide it.
   const shown = await say(bot, "/sh echo before {{vault:api-key}} after");
-  expect(shown.is_error).toBeUndefined();
+  expect(shown.isError).toBe(false);
   expect(shown.content[0].text).toStartWith("before {{vault:api-key}} after\n");
 
   // A file written with a placeholder gets the real value on disk.

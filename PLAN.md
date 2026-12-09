@@ -933,6 +933,13 @@ web port, and one UDP and one TCP port for the relay.
 152. [x] The iPhone app reaches a self-hosted server over plain HTTP at any address, as the
     Android app does: Apple's "local network" left out Tailscale's addresses, so the app said
     no server answers where Safari opened the page (iOS error -1022).
+153. [x] pi is the agent (the developer: "replace our agent with pi", then "No! legacy wrapper!";
+    GitHub issue #3). The runner calls pi's `Agent` directly; each provider is a pi provider whose
+    models are its own list (`fetchModels`); the stored conversation is pi's messages, and the old
+    chats go (migration 30; devices drop their copies). OpenBot keeps its tools, approvals, vault,
+    threads and live words. Gone with OpenBot's loop: Claude's server-side compaction, web search
+    and refusal fallbacks, Anthropic's browser and computer toolsets (every model gets the
+    function tools), and `ant` profiles.
 
 ## Not planned yet
 

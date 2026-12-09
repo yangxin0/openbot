@@ -104,7 +104,7 @@ describe("channels", () => {
     const threads = (await api("GET", `/api/bots/${bot.id}/threads`)).body as ThreadDTO[];
     const t = threads.find((x) => x.kind === "channel")!;
     expect(t.title).toBe("Test channel: Alice and the bot");
-    const input = JSON.parse(app.store.messages(bot.id, { threadId: t.id })[0].content_json);
+    const input = JSON.parse(app.store.messages(bot.id, { threadId: t.id })[0].content_json).content;
     expect(input[1].text).toBe('[Test channel "Alice and the bot"]\n@alice (your user): /remember from the channel');
   });
 

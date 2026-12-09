@@ -60,7 +60,10 @@ Add a line in the commit that found it, or sharpen an old line instead of repeat
 ## Agent loop and models
 - 1280 × 800 is the model's unit (the tool descriptions say so); the page is 1440 × 900.
 - `ThreadHandler` hooks must not throw. To remove a feature, also grep its words, routes and class names.
-- SDKs read `ANTHROPIC_BASE_URL` and `ANTHROPIC_API_KEY` from the environment: set every option yourself.
+- A stored message is pi's whole message: helpers that take parts get `partsOf(stored)` (the file link broke).
+- pi sends the headers a key's `auth.resolve` returns (and a model's own), never a provider's `headers`.
+- pi's request tools are the `toolsAdded` of the transcript's system messages: a rebuilt transcript must declare
+  them. A scripted model never shows it; test against a fake provider.
 - Bun's fetch `proxy` option is skipped under `NO_PROXY`. Use `fetch({ unix })` to `proxy.ts`.
 - Thinking blocks are bound to the exact prefix. Facts that change each turn go into the new user message.
 - Hide every one of the owner's vault values in every result, not only the values of the current call.
@@ -83,6 +86,8 @@ Add a line in the commit that found it, or sharpen an old line instead of repeat
 - macOS logs why a capture ended: `/usr/bin/log show --predicate 'process == "replayd"'`.
 - The Mac's hardware H.264 takes at most 8,704 macroblocks at 60 fps, with a height that is a multiple of 4.
 - imapflow 2.x: set `disableAutoIdle: true` and call `idle({ whenFree: true })`.
+- pi 1.8.0 (`@earendil-works/*`) takes the host's key, headers and fetch per request for Anthropic, OpenAI
+  Responses and Chat; set `identity` (`attribution: null`), or it credits itself to OpenRouter.
 
 ## Bun
 - On Linux, a refused UDP send ends the process unless the socket has an `error` handler.

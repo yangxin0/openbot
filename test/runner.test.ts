@@ -1,29 +1,29 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { Models } from "../src/server/agent/providers/index.ts";
-import type { ModelProvider, TurnRequest, TurnResult } from "../src/server/agent/providers/types.ts";
+import { createProviderEntry, Models } from "../src/server/agent/models.ts";
 import { Runner } from "../src/server/agent/runner.ts";
 import { loadConfig } from "../src/server/config.ts";
 import { type BotRow, Store, sha256 } from "../src/server/db.ts";
 import { Events } from "../src/server/events.ts";
 import { Hub } from "../src/server/hub.ts";
-import type { ModelOption, ServerEvent } from "../src/shared/api.ts";
+import type { ServerEvent } from "../src/shared/api.ts";
+import { toolCall, userMessage } from "./fixtures/messages.ts";
+import { type Step, scriptedModel } from "./fixtures/scripted-model.ts";
 
-/** A provider whose replies the test scripts turn by turn. */
-class ScriptedProvider implements ModelProvider {
-  readonly id = "scripted";
-  readonly label = "Scripted";
-  requests: TurnRequest[] = [];
-  constructor(private replies: ((req: TurnRequest) => Promise<TurnResult> | TurnResult)[]) {}
-  async listModels(): Promise<ModelOption[]> {
-    return [];
-  }
-  async turn(req: TurnRequest): Promise<TurnResult> {
-    this.requests.push(req);
-    const next = this.replies.shift();
-    if (!next) return { content: [{ type: "text", text: "done" }], stopReason: "end_turn" };
-    return next(req);
-  }
+/** Gives the bot a model whose turns the test scripts. */
+function scripted(steps: Step[]) {
+  const model = scriptedModel(steps);
+  models.add(model.entry);
+  store.updateBot(bot.id, { model: "scripted/any" });
+  bot = store.bot(bot.id)!;
+  return model;
 }
+
+/** The last words of the last user message a request carried. */
+const lastWords = (context: { messages: readonly any[] }) => {
+  const user = [...context.messages].reverse().find((m) => m.role === "user");
+  const parts = typeof user?.content === "string" ? [{ type: "text", text: user.content }] : (user?.content ?? []);
+  return parts.filter((c: any) => c.type === "text").at(-1)?.text as string;
+};
 
 let store: Store;
 let events: Events;
@@ -74,11 +74,11 @@ describe("runner", () => {
     await send("hello");
     expect(roles()).toEqual(["user", "assistant"]);
     const [user, assistant] = contents();
-    expect(user[0].text).toContain("<openbot-context>");
-    expect(user[0].text).toContain("computer: none bound");
-    expect(user[0].text).toContain("Europe/Rome");
-    expect(user[1].text).toBe("hello");
-    expect(assistant[0].text).toBe("Echo: hello");
+    expect(user.content[0].text).toContain("<openbot-context>");
+    expect(user.content[0].text).toContain("computer: none bound");
+    expect(user.content[0].text).toContain("Europe/Rome");
+    expect(user.content[1].text).toBe("hello");
+    expect(assistant.content[0].text).toBe("Echo: hello");
     expect(runner.state(bot.id)).toBe("idle");
     expect(store.userById(bot.user_id)?.timezone).toBe("Europe/Rome");
   });
@@ -86,15 +86,15 @@ describe("runner", () => {
   test("server tools run without a computer", async () => {
     await send("/remember the user likes tea");
     expect(store.memories(bot.id).map((m) => m.text)).toEqual(["the user likes tea"]);
-    expect(roles()).toEqual(["user", "assistant", "user", "assistant"]);
+    expect(roles()).toEqual(["user", "assistant", "toolResult", "assistant"]);
     expect(seen.some((e) => e.type === "memories.changed")).toBe(true);
   });
 
   test("computer tools fail clearly when no computer is bound", async () => {
     await send("/sh ls");
-    const toolResult = contents()[2][0];
-    expect(toolResult.type).toBe("tool_result");
-    expect(toolResult.is_error).toBe(true);
+    const toolResult = contents()[2];
+    expect(toolResult.role).toBe("toolResult");
+    expect(toolResult.isError).toBe(true);
     expect(toolResult.content[0].text).toContain("No computer is bound");
   });
 
@@ -103,25 +103,22 @@ describe("runner", () => {
     store.updateBot(bot.id, { computer_id: computer.id });
     bot = store.bot(bot.id)!;
     await send("/sh ls");
-    const toolResult = contents()[2][0];
+    const toolResult = contents()[2];
     expect(toolResult.content[0].text).toContain('"laptop" is offline');
     expect(seen.some((e) => e.type === "approval")).toBe(false);
   });
 
-  test("a message sent mid-run rides along with the tool results", async () => {
+  test("a message sent mid-run follows the tool results, as the user's next message", async () => {
     let release!: () => void;
     const gate = new Promise<void>((r) => {
       release = r;
     });
-    const provider = new ScriptedProvider([
+    const provider = scripted([
       async () => {
         await gate;
-        return { content: [{ type: "tool_use", id: "toolu_1", name: "memory_save", input: { text: "x" } }], stopReason: "tool_use" };
+        return { calls: [{ id: "toolu_1", name: "memory_save", input: { text: "x" } }] };
       },
     ]);
-    models.add(provider);
-    store.updateBot(bot.id, { model: "scripted/any" });
-    bot = store.bot(bot.id)!;
 
     runner.submit(bot, "first", { source: "chat" });
     await Bun.sleep(5);
@@ -129,10 +126,11 @@ describe("runner", () => {
     release();
     await runner.idle(bot.id);
 
-    const toolResults = contents()[2];
-    expect(toolResults[0].type).toBe("tool_result");
-    expect(toolResults[1].text).toContain("[The user sent this while you were working]\nsecond");
+    expect(roles()).toEqual(["user", "assistant", "toolResult", "user", "assistant"]);
+    expect(contents()[3].content[0].text).toContain("[The user sent this while you were working]\nsecond");
+    // The next request carried it, after the tool's result.
     expect(provider.requests.length).toBe(2);
+    expect(lastWords(provider.requests[1] as never)).toContain("second");
   });
 
   test("keeps a bot's words so far while it says them, and no longer once they are a message", async () => {
@@ -140,24 +138,15 @@ describe("runner", () => {
     const midway = new Promise<void>((r) => {
       goOn = r;
     });
-    const provider = new ScriptedProvider([
-      async (req) => {
-        req.onThinking("Let me see. ");
-        req.onText("I will ");
-        req.onText("remember it.");
+    scripted([
+      async (turn) => {
+        turn.thinking("Let me see. ");
+        turn.text("I will ");
+        turn.text("remember it.");
         await midway;
-        return {
-          content: [
-            { type: "text", text: "I will remember it." },
-            { type: "tool_use", id: "toolu_1", name: "memory_save", input: { text: "x" } },
-          ],
-          stopReason: "tool_use",
-        };
+        return { calls: [{ id: "toolu_1", name: "memory_save", input: { text: "x" } }] };
       },
     ]);
-    models.add(provider);
-    store.updateBot(bot.id, { model: "scripted/any" });
-    bot = store.bot(bot.id)!;
     // What an app that connects just then would be told, at each message and while the tool runs.
     const told: unknown[] = [];
     events.listen((_u, e) => {
@@ -170,7 +159,7 @@ describe("runner", () => {
     expect(runner.words("someone-else")).toEqual([]);
     goOn();
     await runner.idle(bot.id);
-    expect(roles()).toEqual(["user", "assistant", "user", "assistant"]);
+    expect(roles()).toEqual(["user", "assistant", "toolResult", "assistant"]);
     // The words are a message from the moment it is stored: never both.
     expect(told.length).toBe(5);
     expect(told.slice(1)).toEqual([[], [], [], []]);
@@ -178,29 +167,19 @@ describe("runner", () => {
   });
 
   test("a provider error is reported once and does not loop", async () => {
-    const provider = new ScriptedProvider([
+    scripted([
       () => {
         throw new Error("boom");
       },
     ]);
-    models.add(provider);
-    store.updateBot(bot.id, { model: "scripted/any" });
-    bot = store.bot(bot.id)!;
     await send("hi");
     expect(roles()).toEqual(["user", "notice"]);
     expect(contents()[1][0].text).toBe("Error: boom");
   });
 
   test("stop cancels a run and keeps the history valid", async () => {
-    const provider = new ScriptedProvider([
-      (req) =>
-        new Promise((_resolve, reject) => {
-          req.signal.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
-        }),
-    ]);
-    models.add(provider);
-    store.updateBot(bot.id, { model: "scripted/any" });
-    bot = store.bot(bot.id)!;
+    // A turn that never ends by itself.
+    scripted([() => new Promise(() => {})]);
     runner.submit(bot, "long task", { source: "chat" });
     await Bun.sleep(5);
     expect(runner.stop(bot.id)).toBe(true);
@@ -210,11 +189,70 @@ describe("runner", () => {
   });
 
   test("startup repairs a tool call left without a result", () => {
-    store.addMessage(bot.id, "user", [{ type: "text", text: "do it" }]);
-    store.addMessage(bot.id, "assistant", [{ type: "tool_use", id: "toolu_9", name: "shell", input: { command: "ls" } }]);
+    store.addMessage(bot.id, "user", userMessage("do it"));
+    store.addMessage(bot.id, "assistant", toolCall("toolu_9", "shell", { command: "ls" }));
     runner.start();
-    expect(roles()).toEqual(["user", "assistant", "user"]);
-    expect(contents()[2][0]).toMatchObject({ type: "tool_result", tool_use_id: "toolu_9", is_error: true });
+    expect(roles()).toEqual(["user", "assistant", "toolResult"]);
+    expect(contents()[2]).toMatchObject({ role: "toolResult", toolCallId: "toolu_9", isError: true });
+  });
+});
+
+describe("a turn as pi sends it", () => {
+  /** An OpenAI-compatible service that answers "OK" and keeps what it was sent. */
+  const sent: any[] = [];
+  let service: ReturnType<typeof Bun.serve>;
+  beforeEach(() => {
+    sent.length = 0;
+    service = Bun.serve({
+      port: 0,
+      async fetch(req) {
+        sent.push(await req.json());
+        const chunk = (delta: object, finish: string | null = null) =>
+          `data: ${JSON.stringify({ id: "c", object: "chat.completion.chunk", created: 0, model: "m", choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
+        return new Response(`${chunk({ role: "assistant", content: "OK" })}${chunk({}, "stop")}data: [DONE]\n\n`, {
+          headers: { "content-type": "text/event-stream" },
+        });
+      },
+    });
+    models.add(
+      createProviderEntry({
+        id: "fake",
+        type: "openai-chat",
+        label: "Fake",
+        apiKey: "k",
+        baseUrl: `http://127.0.0.1:${service.port}/v1`,
+        models: ["m"],
+      }),
+    );
+  });
+  afterEach(() => service.stop(true));
+
+  test("a request offers the bot's tools as they are then, with its instructions", async () => {
+    store.updateBot(bot.id, { model: "fake/m" });
+    bot = store.bot(bot.id)!;
+    await send("hello");
+    expect(sent).toHaveLength(1);
+    const names = (sent[0].tools ?? []).map((t: any) => t.function.name);
+    // No computer: the server's tools and the basic ones (which say so), nothing a computer must offer.
+    expect(names).toContain("memory_save");
+    expect(names).toContain("shell");
+    for (const name of ["browser", "computer", "code_agent", "hand_over"]) expect(names).not.toContain(name);
+    expect(JSON.stringify(sent[0].messages[0])).toContain("Be brief.");
+    expect(contents().at(-1).content[0].text).toBe("OK");
+  });
+
+  test("a model changed during a run is the one the next turn asks", async () => {
+    const first = scripted([
+      () => {
+        store.updateBot(bot.id, { model: "fake/m" });
+        return { calls: [{ id: "toolu_1", name: "memory_save", input: { text: "x" } }] };
+      },
+    ]);
+    await send("remember x");
+    expect(first.requests).toHaveLength(1);
+    expect(sent).toHaveLength(1);
+    expect(roles()).toEqual(["user", "assistant", "toolResult", "assistant"]);
+    expect(contents()[3]).toMatchObject({ provider: "fake", model: "m" });
   });
 });
 
@@ -235,16 +273,13 @@ describe("threads", () => {
 
   test("threads keep separate histories and run one at a time, oldest input first", async () => {
     const order: string[] = [];
-    const provider = new ScriptedProvider([]);
-    provider.turn = async (req) => {
-      const last = req.messages[req.messages.length - 1].content.at(-1).text;
+    const answer = async (turn: { context: any }) => {
+      const last = lastWords(turn.context);
       order.push(last);
       await Bun.sleep(5);
-      return { content: [{ type: "text", text: `re: ${last}` }], stopReason: "end_turn" };
+      return { text: `re: ${last}` };
     };
-    models.add(provider);
-    store.updateBot(bot.id, { model: "scripted/any" });
-    bot = store.bot(bot.id)!;
+    scripted([answer, answer]);
 
     runner.submit(bot, "in test", { source: "call" }, "test:1");
     runner.submit(bot, "in main", { source: "chat" });
@@ -258,27 +293,21 @@ describe("threads", () => {
   });
 
   test("the thread's note joins the system prompt", async () => {
-    const provider = new ScriptedProvider([]);
-    models.add(provider);
-    store.updateBot(bot.id, { model: "scripted/any" });
-    bot = store.bot(bot.id)!;
+    const provider = scripted([]);
     runner.submit(bot, "hi", { source: "call" }, "test:7");
     await runner.idle(bot.id);
-    expect(provider.requests[0].system).toContain("You are in test thread test:7.");
+    expect(JSON.stringify(provider.requests[0])).toContain("You are in test thread test:7.");
     runner.submit(bot, "hi", { source: "chat" });
     await runner.idle(bot.id);
-    expect(provider.requests[1].system).not.toContain("test thread");
+    expect(JSON.stringify(provider.requests[1])).not.toContain("test thread");
   });
 
   test("a failure in one thread is reported to its handler and does not block the others", async () => {
-    const provider = new ScriptedProvider([
+    scripted([
       () => {
         throw new Error("boom");
       },
     ]);
-    models.add(provider);
-    store.updateBot(bot.id, { model: "scripted/any" });
-    bot = store.bot(bot.id)!;
     runner.submit(bot, "first", { source: "call" }, "test:2");
     runner.submit(bot, "second", { source: "chat" });
     await runner.idle(bot.id);
@@ -287,15 +316,7 @@ describe("threads", () => {
   });
 
   test("stop tells every waiting thread and keeps their input unanswered", async () => {
-    const provider = new ScriptedProvider([
-      (req) =>
-        new Promise((_r, reject) => {
-          req.signal.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
-        }),
-    ]);
-    models.add(provider);
-    store.updateBot(bot.id, { model: "scripted/any" });
-    bot = store.bot(bot.id)!;
+    scripted([() => new Promise(() => {})]);
     runner.submit(bot, "long job", { source: "call" }, "test:3");
     runner.submit(bot, "also waiting", { source: "call" }, "test:4");
     await Bun.sleep(5);

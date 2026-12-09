@@ -3,8 +3,9 @@
 
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import { createProvider } from "../src/server/agent/providers/index.ts";
+import { createProviderEntry, Models } from "../src/server/agent/models.ts";
 import type { ProviderConfig } from "../src/server/config.ts";
+import { loadConfig } from "../src/server/config.ts";
 import { ProxyRoute, type ProxySettings } from "../src/server/proxy.ts";
 import { proxyAddress, readProxy } from "../src/shared/proxy.ts";
 import { certificate, type FakeProxy, fakeProxy } from "./fixtures/fake-proxy.ts";
@@ -233,37 +234,28 @@ describe("every kind of provider goes through its proxy", () => {
         baseUrl: `http://home.example:${plain.port}${type === "anthropic" ? "" : "/v1"}`,
       };
       const proxy: ProxySettings = { kind: "socks5", host: "127.0.0.1", port: socks5.port };
-      const p = createProvider({ ...base, proxy });
-      expect((await p.listModels()).map((m) => m.id)).toEqual(["x/one"]);
+      const fresh = () => new Models({ ...loadConfig({}), providers: [], mockModel: false, extraModels: [] });
+      const on = fresh();
+      on.add(createProviderEntry({ ...base, proxy }));
+      await on.refresh();
+      expect(on.list().map((m) => m.id)).toEqual(["x/one"]);
       expect(socks5.asked.map((a) => a.to)).toEqual([`name home.example:${plain.port}`]);
-      p.close?.();
+      on.close();
       // The proxy's own words, not "X could not be reached: …".
-      const off = createProvider({ ...base, proxy: { ...proxy, port: net() } });
-      expect(
-        await off.listModels().then(
-          () => "",
-          (e) => e.message,
-        ),
-      ).toStartWith("The proxy at 127.0.0.1:");
-      // Asked by a bot, too.
-      const turn = off.turn({
-        model: "one",
-        system: "",
-        messages: [{ role: "user", content: [{ type: "text", text: "hi" }] }],
-        tools: [],
-        effort: "low",
-        signal: new AbortController().signal,
-        onText: () => {},
-        onThinking: () => {},
-        onReset: () => {},
-      });
-      expect(
-        await turn.then(
-          () => "",
-          (e) => e.message,
-        ),
-      ).toStartWith("The proxy at 127.0.0.1:");
-      off.close?.();
+      const off = fresh();
+      off.add(createProviderEntry({ ...base, proxy: { ...proxy, port: net() } }));
+      await off.refresh();
+      expect(off.health.get("x")?.error ?? "").toStartWith("The proxy at 127.0.0.1:");
+      // Asked by a bot, too: pi's request goes through the proxy and fails with its words.
+      const target = off.resolve("x/one");
+      const answer = await off.pi.completeSimple(
+        target.model,
+        { messages: [{ role: "user", content: "hi", timestamp: 0 }] },
+        { ...(target.fetch ? { fetch: target.fetch } : {}), maxRetries: 0 },
+      );
+      expect(answer.stopReason).toBe("error");
+      expect(answer.errorMessage ?? "").toContain("The proxy at 127.0.0.1:");
+      off.close();
     }, 20_000);
 });
 

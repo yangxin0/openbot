@@ -63,9 +63,7 @@ const card = (botId: string) =>
   waitFor(async () => ((await api("GET", "/api/approvals")).body as ApprovalDTO[]).find((a) => a.botId === botId));
 const result = (botId: string) =>
   waitFor(async () =>
-    ((await api("GET", `/api/bots/${botId}/messages`)).body.messages as MessageDTO[])
-      .flatMap((m) => m.content)
-      .find((b: any) => b.type === "tool_result"),
+    ((await api("GET", `/api/bots/${botId}/messages`)).body.messages as MessageDTO[]).find((m) => m.role === "toolResult"),
   );
 
 beforeAll(async () => {
@@ -108,7 +106,7 @@ describe("handing a step to the owner", () => {
     }
     expect((await api("PATCH", `/api/approvals/${a.id}`, { decision: "allow" })).status).toBe(200);
     const r: any = await result(b.id);
-    expect(r.is_error).toBeUndefined();
+    expect(r.isError).toBe(false);
     expect(r.content[0].text).toContain("gave the browser back");
     expect((await api("GET", `/api/bots/${b.id}`)).body.permissions).toMatchObject({ browser: "ask", desktop: "ask" });
   });
@@ -124,7 +122,7 @@ describe("handing a step to the owner", () => {
     const a = await card(b.id);
     await api("PATCH", `/api/approvals/${a.id}`, { decision: "deny" });
     const r: any = await result(b.id);
-    expect(r.is_error).toBe(true);
+    expect(r.isError).toBe(true);
     expect(r.content[0].text).toContain("Do not ask for the same thing again");
   });
 

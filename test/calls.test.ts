@@ -1,13 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Calls } from "../src/server/agent/calls.ts";
-import { Models } from "../src/server/agent/providers/index.ts";
-import type { ModelProvider, TurnRequest, TurnResult } from "../src/server/agent/providers/types.ts";
+import { Models } from "../src/server/agent/models.ts";
 import { Runner } from "../src/server/agent/runner.ts";
 import { loadConfig } from "../src/server/config.ts";
 import { type BotRow, Store, sha256 } from "../src/server/db.ts";
 import { Events } from "../src/server/events.ts";
 import { Hub } from "../src/server/hub.ts";
-import type { ModelOption } from "../src/shared/api.ts";
+import { scriptedModel } from "./fixtures/scripted-model.ts";
 
 let store: Store;
 let hub: Hub;
@@ -61,9 +60,9 @@ async function chat(bot: BotRow, text: string, bots: BotRow[]) {
 const toolResults = (bot: BotRow, threadId = "main") =>
   store
     .messages(bot.id, { threadId })
-    .flatMap((m) => JSON.parse(m.content_json))
-    .filter((b: any) => b.type === "tool_result")
-    .map((b: any) => ({ text: b.content.map((c: any) => c.text).join("\n"), isError: !!b.is_error }));
+    .filter((m) => m.role === "toolResult")
+    .map((m) => JSON.parse(m.content_json))
+    .map((r: any) => ({ text: r.content.map((c: any) => c.text).join("\n"), isError: !!r.isError }));
 
 describe("ask_bot", () => {
   test("a bot asks another bot and gets its answer", async () => {
@@ -80,7 +79,7 @@ describe("ask_bot", () => {
     // Bee kept the request in its own thread for Alpha, with a note on who asks.
     const thread = `call:${alpha.id}`;
     const msgs = store.messages(bee.id, { threadId: thread });
-    expect(JSON.parse(msgs[0].content_json)[1].text).toStartWith("[Request from Alpha]\n");
+    expect(JSON.parse(msgs[0].content_json).content[1].text).toStartWith("[Request from Alpha]\n");
     expect(runner.threadTitle(bee, thread)).toBe("Requests from Alpha");
     expect(store.messages(bee.id)).toHaveLength(0); // its chat with the user is untouched
 
@@ -133,43 +132,33 @@ describe("ask_bot", () => {
 });
 
 /** A model that never answers until its run is stopped. */
-class Hanging implements ModelProvider {
-  readonly id = "hang";
-  readonly label = "Hang";
-  async listModels(): Promise<ModelOption[]> {
-    return [];
-  }
-  turn(req: TurnRequest): Promise<TurnResult> {
-    return new Promise((_r, reject) => req.signal.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError"))));
-  }
-}
+const hanging = () =>
+  scriptedModel(
+    Array.from({ length: 20 }, () => () => new Promise<never>(() => {})),
+    "hang",
+  ).entry;
 
 /** A model that asks Bee twice in one turn, then ends. */
-class Twice implements ModelProvider {
-  readonly id = "twice";
-  readonly label = "Twice";
-  async listModels(): Promise<ModelOption[]> {
-    return [];
-  }
-  async turn(req: TurnRequest): Promise<TurnResult> {
-    if (req.messages.at(-1)!.content.some((b: any) => b.type === "tool_result"))
-      return { content: [{ type: "text", text: "ok" }], stopReason: "end_turn" };
-    return {
-      content: [
-        { type: "tool_use", id: "toolu_a", name: "ask_bot", input: { bot: "Bee", message: "one" } },
-        { type: "tool_use", id: "toolu_b", name: "ask_bot", input: { bot: "Bee", message: "two" } },
-      ],
-      stopReason: "tool_use",
-    };
-  }
-}
+const twice = () =>
+  scriptedModel(
+    [
+      () => ({
+        calls: [
+          { id: "toolu_a", name: "ask_bot", input: { bot: "Bee", message: "one" } },
+          { id: "toolu_b", name: "ask_bot", input: { bot: "Bee", message: "two" } },
+        ],
+      }),
+      () => ({ text: "ok" }),
+    ],
+    "twice",
+  ).entry;
 
 describe("ask_bot limits", () => {
   test("a call gives up when the other bot does not answer in time", async () => {
-    models.add(new Hanging());
+    models.add(hanging());
     calls.timeoutMs = 60;
     const alpha = makeBot("Alpha");
-    const bee = makeBot("Bee", "hang/x");
+    const bee = makeBot("Bee", "hang/any");
     runner.submit(alpha, "/ask Bee hello", { source: "chat" });
     for (let i = 0; i < 100 && runner.state(alpha.id) !== "idle"; i++) await Bun.sleep(10);
     expect(toolResults(alpha)[0].text).toContain("did not answer within");
@@ -179,8 +168,8 @@ describe("ask_bot limits", () => {
   });
 
   test("one open request per pair of bots", async () => {
-    models.add(new Twice());
-    const alpha = makeBot("Alpha", "twice/x");
+    models.add(twice());
+    const alpha = makeBot("Alpha", "twice/any");
     const bee = makeBot("Bee");
     await chat(alpha, "go", [alpha, bee]);
     const results = toolResults(alpha);
@@ -189,9 +178,9 @@ describe("ask_bot limits", () => {
   });
 
   test("stopping the caller cancels its open call", async () => {
-    models.add(new Hanging());
+    models.add(hanging());
     const alpha = makeBot("Alpha");
-    const bee = makeBot("Bee", "hang/x");
+    const bee = makeBot("Bee", "hang/any");
     runner.submit(alpha, "/ask Bee hello", { source: "chat" });
     await Bun.sleep(30);
     runner.stop(alpha.id);
@@ -203,9 +192,9 @@ describe("ask_bot limits", () => {
   });
 
   test("stopping the bot that was asked fails the call at once", async () => {
-    models.add(new Hanging());
+    models.add(hanging());
     const alpha = makeBot("Alpha");
-    const bee = makeBot("Bee", "hang/x");
+    const bee = makeBot("Bee", "hang/any");
     runner.submit(alpha, "/ask Bee hello", { source: "chat" });
     await Bun.sleep(30);
     runner.stop(bee.id);

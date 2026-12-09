@@ -101,7 +101,7 @@ test("a bot hands a coding task to an ACP agent and approves its edit", async ()
 
   const result = await waitFor("the result", async () => {
     const msgs = (await api("GET", `/api/bots/${bot.id}/messages`)).body.messages as MessageDTO[];
-    const r = msgs.flatMap((m) => m.content).find((b: any) => b.type === "tool_result");
+    const r = msgs.find((m) => m.role === "toolResult");
     return r ? r.content.map((c: any) => c.text).join("") : null;
   });
   expect(result).toContain("Wrote hello.txt (yes).");

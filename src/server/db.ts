@@ -1,6 +1,7 @@
 import { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
+import type { Message } from "@earendil-works/pi-ai";
 import type { PictureStyle } from "../shared/pictures.ts";
 import { BASIC_CAPABILITIES, type ComputerCapabilities, type ComputerInfo, type Part, withoutParts } from "../shared/protocol.ts";
 import type { ProxyKind } from "../shared/proxy.ts";
@@ -232,7 +233,8 @@ export interface MemoryRow {
 }
 
 /** "notice" rows are shown in the chat but never sent to the model. */
-export type MessageRole = "user" | "assistant" | "notice";
+/** pi's message roles (the stored conversation is pi's messages as they are), and OpenBot's notices. */
+export type MessageRole = "user" | "assistant" | "toolResult" | "notice";
 
 /**
  * A bot has several conversations ("threads"): "main" is the 1:1 chat with its
@@ -912,6 +914,12 @@ export const MIGRATIONS: { version: number; sql: string }[] = [
       ALTER TABLE bots ADD COLUMN section_id TEXT REFERENCES sections(id) ON DELETE SET NULL;
       ALTER TABLE bots ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0;
     `,
+  },
+  {
+    version: 30,
+    // The agent is pi now and the stored conversation is pi's messages (PLAN 157): the old chats, in
+    // Anthropic's format, go, with what waits to be sent and what was being said.
+    sql: `DELETE FROM messages; DELETE FROM inbox; DELETE FROM sends;`,
   },
 ];
 
@@ -1837,6 +1845,21 @@ export class Store {
 
   // ---------- messages ----------
 
+  /** Stores a message: pi's message as pi made it, or a notice's own parts (a notice never reaches a model). */
+  addMessage(
+    botId: string,
+    role: "notice",
+    content: { type: "text"; text: string }[],
+    meta?: Record<string, unknown>,
+    threadId?: string,
+  ): MessageRow;
+  addMessage<R extends Message["role"]>(
+    botId: string,
+    role: R,
+    content: Extract<Message, { role: R }>,
+    meta?: Record<string, unknown>,
+    threadId?: string,
+  ): MessageRow;
   addMessage(
     botId: string,
     role: MessageRole,
@@ -2045,20 +2068,11 @@ export class Store {
       .get(botId, threadId) as MessageRow | null;
   }
 
-  /**
-   * The messages sent to the model: everything from the latest server-side
-   * compaction block on (the API ignores what came before it).
-   */
+  /** The messages the model reads: pi's messages of the thread, notices left out. */
   conversation(botId: string, threadId: string = MAIN_THREAD): MessageRow[] {
-    const from = this.db
-      .query(
-        `SELECT MAX(id) AS id FROM messages WHERE bot_id = ? AND thread_id = ? AND role = 'assistant'
-         AND content_json LIKE '%"type":"compaction"%'`,
-      )
-      .get(botId, threadId) as { id: number | null };
     return this.db
-      .query("SELECT * FROM messages WHERE bot_id = ? AND thread_id = ? AND role != 'notice' AND id >= ? ORDER BY id")
-      .all(botId, threadId, from.id ?? 0) as MessageRow[];
+      .query("SELECT * FROM messages WHERE bot_id = ? AND thread_id = ? AND role != 'notice' ORDER BY id")
+      .all(botId, threadId) as MessageRow[];
   }
 
   /** Threads that have messages, with counts; "main" first. */

@@ -46,9 +46,7 @@ async function api(method: string, path: string, body?: unknown) {
 
 const starts = () => toComputer.filter((m) => m.t === "view.start") as Extract<ServerToComputer, { t: "view.start" }>[];
 const results = async () =>
-  ((await api("GET", `/api/bots/${bot.id}/messages`)).messages as MessageDTO[])
-    .flatMap((m) => m.content)
-    .filter((b: any) => b.type === "tool_result") as any[];
+  ((await api("GET", `/api/bots/${bot.id}/messages`)).messages as MessageDTO[]).filter((m) => m.role === "toolResult") as any[];
 /** The view opened after `before` others shows its video. */
 async function pictured(before: number) {
   const start = await waitFor(() => starts()[before]);
@@ -254,7 +252,7 @@ describe.skipIf(!chrome)("a step handed over", () => {
     await pictured(before + 1);
     await page.getByRole("button", { name: "Done, give back" }).click();
     const [r] = await waitFor(async () => ((await results()).length ? await results() : null));
-    expect(r.is_error).toBeUndefined();
+    expect(r.isError).toBe(false);
     expect(app.views.controlled(bot.id, "browser")).toBe(false);
     // The view stays, watching: what the bot does next can be seen.
     await page.locator(".live-state", { hasText: "Watching" }).waitFor();
@@ -267,6 +265,6 @@ describe.skipIf(!chrome)("a step handed over", () => {
     await api("POST", `/api/bots/${bot.id}/inbox`, { text: "/handover Pay the invoice" });
     await card().getByRole("button", { name: "Can't do it" }).click();
     await waitFor(async () => (await results()).length === 2);
-    expect((await results())[1].is_error).toBe(true);
+    expect((await results())[1].isError).toBe(true);
   }, 20_000);
 });

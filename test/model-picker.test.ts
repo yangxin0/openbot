@@ -5,8 +5,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { type Browser, chromium, type Page } from "playwright-core";
 import { detectBrowser, realEnv } from "../src/computer/capabilities.ts";
-import { Models } from "../src/server/agent/providers/index.ts";
-import type { ListedModel, ModelProvider } from "../src/server/agent/providers/types.ts";
+import { createProviderEntry, Models } from "../src/server/agent/models.ts";
 import { type App, startApp } from "../src/server/app.ts";
 import { loadConfig } from "../src/server/config.ts";
 import { webRoutes } from "../src/server/web.ts";
@@ -14,40 +13,56 @@ import type { BotDTO } from "../src/shared/api.ts";
 
 const chrome = detectBrowser(null, realEnv());
 
-/** A provider that lists what it is given and is never asked anything else. */
-const listing = (id: string, label: string, models: ListedModel[]) =>
-  ({
-    id,
-    label,
-    asksForModels: false,
-    listModels: async () => models,
-    turn: async () => ({ content: [], stopReason: "end_turn" }),
-  }) as unknown as ModelProvider;
+/** A model list as a provider answers it: Anthropic's Models API (with its names), or an OpenAI-style /models. */
+const lists = Bun.serve({
+  port: 0,
+  fetch(req) {
+    const url = new URL(req.url);
+    if (url.pathname === "/v1/models" && req.headers.get("x-api-key")) {
+      return Response.json({ data: [{ type: "model", id: "claude-opus-5-5", display_name: "Claude Opus 5.5" }], has_more: false });
+    }
+    return Response.json({ data: [{ id: "deepseek-v4-pro" }, { id: "deepseek-flash" }] });
+  },
+});
+afterAll(() => lists.stop(true));
 
 describe("whose a model is, and its own name", () => {
-  test("by id where a provider lists them so, by the provider's own name where it names them, and for one named by hand", async () => {
+  test("its provider's name, and the name the provider gives it (or its id); and one named by hand", async () => {
     const models = new Models({
       ...loadConfig({}),
       providers: [],
       mockModel: false,
       extraModels: ["deepseek/deepseek-chat", "elsewhere/thing"],
     });
-    models.add(listing("anthropic", "Anthropic", [{ id: "anthropic/claude-opus-5-5", label: "Claude Opus 5.5" }]));
     models.add(
-      listing("deepseek", "DeepSeek", [
-        { id: "deepseek/deepseek-flash", label: "DeepSeek deepseek-flash" },
-        { id: "deepseek/deepseek-v4-pro", label: "DeepSeek deepseek-v4-pro" },
-      ]),
+      createProviderEntry({
+        id: "anthropic",
+        type: "anthropic",
+        label: "Anthropic",
+        apiKey: "k",
+        baseUrl: `http://127.0.0.1:${lists.port}`,
+      }),
+    );
+    models.add(
+      createProviderEntry({
+        id: "deepseek",
+        type: "openai-chat",
+        label: "DeepSeek",
+        apiKey: "k",
+        baseUrl: `http://127.0.0.1:${lists.port}/v1`,
+      }),
     );
     await models.refresh();
     expect(models.list()).toEqual([
       { id: "anthropic/claude-opus-5-5", label: "Claude Opus 5.5", provider: "Anthropic", name: "Claude Opus 5.5" },
+      // An OpenAI-style list names no models: their ids are their names.
       { id: "deepseek/deepseek-flash", label: "DeepSeek deepseek-flash", provider: "DeepSeek", name: "deepseek-flash" },
       { id: "deepseek/deepseek-v4-pro", label: "DeepSeek deepseek-v4-pro", provider: "DeepSeek", name: "deepseek-v4-pro" },
       // Named by an admin: its provider where the server has it, else what its id says.
       { id: "deepseek/deepseek-chat", label: "deepseek/deepseek-chat", provider: "DeepSeek", name: "deepseek-chat" },
       { id: "elsewhere/thing", label: "elsewhere/thing", provider: "elsewhere", name: "thing" },
     ]);
+    models.close();
   });
 });
 

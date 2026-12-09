@@ -7,14 +7,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { type Browser, chromium, type Page } from "playwright-core";
 import { detectBrowser, realEnv } from "../src/computer/capabilities.ts";
-import { replayable } from "../src/server/agent/providers/anthropic.ts";
-import { toChatMessages } from "../src/server/agent/providers/openai-chat.ts";
-import { toResponsesInput } from "../src/server/agent/providers/openai-responses.ts";
+import { createProviderEntry, Models } from "../src/server/agent/models.ts";
 import { type App, startApp } from "../src/server/app.ts";
 import { loadConfig } from "../src/server/config.ts";
 import { webRoutes } from "../src/server/web.ts";
 import type { ServerEvent } from "../src/shared/api.ts";
-import { fileBlock, fileBlocks, linkedFiles, linkFiles, nameParts, sizeLabel } from "../src/shared/message-files.ts";
+import { fileBlocks, filePart, fileText, linkedFiles, linkFiles, nameParts, sizeLabel } from "../src/shared/message-files.ts";
 import { FAST, RELAYED, type SlowLink, slowLink } from "./slow-link.ts";
 
 const chrome = detectBrowser(null, realEnv());
@@ -84,10 +82,10 @@ describe("a message's files", () => {
   test("an app is told where a file is, its name and its size; the stored message keeps the file", () => {
     const content = [
       { type: "text", text: "Can you tighten these?" },
-      fileBlock({ name: "notes.md", text: "# Notes\n" }),
-      fileBlock({ name: "café.txt", text: "é" }),
+      filePart({ name: "notes.md", text: "# Notes\n" }),
+      filePart({ name: "café.txt", text: "é" }),
     ];
-    expect(fileBlocks(content).map((b) => b.title)).toEqual(["notes.md", "café.txt"]);
+    expect(fileBlocks(content).map((b) => b.file.name)).toEqual(["notes.md", "café.txt"]);
     const linked = linkFiles(content, (n) => `/f/${n}`) as any[];
     expect(linked[0]).toEqual(content[0]);
     expect(linked[1]).toEqual({
@@ -102,7 +100,7 @@ describe("a message's files", () => {
       { type: "url", url: "/f/1", media_type: "text/plain", bytes: 2, name: "café.txt" },
     ]);
     // The stored message is not touched.
-    expect((content[1] as any).source.data).toBe("# Notes\n");
+    expect((content[1] as any).text).toContain("# Notes\n");
   });
 
   test("a card's size and its name in two parts", () => {
@@ -119,31 +117,46 @@ describe("a message's files", () => {
 });
 
 describe("the model still reads the whole file", () => {
+  // The file is a text part (pi has no file block): its name and its whole text, marked for the apps only.
   const history = [
-    { role: "user" as const, content: [{ type: "text", text: "Tighten these." }, fileBlock({ name: "notes.md", text: "# Notes\nOne." })] },
+    {
+      role: "user" as const,
+      content: [{ type: "text" as const, text: "Tighten these." }, filePart({ name: "notes.md", text: "# Notes\nOne." })],
+      timestamp: 0,
+    },
   ];
+  const types = [
+    ["anthropic", "/v1/messages"],
+    ["openai-chat", "/v1/chat/completions"],
+    ["openai-responses", "/v1/responses"],
+  ] as const;
 
-  test("Anthropic's models get it as the document it is", () => {
-    expect(replayable(history)[0].content[1]).toEqual({
-      type: "document",
-      title: "notes.md",
-      source: { type: "text", media_type: "text/plain", data: "# Notes\nOne." },
+  for (const [type, path] of types)
+    test(`${type}: its name and its text, and nothing of the mark`, async () => {
+      let body = "";
+      const server = Bun.serve({
+        port: 0,
+        async fetch(req) {
+          if (new URL(req.url).pathname === path) body = await req.text();
+          return new Response("no", { status: 500 });
+        },
+      });
+      const models = new Models({ ...loadConfig({}), providers: [], mockModel: false, extraModels: [] });
+      try {
+        const base = `http://127.0.0.1:${server.port}${type === "anthropic" ? "" : "/v1"}`;
+        models.add(createProviderEntry({ id: "p", type, label: "P", apiKey: "k", baseUrl: base, models: ["m"] }));
+        await models.refresh();
+        const target = models.resolve("p/m");
+        await models.pi.completeSimple(target.model, { messages: history }, { maxRetries: 0 });
+        expect(body).toContain("Tighten these.");
+        expect(body).toContain(JSON.stringify('File "notes.md":\n```\n# Notes\nOne.\n```').slice(1, -1));
+        expect(JSON.parse(body).file).toBeUndefined();
+        expect(body).not.toContain('"file":');
+      } finally {
+        models.close();
+        server.stop(true);
+      }
     });
-  });
-
-  test("the others get its name and its text in words", () => {
-    const words = "notes.md:\n```\n# Notes\nOne.\n```";
-    expect(toChatMessages(history)).toEqual([{ role: "user", content: `Tighten these.\n${words}` }]);
-    expect(toResponsesInput(history, "openai")).toEqual([
-      {
-        role: "user",
-        content: [
-          { type: "input_text", text: "Tighten these." },
-          { type: "input_text", text: words },
-        ],
-      },
-    ]);
-  });
 });
 
 describe("files of messages", () => {
@@ -154,7 +167,7 @@ describe("files of messages", () => {
 
     // Stored whole, for the model.
     const stored = app.store.messages(bot, { limit: 50 }).find((m) => m.role === "user")!;
-    expect(fileBlocks(JSON.parse(stored.content_json))[0].source.data).toBe(text);
+    expect(fileText(fileBlocks(JSON.parse(stored.content_json))[0])).toBe(text);
 
     const res = await ask("GET", `/api/bots/${bot}/messages?limit=50`);
     const page = await res.text();

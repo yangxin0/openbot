@@ -243,8 +243,13 @@ export interface MessageDTO {
   id: number;
   threadId: string;
   /** "notice" messages are status lines (errors, "Stopped.") that the model never sees. */
-  role: "user" | "assistant" | "notice";
+  role: "user" | "assistant" | "toolResult" | "notice";
+  /** pi's message parts: text, images (as links), thinking and tool calls; files as links (`document`). */
   content: any[];
+  /** A tool result: which call it answers, the tool's name, and whether it failed. */
+  toolCallId?: string;
+  toolName?: string;
+  isError?: boolean;
   meta: Record<string, unknown> | null;
   createdAt: number;
 }

@@ -51,8 +51,8 @@ async function run(bot: BotDTO, text: string): Promise<{ text: string; isError: 
     return state === "idle" && msgs.length >= before + 4;
   });
   const msgs = ((await api("GET", `/api/bots/${bot.id}/messages`)).body.messages as MessageDTO[]).slice(before);
-  const result = msgs.flatMap((m) => m.content).find((b: any) => b.type === "tool_result");
-  return { text: result.content.map((c: any) => c.text).join("\n"), isError: !!result.is_error };
+  const result = msgs.find((m) => m.role === "toolResult")!;
+  return { text: result.content.map((c: any) => c.text).join("\n"), isError: !!result.isError };
 }
 
 function startAgent(name: string, code: string) {

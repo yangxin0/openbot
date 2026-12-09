@@ -50,7 +50,7 @@ async function run(text: string, answer?: (card: ApprovalDTO) => Promise<void>) 
   await waitFor(async () => (await api("GET", `/api/bots/${bot.id}`)).body.state === "idle" && Date.now());
   await app.runner.idle(bot.id);
   const fresh = ((await api("GET", `/api/bots/${bot.id}/messages`)).body.messages as MessageDTO[]).filter((m) => !before.has(m.id));
-  return fresh.flatMap((m) => m.content).find((b: any) => b.type === "tool_result");
+  return fresh.find((m) => m.role === "toolResult")!;
 }
 
 const resultText = (r: any) => (r.content as any[]).map((c) => c.text ?? "").join("");
@@ -166,7 +166,7 @@ describe("placeholders in tool calls", () => {
     const denied = await run("/sh login {{vault:bank.password}}", async (card) => {
       await api("PATCH", `/api/approvals/${card.id}`, { decision: "deny" });
     });
-    expect(denied.is_error).toBe(true);
+    expect(denied.isError).toBe(true);
     expect((await api("GET", `/api/vault/${items.bank.id}/uses`)).body[0].outcome).toBe("denied");
     expect(resultText(await run("/sh echo {{vault:hidden}}"))).toContain('"hidden" is not shared with you');
     expect(resultText(await run("/sh echo {{vault:nothing}}"))).toContain('There is no vault item "nothing"');
@@ -197,10 +197,7 @@ describe("vault_request", () => {
     expect(item).toMatchObject({ kind: "secret", policy: "ask", botIds: [bot.id] });
     expect(app.vault.open(app.store.vaultItem(item.id)!)).toEqual({ value: "dk-555-secret" });
     const msgs = (await api("GET", `/api/bots/${bot.id}/messages`)).body.messages as MessageDTO[];
-    const last = msgs
-      .flatMap((m) => m.content)
-      .filter((b: any) => b.type === "tool_result")
-      .at(-1);
+    const last = msgs.filter((m) => m.role === "toolResult").at(-1);
     expect(resultText(last)).toContain("Use {{vault:deploy-key}}");
     expect((await api("PATCH", `/api/vault-requests/${req.id}`, { status: "declined" })).status).toBe(409);
   });
@@ -211,14 +208,7 @@ describe("vault_request", () => {
     await api("PATCH", `/api/vault-requests/${req.id}`, { status: "declined" });
     await app.runner.idle(bot.id);
     const msgs = (await api("GET", `/api/bots/${bot.id}/messages`)).body.messages as MessageDTO[];
-    expect(
-      resultText(
-        msgs
-          .flatMap((m) => m.content)
-          .filter((b: any) => b.type === "tool_result")
-          .at(-1),
-      ),
-    ).toBe("The user declined to add it.");
+    expect(resultText(msgs.filter((m) => m.role === "toolResult").at(-1))).toBe("The user declined to add it.");
     expect(resultText(await run("/vault-request token secret again"))).toContain('already has an item "token"');
   });
 });

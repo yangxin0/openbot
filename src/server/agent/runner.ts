@@ -4,22 +4,23 @@
 // loop takes it out at the next safe point, so a message sent while the bot
 // works is seen right after the current tool calls finish.
 
+import { Agent, type AgentEvent, type AgentTool } from "@earendil-works/pi-agent-core";
+import type { AssistantMessage, ImageContent, Message, TextContent, ToolResultMessage } from "@earendil-works/pi-ai";
 import { z } from "zod";
 import type { ApprovalDTO, RunState, WordsSoFar } from "../../shared/api.ts";
-import { fileBlock, type SentFile } from "../../shared/message-files.ts";
+import { filePart, type SentFile } from "../../shared/message-files.ts";
 import { type ApprovalRequestMessage, type BrowserTab, mapBrowserState } from "../../shared/protocol.ts";
 import { type Redaction, Redactor } from "../../shared/redact.ts";
-import { BROWSER_HALT_TEXT, COMPUTER_HALT_TEXT } from "../../shared/toolsets.ts";
 import { type AgentRuns, taskTitle } from "../agent-runs.ts";
 import { type BotRow, type InboxRow, MAIN_THREAD, type MessageRole, type MessageRow, type Store, type VaultItemRow } from "../db.ts";
 import { approvalDTO, inboxDTO, messageDTO, vaultRequestDTO } from "../dto.ts";
 import type { Events } from "../events.ts";
 import { errorResult, type Hub, type ToolResult } from "../hub.ts";
 import { type Vault, VaultError } from "../vault.ts";
+import { browserStateText } from "./browser-state.ts";
 import type { Calls } from "./calls.ts";
 import { contextNote, systemPrompt } from "./context.ts";
-import type { Models } from "./providers/index.ts";
-import type { ConversationMessage } from "./providers/types.ts";
+import { IDENTITY, type Models } from "./models.ts";
 import {
   type Grants,
   groupAllowed,
@@ -33,8 +34,6 @@ import {
 } from "./tools.ts";
 import { findPlaceholders, SECRET_FIELDS, substitute, VAULT_FIELDS, type VaultRef } from "./vault-use.ts";
 
-/** Model turns allowed in one run before the bot stops and reports. */
-const MAX_STEPS = 200;
 /** How long an approval card waits: a person chatting may step away; automations should not hang. */
 const APPROVAL_TTL_CHAT_MS = 12 * 3600 * 1000;
 const APPROVAL_TTL_AUTOMATED_MS = 30 * 60 * 1000;
@@ -43,21 +42,48 @@ const BROWSER_TOOLS: ReadonlySet<string> = new Set(["browser", "browser_dialog",
 
 export type InputSource = "chat" | "routine" | "webhook" | "call" | "channel";
 
-/** Pictures sent with input (from the composer or a channel) become images for the model. */
-function imageBlocks(metas: InputMeta[]): unknown[] {
+/** Model turns allowed in one run before the bot stops and reports. */
+export const MAX_STEPS = 200;
+
+/** Pictures sent with input (from the composer or a channel), as pi's image parts. */
+function imageParts(metas: InputMeta[]): ImageContent[] {
   return metas.flatMap((m) =>
     Array.isArray(m.images)
       ? (m.images as { mediaType: string; data: string }[]).map((img) => ({
-          type: "image",
-          source: { type: "base64", media_type: img.mediaType, data: img.data },
+          type: "image" as const,
+          data: img.data,
+          mimeType: img.mediaType,
         }))
       : [],
   );
 }
 
-/** Text files sent with input become documents the model reads whole. */
-function fileBlocksOf(metas: InputMeta[]): unknown[] {
-  return metas.flatMap((m) => (Array.isArray(m.files) ? (m.files as SentFile[]).map(fileBlock) : []));
+/** Text files sent with input: a part the model reads whole, which says it is a file (the chat shows a card). */
+function fileParts(metas: InputMeta[]): TextContent[] {
+  return metas.flatMap((m) => (Array.isArray(m.files) ? (m.files as SentFile[]).map(filePart) : []));
+}
+
+function describeError(err: unknown): string {
+  if (err instanceof Error) return err.message || err.name;
+  return String(err);
+}
+
+/**
+ * A tool's result in pi's words: text and pictures. The browser's tabs are text the model reads, marked
+ * `tabs` so a chat's step leaves them out (pi sends only a part's text); an error carries no tabs.
+ */
+export function piResult(r: ToolResult): { content: (TextContent | ImageContent)[]; isError: boolean } {
+  const content = r.content.flatMap((c): (TextContent | ImageContent)[] =>
+    c.type === "text"
+      ? [{ type: "text", text: c.text || "(no output)" }]
+      : c.type === "image"
+        ? [{ type: "image", data: c.data, mimeType: c.mediaType }]
+        : r.isError
+          ? []
+          : [{ type: "text", text: browserStateText(c), tabs: true } as TextContent],
+  );
+  if (content.length === 0) content.push({ type: "text", text: "(no output)" });
+  return { content, isError: r.isError };
 }
 
 /** What a stored message remembers of its inputs: all but what its blocks hold already (pictures, files). */
@@ -346,97 +372,8 @@ export class Runner {
   private async runThread(run: ActiveRun, threadId: string): Promise<boolean> {
     const { botId } = run;
     const handler = this.handlerFor(threadId);
-    let resume = false;
     try {
-      for (let step = 0; ; step++) {
-        if (run.abort.signal.aborted) return true;
-        if (!resume) {
-          this.drainInbox(run, threadId);
-          if (this.store.lastConversationMessage(botId, threadId)?.role !== "user") return true;
-        }
-        resume = false;
-        if (step >= MAX_STEPS) {
-          this.notice(botId, threadId, `Stopped after ${MAX_STEPS} model turns in one run. Send a message to continue.`);
-          handler?.onFailure?.(this.store.bot(botId)!, threadId, `the bot stopped after ${MAX_STEPS} model turns`);
-          return false;
-        }
-        const bot = this.store.bot(botId);
-        if (!bot) return true; // deleted while running
-
-        const { provider, model } = this.models.resolve(bot.model);
-        const note = handler?.systemNote(bot, threadId);
-        const said = (kind: "text" | "thinking", text: string) => {
-          run.words[kind] += text;
-          this.events.toUser(bot.user_id, { type: "delta", botId, threadId, kind, text });
-        };
-        const unsaid = () => {
-          run.words = { text: "", thinking: "" };
-          this.events.toUser(bot.user_id, { type: "delta.reset", botId, threadId });
-        };
-        unsaid();
-        let result: Awaited<ReturnType<typeof provider.turn>>;
-        try {
-          result = await provider.turn({
-            model,
-            system: systemPrompt(bot, this.store.memories(botId)) + (note ? `\n\n${note}` : ""),
-            messages: this.conversation(botId, threadId),
-            tools: toolSpecs(this.toolsOf(bot)),
-            effort: bot.effort,
-            signal: run.abort.signal,
-            onText: (text) => said("text", text),
-            onThinking: (text) => said("thinking", text),
-            onReset: unsaid,
-          });
-          this.models.note(provider.id, null);
-          if (result.usage) this.store.addUsage(bot.user_id, bot.model, result.usage.input, result.usage.output);
-        } catch (err) {
-          if (!run.abort.signal.aborted) {
-            this.models.note(provider.id, describeError(err));
-            this.store.addProblem(provider.label, describeError(err));
-          }
-          throw err;
-        } finally {
-          // Said: from here the words are a message, or nothing.
-          run.words = { text: "", thinking: "" };
-        }
-
-        const content = result.content.length ? result.content : [{ type: "text", text: "(The model returned an empty reply.)" }];
-        this.addMessage(bot, threadId, "assistant", content, {
-          model: bot.model,
-          stopReason: result.stopReason,
-          ...(result.note ? { note: result.note } : {}),
-        });
-        if (result.note) this.notice(botId, threadId, result.note);
-
-        const toolUses = content.filter((b: any) => b.type === "tool_use");
-        if (toolUses.length > 0) {
-          let results: unknown[];
-          if (result.stopReason === "max_tokens" || result.stopReason === "refusal") {
-            const why =
-              result.stopReason === "max_tokens"
-                ? "Not run: your reply hit the output limit and this tool call was cut off. Retry with smaller input (for example, write a large file in parts)."
-                : "Not run: the reply was declined.";
-            results = toolUses.map((tu: any) => toolResultBlock(tu.id, errorResult(why)));
-          } else {
-            results = await this.execBatch(run, toolUses);
-          }
-          // Input that arrived while the tools ran rides along with their results.
-          const extra = this.takeInbox(run, threadId);
-          this.addMessage(bot, threadId, "user", [...results, ...extra.blocks], extra.meta);
-          continue;
-        }
-        if (result.stopReason === "pause_turn") {
-          resume = true; // a server tool paused; continue the same turn
-          continue;
-        }
-        // The bot ended its turn: hand the reply to the thread's owner.
-        const reply = content
-          .filter((b: any) => b.type === "text")
-          .map((b: any) => b.text)
-          .join("\n")
-          .trim();
-        handler?.onReply?.(bot, threadId, reply);
-      }
+      return await this.runWithPi(run, threadId, handler);
     } catch (err) {
       if (run.abort.signal.aborted) return true;
       const message = describeError(err);
@@ -448,6 +385,162 @@ export class Runner {
     } finally {
       this.repair(botId, threadId);
     }
+  }
+
+  /**
+   * One thread's turns with pi's agent (`@earendil-works/pi-agent-core`): pi makes the model calls, and
+   * reads the stored conversation (pi's messages) before every request, so what OpenBot stored is what
+   * it sees. Every tool call runs the OpenBot way (approvals, the bot's computer, vault values); each
+   * message is stored as pi makes it; words stream to the owner's apps; Stop goes through pi's abort.
+   */
+  private async runWithPi(run: ActiveRun, threadId: string, handler: ThreadHandler | undefined): Promise<boolean> {
+    const { botId } = run;
+    this.drainInbox(run, threadId);
+    if (this.store.lastConversationMessage(botId, threadId)?.role === "assistant") return true;
+    if (!this.store.lastConversationMessage(botId, threadId)) return true;
+    const first = this.store.bot(botId);
+    if (!first) return true;
+    const bot = (): BotRow => {
+      const b = this.store.bot(botId);
+      if (!b) throw new Error("The bot was deleted.");
+      return b;
+    };
+    // The bot's model as it is at each turn: a bot can switch models in the middle of a conversation.
+    const { model } = this.models.resolve(first.model);
+    const system = (b: BotRow) => {
+      const note = handler?.systemNote(b, threadId);
+      return systemPrompt(b, this.store.memories(botId)) + (note ? `\n\n${note}` : "");
+    };
+    const said = (kind: "text" | "thinking", text: string) => {
+      run.words[kind] += text;
+      this.events.toUser(run.userId, { type: "delta", botId, threadId, kind, text });
+    };
+    const unsaid = () => {
+      run.words = { text: "", thinking: "" };
+      this.events.toUser(run.userId, { type: "delta.reset", botId, threadId });
+    };
+    // pi may run every tool, so that a call to one the bot cannot use reaches `execTool`, which says why; the
+    // model is offered only the bot's tools, worked out anew for each request (`prepareRequest`).
+    const tools: AgentTool<any>[] = toolSpecs().map((spec) => ({
+      name: spec.name,
+      label: spec.name,
+      description: spec.description,
+      parameters: spec.input_schema,
+      execute: async (id: string, params: unknown) => {
+        const r = await this.execTool(run, { id, name: spec.name, input: params ?? {} });
+        return { content: r.content, details: undefined, ...(r.isError ? { isError: true } : {}) };
+      },
+    }));
+    let steps = 0;
+    let failure: string | null = null;
+    let failedAt: { id: string; label: string } | null = null;
+    let limited = false;
+    let reply: string | null = null;
+
+    const agent = new Agent({
+      initialState: {
+        systemPrompt: system(first),
+        model,
+        tools,
+        thinkingLevel: first.effort as never,
+        messages: this.conversation(botId, threadId) as never,
+      },
+      streamFn: (m, context, options) => {
+        const through = this.models.get(m.provider)?.route?.fetch;
+        return this.models.pi.streamSimple(m, context, { ...options, ...(through ? { fetch: through } : {}) });
+      },
+      identity: IDENTITY,
+      toolExecution: "parallel",
+      // The stored conversation is the record: pi reads it anew before every request.
+      // A request's tools are the ones its system message declares (pi's transcript): the bot's, as they are now.
+      prepareRequest: ({ context }) => {
+        const b = bot();
+        const offered = toolSpecs(this.toolsOf(b)).map((t) => ({ name: t.name, description: t.description, parameters: t.input_schema }));
+        const head = { role: "system", content: system(b), toolsAdded: offered, timestamp: 0 };
+        return {
+          context: { ...context, messages: [head, ...this.conversation(botId, threadId)] as never },
+          model: this.models.resolve(b.model).model,
+          thinkingLevel: b.effort as never,
+        };
+      },
+      finishTurn: (turn) => {
+        // Input that came while the tools ran follows their results, as the user's next message.
+        if (turn.toolResults.length > 0) {
+          const late = this.takeInbox(run, threadId);
+          if (late.parts.length)
+            this.addMessage(bot(), threadId, "user", { role: "user", content: late.parts, timestamp: Date.now() }, late.meta);
+        }
+        if (turn.message.stopReason === "toolUse" && ++steps >= MAX_STEPS) {
+          limited = true;
+          return { action: "end" };
+        }
+        return undefined;
+      },
+    });
+
+    agent.subscribe((event: AgentEvent) => {
+      if (event.type === "message_start" && event.message.role === "assistant") unsaid();
+      else if (event.type === "message_update") {
+        const e = event.assistantMessageEvent;
+        if (e.type === "text_delta") said("text", e.delta);
+        else if (e.type === "thinking_delta") said("thinking", e.delta);
+      } else if (event.type === "message_end") {
+        const message = event.message as Message;
+        if (message.role === "assistant") {
+          // Said: from here the words are a message, or nothing.
+          run.words = { text: "", thinking: "" };
+          const m = message as AssistantMessage;
+          // Whose turn it was: the bot's model may have changed during the run.
+          const from = { id: m.provider, label: this.models.get(m.provider)?.label ?? m.provider };
+          if (m.stopReason === "error") {
+            failure = m.errorMessage || `${from.label} failed.`;
+            failedAt = from;
+            return;
+          }
+          if (m.stopReason === "aborted") return;
+          const b = bot();
+          if (m.usage) this.store.addUsage(b.user_id, b.model, m.usage.input + m.usage.cacheRead + m.usage.cacheWrite, m.usage.output);
+          this.models.note(from.id, null);
+          this.addMessage(b, threadId, "assistant", m, { model: b.model });
+          if (!m.content.some((c) => c.type === "toolCall")) {
+            reply = m.content
+              .filter((c): c is TextContent => c.type === "text")
+              .map((c) => c.text)
+              .join("\n")
+              .trim();
+          }
+        } else if (message.role === "toolResult") {
+          this.addMessage(bot(), threadId, "toolResult", message as ToolResultMessage);
+        }
+      }
+    });
+
+    const stop = () => agent.abort();
+    run.abort.signal.addEventListener("abort", stop);
+    try {
+      await agent.continue();
+    } finally {
+      run.abort.signal.removeEventListener("abort", stop);
+      run.words = { text: "", thinking: "" };
+    }
+    if (run.abort.signal.aborted) return true;
+    if (failure !== null) {
+      // Set inside pi's events, which TypeScript does not follow.
+      const at = failedAt as { id: string; label: string } | null;
+      if (at) {
+        this.models.note(at.id, failure);
+        this.store.addProblem(at.label, failure);
+      }
+      throw new Error(failure);
+    }
+    if (limited) {
+      this.notice(botId, threadId, `Stopped after ${MAX_STEPS} model turns in one run. Send a message to continue.`);
+      handler?.onFailure?.(bot(), threadId, `the bot stopped after ${MAX_STEPS} model turns`);
+      return false;
+    }
+    if (reply !== null) handler?.onReply?.(bot(), threadId, reply);
+    // Input that came after the answer starts the runner's next round.
+    return true;
   }
 
   /**
@@ -484,63 +577,74 @@ export class Runner {
       source: describeSources(metas),
       timezone: metas.find((m) => m.timezone)?.timezone ?? this.store.userById(bot.user_id)?.timezone,
     });
-    const blocks = [
+    const parts: (TextContent | ImageContent)[] = [
       { type: "text", text: note },
-      ...items.filter((i) => i.text).map((i) => ({ type: "text", text: i.text })),
-      ...imageBlocks(metas),
-      ...fileBlocksOf(metas),
+      ...items.filter((i) => i.text).map((i): TextContent => ({ type: "text", text: i.text })),
+      ...imageParts(metas),
+      ...fileParts(metas),
     ];
     this.store.deleteInbox(items.map((i) => i.id));
-    this.addMessage(bot, threadId, "user", blocks, { inputs: inputsOf(metas) });
+    this.addMessage(bot, threadId, "user", { role: "user", content: parts, timestamp: Date.now() }, { inputs: inputsOf(metas) });
     this.emitInbox(bot);
     return true;
   }
 
   /** Takes queued input to send along with tool results. */
-  private takeInbox(run: ActiveRun, threadId: string): { blocks: unknown[]; meta: Record<string, unknown> | undefined } {
+  private takeInbox(
+    run: ActiveRun,
+    threadId: string,
+  ): { parts: (TextContent | ImageContent)[]; meta: Record<string, unknown> | undefined } {
     const items = this.store.inbox(run.botId, threadId);
-    if (items.length === 0) return { blocks: [], meta: undefined };
+    if (items.length === 0) return { parts: [], meta: undefined };
     const metas = items.map((i) => (i.meta_json ? JSON.parse(i.meta_json) : {})) as InputMeta[];
     run.directedBy ??= metas.find((m) => m.directedBy)?.directedBy ?? null;
-    const blocks = [
-      ...items.map((i, n) => ({
-        type: "text",
-        text: metas[n].source === "chat" ? `[The user sent this while you were working]\n${i.text}` : i.text,
-      })),
-      ...imageBlocks(metas),
-      ...fileBlocksOf(metas),
+    const parts: (TextContent | ImageContent)[] = [
+      ...items.map(
+        (i, n): TextContent => ({
+          type: "text",
+          text: metas[n].source === "chat" ? `[The user sent this while you were working]\n${i.text}` : i.text,
+        }),
+      ),
+      ...imageParts(metas),
+      ...fileParts(metas),
     ];
     this.store.deleteInbox(items.map((i) => i.id));
     const bot = this.store.bot(run.botId);
     if (bot) this.emitInbox(bot);
-    return { blocks, meta: { inputs: inputsOf(metas) } };
+    return { parts, meta: { inputs: inputsOf(metas) } };
   }
 
-  private conversation(botId: string, threadId: string): ConversationMessage[] {
-    return this.store
-      .conversation(botId, threadId)
-      .map((m) => ({ role: m.role as "user" | "assistant", content: JSON.parse(m.content_json) }));
+  /** The stored conversation: pi's messages as they were stored, notices left out. */
+  private conversation(botId: string, threadId: string): Message[] {
+    return this.store.conversation(botId, threadId).map((m) => JSON.parse(m.content_json) as Message);
   }
 
   /**
-   * After a crash or a stop, the last assistant message may hold tool calls
-   * without results. The model APIs reject that, so answer them.
+   * After a crash or a stop, the bot's last tool calls may have no results. A model rejects that,
+   * so each one without a result gets one that says it did not run.
    */
   private repair(botId: string, threadId: string) {
-    const last = this.store.lastConversationMessage(botId, threadId);
+    const messages = this.conversation(botId, threadId);
+    let at = messages.length - 1;
+    while (at >= 0 && messages[at]?.role === "toolResult") at--;
+    const last = messages[at];
     if (last?.role !== "assistant") return;
-    const content = JSON.parse(last.content_json) as any[];
-    const toolUses = content.filter((b) => b.type === "tool_use");
-    if (toolUses.length === 0) return;
+    const answered = new Set(messages.slice(at + 1).map((m) => (m as ToolResultMessage).toolCallId));
+    const missing = last.content.filter((c) => c.type === "toolCall" && !answered.has(c.id));
     const bot = this.store.bot(botId);
-    if (!bot) return;
-    this.addMessage(
-      bot,
-      threadId,
-      "user",
-      toolUses.map((tu) => toolResultBlock(tu.id, errorResult("Not run: the bot was stopped or the server restarted."))),
-      { repaired: true },
-    );
+    if (!bot || missing.length === 0) return;
+    for (const c of missing) {
+      if (c.type !== "toolCall") continue;
+      const result: ToolResultMessage = {
+        role: "toolResult",
+        toolCallId: c.id,
+        toolName: c.name,
+        content: [{ type: "text", text: "Not run: the bot was stopped or the server restarted." }],
+        isError: true,
+        timestamp: Date.now(),
+      } as ToolResultMessage;
+      this.addMessage(bot, threadId, "toolResult", result, { repaired: true });
+    }
   }
 
   // ---------- tools ----------
@@ -550,17 +654,11 @@ export class Runner {
     return toolsFor(bot.computer_id ? this.store.capabilitiesOf(bot.computer_id) : null);
   }
 
-  /**
-   * Runs one tool call. A call to a member of an Anthropic client toolset
-   * arrives as { name: "<member>", toolset_name: "browser" }; it maps to the
-   * matching tool with the member as its action, and its result echoes the
-   * toolset name.
-   */
-  private async execTool(run: ActiveRun, toolUse: { id: string; name: string; input: unknown; toolset_name?: string }): Promise<any> {
-    const toolset = toolUse.toolset_name;
-    const result = (r: ToolResult) => toolResultBlock(toolUse.id, r, toolset);
-    const name = toolset ?? toolUse.name;
-    const raw = toolset ? { action: toolUse.name, ...((toolUse.input as object) ?? {}) } : (toolUse.input ?? {});
+  /** Runs one tool call the OpenBot way: its input checked, approvals, the bot's computer, vault values. */
+  private async execTool(run: ActiveRun, toolUse: { id: string; name: string; input: unknown }): Promise<ReturnType<typeof piResult>> {
+    const result = piResult;
+    const name = toolUse.name;
+    const raw = toolUse.input ?? {};
     const def = TOOL_BY_NAME.get(name);
     if (!def) return result(errorResult(`Unknown tool "${toolUse.name}".`));
     const current = this.store.bot(run.botId);
@@ -568,9 +666,8 @@ export class Runner {
       return result(errorResult(cannotRun(def)));
     }
     const parsed = def.schema.safeParse(raw);
-    // Toolset inputs come checked by the API; our schema is only a guide for them.
-    if (!parsed.success && !toolset) return result(errorResult(`Invalid input for ${def.name}: ${z.prettifyError(parsed.error)}`));
-    const input = (parsed.success ? parsed.data : raw) as Record<string, unknown>;
+    if (!parsed.success) return result(errorResult(`Invalid input for ${def.name}: ${z.prettifyError(parsed.error)}`));
+    const input = parsed.data as Record<string, unknown>;
     let bot = this.store.bot(run.botId);
     if (!bot) return result(errorResult("The bot was deleted."));
 
@@ -704,27 +801,6 @@ export class Runner {
     }
     for (const item of items.values()) log(item, item.policy === "allow" ? "allowed" : "approved");
     return { input: substitute(input, values), redact };
-  }
-
-  /**
-   * Calls of toolset members in one turn are a batch: run in order and stop at
-   * the first failure, answering the rest with the toolset's halt text.
-   */
-  private async execBatch(run: ActiveRun, toolUses: any[]): Promise<unknown[]> {
-    if (!toolUses.some((tu) => tu.toolset_name)) return Promise.all(toolUses.map((tu) => this.execTool(run, tu)));
-    const halted = new Set<string>();
-    const out: unknown[] = [];
-    for (const tu of toolUses) {
-      if (tu.toolset_name && halted.has(tu.toolset_name)) {
-        const text = tu.toolset_name === "computer" ? COMPUTER_HALT_TEXT : BROWSER_HALT_TEXT;
-        out.push(toolResultBlock(tu.id, errorResult(text), tu.toolset_name));
-        continue;
-      }
-      const block = await this.execTool(run, tu);
-      if (tu.toolset_name && block.is_error) halted.add(tu.toolset_name);
-      out.push(block);
-    }
-    return out;
   }
 
   /** Waits while the owner controls a screen; returns an error text if it gives up. */
@@ -1158,7 +1234,7 @@ export class Runner {
   // ---------- helpers ----------
 
   private addMessage(bot: BotRow, threadId: string, role: MessageRole, content: unknown, meta?: Record<string, unknown>) {
-    this.tell(this.store.addMessage(bot.id, role, content, meta, threadId));
+    this.tell(this.store.addMessage(bot.id, role as "notice", content as never, meta, threadId));
   }
 
   /** Tells the owner's apps of a stored message. */
@@ -1216,31 +1292,6 @@ export function siteOf(url: string | undefined): string | null {
 const NO_COMPUTER =
   "No computer is bound to you, so this tool cannot run. Tell the user they can bind one of their computers in your settings.";
 
-/**
- * A stored tool_result block. Members of an Anthropic client toolset (browser,
- * computer) echo its toolset_name. browser_state blocks are kept as they are:
- * the Anthropic API renders them, and the OpenAI providers turn them into text.
- */
-export function toolResultBlock(toolUseId: string, result: ToolResult, toolsetName?: string) {
-  const content: Record<string, unknown>[] = result.content.map((c) =>
-    c.type === "text"
-      ? { type: "text", text: c.text || "(no output)" }
-      : c.type === "image"
-        ? { type: "image", source: { type: "base64", media_type: c.mediaType, data: c.data } }
-        : { ...c },
-  );
-  // An error result never carries browser_state.
-  const kept = result.isError ? content.filter((c) => c.type !== "browser_state") : content;
-  if (kept.length === 0) kept.push({ type: "text", text: "(no output)" });
-  return {
-    type: "tool_result",
-    tool_use_id: toolUseId,
-    ...(toolsetName ? { toolset_name: toolsetName } : {}),
-    ...(result.isError ? { is_error: true } : {}),
-    content: kept,
-  };
-}
-
 function describeSources(metas: InputMeta[]): string {
   const parts = metas.map((m) =>
     m.source === "chat"
@@ -1252,11 +1303,6 @@ function describeSources(metas: InputMeta[]): string {
           : m.source,
   );
   return [...new Set(parts)].join(", ");
-}
-
-function describeError(err: unknown): string {
-  if (err instanceof Error) return err.message || err.name;
-  return String(err);
 }
 
 /** A tool result with vault values hidden in its text, page titles and URLs. */

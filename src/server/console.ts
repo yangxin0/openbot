@@ -3,7 +3,7 @@
 // and push credentials. A setting given as an environment variable always wins over
 // one stored here.
 
-import { createProvider, type Models } from "./agent/providers/index.ts";
+import { createProviderEntry, type Models } from "./agent/models.ts";
 import type { ProviderConfig, ProviderType } from "./config.ts";
 import type { ProviderRow, Store } from "./db.ts";
 import { Apns, Fcm } from "./native-push.ts";
@@ -69,7 +69,7 @@ export function proxyOf(d: Pick<ConsoleDeps, "store" | "vault">, providerId: str
 
 /** Puts a provider from the environment into the running server again, with the proxy it has now. */
 export function addEnvProvider(d: Pick<ConsoleDeps, "store" | "vault" | "models">, p: ProviderConfig) {
-  d.models.add(createProvider({ ...p, proxy: proxyOf(d, p.id) }));
+  d.models.add(createProviderEntry({ ...p, proxy: proxyOf(d, p.id) }));
 }
 
 /** At startup, before any provider is asked anything: those from the environment get their proxies. */
@@ -81,7 +81,7 @@ export function applyStoredProxies(d: Pick<ConsoleDeps, "store" | "vault" | "mod
 /** Puts a provider stored in the console into the running server. */
 export function addStoredProvider(d: Pick<ConsoleDeps, "store" | "vault" | "models">, row: ProviderRow) {
   d.models.add(
-    createProvider({
+    createProviderEntry({
       id: row.id,
       type: row.type as ProviderType,
       label: row.label,

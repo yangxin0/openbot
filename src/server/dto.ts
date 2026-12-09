@@ -44,7 +44,9 @@ export const userDTO = (u: UserRow): UserDTO => ({
 /** The newest message with words in it (rows newest first). */
 export function botPreview(rows: MessageRow[]): PreviewDTO | null {
   for (const r of rows) {
-    const text = previewText(parse(r.content_json));
+    // pi's message (its parts), or a notice's own parts.
+    const stored = parse(r.content_json) as any;
+    const text = previewText(Array.isArray(stored) ? stored : (stored?.content ?? []));
     if (text) return { text, at: r.created_at, author: r.role === "user" ? "you" : null };
   }
   return null;
@@ -158,18 +160,24 @@ export const computerDTO = (c: ComputerRow, online: boolean, lastSeen: number | 
 });
 
 /** A message as the apps get it: its pictures stay on the server, and it says where they are. */
-export const messageDTO = (m: MessageRow): MessageDTO => ({
-  id: m.id,
-  threadId: m.thread_id,
-  role: m.role,
-  // Pictures and files stay on the server: the message says where each one is.
-  content: linkFiles(
-    linkPictures(JSON.parse(m.content_json), (n) => messagePictureUrl(m.bot_id, m.id, n)),
-    (n) => messageFileUrl(m.bot_id, m.id, n),
-  ) as any[],
-  meta: parse(m.meta_json),
-  createdAt: m.created_at,
-});
+export const messageDTO = (m: MessageRow): MessageDTO => {
+  // A stored message is pi's message as it was made (a notice: its own parts).
+  const stored = JSON.parse(m.content_json);
+  const parts = Array.isArray(stored) ? stored : (stored.content ?? []);
+  return {
+    id: m.id,
+    threadId: m.thread_id,
+    role: m.role,
+    // Pictures and files stay on the server: the message says where each one is.
+    content: linkFiles(
+      linkPictures(typeof parts === "string" ? [{ type: "text", text: parts }] : parts, (n) => messagePictureUrl(m.bot_id, m.id, n)),
+      (n) => messageFileUrl(m.bot_id, m.id, n),
+    ) as any[],
+    ...(m.role === "toolResult" ? { toolCallId: stored.toolCallId, toolName: stored.toolName, isError: stored.isError === true } : {}),
+    meta: parse(m.meta_json),
+    createdAt: m.created_at,
+  };
+};
 
 export const inboxDTO = (i: InboxRow): InboxDTO => {
   // Pictures and files stay on the server; the app only shows how many there are.

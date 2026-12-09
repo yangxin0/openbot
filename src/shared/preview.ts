@@ -6,7 +6,7 @@ const CONTEXT = "<openbot-context>";
 export function previewText(content: unknown): string {
   const blocks = Array.isArray(content) ? (content as { type?: string; text?: unknown }[]) : [];
   const text = blocks
-    .filter((b) => b?.type === "text" && typeof b.text === "string" && !b.text.startsWith(CONTEXT))
+    .filter((b) => b?.type === "text" && typeof b.text === "string" && !b.text.startsWith(CONTEXT) && !(b as { file?: unknown }).file)
     .map((b) => b.text as string)
     .join(" ")
     .replace(/^\[The user sent this while you were working\]\n/, "")

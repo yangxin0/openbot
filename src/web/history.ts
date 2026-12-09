@@ -28,13 +28,6 @@ const messageKey = (list: string, id: number) => `${list}|${padded(id)}`;
 const chatRange = (list: string, beforeId?: number) =>
   IDBKeyRange.bound(`${list}|`, beforeId === undefined ? `${list}|￿` : messageKey(list, beforeId), false, true);
 
-/** A chat as versions before the records kept it: every message in one value. */
-interface OldList {
-  messages: { id: number }[];
-  hasMore: boolean;
-  upTo?: number;
-}
-
 let opening: Promise<IDBDatabase | null> | null = null;
 
 function db(): Promise<IDBDatabase | null> {
@@ -42,27 +35,13 @@ function db(): Promise<IDBDatabase | null> {
     // Private windows and old WebViews may have no IndexedDB: the app then works without a copy.
     if (typeof indexedDB === "undefined") return resolve(null);
     try {
-      const req = indexedDB.open(DB_NAME, 3);
+      // Version 4: messages are pi's (PLAN 157). A copy kept in the old format goes whole, and the app
+      // gets everything fresh from the server; nothing of it is read again.
+      const req = indexedDB.open(DB_NAME, 4);
       req.onupgradeneeded = () => {
         const d = req.result;
-        for (const name of [STORE, MESSAGES, PICTURES]) if (!d.objectStoreNames.contains(name)) d.createObjectStore(name);
-        // Chats saved whole become one record per message, once; nothing is asked for again.
-        const tx = req.transaction;
-        if (!tx) return;
-        const lists = tx.objectStore(STORE);
-        const messages = tx.objectStore(MESSAGES);
-        const walk = lists.openCursor();
-        walk.onsuccess = () => {
-          const at = walk.result;
-          if (!at) return;
-          const old = at.value as Partial<OldList> | undefined;
-          if (old && Array.isArray(old.messages)) {
-            for (const m of old.messages) messages.put(m, messageKey(String(at.key), m.id));
-            const note: ChatNote = { hasMore: old.hasMore === true, upTo: old.upTo };
-            at.update(note);
-          }
-          at.continue();
-        };
+        for (const name of [...d.objectStoreNames]) d.deleteObjectStore(name);
+        for (const name of [STORE, MESSAGES, PICTURES]) d.createObjectStore(name);
       };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => resolve(null);
