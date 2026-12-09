@@ -467,7 +467,7 @@ describe.skipIf(!enabled)("a desktop as video", () => {
         const at8 = ps();
         // How long until Chrome says the page crashed, if it ever does.
         const late = Date.now();
-        while (Date.now() - late < 60_000 && !seen.some((s) => s.includes("crash event") || s.includes("targetCrashed")))
+        while (Date.now() - late < 15_000 && !seen.some((s) => s.includes("crash event") || s.includes("targetCrashed")))
           await Bun.sleep(200);
         const report = {
           version: filming.browser.version(),

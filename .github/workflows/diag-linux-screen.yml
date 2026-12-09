@@ -37,21 +37,19 @@ jobs:
           mkdir -p "$RUNNER_TEMP/diag"
           cp "$RUNNER_TEMP/suite.log" "$RUNNER_TEMP/diag/" 2>/dev/null
           set +e
-          # 1. The first screen run after the suite, with Chromium this time (desktop-x11 needs no sandbox).
-          OPENBOT_TEST_X11=1 OPENBOT_TEST_BROWSER=/usr/bin/chromium OPENBOT_DIAG_DIR="$RUNNER_TEMP/diag/1-chromium-first" xvfb-run -a -s "-screen 0 1280x800x24 -noreset" bun test test/desktop-x11.test.ts > "$RUNNER_TEMP/diag/1-chromium-first.log" 2>&1
-          echo "1. Chromium first: exit $?"; grep -a -E "^\(fail\)|^ *[0-9]+ (pass|fail)$|DIAG wheel" "$RUNNER_TEMP/diag/1-chromium-first.log" | cut -c1-900
-          # 2. Google Chrome second.
-          OPENBOT_TEST_X11=1 OPENBOT_DIAG_DIR="$RUNNER_TEMP/diag/2-chrome-second" xvfb-run -a -s "-screen 0 1280x800x24 -noreset" bun test test/desktop-x11.test.ts > "$RUNNER_TEMP/diag/2-chrome-second.log" 2>&1
-          echo "2. Google Chrome second: exit $?"; grep -a -E "^\(fail\)|^ *[0-9]+ (pass|fail)$|DIAG wheel" "$RUNNER_TEMP/diag/2-chrome-second.log" | cut -c1-900
-          # 3. The crash test with Google Chrome, as the machine is (Yama ptrace_scope 1).
-          echo "ptrace_scope: $(cat /proc/sys/kernel/yama/ptrace_scope)"
-          OPENBOT_TEST_X11=1 OPENBOT_DIAG_DIR="$RUNNER_TEMP/diag/3-crash-scope1" xvfb-run -a -s "-screen 0 1280x800x24 -noreset" bun test test/screen-video.test.ts -t "its page crashes" > "$RUNNER_TEMP/diag/3-crash-scope1.log" 2>&1
-          echo "3. crash, ptrace_scope 1: exit $?"; grep -a -E "^\(fail\)|^ *[0-9]+ (pass|fail)$" "$RUNNER_TEMP/diag/3-crash-scope1.log"
-          # 4. The same with ptrace_scope 0: a crash reporter may then read a crashed page that is not its child.
-          sudo sysctl -w kernel.yama.ptrace_scope=0
-          OPENBOT_TEST_X11=1 OPENBOT_DIAG_DIR="$RUNNER_TEMP/diag/4-crash-scope0" xvfb-run -a -s "-screen 0 1280x800x24 -noreset" bun test test/screen-video.test.ts -t "its page crashes" > "$RUNNER_TEMP/diag/4-crash-scope0.log" 2>&1
-          echo "4. crash, ptrace_scope 0: exit $?"; grep -a -E "^\(fail\)|^ *[0-9]+ (pass|fail)$|DIAG crash" "$RUNNER_TEMP/diag/4-crash-scope0.log" | cut -c1-600
-          sudo sysctl -w kernel.yama.ptrace_scope=1
+          # 1. The first screen run after the suite exactly as CI runs it (both files, Google Chrome): it failed there five times.
+          OPENBOT_TEST_X11=1 OPENBOT_DIAG_DIR="$RUNNER_TEMP/diag/1-first" xvfb-run -a -s "-screen 0 1280x800x24 -noreset" bun test test/desktop-x11.test.ts test/screen-video.test.ts > "$RUNNER_TEMP/diag/1-first.log" 2>&1
+          echo "1. first, as CI: exit $?"; grep -a -E "^\(fail\)|^ *[0-9]+ (pass|fail)$|DIAG wheel" "$RUNNER_TEMP/diag/1-first.log" | cut -c1-1200 | awk '!seen[$0]++'
+          # 2-4. The crash test with Google Chrome three ways: no sandbox; its crash reporter switched off; Chrome's own word for unattended runs.
+          printf '#!/bin/sh\nexec /usr/bin/google-chrome --no-sandbox "$@"\n' > "$RUNNER_TEMP/chrome-no-sandbox"
+          printf '#!/bin/sh\nexec /usr/bin/google-chrome --disable-crashpad-for-testing --disable-crash-reporter "$@"\n' > "$RUNNER_TEMP/chrome-no-crashpad"
+          chmod +x "$RUNNER_TEMP/chrome-no-sandbox" "$RUNNER_TEMP/chrome-no-crashpad"
+          for way in no-sandbox no-crashpad; do
+            OPENBOT_TEST_X11=1 OPENBOT_TEST_BROWSER="$RUNNER_TEMP/chrome-$way" OPENBOT_DIAG_DIR="$RUNNER_TEMP/diag/crash-$way" xvfb-run -a -s "-screen 0 1280x800x24 -noreset" bun test test/screen-video.test.ts -t "its page crashes" > "$RUNNER_TEMP/diag/crash-$way.log" 2>&1
+            echo "crash, $way: exit $?"; grep -a -E "^\(fail\)|^ *[0-9]+ (pass|fail)$" "$RUNNER_TEMP/diag/crash-$way.log"; grep -a -c crashpad_handler "$RUNNER_TEMP/diag/crash-$way/crash.json" 2>/dev/null
+          done
+          CHROME_HEADLESS=1 OPENBOT_TEST_X11=1 OPENBOT_DIAG_DIR="$RUNNER_TEMP/diag/crash-headless-env" xvfb-run -a -s "-screen 0 1280x800x24 -noreset" bun test test/screen-video.test.ts -t "its page crashes" > "$RUNNER_TEMP/diag/crash-headless-env.log" 2>&1
+          echo "crash, CHROME_HEADLESS=1: exit $?"; grep -a -E "^\(fail\)|^ *[0-9]+ (pass|fail)$" "$RUNNER_TEMP/diag/crash-headless-env.log"
           exit 0
       - uses: actions/upload-artifact@v4
         if: always()

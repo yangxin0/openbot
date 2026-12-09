@@ -231,7 +231,8 @@ describe.skipIf(!enabled)("the Linux driver on a real screen", () => {
           }
           const second = await turned(1);
           const after = await page.evaluate("window.__wheels");
-          const report = { one, lateAfter, second, after, version: browser.version(), wheelPixels: driver.wheelPixels, facts };
+          const pointer = await driver.position();
+          const report = { one, lateAfter, second, after, pointer, version: browser.version(), wheelPixels: driver.wheelPixels, facts };
           writeFileSync(join(diag, "wheel.json"), JSON.stringify(report, null, 2));
           writeFileSync(join(diag, "wheel-screen.png"), await driver.resize(await driver.capture(), 1280, 800));
           console.log("DIAG wheel", JSON.stringify(report));
