@@ -930,6 +930,9 @@ web port, and one UDP and one TCP port for the relay.
 151. [x] Details closes with the same button that opens it, the panel icon, shown pressed; the
     round buttons and the line of step 150 go (the developer: "we don't need to follow grokbot
     at this time"; A of four ways drawn). The only close on the screen is the window's own.
+152. [x] The iPhone app reaches a self-hosted server over plain HTTP at any address, as the
+    Android app does: Apple's "local network" left out Tailscale's addresses, so the app said
+    no server answers where Safari opened the page (iOS error -1022).
 
 ## Not planned yet
 

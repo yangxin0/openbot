@@ -35,9 +35,11 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: dev.openbot.link
             CFBundleURLSchemes: [openbot]
-        # Self-hosted servers on your own network may use plain HTTP; others need HTTPS.
+        # Self-hosted servers may use plain HTTP, as in the Android app: Apple's "local network" leaves out
+        # addresses such as Tailscale's (100.64.0.0/10), and the app talks only to the server you type in.
+        # NSAllowsLocalNetworking must not be added beside it: iOS then ignores NSAllowsArbitraryLoads.
         NSAppTransportSecurity:
-          NSAllowsLocalNetworking: true
+          NSAllowsArbitraryLoads: true
     entitlements:
       path: OpenBot/OpenBot.entitlements
       properties:
@@ -64,7 +66,7 @@ targets:
         OpenBotKeychainGroup: $(AppIdentifierPrefix)dev.openbot.shared
         OpenBotAppGroup: $(OPENBOT_APP_GROUP)
         NSAppTransportSecurity:
-          NSAllowsLocalNetworking: true
+          NSAllowsArbitraryLoads: true
         NSExtension:
           NSExtensionPointIdentifier: com.apple.share-services
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController

@@ -46,6 +46,8 @@ Add a line in the commit that found it, or sharpen an old line instead of repeat
 ## Phone apps
 - Installing on an iPhone needs Xcode signed in to an Apple account; a free team uses `ios-device.ts --no-push`.
 - Xcode reads the App Group from the project file only. Android builds only in CI; AGP 9 compiles Kotlin.
+- iOS's `NSAllowsLocalNetworking` leaves out Tailscale's 100.x, and beside it `NSAllowsArbitraryLoads` is ignored.
+  When the app says no server answers, log the request's own error in a simulator copy first (it was -1022).
 
 ## Web UI
 - localhost is a secure context. Plain HTTP has no `crypto.randomUUID` and no `navigator.clipboard`.
