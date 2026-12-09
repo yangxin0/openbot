@@ -433,8 +433,37 @@ describe.skipIf(!enabled)("a desktop as video", () => {
       atEnd = null;
       left.stillThere = video.stopAll().then(() => filming.browser.isConnected());
     };
-    void filming.cdp.send("Page.crash").catch(() => {});
-    await waitFor("the viewer to be told", () => ended.length > 0, 8000);
+    // DIAGNOSTIC (a draft pull request, never merged): what Chrome says when its page is crashed.
+    const diag = process.env.OPENBOT_DIAG_DIR;
+    const t0 = Date.now();
+    const seen: string[] = [];
+    if (diag) {
+      filming.cdp.on("Inspector.targetCrashed", () => seen.push(`Inspector.targetCrashed at ${Date.now() - t0} ms`));
+      filming.browser.on("disconnected", () => seen.push(`browser disconnected at ${Date.now() - t0} ms`));
+      for (const p of filming.browser.contexts().flatMap((c) => c.pages()))
+        p.on("crash", () => seen.push(`page crash event at ${Date.now() - t0} ms (${p.url()})`));
+      seen.push(
+        `pages: ${filming.browser
+          .contexts()
+          .flatMap((c) => c.pages())
+          .map((p) => p.url())
+          .join(", ")}`,
+      );
+    }
+    void filming.cdp
+      .send("Page.crash")
+      .then((r) => seen.push(`Page.crash answered ${JSON.stringify(r)} at ${Date.now() - t0} ms`))
+      .catch((e) => seen.push(`Page.crash failed: ${e instanceof Error ? e.message : e} at ${Date.now() - t0} ms`));
+    try {
+      await waitFor("the viewer to be told", () => ended.length > 0, 8000);
+    } catch (err) {
+      if (diag) {
+        const report = { version: filming.browser.version(), connected: filming.browser.isConnected(), seen, logged, ended };
+        writeFileSync(join(diag, "crash.json"), JSON.stringify(report, null, 2));
+        console.log("DIAG crash", JSON.stringify(report));
+      }
+      throw err;
+    }
     expect(ended).toEqual([{ ids: ["crash"], reason: STOPPED.reason }]);
     expect(await left.stillThere).toBe(false);
     expect(video.active).toBe(false);

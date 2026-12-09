@@ -3,6 +3,8 @@
 // own, the way any program on that screen would get it.
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { chromium } from "playwright-core";
 import { detectBrowser, detectCapabilities, realEnv } from "../src/computer/capabilities.ts";
 import { Desktop } from "../src/computer/desktop.ts";
@@ -203,7 +205,23 @@ describe.skipIf(!enabled)("the Linux driver on a real screen", () => {
           await Bun.sleep(1200);
           return (await top()) - before;
         };
+        // DIAGNOSTIC (a draft pull request, never merged): what the page and the screen show around the first notch.
+        const diag = process.env.OPENBOT_DIAG_DIR;
+        if (diag)
+          await page.evaluate(
+            "window.__wheels = []; addEventListener('wheel', (e) => __wheels.push([e.deltaY, e.clientX, e.clientY, e.target.id || e.target.tagName]), { capture: true, passive: true })",
+          );
         const one = await turned(1);
+        if (diag) {
+          mkdirSync(diag, { recursive: true });
+          const facts = await page.evaluate(
+            "({ screenX, screenY, outerWidth, outerHeight, innerWidth, innerHeight, dpr: devicePixelRatio, wheels: window.__wheels, under: (() => { const e = document.elementFromPoint(350 - screenX, 400 - screenY - (outerHeight - innerHeight)); return e && (e.id || e.tagName); })(), focus: document.hasFocus(), visibility: document.visibilityState, ua: navigator.userAgent })",
+          );
+          const report = { one, version: browser.version(), wheelPixels: driver.wheelPixels, facts };
+          writeFileSync(join(diag, "wheel.json"), JSON.stringify(report, null, 2));
+          writeFileSync(join(diag, "wheel-screen.png"), await driver.resize(await driver.capture(), 1280, 800));
+          console.log("DIAG wheel", JSON.stringify(report));
+        }
         expect(one).toBeGreaterThan(0);
         // One notch scrolls what the driver says it does: a viewer's wheel is turned into notches by it.
         expect(Math.abs(one - driver.wheelPixels)).toBeLessThanOrEqual(2);

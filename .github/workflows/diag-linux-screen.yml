@@ -1,0 +1,44 @@
+# DIAGNOSTIC (a draft pull request, never merged): why two tests of a real screen fail on GitHub's
+# Ubuntu and nowhere else (Ubuntu 24.04 on Intel and 26.04 on ARM pass them).
+name: Diagnose the real-screen tests
+on: pull_request
+jobs:
+  diag:
+    if: github.head_ref == 'diag-linux-screen'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - run: bun install --frozen-lockfile
+      - name: The machine
+        run: |
+          set +e
+          grep -E "^(PRETTY_NAME|VERSION_ID)" /etc/os-release; uname -a; nproc; free -m | sed -n 2p; id
+          for c in google-chrome google-chrome-stable chromium chromium-browser microsoft-edge; do printf "%s: " $c; command -v $c && $c --version; echo; done
+          ls ~/.cache/ms-playwright 2>&1
+          sysctl kernel.apparmor_restrict_unprivileged_userns 2>&1
+          env | grep -i -E "chrome|display|xdg|wayland|dbus|playwright" | sort
+          bun -e 'import { detectBrowser, realEnv } from "./src/computer/capabilities.ts"; console.log("the tests use:", JSON.stringify(detectBrowser(null, realEnv())))'
+      - name: The two test files, as CI runs them, recording what they see
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb openbox
+          dpkg-query -W xvfb openbox
+          mkdir -p "$RUNNER_TEMP/diag"
+          set +e
+          OPENBOT_TEST_X11=1 OPENBOT_DIAG_DIR="$RUNNER_TEMP/diag" DEBUG=pw:browser xvfb-run -a -s "-screen 0 1280x800x24 -noreset" bun test test/desktop-x11.test.ts test/screen-video.test.ts > "$RUNNER_TEMP/diag/run.log" 2>&1
+          echo "exit $?"
+          grep -a -E "^\(fail\)|^ *[0-9]+ (pass|fail)|DIAG" "$RUNNER_TEMP/diag/run.log" | cut -c1-2000
+          for t in "in a real browser" "its page crashes"; do
+            OPENBOT_TEST_X11=1 OPENBOT_DIAG_DIR="$RUNNER_TEMP/diag/alone" xvfb-run -a -s "-screen 0 1280x800x24 -noreset" bun test test/desktop-x11.test.ts test/screen-video.test.ts -t "$t" > "$RUNNER_TEMP/diag/alone-$(echo $t | tr ' ' -).log" 2>&1
+            echo "alone, \"$t\": exit $?"; grep -a -E "^\(fail\)|^ *[0-9]+ (pass|fail)|DIAG" "$RUNNER_TEMP/diag/alone-$(echo $t | tr ' ' -).log" | cut -c1-2000
+          done
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: diag
+          path: ${{ runner.temp }}/diag
