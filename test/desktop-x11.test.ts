@@ -209,19 +209,13 @@ describe.skipIf(!enabled)("the Linux driver on a real screen", () => {
         const diag = process.env.OPENBOT_DIAG_DIR;
         if (diag)
           await page.evaluate(
-            "window.__wheels = []; addEventListener('wheel', (e) => __wheels.push([e.deltaY, e.clientX, e.clientY, e.target.id || e.target.tagName]), { capture: true, passive: true })",
+            "window.__wheels = []; window.__mouse = []; addEventListener('wheel', (e) => __wheels.push([e.deltaY, e.clientX, e.clientY, e.target.id || e.target.tagName, Math.round(performance.now())]), { capture: true, passive: true }); for (const k of ['mousemove', 'mouseover', 'pointerover']) addEventListener(k, (e) => __mouse.push([k, e.clientX, e.clientY, Math.round(performance.now())]), { capture: true, passive: true })",
           );
-        // DIAGNOSTIC: a wait before the first notch, or one warm-up notch before the one that is measured.
-        const wait = Number(process.env.OPENBOT_DIAG_WHEEL_WAIT ?? 0);
-        if (wait > 0) await Bun.sleep(wait);
-        let warmup: number | null = null;
-        if (process.env.OPENBOT_DIAG_WHEEL_WARMUP === "1") {
-          const before = await top();
-          await driver.scroll({ x: 350, y: 400 }, 0, 1, []);
-          await Bun.sleep(300);
-          warmup = (await top()) - before;
-        }
+        const sentAt = diag ? ((await page.evaluate("Math.round(performance.now())")) as number) : 0;
         const one = await turned(1);
+        const busy = diag
+          ? Bun.spawnSync(["sh", "-c", "ps -eo pcpu,etime,args --sort=-pcpu | head -8 | cut -c1-150"]).stdout.toString()
+          : "";
         if (diag) {
           mkdirSync(diag, { recursive: true });
           const facts = await page.evaluate(
@@ -242,18 +236,8 @@ describe.skipIf(!enabled)("the Linux driver on a real screen", () => {
           const second = await turned(1);
           const after = await page.evaluate("window.__wheels");
           const pointer = await driver.position();
-          const report = {
-            wait,
-            warmup,
-            one,
-            lateAfter,
-            second,
-            after,
-            pointer,
-            version: browser.version(),
-            wheelPixels: driver.wheelPixels,
-            facts,
-          };
+          const mouse = await page.evaluate("window.__mouse");
+          const report = { sentAt, one, lateAfter, second, after, mouse, busy, pointer, version: browser.version(), facts };
           writeFileSync(join(diag, "wheel.json"), JSON.stringify(report, null, 2));
           writeFileSync(join(diag, "wheel-screen.png"), await driver.resize(await driver.capture(), 1280, 800));
           console.log("DIAG wheel", JSON.stringify(report));

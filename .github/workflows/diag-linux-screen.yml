@@ -1,7 +1,7 @@
 # DIAGNOSTIC (a draft pull request, never merged): why two tests of a real screen fail on GitHub's
-# Ubuntu and nowhere else. Round seven: after the suite the first wheel notch is always lost and a
-# later one arrives (a pause after the pointer's move changed nothing). Is Chrome not ready yet (a wait
-# of 5 s first), or is the first wheel event it ever gets lost (one warm-up notch first)?
+# Ubuntu and nowhere else. Round eight: after the suite Google Chrome drops wheel events for a while
+# after it opens (0.7 s to more than 7 s). Does it get the pointer's moves meanwhile, what is busy, and
+# what does the suite leave in Chrome's own folder?
 name: Diagnose the real-screen tests
 on: pull_request
 jobs:
@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        try: [wait-1, wait-2, warmup-1, warmup-2]
+        try: [look-1, look-2]
     steps:
       - uses: actions/checkout@v5
       - uses: oven-sh/setup-bun@v2
@@ -22,15 +22,12 @@ jobs:
       - name: The whole suite first, as CI runs it
         run: bun run test > "$RUNNER_TEMP/suite.log" 2>&1; echo "suite exit $?"
       - name: The first run of a real screen after it, as CI runs it
-        env:
-          OPENBOT_DIAG_WHEEL_WAIT: ${{ startsWith(matrix.try, 'wait') && '5000' || '0' }}
-          OPENBOT_DIAG_WHEEL_WARMUP: ${{ startsWith(matrix.try, 'warmup') && '1' || '0' }}
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq xvfb openbox
           mkdir -p "$RUNNER_TEMP/diag"
           set +e
-          echo "wait first: ${OPENBOT_DIAG_WHEEL_WAIT} ms, warm-up notch: ${OPENBOT_DIAG_WHEEL_WARMUP}"
+          echo "Chrome's own folder after the suite:"; ls -la ~/.config/google-chrome 2>&1 | head -20; find ~/.config/google-chrome -maxdepth 3 -path "*Crash Reports*" 2>/dev/null | head -20; du -sh ~/.config/google-chrome 2>/dev/null
           OPENBOT_TEST_X11=1 OPENBOT_DIAG_DIR="$RUNNER_TEMP/diag" xvfb-run -a -s "-screen 0 1280x800x24 -noreset" bun test test/desktop-x11.test.ts test/screen-video.test.ts > "$RUNNER_TEMP/diag/first.log" 2>&1
           echo "exit $?"
           grep -a -E "^\((pass|fail)\) the Linux driver on a real screen > (in a real browser|the wheel)|^ *[0-9]+ (pass|fail)$|DIAG wheel" "$RUNNER_TEMP/diag/first.log" | cut -c1-700 | awk '!seen[$0]++'
