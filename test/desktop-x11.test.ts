@@ -217,7 +217,21 @@ describe.skipIf(!enabled)("the Linux driver on a real screen", () => {
           const facts = await page.evaluate(
             "({ screenX, screenY, outerWidth, outerHeight, innerWidth, innerHeight, dpr: devicePixelRatio, wheels: window.__wheels, under: (() => { const e = document.elementFromPoint(350 - screenX, 400 - screenY - (outerHeight - innerHeight)); return e && (e.id || e.tagName); })(), focus: document.hasFocus(), visibility: document.visibilityState, ua: navigator.userAgent })",
           );
-          const report = { one, version: browser.version(), wheelPixels: driver.wheelPixels, facts };
+          // Does a lost first notch arrive late, and does a second one arrive?
+          let lateAfter: number | null = null;
+          if (one === 0) {
+            const from = Date.now();
+            while (Date.now() - from < 5000) {
+              if (((await page.evaluate("window.__wheels.length")) as number) > 0) {
+                lateAfter = Date.now() - from;
+                break;
+              }
+              await Bun.sleep(100);
+            }
+          }
+          const second = await turned(1);
+          const after = await page.evaluate("window.__wheels");
+          const report = { one, lateAfter, second, after, version: browser.version(), wheelPixels: driver.wheelPixels, facts };
           writeFileSync(join(diag, "wheel.json"), JSON.stringify(report, null, 2));
           writeFileSync(join(diag, "wheel-screen.png"), await driver.resize(await driver.capture(), 1280, 800));
           console.log("DIAG wheel", JSON.stringify(report));
