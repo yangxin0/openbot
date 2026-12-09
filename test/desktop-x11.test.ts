@@ -212,10 +212,16 @@ describe.skipIf(!enabled)("the Linux driver on a real screen", () => {
             "window.__wheels = []; window.__mouse = []; addEventListener('wheel', (e) => __wheels.push([e.deltaY, e.clientX, e.clientY, e.target.id || e.target.tagName, Math.round(performance.now())]), { capture: true, passive: true }); for (const k of ['mousemove', 'mouseover', 'pointerover']) addEventListener(k, (e) => __mouse.push([k, e.clientX, e.clientY, Math.round(performance.now())]), { capture: true, passive: true })",
           );
         const sentAt = diag ? ((await page.evaluate("Math.round(performance.now())")) as number) : 0;
+        // Which window the X server has under the pointer, and every window in stacking order (bottom first).
+        const xsays = () =>
+          Bun.spawnSync([
+            "sh",
+            "-c",
+            "xdotool getmouselocation --shell 2>&1 | tr '\\n' ' '; echo; xwininfo -root -children 2>&1 | grep -E '^ +0x' | cut -c1-120",
+          ]).stdout.toString();
         const one = await turned(1);
-        const busy = diag
-          ? Bun.spawnSync(["sh", "-c", "ps -eo pcpu,etime,args --sort=-pcpu | head -8 | cut -c1-150"]).stdout.toString()
-          : "";
+        // Asked while Chrome's page still gets nothing: the pointer is where the notch was sent.
+        const xAtFirst = diag ? xsays() : "";
         if (diag) {
           mkdirSync(diag, { recursive: true });
           const facts = await page.evaluate(
@@ -233,11 +239,12 @@ describe.skipIf(!enabled)("the Linux driver on a real screen", () => {
               await Bun.sleep(100);
             }
           }
+          const xAtSecond = xsays();
           const second = await turned(1);
           const after = await page.evaluate("window.__wheels");
           const pointer = await driver.position();
           const mouse = await page.evaluate("window.__mouse");
-          const report = { sentAt, one, lateAfter, second, after, mouse, busy, pointer, version: browser.version(), facts };
+          const report = { sentAt, one, lateAfter, second, after, mouse, xAtFirst, xAtSecond, pointer, version: browser.version(), facts };
           writeFileSync(join(diag, "wheel.json"), JSON.stringify(report, null, 2));
           writeFileSync(join(diag, "wheel-screen.png"), await driver.resize(await driver.capture(), 1280, 800));
           console.log("DIAG wheel", JSON.stringify(report));

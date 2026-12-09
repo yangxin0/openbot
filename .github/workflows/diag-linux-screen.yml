@@ -1,7 +1,6 @@
 # DIAGNOSTIC (a draft pull request, never merged): why two tests of a real screen fail on GitHub's
-# Ubuntu and nowhere else. Round eight: after the suite Google Chrome drops wheel events for a while
-# after it opens (0.7 s to more than 7 s). Does it get the pointer's moves meanwhile, what is busy, and
-# what does the suite leave in Chrome's own folder?
+# Ubuntu and nowhere else. Round nine: after the suite Chrome's page gets no pointer event at all for
+# its first seconds. Which window does the X server have under the pointer then, and what is left running?
 name: Diagnose the real-screen tests
 on: pull_request
 jobs:
@@ -12,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        try: [look-1, look-2]
+        try: [x-1, x-2]
     steps:
       - uses: actions/checkout@v5
       - uses: oven-sh/setup-bun@v2
@@ -24,7 +23,8 @@ jobs:
       - name: The first run of a real screen after it, as CI runs it
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq xvfb openbox
+          sudo apt-get install -y -qq xvfb openbox x11-utils xdotool
+          echo "left running after the suite:"; ps -eo pid,etime,args | grep -i -E 'xvfb|openbox|chrom|bun |node' | grep -v grep | cut -c1-160
           mkdir -p "$RUNNER_TEMP/diag"
           set +e
           echo "Chrome's own folder after the suite:"; ls -la ~/.config/google-chrome 2>&1 | head -20; find ~/.config/google-chrome -maxdepth 3 -path "*Crash Reports*" 2>/dev/null | head -20; du -sh ~/.config/google-chrome 2>/dev/null
