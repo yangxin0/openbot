@@ -88,6 +88,12 @@ describe.skipIf(!chrome)("opening a picture", () => {
     const b = await box();
     expect(b.y).toBe(60);
     expect(Math.abs(b.x + b.width / 2 - 600)).toBeLessThanOrEqual(1);
+    // The live view's neutral greys, never a palette of its own (the canvas's "Opening a picture" board).
+    const look = await page.evaluate(() => {
+      const css = (sel: string) => getComputedStyle(document.querySelector(sel) as Element);
+      return { ground: css(".picture-dialog").backgroundColor, words: css(".picture-dialog").color, top: css(".picture-top").color };
+    });
+    expect(look).toEqual({ ground: "rgb(20, 20, 20)", words: "rgb(242, 242, 242)", top: "rgb(163, 163, 163)" });
   }, 30_000);
 
   test("a click shows its full size at that spot, another fits it again", async () => {

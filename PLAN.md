@@ -921,6 +921,8 @@ web port, and one UDP and one TCP port for the relay.
     draws it (the app had two rows with lines between them): tabs 32 high, the chosen one on
     the pill's grey, the address 300 wide at the row's end, and "Back to Pal's tab" after it
     while you look at another tab (the developer chose B of the two ways drawn).
+149. [x] The opened picture and the opened file take the live view's neutral greys (the
+    developer: "use consistent design"); their old blue palette goes, on the boards too.
 
 ## Not planned yet
 

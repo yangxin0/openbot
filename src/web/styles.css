@@ -6179,8 +6179,8 @@ button.file-card:hover:not(:disabled) {
   max-width: none;
   max-height: none;
   margin: 0;
-  background: #0d1117;
-  color: #e2e7ef;
+  background: #141414;
+  color: #f2f2f2;
 }
 
 .picture-dialog[open] {
@@ -6189,7 +6189,7 @@ button.file-card:hover:not(:disabled) {
 }
 
 .picture-dialog::backdrop {
-  background: #0d1117;
+  background: #141414;
 }
 
 .picture-top {
@@ -6200,7 +6200,7 @@ button.file-card:hover:not(:disabled) {
   gap: 12px;
   padding: calc(12px + env(safe-area-inset-top)) 16px 12px;
   font-size: 13px;
-  color: #9aa4b4;
+  color: #a3a3a3;
 }
 
 .picture-caption {
@@ -6278,7 +6278,7 @@ button.file-card:hover:not(:disabled) {
 
 .picture-why {
   margin: 0;
-  color: #9aa4b4;
+  color: #a3a3a3;
   font-size: 14px;
 }
 
@@ -6290,18 +6290,18 @@ button.file-card:hover:not(:disabled) {
 }
 
 .picture-coming .picture-wait {
-  border-color: #2a313c;
-  background: #161b22;
-  color: #9aa4b4;
+  border-color: #2f2f2f;
+  background: #1f1f1f;
+  color: #a3a3a3;
 }
 
 .picture-coming .picture-wait-line {
-  background: #9aa4b4;
+  background: #a3a3a3;
 }
 
 .picture-coming .picture-wait.failed button {
-  color: #e2e7ef;
-  border-color: #3a4350;
+  color: #f2f2f2;
+  border-color: #3d3d3d;
   background: none;
 }
 
@@ -6315,7 +6315,7 @@ button.file-card:hover:not(:disabled) {
 .file-dialog .picture-caption b {
   margin-right: 10px;
   font-weight: 500;
-  color: #e2e7ef;
+  color: #f2f2f2;
 }
 
 .file-area {

@@ -11,6 +11,8 @@ Add a line in the commit that found it, or sharpen an old line instead of repeat
 - Boards measure boxes without padding; the app uses `border-box`. Headless screenshots show no scrollbars.
 - Check built boxes against the board by measuring the element itself, not its holder:
   `button { min-height: 40px }` outgrew a 26 px button, and a tab's button grew out of its 32 px slot.
+- A changed colour is grepped by its old value in the styles and on every board: the picture view and two
+  boards kept the live view's old blue for a day.
   Reference screenshots from a Mac are 2×: halve what you measure in them.
 
 ## Tests
