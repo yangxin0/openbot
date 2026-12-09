@@ -458,7 +458,27 @@ describe.skipIf(!enabled)("a desktop as video", () => {
       await waitFor("the viewer to be told", () => ended.length > 0, 8000);
     } catch (err) {
       if (diag) {
-        const report = { version: filming.browser.version(), connected: filming.browser.isConnected(), seen, logged, ended };
+        const ps = () =>
+          Bun.spawnSync([
+            "sh",
+            "-c",
+            "ps -eo pid,ppid,stat,etime,pcpu,args | grep -i -E 'chrom|crashpad' | grep -v grep | cut -c1-220",
+          ]).stdout.toString();
+        const at8 = ps();
+        // How long until Chrome says the page crashed, if it ever does.
+        const late = Date.now();
+        while (Date.now() - late < 60_000 && !seen.some((s) => s.includes("crash event") || s.includes("targetCrashed")))
+          await Bun.sleep(200);
+        const report = {
+          version: filming.browser.version(),
+          connected: filming.browser.isConnected(),
+          seen,
+          logged,
+          ended,
+          ptraceScope: Bun.spawnSync(["cat", "/proc/sys/kernel/yama/ptrace_scope"]).stdout.toString().trim(),
+          processesAt8s: at8,
+          processesAfter: ps(),
+        };
         writeFileSync(join(diag, "crash.json"), JSON.stringify(report, null, 2));
         console.log("DIAG crash", JSON.stringify(report));
       }

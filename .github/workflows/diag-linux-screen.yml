@@ -22,12 +22,20 @@ jobs:
           sysctl kernel.apparmor_restrict_unprivileged_userns 2>&1
           env | grep -i -E "chrome|display|xdg|wayland|dbus|playwright" | sort
           bun -e 'import { detectBrowser, realEnv } from "./src/computer/capabilities.ts"; console.log("the tests use:", JSON.stringify(detectBrowser(null, realEnv())))'
+      - name: The whole suite first, as CI runs it; then what is left running
+        run: |
+          set +e
+          bun run test > "$RUNNER_TEMP/suite.log" 2>&1; echo "suite exit $?"; grep -a -E "^ *[0-9]+ (pass|fail)" "$RUNNER_TEMP/suite.log"
+          ps -eo pid,ppid,stat,etime,pcpu,rss,args --sort=-pcpu | cut -c1-200 | head -25
+          echo "chrome processes: $(pgrep -c -f -i chrom)"; uptime
+          exit 0
       - name: The two test files, as CI runs them, recording what they see
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq xvfb openbox
           dpkg-query -W xvfb openbox
           mkdir -p "$RUNNER_TEMP/diag"
+          cp "$RUNNER_TEMP/suite.log" "$RUNNER_TEMP/diag/" 2>/dev/null
           set +e
           OPENBOT_TEST_X11=1 OPENBOT_DIAG_DIR="$RUNNER_TEMP/diag" DEBUG=pw:browser xvfb-run -a -s "-screen 0 1280x800x24 -noreset" bun test test/desktop-x11.test.ts test/screen-video.test.ts > "$RUNNER_TEMP/diag/run.log" 2>&1
           echo "exit $?"
