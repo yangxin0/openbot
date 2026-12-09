@@ -13,7 +13,7 @@ import type {
   UserDTO,
   VaultRequestDTO,
 } from "../shared/api.ts";
-import { linkFiles, messageFileUrl } from "../shared/message-files.ts";
+import { inputParts, linkFiles, markFiles, messageFileUrl } from "../shared/message-files.ts";
 import { linkPictures, messagePictureUrl } from "../shared/message-pictures.ts";
 import { type PictureStyle, shapeFor } from "../shared/pictures.ts";
 import { previewText } from "../shared/preview.ts";
@@ -44,9 +44,11 @@ export const userDTO = (u: UserRow): UserDTO => ({
 /** The newest message with words in it (rows newest first). */
 export function botPreview(rows: MessageRow[]): PreviewDTO | null {
   for (const r of rows) {
-    // pi's message (its parts), or a notice's own parts.
     const stored = parse(r.content_json) as any;
-    const text = previewText(Array.isArray(stored) ? stored : (stored?.content ?? []));
+    if (r.role !== "user" && r.role !== "assistant" && r.role !== "notice") continue;
+    // pi's message (its parts, files marked), or a notice's own parts.
+    const meta = parse(r.meta_json) as Record<string, unknown> | null;
+    const text = previewText(Array.isArray(stored) ? stored : markFiles(inputParts(stored?.message?.content ?? [], meta), meta));
     if (text) return { text, at: r.created_at, author: r.role === "user" ? "you" : null };
   }
   return null;
@@ -161,20 +163,27 @@ export const computerDTO = (c: ComputerRow, online: boolean, lastSeen: number | 
 
 /** A message as the apps get it: its pictures stay on the server, and it says where they are. */
 export const messageDTO = (m: MessageRow): MessageDTO => {
-  // A stored message is pi's message as it was made (a notice: its own parts).
+  // A stored row is one of pi's session entries as it was made (a notice: its own parts).
   const stored = JSON.parse(m.content_json);
-  const parts = Array.isArray(stored) ? stored : (stored.content ?? []);
+  // Only the rows apps are shown come here (SHOWN_ROLES): pi's other entries stay on the server.
+  const role = m.role as MessageDTO["role"];
+  const meta = parse(m.meta_json) as Record<string, unknown> | null;
+  const message = Array.isArray(stored) ? null : stored.type === "message" ? stored.message : null;
+  const raw = Array.isArray(stored) ? stored : role === "compaction" ? [] : (message?.content ?? []);
+  const parts = markFiles(inputParts(typeof raw === "string" ? [{ type: "text", text: raw }] : raw, meta), meta);
   return {
     id: m.id,
     threadId: m.thread_id,
-    role: m.role,
+    role,
     // Pictures and files stay on the server: the message says where each one is.
     content: linkFiles(
-      linkPictures(typeof parts === "string" ? [{ type: "text", text: parts }] : parts, (n) => messagePictureUrl(m.bot_id, m.id, n)),
+      linkPictures(parts, (n) => messagePictureUrl(m.bot_id, m.id, n)),
       (n) => messageFileUrl(m.bot_id, m.id, n),
     ) as any[],
-    ...(m.role === "toolResult" ? { toolCallId: stored.toolCallId, toolName: stored.toolName, isError: stored.isError === true } : {}),
-    meta: parse(m.meta_json),
+    ...(role === "toolResult"
+      ? { toolCallId: message.toolCallId, toolName: message.toolName, isError: message.isError === true, input: message.details?.input }
+      : {}),
+    meta,
     createdAt: m.created_at,
   };
 };

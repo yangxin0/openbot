@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MAIN_THREAD, MIGRATIONS, SCHEMA_VERSION, Store } from "../src/server/db.ts";
-import { userMessage } from "./fixtures/messages.ts";
+import { storeChat, userMessage } from "./fixtures/messages.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -42,7 +42,7 @@ describe("migrations", () => {
     expect(store.bot("bot_1")?.name).toBe("B");
     // Its chat went with the move to pi's messages (version 30); a new one is in the main thread.
     expect(store.messages("bot_1")).toEqual([]);
-    store.addMessage("bot_1", "user", userMessage("hi"));
+    storeChat(store, "bot_1", [userMessage("hi")]);
     expect(store.messages("bot_1")[0]?.thread_id).toBe(MAIN_THREAD);
     store.close();
   });
@@ -67,7 +67,7 @@ describe("migrations", () => {
     expect(store.messages("bot_1")).toEqual([]);
     expect(store.memories("bot_1").map((m) => m.text)).toEqual(["likes tea"]);
     // Ids go on counting: a read mark never points past a new message.
-    const row = store.addMessage("bot_1", "user", userMessage("new"));
+    const [row] = storeChat(store, "bot_1", [userMessage("new")]);
     expect(row.id).toBeGreaterThan(1);
     store.close();
   });
@@ -128,11 +128,10 @@ describe("threads", () => {
       perm_shell: "ask",
       perm_write: "ask",
     });
-    store.addMessage(bot.id, "user", userMessage("main"));
-    store.addMessage(bot.id, "user", userMessage("call"), undefined, "call:b1");
-    expect(store.messages(bot.id).map((m) => JSON.parse(m.content_json).content[0].text)).toEqual(["main"]);
-    expect(store.conversation(bot.id, "call:b1")).toHaveLength(1);
-    expect(store.lastConversationMessage(bot.id, "call:b1")?.thread_id).toBe("call:b1");
+    storeChat(store, bot.id, [userMessage("main")]);
+    storeChat(store, bot.id, [userMessage("call")], "call:b1");
+    expect(store.messages(bot.id).map((m) => JSON.parse(m.content_json).message.content[0].text)).toEqual(["main"]);
+    expect(store.conversation(bot.id, "call:b1").map((m) => m.thread_id)).toEqual(["call:b1"]);
 
     store.addInbox(bot.id, "a", {}, "call:b1");
     store.addInbox(bot.id, "b", {});

@@ -11,7 +11,7 @@ import { loadConfig } from "../src/server/config.ts";
 import { webRoutes } from "../src/server/web.ts";
 import type { ServerEvent } from "../src/shared/api.ts";
 import { imageBlocks, linkPictures, pictureLinks, pictureSize } from "../src/shared/message-pictures.ts";
-import { botMessage, toolCall, toolResult } from "./fixtures/messages.ts";
+import { botMessage, storeChat, toolCall, toolResult } from "./fixtures/messages.ts";
 import { base64, noisePng } from "./png.ts";
 import { FAST, RELAYED, type SlowLink, slowLink } from "./slow-link.ts";
 
@@ -53,14 +53,16 @@ const newBot = async (name: string) => (await call("POST", "/api/bots", { name }
 
 /** A step with a screenshot, stored and told as the bot's loop does. */
 function screenshotStep(botId: string, id: string, png: Uint8Array) {
-  app.runner.tell(app.store.addMessage(botId, "assistant", toolCall(id, "browser", { action: "screenshot" })));
+  for (const row of storeChat(app.store, botId, [toolCall(id, "browser", { action: "screenshot" })])) app.runner.tell(row);
   const shot = [
     { type: "text" as const, text: "Screenshot of tab 1" },
     { type: "image" as const, data: base64(png), mimeType: "image/png" },
   ];
-  app.runner.tell(app.store.addMessage(botId, "toolResult", toolResult(id, "browser", shot)));
+  for (const row of storeChat(app.store, botId, [toolResult(id, "browser", shot)])) app.runner.tell(row);
 }
-const reply = (botId: string, text: string) => app.runner.tell(app.store.addMessage(botId, "assistant", botMessage(text)));
+const reply = (botId: string, text: string) => {
+  for (const row of storeChat(app.store, botId, [botMessage(text)])) app.runner.tell(row);
+};
 
 describe("what a picture's first bytes say", () => {
   test("its size in pixels: PNG, JPEG, GIF, WebP", () => {

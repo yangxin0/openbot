@@ -9,7 +9,7 @@ import { detectBrowser, realEnv } from "../src/computer/capabilities.ts";
 import { type App, startApp } from "../src/server/app.ts";
 import { loadConfig } from "../src/server/config.ts";
 import { webRoutes } from "../src/server/web.ts";
-import { botMessage } from "./fixtures/messages.ts";
+import { botMessage, storeChat } from "./fixtures/messages.ts";
 
 const chrome = detectBrowser(null, realEnv());
 let app: App;
@@ -433,7 +433,11 @@ describe.skipIf(!chrome)("the copy on a device", () => {
   test("keeps the newest 500 messages of a chat: older ones leave the copy when it is opened", async () => {
     const bot = await newBot("Endless");
     // A long chat, written straight into the server's store.
-    for (let i = 1; i <= 640; i++) app.store.addMessage(bot.id, "assistant", botMessage(`line ${i}.`));
+    storeChat(
+      app.store,
+      bot.id,
+      Array.from({ length: 640 }, (_, n) => botMessage(`line ${n + 1}.`)),
+    );
     const d = await device();
     try {
       const transcript = d.page.locator(".transcript");

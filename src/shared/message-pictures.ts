@@ -22,9 +22,12 @@ export const messagePictureUrl = (botId: string, messageId: number, n: number) =
 /** A stored picture: pi's image part (`data` in base64, `mimeType`). */
 const isPicture = (b: any) => b?.type === "image" && typeof b.data === "string";
 
-/** A stored message's parts: pi's message (its content), or a notice's own parts. */
-export const partsOf = (stored: unknown): unknown[] =>
-  Array.isArray(stored) ? stored : Array.isArray((stored as any)?.content) ? (stored as any).content : [];
+/** A stored message's parts: those of pi's message in its session entry (or of the message), or a notice's own. */
+export const partsOf = (stored: unknown): unknown[] => {
+  if (Array.isArray(stored)) return stored;
+  const m = (stored as any)?.type === "message" ? (stored as any).message : stored;
+  return Array.isArray(m?.content) ? m.content : [];
+};
 
 /** The stored pictures of a message, in order (a tool result is a message of its own). */
 export function imageBlocks(stored: unknown): any[] {

@@ -6,6 +6,7 @@ import { type BotRow, Store } from "../src/server/db.ts";
 import { Events } from "../src/server/events.ts";
 import { Hub } from "../src/server/hub.ts";
 import { RoutineError, Routines, validCron, validTimezone } from "../src/server/routines.ts";
+import { chatOf } from "./fixtures/messages.ts";
 
 let store: Store;
 let hub: Hub;
@@ -79,7 +80,7 @@ describe("routines", () => {
     const r = routines.create(bot, { name: "Daily", kind: "schedule", cron: "0 8 * * *", prompt: "Write the report." });
     routines.fire(r);
     await runner.idle(bot.id);
-    const user = JSON.parse(store.messages(bot.id)[0].content_json).content;
+    const user = chatOf(store, bot.id)[0]!.content;
     expect(user[0].text).toContain('source: routine "Daily"');
     expect(user[1].text).toBe(`[Routine "Daily" (${r.id})]\nWrite the report.`);
     expect(store.routine(r.id)?.last_run_at).not.toBeNull();
@@ -90,7 +91,7 @@ describe("routines", () => {
     expect(routines.dto(r, "https://x.test").webhookUrl).toMatch(/^https:\/\/x\.test\/hooks\/[\w-]{20,}$/);
     routines.fire(r, '{"action":"opened"}');
     await runner.idle(bot.id);
-    const user = JSON.parse(store.messages(bot.id)[0].content_json).content;
+    const user = chatOf(store, bot.id)[0]!.content;
     expect(user[1].text).toContain('<webhook-payload>\n{"action":"opened"}\n</webhook-payload>');
   });
 

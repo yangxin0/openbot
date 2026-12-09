@@ -193,6 +193,28 @@ describe("a request to a provider", () => {
   });
 });
 
+describe("the model runtime a bot's session uses", () => {
+  test("a request carries the admin's key; a provider removed meanwhile refuses rather than going elsewhere", async () => {
+    asked.length = 0;
+    const models = registry([
+      { id: "anthropic", type: "openai-chat", label: "Mine", baseUrl: openaiAt(), apiKey: "k-admin", models: ["m"] },
+    ]);
+    const runtime = await models.runtime();
+    const target = models.resolve("anthropic/m");
+    const ask = () =>
+      runtime.completeSimple(target.model, { messages: [{ role: "user", content: "x", timestamp: 0 }] }, { maxRetries: 0 } as never);
+    expect((await ask()).stopReason).toBe("stop");
+    expect(asked.find((a) => a.path.endsWith("/chat/completions"))?.headers.get("authorization")).toBe("Bearer k-admin");
+    // Gone from the server: pi's own "anthropic" (which can read a key from the environment) does not answer instead.
+    models.remove("anthropic");
+    asked.length = 0;
+    const after = await ask().catch((err: Error) => ({ stopReason: "error", errorMessage: err.message }));
+    expect(after.stopReason).toBe("error");
+    expect(String((after as { errorMessage?: string }).errorMessage)).toContain("no longer on this server");
+    expect(asked).toEqual([]);
+  });
+});
+
 describe("provider configuration", () => {
   test("shortcuts: OpenAI uses the Responses API unless OPENAI_API=chat; xAI uses Chat Completions", () => {
     const list = loadProviders({ ANTHROPIC_API_KEY: "a", OPENAI_API_KEY: "o", XAI_API_KEY: "x" });

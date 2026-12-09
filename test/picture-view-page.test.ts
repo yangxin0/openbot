@@ -3,11 +3,13 @@
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import type { UserMessage } from "@earendil-works/pi-ai";
 import { type Browser, type BrowserContext, chromium, type Page } from "playwright-core";
 import { detectBrowser, realEnv } from "../src/computer/capabilities.ts";
 import { webRoutes } from "../src/server/web.ts";
 import type { BotDTO } from "../src/shared/api.ts";
 import { type FakeComputer, fakeComputer, waitFor } from "./fixtures/fake-computer.ts";
+import { storeChat } from "./fixtures/messages.ts";
 
 const chrome = detectBrowser(null, realEnv());
 let f: FakeComputer;
@@ -166,8 +168,17 @@ describe.skipIf(!chrome)("opening a picture", () => {
   }, 30_000);
 
   test("a broken picture says so", async () => {
+    // A stored picture that cannot be shown (pi itself leaves out one it cannot read, so it is written here).
     const broken = Buffer.from(Buffer.from(small, "base64").subarray(0, 40)).toString("base64");
-    await send("and this", [broken]);
+    const said: UserMessage = {
+      role: "user",
+      content: [
+        { type: "text", text: "and this" },
+        { type: "image", data: broken, mimeType: "image/png" },
+      ],
+      timestamp: Date.now(),
+    };
+    for (const row of storeChat(f.app.store, bot.id, [said])) f.app.runner.tell(row);
     const it = page.locator(".user-pictures").nth(1).locator("button");
     await it.waitFor();
     await it.focus();

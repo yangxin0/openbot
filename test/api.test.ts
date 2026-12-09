@@ -756,12 +756,13 @@ describe("bot states", () => {
     const bot = (await api("POST", "/api/bots", { name: "Fragile" })).body as BotDTO;
     expect(bot.failure).toBeNull();
     expect(bot.nextRoutineAt).toBeNull();
-    await api("POST", `/api/bots/${bot.id}/inbox`, { text: "/fail the model is overloaded" });
+    // A refusal pi does not ask again (it retries an overloaded model: session.test.ts).
+    await api("POST", `/api/bots/${bot.id}/inbox`, { text: "/fail the request was refused" });
     const failed = await waitFor(async () => {
       const b = (await api("GET", `/api/bots/${bot.id}`)).body as BotDTO;
       return b.state === "idle" && b.failure ? b : undefined;
     });
-    expect(failed.failure).toBe("the model is overloaded");
+    expect(failed.failure).toBe("the request was refused");
     await api("POST", `/api/bots/${bot.id}/inbox`, { text: "hello again" });
     await waitFor(async () => {
       const b = (await api("GET", `/api/bots/${bot.id}`)).body as BotDTO;

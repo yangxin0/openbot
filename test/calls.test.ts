@@ -6,6 +6,7 @@ import { loadConfig } from "../src/server/config.ts";
 import { type BotRow, Store, sha256 } from "../src/server/db.ts";
 import { Events } from "../src/server/events.ts";
 import { Hub } from "../src/server/hub.ts";
+import { chatOf } from "./fixtures/messages.ts";
 import { scriptedModel } from "./fixtures/scripted-model.ts";
 
 let store: Store;
@@ -58,11 +59,9 @@ async function chat(bot: BotRow, text: string, bots: BotRow[]) {
 }
 
 const toolResults = (bot: BotRow, threadId = "main") =>
-  store
-    .messages(bot.id, { threadId })
+  chatOf(store, bot.id, threadId)
     .filter((m) => m.role === "toolResult")
-    .map((m) => JSON.parse(m.content_json))
-    .map((r: any) => ({ text: r.content.map((c: any) => c.text).join("\n"), isError: !!r.isError }));
+    .map((r) => ({ text: r.content.map((c: any) => c.text).join("\n"), isError: !!r.isError }));
 
 describe("ask_bot", () => {
   test("a bot asks another bot and gets its answer", async () => {
@@ -78,8 +77,7 @@ describe("ask_bot", () => {
 
     // Bee kept the request in its own thread for Alpha, with a note on who asks.
     const thread = `call:${alpha.id}`;
-    const msgs = store.messages(bee.id, { threadId: thread });
-    expect(JSON.parse(msgs[0].content_json).content[1].text).toStartWith("[Request from Alpha]\n");
+    expect(chatOf(store, bee.id, thread)[0]?.content[1].text).toStartWith("[Request from Alpha]\n");
     expect(runner.threadTitle(bee, thread)).toBe("Requests from Alpha");
     expect(store.messages(bee.id)).toHaveLength(0); // its chat with the user is untouched
 

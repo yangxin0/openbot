@@ -18,6 +18,8 @@ export interface Turn {
 export interface Reply {
   text?: string;
   calls?: { id: string; name: string; input: Record<string, unknown> }[];
+  /** What the provider says it stopped for; by default "toolUse" with calls, else "stop". */
+  stopReason?: "stop" | "toolUse";
 }
 
 export type Step = (turn: Turn) => Reply | Promise<Reply>;
@@ -31,7 +33,11 @@ const ZERO = {
   cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
 };
 
-export function scriptedModel(steps: Step[], id = "scripted"): { entry: ProviderEntry; requests: TranscriptContext[]; steps: Step[] } {
+export function scriptedModel(
+  steps: Step[],
+  id = "scripted",
+  options: { contextWindow?: number } = {},
+): { entry: ProviderEntry; requests: TranscriptContext[]; steps: Step[] } {
   const requests: TranscriptContext[] = [];
   const streamSimple = (model: any, context: TranscriptContext, options?: { signal?: AbortSignal }) => {
     const s = createAssistantMessageEventStream();
@@ -77,8 +83,16 @@ export function scriptedModel(steps: Step[], id = "scripted"): { entry: Provider
         const text = reply.text ?? said;
         if (text) content.push({ type: "text", text });
         for (const c of reply.calls ?? []) content.push({ type: "toolCall", id: c.id, name: c.name, arguments: c.input as never });
-        const stopReason = reply.calls?.length ? "toolUse" : "stop";
-        const message = { ...partial, content, stopReason, usage: { ...ZERO, input: 10, output: 5, totalTokens: 15 } } as AssistantMessage;
+        const stopReason = reply.stopReason ?? (reply.calls?.length ? "toolUse" : "stop");
+        // Tokens as a provider counts them, about four characters each: pi decides on compaction by them.
+        const input = Math.ceil(JSON.stringify(context.messages).length / 4);
+        const output = Math.ceil(JSON.stringify(content).length / 4);
+        const message = {
+          ...partial,
+          content,
+          stopReason,
+          usage: { ...ZERO, input, output, totalTokens: input + output },
+        } as AssistantMessage;
         s.push({ type: "done", reason: stopReason, message });
         s.end(message);
       } catch (err) {
@@ -108,11 +122,11 @@ export function scriptedModel(steps: Step[], id = "scripted"): { entry: Provider
         reasoning: false,
         input: ["text", "image"],
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-        contextWindow: 100_000,
+        contextWindow: options.contextWindow ?? 100_000,
         maxTokens: 1_000,
       } as never,
     ],
     api: { scripted: { stream: streamSimple, streamSimple } } as never,
   });
-  return { entry: { id, label: "Scripted", type: "mock", asksForModels: false, pi }, requests, steps };
+  return { entry: { id, label: "Scripted", type: "mock", api: "scripted", asksForModels: false, pi }, requests, steps };
 }

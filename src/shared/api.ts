@@ -242,14 +242,18 @@ export interface MessagePage<T> {
 export interface MessageDTO {
   id: number;
   threadId: string;
-  /** "notice" messages are status lines (errors, "Stopped.") that the model never sees. */
-  role: "user" | "assistant" | "toolResult" | "notice";
+  /**
+   * "notice" messages are status lines (errors, "Stopped.") that the model never sees; "compaction" is where
+   * pi summarized the earlier chat to keep it within the model's memory.
+   */
+  role: "user" | "assistant" | "toolResult" | "notice" | "compaction";
   /** pi's message parts: text, images (as links), thinking and tool calls; files as links (`document`). */
   content: any[];
-  /** A tool result: which call it answers, the tool's name, and whether it failed. */
+  /** A tool result: which call it answers, the tool's name, whether it failed, and the input that ran. */
   toolCallId?: string;
   toolName?: string;
   isError?: boolean;
+  input?: Record<string, unknown>;
   meta: Record<string, unknown> | null;
   createdAt: number;
 }

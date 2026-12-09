@@ -12,6 +12,8 @@ import {
   fauxProvider,
   fauxText,
   fauxToolCall,
+  InMemoryCredentialStore,
+  InMemoryModelsStore,
   type Model,
   type MutableModels,
 } from "@earendil-works/pi-ai";
@@ -19,6 +21,7 @@ import { anthropicMessagesApi } from "@earendil-works/pi-ai/api/anthropic-messag
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.lazy";
 import { getBuiltinModels } from "@earendil-works/pi-ai/providers/all";
+import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import type { ModelOption } from "../../shared/api.ts";
 import type { Config, ProviderConfig, ProviderType } from "../config.ts";
 import { ProxyRoute } from "../proxy.ts";
@@ -47,6 +50,8 @@ export interface ProviderEntry {
   readonly id: string;
   readonly label: string;
   readonly type: ProviderType | "mock";
+  /** The API its models speak (pi's name). */
+  readonly api: Api;
   /** Whether its models are asked of it (a real call that shows its key works), not written by an admin. */
   readonly asksForModels: boolean;
   /** The provider's proxy: every request and the model list go through it. */
@@ -180,7 +185,7 @@ export function createProviderEntry(p: ProviderConfig): ProviderEntry {
             : openAICompletionsApi(),
     } as never,
   });
-  return { id: p.id, label, type: p.type, asksForModels: written.length === 0, ...(route ? { route } : {}), pi };
+  return { id: p.id, label, type: p.type, api: API[p.type], asksForModels: written.length === 0, ...(route ? { route } : {}), pi };
 }
 
 /** The scripted model for tests and for trying OpenBot without a key (`OPENBOT_MOCK_MODEL=1`, "mock/scripted"). */
@@ -195,7 +200,7 @@ export function mockEntry(): ProviderEntry {
     return fauxAssistantMessage([fauxText(r.text)]);
   };
   faux.setResponses([step as never]);
-  return { id: "mock", label: "Mock", type: "mock", asksForModels: false, pi: faux.provider as never };
+  return { id: "mock", label: "Mock", type: "mock", api: faux.api, asksForModels: false, pi: faux.provider as never };
 }
 
 export class Models {
@@ -222,6 +227,7 @@ export class Models {
     this.entries.get(entry.id)?.route?.close();
     this.entries.set(entry.id, entry);
     this.pi.setProvider(entry.pi);
+    if (this.made) this.register(this.made, entry);
   }
 
   /** Removes a provider added in the server console. */
@@ -229,7 +235,52 @@ export class Models {
     this.entries.get(id)?.route?.close();
     this.entries.delete(id);
     this.pi.deleteProvider(id);
+    // It stays registered with the runtime, where it now refuses (`register`).
     this.health.delete(id);
+  }
+
+  private made: ModelRuntime | null = null;
+  private making: Promise<ModelRuntime> | null = null;
+
+  /**
+   * pi's model runtime, which a bot's session (`@earendil-works/pi-coding-agent`) reaches models through:
+   * every provider of the server, each request going through this registry (the admin's key and headers,
+   * the provider's proxy, OpenBot's name). Keys and model lists stay in memory; it reads and writes no file.
+   */
+  runtime(): Promise<ModelRuntime> {
+    this.making ??= ModelRuntime.create({
+      credentials: new InMemoryCredentialStore(),
+      modelsPath: null,
+      modelsStore: new InMemoryModelsStore(),
+      refreshOnCreate: false,
+      allowModelNetwork: false,
+    }).then((made) => {
+      for (const e of this.entries.values()) this.register(made, e);
+      this.made = made;
+      return made;
+    });
+    return this.making;
+  }
+
+  private register(made: ModelRuntime, e: ProviderEntry) {
+    made.registerProvider(e.id, {
+      name: e.label,
+      api: e.api,
+      // pi needs a key named here; the request carries the admin's, from this registry's own provider.
+      apiKey: "openbot",
+      streamSimple: (model, context, options) => {
+        const entry = this.entries.get(e.id);
+        // Removed in the meantime: refused, so no provider of pi's own by that name takes its place.
+        if (!entry) throw new ProviderError(`The model provider "${e.id}" is no longer on this server.`);
+        // The runtime's key, headers and environment are its own (the placeholder above): left out.
+        const { apiKey: _key, headers: _headers, env: _env, ...rest } = options ?? {};
+        return this.pi.streamSimple(model, context as never, {
+          ...rest,
+          identity: IDENTITY,
+          ...(entry.route ? { fetch: entry.route.fetch } : {}),
+        });
+      },
+    });
   }
 
   /** The server stops: what the providers hold open may go. */

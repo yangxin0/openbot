@@ -9,7 +9,7 @@ import { detectBrowser, realEnv } from "../src/computer/capabilities.ts";
 import { type App, startApp } from "../src/server/app.ts";
 import { loadConfig } from "../src/server/config.ts";
 import { webRoutes } from "../src/server/web.ts";
-import { botMessage } from "./fixtures/messages.ts";
+import { botMessage, storeChat } from "./fixtures/messages.ts";
 import { FAST, type SlowLink, slowLink } from "./slow-link.ts";
 
 const chrome = detectBrowser(null, realEnv());
@@ -48,7 +48,9 @@ const prose = (lines: number) =>
   Array.from({ length: lines }, (_, i) => `Step ${i + 1}: restarted the api service and checked that it answers on port ${8000 + i}.`).join(
     "\n",
   );
-const reply = (botId: string, text: string) => app.runner.tell(app.store.addMessage(botId, "assistant", botMessage(text)));
+const reply = (botId: string, text: string) => {
+  for (const row of storeChat(app.store, botId, [botMessage(text)])) app.runner.tell(row);
+};
 
 describe("answers on the way", () => {
   test("a page of messages in words is sent compressed, to whoever takes that", async () => {

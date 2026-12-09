@@ -54,8 +54,8 @@ setting given as an environment variable wins and shows as set on the server.
 
 - **Work on its computer**: run shell commands, read, write and edit files, list folders and
   take screenshots, in its own working folder (`~/OpenBot/<bot>` by default).
-- **Keep one long conversation** with you. Nothing summarizes it: one that outgrows the model's
-  context fails with the provider's words, and Clear chat starts again.
+- **Keep one long conversation** with you. When it nears the model's limit, the earlier part is
+  summarized (the chat shows where), with every model.
 - **Remember** facts you ask it to keep; memories appear in its instructions from then on.
 - **Run routines** on a cron schedule in your time zone, or when a secret webhook URL is called
   (for example from GitHub). Bots can create their own routines.
@@ -498,9 +498,11 @@ here: the server console, Models. Without one it is reached directly.
 
 Bots use tools through function calling, so pick models that support it.
 
-Every model turn is made by [pi](https://github.com/earendil-works/pi) (`@earendil-works/pi-ai`
-and `pi-agent-core`), which speaks each provider's API. A model that thinks thinks as hard as the
-bot's effort setting says. A bot can switch models in the middle of a conversation.
+A bot's work is a session of [pi](https://github.com/earendil-works/pi)'s agent
+(`@earendil-works/pi-coding-agent`, used as a library, on `pi-ai` and `pi-agent-core`), which speaks
+each provider's API, summarizes a long chat and retries a request that failed. pi's own tools,
+settings files and discovery are off: a bot has only OpenBot's tools. A model that thinks thinks as
+hard as the bot's effort setting says. A bot can switch models in the middle of a conversation.
 
 ### Accounts
 

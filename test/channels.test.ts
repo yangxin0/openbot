@@ -9,6 +9,10 @@ import { loadConfig } from "../src/server/config.ts";
 import { Store } from "../src/server/db.ts";
 import { keyId, newKey, rotateKey, Vault, type VaultKeys } from "../src/server/vault.ts";
 import type { BotDTO, ChannelDTO, ThreadDTO } from "../src/shared/api.ts";
+import { chatOf } from "./fixtures/messages.ts";
+
+/** A real picture (one pixel): pi omits one it cannot decode. */
+const ONE_PIXEL = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
 
 let app: App;
 let cookie = "";
@@ -104,7 +108,7 @@ describe("channels", () => {
     const threads = (await api("GET", `/api/bots/${bot.id}/threads`)).body as ThreadDTO[];
     const t = threads.find((x) => x.kind === "channel")!;
     expect(t.title).toBe("Test channel: Alice and the bot");
-    const input = JSON.parse(app.store.messages(bot.id, { threadId: t.id })[0].content_json).content;
+    const input = chatOf(app.store, bot.id, t.id)[0]!.content;
     expect(input[1].text).toBe('[Test channel "Alice and the bot"]\n@alice (your user): /remember from the channel');
   });
 
@@ -128,12 +132,12 @@ describe("channels", () => {
   });
 
   test("photos reach the model as images", async () => {
-    fake().inject({ conversation: conv, sender: alice, text: "look", images: [{ mediaType: "image/png", data: "iVBORw0KGgo=" }] });
+    fake().inject({ conversation: conv, sender: alice, text: "look", images: [{ mediaType: "image/png", data: ONE_PIXEL }] });
     const stored = () =>
       (app.store.db.query("SELECT content_json FROM messages WHERE thread_id LIKE 'ext:%'").all() as { content_json: string }[])
         .map((r) => r.content_json)
         .join("\n");
-    await waitFor(() => stored().includes('"type":"image"') && stored().includes("iVBORw0KGgo="));
+    await waitFor(() => stored().includes('"type":"image"') && stored().includes(ONE_PIXEL));
     await app.runner.idle(bot.id);
   });
 

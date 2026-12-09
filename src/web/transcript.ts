@@ -71,6 +71,15 @@ export function itemsOf(messages: MessageDTO[], results: Map<string, any>): Item
   for (const m of messages) {
     // A tool's result shows inside its tool's step.
     if (m.role === "toolResult") continue;
+    if (m.role === "compaction") {
+      flush(m.createdAt);
+      items.push({
+        kind: "divider",
+        key: `c-${m.id}`,
+        text: "Earlier messages were summarized to keep the conversation within the model's memory.",
+      });
+      continue;
+    }
     if (m.createdAt - prevAt > 60 * 60_000 && (m.role !== "user" || shows(m))) {
       flush(m.createdAt);
       items.push({ kind: "time", key: `t-${m.id}`, at: m.createdAt });

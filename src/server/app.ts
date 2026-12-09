@@ -240,7 +240,8 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
     push.native.apns?.close();
     await channels.stopAll();
     routines.stop();
-    runner.stopAll();
+    // Runs end (their last entries stored) before the store closes.
+    await runner.stopAll();
     hub.stop();
     app.relay?.stop();
     await server.stop(true);

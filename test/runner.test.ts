@@ -3,10 +3,11 @@ import { createProviderEntry, Models } from "../src/server/agent/models.ts";
 import { Runner } from "../src/server/agent/runner.ts";
 import { loadConfig } from "../src/server/config.ts";
 import { type BotRow, Store, sha256 } from "../src/server/db.ts";
+import { messageDTO } from "../src/server/dto.ts";
 import { Events } from "../src/server/events.ts";
 import { Hub } from "../src/server/hub.ts";
 import type { ServerEvent } from "../src/shared/api.ts";
-import { toolCall, userMessage } from "./fixtures/messages.ts";
+import { storeChat, toolCall, userMessage } from "./fixtures/messages.ts";
 import { type Step, scriptedModel } from "./fixtures/scripted-model.ts";
 
 /** Gives the bot a model whose turns the test scripts. */
@@ -18,11 +19,13 @@ function scripted(steps: Step[]) {
   return model;
 }
 
-/** The last words of the last user message a request carried. */
+/** The last line of the last user message a request carried (pi keeps a message's texts as one). */
 const lastWords = (context: { messages: readonly any[] }) => {
   const user = [...context.messages].reverse().find((m) => m.role === "user");
   const parts = typeof user?.content === "string" ? [{ type: "text", text: user.content }] : (user?.content ?? []);
-  return parts.filter((c: any) => c.type === "text").at(-1)?.text as string;
+  return String(parts.filter((c: any) => c.type === "text").at(-1)?.text ?? "")
+    .split("\n")
+    .at(-1) as string;
 };
 
 let store: Store;
@@ -61,8 +64,14 @@ afterEach(() => {
   store.close();
 });
 
-const roles = () => store.messages(bot.id).map((m) => m.role);
-const contents = () => store.messages(bot.id).map((m) => JSON.parse(m.content_json));
+/** The rows a chat shows (the store gives no others), and what each holds: pi's message, or a notice's parts. */
+const shown = (threadId = "main") => store.messages(bot.id, { threadId });
+const roles = () => shown().map((m) => m.role);
+const contents = () =>
+  shown().map((m) => {
+    const stored = JSON.parse(m.content_json);
+    return stored.type === "message" ? stored.message : stored;
+  });
 
 async function send(text: string) {
   runner.submit(bot, text, { source: "chat", timezone: "Europe/Rome" });
@@ -73,7 +82,8 @@ describe("runner", () => {
   test("answers a chat message with a context block first", async () => {
     await send("hello");
     expect(roles()).toEqual(["user", "assistant"]);
-    const [user, assistant] = contents();
+    // pi keeps one text; the apps get its parts back as they were given.
+    const [user, assistant] = shown().map(messageDTO);
     expect(user.content[0].text).toContain("<openbot-context>");
     expect(user.content[0].text).toContain("computer: none bound");
     expect(user.content[0].text).toContain("Europe/Rome");
@@ -150,6 +160,7 @@ describe("runner", () => {
     // What an app that connects just then would be told, at each message and while the tool runs.
     const told: unknown[] = [];
     events.listen((_u, e) => {
+      // Each message a chat shows (pi's own entries are not told), and the memory saved while the tool runs.
       if (e.type === "message" || e.type === "memories.changed") told.push(runner.words(bot.user_id));
     });
 
@@ -189,8 +200,7 @@ describe("runner", () => {
   });
 
   test("startup repairs a tool call left without a result", () => {
-    store.addMessage(bot.id, "user", userMessage("do it"));
-    store.addMessage(bot.id, "assistant", toolCall("toolu_9", "shell", { command: "ls" }));
+    storeChat(store, bot.id, [userMessage("do it"), toolCall("toolu_9", "shell", { command: "ls" })]);
     runner.start();
     expect(roles()).toEqual(["user", "assistant", "toolResult"]);
     expect(contents()[2]).toMatchObject({ role: "toolResult", toolCallId: "toolu_9", isError: true });
@@ -198,14 +208,17 @@ describe("runner", () => {
 });
 
 describe("a turn as pi sends it", () => {
-  /** An OpenAI-compatible service that answers "OK" and keeps what it was sent. */
+  /** An OpenAI-compatible service that answers "OK" and keeps what it was sent, and the key it came with. */
   const sent: any[] = [];
+  const keys: (string | null)[] = [];
   let service: ReturnType<typeof Bun.serve>;
   beforeEach(() => {
     sent.length = 0;
+    keys.length = 0;
     service = Bun.serve({
       port: 0,
       async fetch(req) {
+        keys.push(req.headers.get("authorization"));
         sent.push(await req.json());
         const chunk = (delta: object, finish: string | null = null) =>
           `data: ${JSON.stringify({ id: "c", object: "chat.completion.chunk", created: 0, model: "m", choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
@@ -238,6 +251,8 @@ describe("a turn as pi sends it", () => {
     expect(names).toContain("shell");
     for (const name of ["browser", "computer", "code_agent", "hand_over"]) expect(names).not.toContain(name);
     expect(JSON.stringify(sent[0].messages[0])).toContain("Be brief.");
+    // The admin's key, as the provider was set up with it.
+    expect(keys).toEqual(["Bearer k"]);
     expect(contents().at(-1).content[0].text).toBe("OK");
   });
 
@@ -286,8 +301,8 @@ describe("threads", () => {
     await runner.idle(bot.id);
 
     expect(order).toEqual(["in test", "in main"]);
-    expect(store.messages(bot.id).map((m) => m.role)).toEqual(["user", "assistant"]);
-    expect(store.messages(bot.id, { threadId: "test:1" }).map((m) => m.role)).toEqual(["user", "assistant"]);
+    expect(shown().map((m) => m.role)).toEqual(["user", "assistant"]);
+    expect(shown("test:1").map((m) => m.role)).toEqual(["user", "assistant"]);
     expect(replies).toEqual([["test:1", "re: in test"]]);
     expect(runner.threadTitle(bot, "test:1")).toBe("Test 1");
   });
@@ -312,7 +327,7 @@ describe("threads", () => {
     runner.submit(bot, "second", { source: "chat" });
     await runner.idle(bot.id);
     expect(failures).toEqual([["test:2", "boom"]]);
-    expect(store.messages(bot.id).map((m) => m.role)).toEqual(["user", "assistant"]);
+    expect(shown().map((m) => m.role)).toEqual(["user", "assistant"]);
   });
 
   test("stop tells every waiting thread and keeps their input unanswered", async () => {
@@ -325,8 +340,8 @@ describe("threads", () => {
     await runner.idle(bot.id);
     expect(failures.map((f) => f[0]).sort()).toEqual(["test:3", "test:4"]);
     expect(store.inbox(bot.id)).toHaveLength(0);
-    expect(store.messages(bot.id, { threadId: "test:4" }).map((m) => m.role)).toEqual(["user"]);
-    expect(store.messages(bot.id, { threadId: "test:3" }).map((m) => m.role)).toEqual(["user", "notice"]);
+    expect(shown("test:4").map((m) => m.role)).toEqual(["user"]);
+    expect(shown("test:3").map((m) => m.role)).toEqual(["user", "notice"]);
   });
 
   test("approvals belong to the thread that asked", async () => {

@@ -928,7 +928,8 @@ route("GET", "/api/bots/:id/messages/:messageId/files/:n", (ctx) => {
   const id = Number(ctx.params.messageId);
   const n = Number(ctx.params.n);
   const row = Number.isSafeInteger(id) && Number.isSafeInteger(n) && n >= 0 ? ctx.app.store.message(id) : null;
-  const file = row && row.bot_id === bot.id ? fileBlocks(JSON.parse(row.content_json))[n] : null;
+  const file =
+    row && row.bot_id === bot.id ? fileBlocks(JSON.parse(row.content_json), row.meta_json ? JSON.parse(row.meta_json) : null)[n] : null;
   if (!file) throw new HttpError(404, "No such file.");
   return new Response(fileText(file), {
     headers: {

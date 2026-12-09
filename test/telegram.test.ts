@@ -8,7 +8,8 @@ import { loadConfig } from "../src/server/config.ts";
 import type { BotDTO, ChannelDTO } from "../src/shared/api.ts";
 
 const TOKEN = `123456:${"A".repeat(35)}`;
-const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUg==", "base64");
+/** A real picture (one pixel): pi omits one it cannot decode. */
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=", "base64");
 let app: App;
 let cookie = "";
 let bot: BotDTO;

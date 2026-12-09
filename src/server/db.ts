@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
-import type { Message } from "@earendil-works/pi-ai";
+import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import type { PictureStyle } from "../shared/pictures.ts";
 import { BASIC_CAPABILITIES, type ComputerCapabilities, type ComputerInfo, type Part, withoutParts } from "../shared/protocol.ts";
 import type { ProxyKind } from "../shared/proxy.ts";
@@ -234,7 +234,16 @@ export interface MemoryRow {
 
 /** "notice" rows are shown in the chat but never sent to the model. */
 /** pi's message roles (the stored conversation is pi's messages as they are), and OpenBot's notices. */
-export type MessageRole = "user" | "assistant" | "toolResult" | "notice";
+/**
+ * What a stored row is: "notice" (OpenBot's own words to the owner, never a model's), or one of pi's session
+ * entries: a message's role ("user", "assistant", "toolResult", "system"; "assistantFailed" for a reply that
+ * failed or was stopped) or the entry's type ("compaction", "model_change", ...).
+ */
+export type MessageRole = string;
+
+/** The rows the apps are given: messages, notices and where pi summarized; pi's other entries are its own. */
+export const SHOWN_ROLES: ReadonlySet<string> = new Set(["user", "assistant", "toolResult", "notice", "compaction"]);
+const SHOWN = "role IN ('user', 'assistant', 'toolResult', 'notice', 'compaction')";
 
 /**
  * A bot has several conversations ("threads"): "main" is the 1:1 chat with its
@@ -1845,7 +1854,7 @@ export class Store {
 
   // ---------- messages ----------
 
-  /** Stores a message: pi's message as pi made it, or a notice's own parts (a notice never reaches a model). */
+  /** Stores one of pi's session entries as pi made it, or a notice's own parts (a notice never reaches a model). */
   addMessage(
     botId: string,
     role: "notice",
@@ -1853,13 +1862,7 @@ export class Store {
     meta?: Record<string, unknown>,
     threadId?: string,
   ): MessageRow;
-  addMessage<R extends Message["role"]>(
-    botId: string,
-    role: R,
-    content: Extract<Message, { role: R }>,
-    meta?: Record<string, unknown>,
-    threadId?: string,
-  ): MessageRow;
+  addMessage(botId: string, role: string, content: SessionEntry, meta?: Record<string, unknown>, threadId?: string): MessageRow;
   addMessage(
     botId: string,
     role: MessageRole,
@@ -1884,18 +1887,18 @@ export class Store {
     const thread = opts.threadId ?? MAIN_THREAD;
     if (opts.limit) {
       const rows = this.db
-        .query("SELECT * FROM messages WHERE bot_id = ? AND thread_id = ? AND id > ? ORDER BY id DESC LIMIT ?")
+        .query(`SELECT * FROM messages WHERE bot_id = ? AND thread_id = ? AND id > ? AND ${SHOWN} ORDER BY id DESC LIMIT ?`)
         .all(botId, thread, opts.afterId ?? 0, opts.limit) as MessageRow[];
       return rows.reverse();
     }
     return this.db
-      .query("SELECT * FROM messages WHERE bot_id = ? AND thread_id = ? AND id > ? ORDER BY id")
+      .query(`SELECT * FROM messages WHERE bot_id = ? AND thread_id = ? AND id > ? AND ${SHOWN} ORDER BY id`)
       .all(botId, thread, opts.afterId ?? 0) as MessageRow[];
   }
 
   messagesBefore(botId: string, beforeId: number, limit: number, threadId: string = MAIN_THREAD): MessageRow[] {
     const rows = this.db
-      .query("SELECT * FROM messages WHERE bot_id = ? AND thread_id = ? AND id < ? ORDER BY id DESC LIMIT ?")
+      .query(`SELECT * FROM messages WHERE bot_id = ? AND thread_id = ? AND id < ? AND ${SHOWN} ORDER BY id DESC LIMIT ?`)
       .all(botId, threadId, beforeId, limit) as MessageRow[];
     return rows.reverse();
   }
@@ -2033,7 +2036,7 @@ export class Store {
   /** The newest message of a thread, notices included. */
   lastMessage(botId: string, threadId: string = MAIN_THREAD): MessageRow | null {
     return this.db
-      .query("SELECT * FROM messages WHERE bot_id = ? AND thread_id = ? ORDER BY id DESC LIMIT 1")
+      .query(`SELECT * FROM messages WHERE bot_id = ? AND thread_id = ? AND ${SHOWN} ORDER BY id DESC LIMIT 1`)
       .get(botId, threadId) as MessageRow | null;
   }
 
@@ -2049,26 +2052,21 @@ export class Store {
   /** Messages newer than `afterId`, oldest first: what a device that keeps the history is missing. */
   messagesAfter(botId: string, afterId: number, limit: number, threadId: string = MAIN_THREAD): MessageRow[] {
     return this.db
-      .query("SELECT * FROM messages WHERE bot_id = ? AND thread_id = ? AND id > ? ORDER BY id LIMIT ?")
+      .query(`SELECT * FROM messages WHERE bot_id = ? AND thread_id = ? AND id > ? AND ${SHOWN} ORDER BY id LIMIT ?`)
       .all(botId, threadId, afterId, limit) as MessageRow[];
   }
 
   /** The oldest message a thread still has (null when empty); a device drops what it keeps from before it. */
   oldestMessageId(botId: string, threadId: string = MAIN_THREAD): number | null {
-    const row = this.db.query("SELECT MIN(id) AS id FROM messages WHERE bot_id = ? AND thread_id = ?").get(botId, threadId) as {
+    const row = this.db
+      .query(`SELECT MIN(id) AS id FROM messages WHERE bot_id = ? AND thread_id = ? AND ${SHOWN}`)
+      .get(botId, threadId) as {
       id: number | null;
     };
     return row.id ?? null;
   }
 
-  /** The last message the model sees in a thread (notices excluded). */
-  lastConversationMessage(botId: string, threadId: string = MAIN_THREAD): MessageRow | null {
-    return this.db
-      .query("SELECT * FROM messages WHERE bot_id = ? AND thread_id = ? AND role != 'notice' ORDER BY id DESC LIMIT 1")
-      .get(botId, threadId) as MessageRow | null;
-  }
-
-  /** The messages the model reads: pi's messages of the thread, notices left out. */
+  /** A thread's pi session entries, in order: what its chat is made of for pi (notices left out). */
   conversation(botId: string, threadId: string = MAIN_THREAD): MessageRow[] {
     return this.db
       .query("SELECT * FROM messages WHERE bot_id = ? AND thread_id = ? AND role != 'notice' ORDER BY id")
@@ -2079,7 +2077,7 @@ export class Store {
   threadStats(botId: string): { thread_id: string; n: number; last: number | null }[] {
     return this.db
       .query(
-        `SELECT thread_id, COUNT(*) AS n, MAX(created_at) AS last FROM messages WHERE bot_id = ?
+        `SELECT thread_id, COUNT(*) AS n, MAX(created_at) AS last FROM messages WHERE bot_id = ? AND ${SHOWN}
          GROUP BY thread_id ORDER BY thread_id = 'main' DESC, last DESC`,
       )
       .all(botId) as { thread_id: string; n: number; last: number | null }[];
@@ -2091,7 +2089,7 @@ export class Store {
 
   /** The newest message of each of a bot's threads. */
   newestMessages(botId: string): { thread_id: string; id: number }[] {
-    return this.db.query("SELECT thread_id, MAX(id) AS id FROM messages WHERE bot_id = ? GROUP BY thread_id").all(botId) as {
+    return this.db.query(`SELECT thread_id, MAX(id) AS id FROM messages WHERE bot_id = ? AND ${SHOWN} GROUP BY thread_id`).all(botId) as {
       thread_id: string;
       id: number;
     }[];

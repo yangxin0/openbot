@@ -940,6 +940,26 @@ web port, and one UDP and one TCP port for the relay.
     threads and live words. Gone with OpenBot's loop: Claude's server-side compaction, web search
     and refusal fallbacks, Anthropic's browser and computer toolsets (every model gets the
     function tools), and `ant` profiles.
+154. [x] pi's coding agent is the agent library (the developer: "start from 3 and use it as agent
+    library"): a bot's run is a pi session (`createAgentSession`) with its own tools, settings
+    files and file discovery off and OpenBot's tools, providers and stored chat in their place;
+    pi's compaction and retries for every model. With the second reader's five fixes, each with
+    a test that fails without it: browser and desktop calls of one message run in order and stop
+    at the first failure; `directedBy` is kept for input that arrives during a reply; every model
+    turn counts toward the step limit; the stored call holds the arguments that ran; a file cannot
+    leave its fence.
+155. [ ] The desktop is read and used through the accessibility tree first (macOS AX, Windows UI
+    Automation, Linux AT-SPI): elements by number, pressed or given a value; pixels only where an
+    app has no tree (the developer: "implement them", after the browser-use and computer-use
+    research). Drawn on the canvas first where a step's words change.
+156. [ ] Browser scripts: one tool runs a short script against the bot's browser in pi's sandbox
+    (`pi-codemode`), whose only power is calling OpenBot's browser actions, each still checked
+    (per-site approval, the site checked right before acting, vault values). The chat's step for
+    a script is drawn on the canvas first.
+157. [ ] A compact browser snapshot: the visible part first with what lies beyond, then only what
+    changed since the last one; across frames; an action waits for the page to settle.
+158. [ ] One window at a time: a bot works in one app's window, in the background where the system
+    allows it, instead of taking the whole screen.
 
 ## Not planned yet
 

@@ -12,7 +12,18 @@ import { type App, startApp } from "../src/server/app.ts";
 import { loadConfig } from "../src/server/config.ts";
 import { webRoutes } from "../src/server/web.ts";
 import type { ServerEvent } from "../src/shared/api.ts";
-import { fileBlocks, filePart, fileText, linkedFiles, linkFiles, nameParts, sizeLabel } from "../src/shared/message-files.ts";
+import {
+  fileBlocks,
+  fileMarks,
+  filePart,
+  fileText,
+  inputParts,
+  linkedFiles,
+  linkFiles,
+  markFiles,
+  nameParts,
+  sizeLabel,
+} from "../src/shared/message-files.ts";
 import { FAST, RELAYED, type SlowLink, slowLink } from "./slow-link.ts";
 
 const chrome = detectBrowser(null, realEnv());
@@ -80,14 +91,27 @@ async function send(botId: string, text: string, files: { name: string; text: st
 
 describe("a message's files", () => {
   test("an app is told where a file is, its name and its size; the stored message keeps the file", () => {
-    const content = [
-      { type: "text", text: "Can you tighten these?" },
+    // As the runner stores it: pi keeps one text, and the meta says how long each part was and which are files.
+    const parts = [
+      { type: "text" as const, text: "Can you tighten these?" },
       filePart({ name: "notes.md", text: "# Notes\n" }),
       filePart({ name: "café.txt", text: "é" }),
     ];
-    expect(fileBlocks(content).map((b) => b.file.name)).toEqual(["notes.md", "café.txt"]);
+    const stored = [{ type: "text", text: parts.map((p) => p.text).join("\n") }];
+    const meta = {
+      texts: parts.map((p) => p.text.length),
+      files: fileMarks(
+        [
+          { name: "notes.md", text: "# Notes\n" },
+          { name: "café.txt", text: "é" },
+        ],
+        1,
+      ),
+    };
+    const content = markFiles(inputParts(stored, meta), meta);
+    expect(fileBlocks(stored, meta).map((b) => b.file.name)).toEqual(["notes.md", "café.txt"]);
     const linked = linkFiles(content, (n) => `/f/${n}`) as any[];
-    expect(linked[0]).toEqual(content[0]);
+    expect(linked[0]).toEqual({ type: "text", text: "Can you tighten these?" });
     expect(linked[1]).toEqual({
       type: "document",
       title: "notes.md",
@@ -99,8 +123,20 @@ describe("a message's files", () => {
       { type: "url", url: "/f/0", media_type: "text/plain", bytes: 8, name: "notes.md" },
       { type: "url", url: "/f/1", media_type: "text/plain", bytes: 2, name: "café.txt" },
     ]);
-    // The stored message is not touched.
-    expect((content[1] as any).text).toContain("# Notes\n");
+    expect(fileText(fileBlocks(stored, meta)[0])).toBe("# Notes\n");
+    // A meta that does not fit the text (not the runner's) leaves the text as it is.
+    expect(inputParts(stored, { texts: [3] })).toEqual(stored);
+  });
+
+  test("a file cannot leave its fence: the fence is longer than any run of backticks inside", () => {
+    const text = "Before\n```\nnot the end\n```\nand a longer one ````` here";
+    const part = filePart({ name: "tricky.md", text });
+    // Six backticks: one more than the longest run inside.
+    expect(part.text).toStartWith('File "tricky.md":\n``````\n');
+    expect(part.text).toEndWith("\n``````");
+    expect(fileText(part)).toBe(text);
+    // A plain file keeps the usual three.
+    expect(filePart({ name: "a.txt", text: "hi" }).text).toBe('File "a.txt":\n```\nhi\n```');
   });
 
   test("a card's size and its name in two parts", () => {
@@ -165,9 +201,9 @@ describe("files of messages", () => {
     const text = prose(150_000);
     await send(bot, "Can you tighten these?", [{ name: "launch-notes.md", text }]);
 
-    // Stored whole, for the model.
+    // Stored whole, for the model: one text with the words, as pi keeps it; the meta marks the file in it.
     const stored = app.store.messages(bot, { limit: 50 }).find((m) => m.role === "user")!;
-    expect(fileText(fileBlocks(JSON.parse(stored.content_json))[0])).toBe(text);
+    expect(fileText(fileBlocks(JSON.parse(stored.content_json), JSON.parse(stored.meta_json!))[0])).toBe(text);
 
     const res = await ask("GET", `/api/bots/${bot}/messages?limit=50`);
     const page = await res.text();
@@ -409,7 +445,7 @@ describe.skipIf(!chrome)("a file in a chat", () => {
       expect(await view.locator(".file-sheet").textContent()).toBe(text);
       expect(await view.locator(".picture-caption").textContent()).toMatch(/^launch-notes\.mdYou sent this, /);
       expect(asked).toEqual([
-        `/api/bots/${bot}/messages/${(await call("GET", `/api/bots/${bot}/messages?limit=50`)).messages[0].id}/files/0`,
+        `/api/bots/${bot}/messages/${(await call("GET", `/api/bots/${bot}/messages?limit=50`)).messages.find((m: any) => m.role === "user").id}/files/0`,
       ]);
       // Exactly as it is: a heading stays a line that starts with "#".
       expect(await view.locator(".file-sheet h1, .file-sheet h2, .file-sheet li").count()).toBe(0);

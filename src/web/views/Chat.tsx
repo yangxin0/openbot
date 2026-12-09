@@ -793,14 +793,16 @@ function StepRow({ step, ctx }: { step: Step; ctx: StepContext }) {
   const pictures = content
     .filter((c) => c.type === "image" && c.source?.type === "url")
     .map((c) => pictureOf(ctx.bot.id, ctx.threadId, c.source));
-  const icon = isUpload(b, b.arguments)
+  // What ran (pi may tidy what the model wrote), once it ran; until then what the model asked.
+  const input = result?.input ?? b.arguments;
+  const icon = isUpload(b, input)
     ? "upload"
     : b.name === "browser"
       ? "globe"
       : b.name === "computer"
         ? "monitor"
         : (STEP_ICON[b.name] ?? "tool");
-  const title = toolTitle(b.name, b.arguments);
+  const title = toolTitle(b.name, input);
   return (
     <li className={`step ${status}`}>
       <details>

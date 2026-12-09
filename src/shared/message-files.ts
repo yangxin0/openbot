@@ -35,35 +35,70 @@ export interface LinkedFile extends FileLink {
 /** How many bytes a text is as a file (UTF-8). */
 export const textBytes = (text: string) => new TextEncoder().encode(text).length;
 
-/** What a stored file part says it is: the file's name and its size in bytes. */
+/** Which part of a stored message is a file, kept in the message's meta: pi keeps only a part's text. */
 export interface FileMark {
+  part: number;
   name: string;
   bytes: number;
 }
 
 /**
- * A file as a message stores it: a text part of pi's that the model reads whole (its name, then its
- * text), marked as a file, so the apps show its card and fetch the text only when it is opened.
+ * A file as a message stores it: a text part the model reads whole, its name and then its text in a
+ * fence longer than any run of backticks inside it, so the file cannot end its own fence.
  */
-export const filePart = (file: SentFile): { type: "text"; text: string; file: FileMark } => ({
-  type: "text",
-  text: `File "${file.name}":\n\`\`\`\n${file.text}\n\`\`\``,
-  file: { name: file.name, bytes: textBytes(file.text) },
-});
+export const filePart = (file: SentFile): { type: "text"; text: string } => {
+  const longest = Math.max(0, ...(file.text.match(/`+/g) ?? []).map((run) => run.length));
+  const fence = "`".repeat(Math.max(3, longest + 1));
+  return { type: "text", text: `File "${file.name}":\n${fence}\n${file.text}\n${fence}` };
+};
+
+/** The marks of files sent as parts from `first` on. */
+export const fileMarks = (files: SentFile[], first: number): FileMark[] =>
+  files.map((f, i) => ({ part: first + i, name: f.name, bytes: textBytes(f.text) }));
 
 /** The file's own text, without the name and the fence the model reads around it. */
 export const fileText = (part: any): string => {
   const text = String(part?.text ?? "");
-  const m = text.match(/^File "[^\n]*":\n```\n([\s\S]*)\n```$/);
-  return m ? (m[1] as string) : text;
+  const m = text.match(/^File "[^\n]*":\n(`{3,})\n([\s\S]*)\n\1$/);
+  return m ? (m[2] as string) : text;
 };
 
-/** Whether a part of a stored message is a text file somebody added. */
+/**
+ * A user message's parts as its input was given. pi keeps one text and the pictures; the message's meta
+ * says how long each text was (`texts`), in order, joined by a line break: the text goes back into them.
+ * A note pi added for the model in place of a picture it could not read is not the sender's: left out.
+ */
+export function inputParts(parts: unknown[], meta: { texts?: unknown } | null | undefined): unknown[] {
+  const lengths = Array.isArray(meta?.texts) ? (meta.texts as number[]) : null;
+  const first = parts[0] as { type?: string; text?: string } | undefined;
+  if (!lengths || first?.type !== "text" || typeof first.text !== "string") return parts;
+  const total = lengths.reduce((sum, n) => sum + n, 0) + Math.max(0, lengths.length - 1);
+  if (total !== first.text.length) return parts;
+  const texts: { type: "text"; text: string }[] = [];
+  let at = 0;
+  for (const n of lengths) {
+    texts.push({ type: "text", text: first.text.slice(at, at + n) });
+    at += n + 1;
+  }
+  return [...texts, ...parts.slice(1).filter((p: any) => p?.type !== "text")];
+}
+
+/** A message's parts with its files marked (`file`), as its meta says, for the apps. */
+export function markFiles(parts: unknown[], meta: { files?: unknown } | null | undefined): unknown[] {
+  const marks = Array.isArray(meta?.files) ? (meta.files as FileMark[]) : [];
+  if (marks.length === 0) return parts;
+  return parts.map((b: any, i) => {
+    const mark = marks.find((m) => m.part === i);
+    return mark && b?.type === "text" ? { ...b, file: { name: mark.name, bytes: mark.bytes } } : b;
+  });
+}
+
+/** Whether a part, marked by `markFiles`, is a text file somebody added. */
 export const isStoredFile = (b: any) => b?.type === "text" && typeof b.file?.name === "string";
 
-/** The stored files of a message (or of its parts), in order. */
-export function fileBlocks(stored: unknown): any[] {
-  return partsOf(stored).filter(isStoredFile);
+/** The stored files of a message (or of its parts), in order, as its meta marks them. */
+export function fileBlocks(stored: unknown, meta?: { files?: unknown; texts?: unknown } | null): any[] {
+  return markFiles(inputParts(partsOf(stored), meta), meta).filter(isStoredFile);
 }
 
 /** Where an app gets a file of a message (`n` counted through the message, as `fileBlocks` does). */

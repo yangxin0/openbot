@@ -30,7 +30,7 @@ Add a line in the commit that found it, or sharpen an old line instead of repeat
 ## Live view
 - Chrome sends a picture only on a repaint: repeat the newest every second, and send the first several times.
 - No decoded frame for 5 s means the connection is lost. A connection can stay "checking" for good.
-- Two messages about one change, sent two ways, arrive in either order.
+- Two messages about one change, sent two ways, arrive in either order. On one socket: the message, then the inbox.
 - A screen can be replaced under its capture (a virtual display on a Mac). The capturing Chrome must go then.
 - Playwright kills a Chrome that does not answer only after 30 s: kill the process group (`-pid`).
 - Whoever holds input state releases it when it ends. A release sent along with a goodbye can be dropped.
@@ -60,10 +60,12 @@ Add a line in the commit that found it, or sharpen an old line instead of repeat
 ## Agent loop and models
 - 1280 × 800 is the model's unit (the tool descriptions say so); the page is 1440 × 900.
 - `ThreadHandler` hooks must not throw. To remove a feature, also grep its words, routes and class names.
-- A stored message is pi's whole message: helpers that take parts get `partsOf(stored)` (the file link broke).
-- pi sends the headers a key's `auth.resolve` returns (and a model's own), never a provider's `headers`.
-- pi's request tools are the `toolsAdded` of the transcript's system messages: a rebuilt transcript must declare
-  them. A scripted model never shows it; test against a fake provider.
+- A stored row is pi's session entry: helpers that take parts get `partsOf(stored)` (the file link broke).
+- pi sends the headers a key's `auth.resolve` returns, never a provider's `headers`; a runtime's own `apiKey`
+  in the options wins over it: drop it (every chat got 401). Test the key a request carries.
+- pi's session: give prompt and tools in `context_with_system` (else its own and `<cwd>`); test on a fake provider.
+- pi's session keeps a user message as one text plus real pictures (others become text); marks go in the meta.
+- pi's session reports `entry_appended` only for custom entries (read `getEntries()`); it compacts by reported usage.
 - Bun's fetch `proxy` option is skipped under `NO_PROXY`. Use `fetch({ unix })` to `proxy.ts`.
 - Thinking blocks are bound to the exact prefix. Facts that change each turn go into the new user message.
 - Hide every one of the owner's vault values in every result, not only the values of the current call.
@@ -86,8 +88,7 @@ Add a line in the commit that found it, or sharpen an old line instead of repeat
 - macOS logs why a capture ended: `/usr/bin/log show --predicate 'process == "replayd"'`.
 - The Mac's hardware H.264 takes at most 8,704 macroblocks at 60 fps, with a height that is a multiple of 4.
 - imapflow 2.x: set `disableAutoIdle: true` and call `idle({ whenFree: true })`.
-- pi 1.8.0 (`@earendil-works/*`) takes the host's key, headers and fetch per request for Anthropic, OpenAI
-  Responses and Chat; set `identity` (`attribution: null`), or it credits itself to OpenRouter.
+- pi 1.8.0 (`@earendil-works/*`): set `identity` (`attribution: null`), or it credits itself to OpenRouter.
 
 ## Bun
 - On Linux, a refused UDP send ends the process unless the socket has an `error` handler.
