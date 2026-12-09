@@ -162,6 +162,12 @@ export class X11Driver implements InputDriver {
     const x = await this.screen();
     const held = await this.held(x, modifiers);
     x.fake(FAKE.motion, 0, Math.round(p.x), Math.round(p.y));
+    // DIAGNOSTIC (a draft pull request, never merged): a pause between the pointer's move and the first notch.
+    const pause = Number(process.env.OPENBOT_DIAG_WHEEL_PAUSE ?? 0);
+    if (pause > 0) {
+      await x.sync();
+      await sleep(pause);
+    }
     for (const code of held) x.fake(FAKE.keyDown, code);
     const turn = async (button: number, times: number) => {
       for (let i = 0; i < Math.abs(Math.round(times)); i++) {

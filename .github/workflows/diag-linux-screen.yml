@@ -1,58 +1,41 @@
 # DIAGNOSTIC (a draft pull request, never merged): why two tests of a real screen fail on GitHub's
-# Ubuntu and nowhere else (Ubuntu 24.04 on Intel and 26.04 on ARM pass them).
+# Ubuntu and nowhere else. Round six: is the first wheel notch lost because it comes in the same
+# instant as the pointer's move? Four machines at once, each running the whole suite first as CI does;
+# two scroll as the driver does today, two with a pause of 50 ms after the move.
 name: Diagnose the real-screen tests
 on: pull_request
 jobs:
   diag:
     if: github.head_ref == 'diag-linux-screen'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        try: [today-1, today-2, pause-1, pause-2]
     steps:
       - uses: actions/checkout@v5
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: .bun-version
       - run: bun install --frozen-lockfile
-      - name: The machine
-        run: |
-          set +e
-          grep -E "^(PRETTY_NAME|VERSION_ID)" /etc/os-release; uname -a; nproc; free -m | sed -n 2p; id
-          for c in google-chrome google-chrome-stable chromium chromium-browser microsoft-edge; do printf "%s: " $c; command -v $c && $c --version; echo; done
-          ls ~/.cache/ms-playwright 2>&1
-          sysctl kernel.apparmor_restrict_unprivileged_userns 2>&1
-          env | grep -i -E "chrome|display|xdg|wayland|dbus|playwright" | sort
-          bun -e 'import { detectBrowser, realEnv } from "./src/computer/capabilities.ts"; console.log("the tests use:", JSON.stringify(detectBrowser(null, realEnv())))'
-      - name: The whole suite first, as CI runs it; then what is left running
-        run: |
-          set +e
-          bun run test > "$RUNNER_TEMP/suite.log" 2>&1; echo "suite exit $?"; grep -a -E "^ *[0-9]+ (pass|fail)" "$RUNNER_TEMP/suite.log"
-          ps -eo pid,ppid,stat,etime,pcpu,rss,args --sort=-pcpu | cut -c1-200 | head -25
-          echo "chrome processes: $(pgrep -c -f -i chrom)"; uptime
-          exit 0
-      - name: The two test files, as CI runs them, recording what they see
+      - name: The whole suite first, as CI runs it
+        run: bun run test > "$RUNNER_TEMP/suite.log" 2>&1; echo "suite exit $?"
+      - name: The first run of a real screen after it, as CI runs it
+        env:
+          OPENBOT_DIAG_WHEEL_PAUSE: ${{ startsWith(matrix.try, 'pause') && '50' || '0' }}
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq xvfb openbox
-          dpkg-query -W xvfb openbox
           mkdir -p "$RUNNER_TEMP/diag"
-          cp "$RUNNER_TEMP/suite.log" "$RUNNER_TEMP/diag/" 2>/dev/null
           set +e
-          # 1. The first screen run after the suite exactly as CI runs it (both files, Google Chrome): it failed there five times.
-          OPENBOT_TEST_X11=1 OPENBOT_DIAG_DIR="$RUNNER_TEMP/diag/1-first" xvfb-run -a -s "-screen 0 1280x800x24 -noreset" bun test test/desktop-x11.test.ts test/screen-video.test.ts > "$RUNNER_TEMP/diag/1-first.log" 2>&1
-          echo "1. first, as CI: exit $?"; grep -a -E "^\(fail\)|^ *[0-9]+ (pass|fail)$|DIAG wheel" "$RUNNER_TEMP/diag/1-first.log" | cut -c1-1200 | awk '!seen[$0]++'
-          # 2-4. The crash test with Google Chrome three ways: no sandbox; its crash reporter switched off; Chrome's own word for unattended runs.
-          printf '#!/bin/sh\nexec /usr/bin/google-chrome --no-sandbox "$@"\n' > "$RUNNER_TEMP/chrome-no-sandbox"
-          printf '#!/bin/sh\nexec /usr/bin/google-chrome --disable-crashpad-for-testing --disable-crash-reporter "$@"\n' > "$RUNNER_TEMP/chrome-no-crashpad"
-          chmod +x "$RUNNER_TEMP/chrome-no-sandbox" "$RUNNER_TEMP/chrome-no-crashpad"
-          for way in no-sandbox no-crashpad; do
-            OPENBOT_TEST_X11=1 OPENBOT_TEST_BROWSER="$RUNNER_TEMP/chrome-$way" OPENBOT_DIAG_DIR="$RUNNER_TEMP/diag/crash-$way" xvfb-run -a -s "-screen 0 1280x800x24 -noreset" bun test test/screen-video.test.ts -t "its page crashes" > "$RUNNER_TEMP/diag/crash-$way.log" 2>&1
-            echo "crash, $way: exit $?"; grep -a -E "^\(fail\)|^ *[0-9]+ (pass|fail)$" "$RUNNER_TEMP/diag/crash-$way.log"; grep -a -c crashpad_handler "$RUNNER_TEMP/diag/crash-$way/crash.json" 2>/dev/null
-          done
-          CHROME_HEADLESS=1 OPENBOT_TEST_X11=1 OPENBOT_DIAG_DIR="$RUNNER_TEMP/diag/crash-headless-env" xvfb-run -a -s "-screen 0 1280x800x24 -noreset" bun test test/screen-video.test.ts -t "its page crashes" > "$RUNNER_TEMP/diag/crash-headless-env.log" 2>&1
-          echo "crash, CHROME_HEADLESS=1: exit $?"; grep -a -E "^\(fail\)|^ *[0-9]+ (pass|fail)$" "$RUNNER_TEMP/diag/crash-headless-env.log"
+          echo "pause after the move: ${OPENBOT_DIAG_WHEEL_PAUSE} ms"
+          OPENBOT_TEST_X11=1 OPENBOT_DIAG_DIR="$RUNNER_TEMP/diag" xvfb-run -a -s "-screen 0 1280x800x24 -noreset" bun test test/desktop-x11.test.ts test/screen-video.test.ts > "$RUNNER_TEMP/diag/first.log" 2>&1
+          echo "exit $?"
+          grep -a -E "^\((pass|fail)\) the Linux driver on a real screen > (in a real browser|the wheel)|^ *[0-9]+ (pass|fail)$|DIAG wheel" "$RUNNER_TEMP/diag/first.log" | cut -c1-700 | awk '!seen[$0]++'
           exit 0
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: diag
+          name: diag-${{ matrix.try }}
           path: ${{ runner.temp }}/diag
