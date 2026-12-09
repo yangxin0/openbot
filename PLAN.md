@@ -927,6 +927,9 @@ web port, and one UDP and one TCP port for the relay.
     Windows a thin line marks where the window's own buttons begin (the developer: "the GUI is
     weird", with Grok Bot's panel beside ours): the panel's close no longer reads as a fourth
     window button. Drawn on the "The Windows app's window" board first.
+151. [x] Details closes with the same button that opens it, the panel icon, shown pressed; the
+    round buttons and the line of step 150 go (the developer: "we don't need to follow grokbot
+    at this time"; A of four ways drawn). The only close on the screen is the window's own.
 
 ## Not planned yet
 

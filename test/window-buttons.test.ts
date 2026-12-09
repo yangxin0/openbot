@@ -163,41 +163,31 @@ describe.skipIf(!chrome)("the Windows window without a title bar", () => {
     await page.locator(".side-panel").waitFor();
     expect(await underButtons(page)).toEqual([]);
     expect((await page.getByLabel("Close details").boundingBox())!.x).toBeLessThan(1040 - BUTTONS.width);
-    // Its close is a round button, and a thin line marks where the window's buttons begin, level with them (the
-    // canvas's "The Windows app's window" board, "The details panel's corner").
+    // Details closes with the same button that opens it, the panel icon, shown pressed: the only close on the screen
+    // is the window's own (the canvas's "The Windows app's window" board, "The details panel's corner").
     const corner = await page.evaluate(() => {
       const close = document.querySelector("[aria-label='Close details']") as Element;
-      const c = close.getBoundingClientRect();
       const top = document.querySelector(".side-top") as Element;
-      const t = top.getBoundingClientRect();
-      const line = getComputedStyle(top, "::after");
-      const right = t.right - Number.parseFloat(line.right);
-      const lineTop = t.top + Number.parseFloat(line.top);
+      const r = close.getBoundingClientRect();
       return {
-        round: getComputedStyle(close).borderRadius,
-        size: [c.width, c.height],
+        icon: close.querySelector("path")?.getAttribute("d"),
+        size: [r.width, r.height],
         ground: getComputedStyle(close).backgroundColor,
-        // A pseudo-element without content is not drawn, whatever its size says.
-        drawn: line.content,
-        line: [line.width, line.height, line.backgroundColor],
-        lineAt: right,
-        lineMiddle: lineTop + Number.parseFloat(line.height) / 2,
-        closeMiddle: c.top + c.height / 2,
-        closeBeforeLine: c.right < right,
+        closesInRow: top.querySelectorAll("path[d='M6 6l12 12M18 6 6 18']").length,
+        line: getComputedStyle(top, "::after").content,
       };
     });
-    expect(corner).toMatchObject({
-      round: "50%",
-      size: [30, 30],
-      // Dark (this page's theme): circles of 31 on the panel's 14, the line 47.
-      ground: "rgb(31, 31, 31)",
-      drawn: '""',
-      line: ["1px", "20px", "rgb(47, 47, 47)"],
-      lineAt: 1040 - BUTTONS.width,
-      lineMiddle: BUTTONS.height / 2,
-      closeBeforeLine: true,
+    expect(corner).toEqual({
+      icon: "M15 4v16",
+      size: [40, 40],
+      // Dark (this page's theme): the pressed grey, as the chat's own Details button when Details is open.
+      ground: "rgb(43, 43, 43)",
+      closesInRow: 0,
+      line: "none",
     });
-    expect(Math.abs(corner.closeMiddle - BUTTONS.height / 2)).toBeLessThanOrEqual(1);
+    expect(corner.ground).toBe(
+      await page.getByRole("button", { name: "Details", exact: true }).evaluate((el) => getComputedStyle(el).backgroundColor),
+    );
     await page.getByLabel("Close details").click();
 
     await page.locator(".user-pictures button").first().click();
