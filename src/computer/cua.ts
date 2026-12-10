@@ -8,7 +8,8 @@
 // own MCP relay (`cua-driver mcp`), offers only DESKTOP_TOOLS with only the ALLOWED_ARGS of each (in
 // their definitions and in calls, steps of `run_steps` too), and gives each bot a Cua session of its
 // own, so the element handles one bot read are never another's. Cua's own policy file holds the same
-// line a second time, inside Cua. Cua sends telemetry and looks for updates unless told not to: it is
+// line a second time, inside Cua, for all a bot may send; a launch the agent turns into the listed app's
+// own form, which the policy allows on that system only. Cua sends telemetry and looks for updates unless told not to: it is
 // always told, and settings of Cua's in the agent's environment never reach it. Its daemon would
 // outlive an agent that is killed: it holds a pipe from the agent and ends when that closes (the system
 // closes it however the agent ends), and the agent also ends one of its own it finds from before.
@@ -19,7 +20,7 @@
 
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Readable } from "node:stream";
 import {
@@ -43,6 +44,12 @@ export const CUA_VERSION = lock.version;
 const MAIN = process.platform === "win32" ? "cua-driver.exe" : "cua-driver";
 const OFFERED = new Set<string>(DESKTOP_TOOLS);
 const READY_MS = 15_000;
+/** How long the list of installed apps may take, for a launch. */
+const LIST_MS = 20_000;
+/** How much of the names of the installed apps a launch by an unknown name is answered with. */
+const MAX_NAMES = 4000;
+/** What a call cut off by Cua Driver's end gets: it may have been done before. */
+const STOPPED = "Cua Driver stopped before it answered. It may have happened: look before doing it again.";
 /**
  * How bots use the desktop tools: what Cua Driver's own guide says of the tools they have, the same on every
  * system. (Cua's own guide also names tools bots do not get, such as verify_state and run_script.)
@@ -51,7 +58,7 @@ export const GUIDE = [
   "How to use apps here:",
   "1. Find the app's window: `list_windows` (by `app` or `pid`), or open the app with `launch_app`, by its name as the " +
     "system shows it (in the system's language) or by its id (a bundle id on a Mac, an app id with `!` on Windows). Both " +
-    "give a `pid` and a `window_id`.",
+    "give a `pid` and a `window_id`. A name no installed app has is answered with the names of those there are.",
   "2. Read the window before you act on it: `get_window_state` with its `pid` and `window_id`. Each control you can act " +
     'on is a row `[N]`, and its `element_token` is `<snapshot_id>:N`. Read narrowly with `query` ("Save|Cancel"); to see ' +
     "only what changed, pass the last `snapshot_id` as `since`. A new read of a window replaces the old one: use the " +
@@ -88,23 +95,34 @@ export function cuaProcessEnv(home: string): Record<string, string | undefined> 
 /**
  * Cua's policy, as YAML (JSON is YAML): only the tools the agent uses, and none of the arguments that would take
  * the front app or the whole desktop, type while the screen is locked, write files, or launch more than an app.
+ * A launch's path or launch command only as the agent opens a listed app by it, on the system that needs it.
  */
-export function cuaPolicy(): string {
+export function cuaPolicy(platform: NodeJS.Platform = process.platform): string {
   const none = { optional: true, allowed: [] };
   const background = { delivery_mode: { optional: true, allowed: ["background"] } };
   const window = { scope: { optional: true, allowed: ["window"] } };
-  // An app by its name or its id, never a path, a drive's folder or an address (APP_NAME).
-  const app = { optional: true, pattern: "^[^/\\\\:]*$" };
+  // The agent sends a listed app's own form, never a name (Linux runs one as a command): a Mac's bundle id, a
+  // Windows app id with one `!`, never a path, a drive's folder or an address.
+  const id =
+    platform === "darwin"
+      ? { optional: true, pattern: "^[^/\\\\:]*$" }
+      : platform === "win32"
+        ? { optional: true, pattern: "^[^/\\\\:!]+![^/\\\\:!]+$" }
+        : none;
+  // A Windows program's own file, a Linux app's own launch command: how the agent opens an installed app Cua
+  // lists by them (bots give neither).
+  const program = platform === "win32" ? { optional: true, pattern: '^[A-Za-z]:\\\\[^"*?<>|:]+\\.[Ee][Xx][Ee]$' } : none;
+  const command = platform === "linux" ? { optional: true, pattern: "^\\S.*$" } : none;
   const rules = [
     {
       tool: "launch_app",
       constraints: {
-        name: app,
-        bundle_id: app,
+        name: none,
+        bundle_id: id,
         urls: none,
         additional_arguments: none,
-        path: none,
-        launch_path: none,
+        path: program,
+        launch_path: command,
         creates_new_application_instance: none,
         webkit_inspector_port: none,
       },
@@ -121,7 +139,8 @@ export function cuaPolicy(): string {
     { tool: "invoke_menu", constraints: background },
     { tool: "run_steps", constraints: { ...background, foreground_fallback: none } },
   ];
-  return JSON.stringify({ allow: { tools: ["check_permissions", "list_windows", "set_value"], rules } }, null, 2);
+  // list_apps: the agent's own check of a launch (bots do not get it).
+  return JSON.stringify({ allow: { tools: ["check_permissions", "list_apps", "list_windows", "set_value"], rules } }, null, 2);
 }
 
 const sha256 = (bytes: Uint8Array) => new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
@@ -336,6 +355,137 @@ class Relay {
   }
 }
 
+/** An app id on Windows: exactly one `!`, as Cua takes it for one (any other, for a name it searches for). */
+const AUMID = /^shell:appsFolder\\([^!\\]+![^!\\]+)$/i;
+/** A program's own file on a Windows drive (never a share, a device or a stream). */
+const EXE = /^[A-Za-z]:\\[^"*?<>|:]+\.exe$/i;
+
+/**
+ * How Cua opens an installed app it lists, as that system would, without looking for anything (it looks for a
+ * name: Windows on PATH when no package has it, Linux on PATH first, its first word with the rest as arguments).
+ * Null: not one this system can open so.
+ * - Windows: a package by its app id; a program by the file its shortcut names (Cua's `bundle_id`), without the
+ *   shortcut's arguments.
+ * - Mac: by its bundle id.
+ * - Linux: by its own launch command (the Exec line of its .desktop entry, which Cua lists).
+ */
+function launchOf(app: unknown, platform: NodeJS.Platform): Record<string, string> | null {
+  if (!app || typeof app !== "object") return null;
+  const { launch_path: path, bundle_id: id } = app as Record<string, unknown>;
+  if (typeof path !== "string" || !path.trim()) return null; // a program that runs, not an installed app
+  if (platform === "win32") {
+    const aumid = AUMID.exec(path)?.[1];
+    if (aumid) return { bundle_id: aumid };
+    const own = typeof id === "string" && EXE.test(id) && (path === id || path.startsWith(`${id} `) || path.startsWith(`"${id}" `));
+    return own ? { path: id } : null;
+  }
+  if (platform === "darwin") return /\.app$/.test(path) && typeof id === "string" && id && APP_NAME.test(id) ? { bundle_id: id } : null;
+  return platform === "linux" ? { launch_path: path } : null;
+}
+
+/** What a bot may name an installed app by besides its name: a Mac's bundle id, a Windows app id, a Linux desktop id. */
+function idOf(app: unknown, platform: NodeJS.Platform): string | null {
+  const { launch_path: path, bundle_id: id } = app as Record<string, unknown>;
+  if (platform === "win32") return (typeof path === "string" && AUMID.exec(path)?.[1]) || null;
+  return typeof id === "string" && id && APP_NAME.test(id) ? id : null;
+}
+
+/**
+ * The agent's Cua Driver, started again on a new screen or a permission granted: one start at a time, the old
+ * one out of reach before it is stopped (a call meanwhile finds none, never it starting again), and none
+ * started once the agent leaves.
+ */
+export class CuaKeeper {
+  /** The one bots use: started, and not replaced since. */
+  ready: CuaDriver | null = null;
+  private current: CuaDriver | null = null;
+  private turn: Promise<void> = Promise.resolve();
+  private leaving = false;
+  /** Restarts asked for and not yet begun: a start one overtakes is never used. */
+  private queued = 0;
+
+  constructor(private opts: { make: () => Promise<CuaDriver | null>; log: (line: string) => void; changed: () => void }) {}
+
+  /** Starts it again once any start before has ended; the one before is out of reach at once. */
+  restart(): Promise<void> {
+    this.ready = null;
+    this.queued++;
+    this.opts.changed();
+    const run = () => this.once();
+    this.turn = this.turn.then(run, run);
+    return this.turn;
+  }
+
+  private async once() {
+    this.queued--;
+    const old = this.current;
+    this.current = null;
+    this.ready = null;
+    try {
+      await old?.stop();
+      if (this.queued > 0) return; // a newer restart starts it
+      const next = this.leaving ? null : await this.opts.make();
+      if (!next || this.leaving) return;
+      this.current = next; // known before it starts: leaving stops it
+      try {
+        await next.start();
+        if (this.current === next && this.queued === 0) {
+          this.ready = next;
+          this.opts.log(`Cua Driver ${CUA_VERSION}: bots can use apps on this desktop.`);
+        }
+      } catch (err) {
+        await next.stop();
+        if (this.current === next) this.current = null;
+        this.opts.log(`Cua Driver did not start: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    } catch (err) {
+      this.opts.log(`Cua Driver could not be started again: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      this.opts.changed();
+    }
+  }
+
+  /** For the agent leaving: what runs is stopped, and nothing starts after; it ends with the start under way. */
+  async stop() {
+    this.leaving = true;
+    const c = this.current;
+    this.current = null;
+    this.ready = null;
+    await c?.stop();
+    await this.turn;
+  }
+}
+
+/** What a promise gives, or an error once the signal ends or the time is up (it goes on, unheard). */
+function within<T>(p: Promise<T>, signal: AbortSignal, ms: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const settle = () => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", onAbort);
+    };
+    const onAbort = () => {
+      settle();
+      reject(new Error("Cancelled."));
+    };
+    const timer = setTimeout(() => {
+      settle();
+      reject(new Error(`It did not start within ${Math.round(ms / 1000)} s.`));
+    }, ms);
+    signal.addEventListener("abort", onAbort, { once: true });
+    if (signal.aborted) onAbort();
+    p.then(
+      (v) => {
+        settle();
+        resolve(v);
+      },
+      (err) => {
+        settle();
+        reject(err);
+      },
+    );
+  });
+}
+
 /** Each line a stream says, and its end. */
 function eachLine(stream: Readable, line: (text: string) => void, end?: () => void) {
   let buf = "";
@@ -361,10 +511,15 @@ export class CuaDriver {
   private next = 0;
   private seen = new Map<string, Seen>();
   private starting: Promise<void> | null = null;
-  /** Counts stops: a start that a stop overtook ends what it started. */
-  private generation = 0;
+  /** Once stopped, never started again: a start that a stop overtook ends what it started. */
+  private stopped = false;
 
-  constructor(private opts: { home: string; program: string; log: (line: string) => void }) {}
+  private platform: NodeJS.Platform;
+
+  /** `platform`: whose apps these are (how they are opened); this computer's unless a test says. */
+  constructor(private opts: { home: string; program: string; log: (line: string) => void; platform?: NodeJS.Platform }) {
+    this.platform = opts.platform ?? process.platform;
+  }
 
   get running(): boolean {
     return this.relay?.open === true && this.tools.length > 0;
@@ -374,8 +529,9 @@ export class CuaDriver {
     return join(this.opts.home, "cua", "daemon.pid");
   }
 
-  /** Starts the daemon and its relay, and learns the tools; once at a time. */
+  /** Starts the daemon and its relay, and learns the tools; once at a time, and never after a stop. */
   start(): Promise<void> {
+    if (this.stopped) return Promise.reject(new Error("Cua Driver was stopped."));
     this.starting ??= this.begin().finally(() => {
       this.starting = null;
     });
@@ -383,13 +539,14 @@ export class CuaDriver {
   }
 
   private async begin() {
-    // Read before anything is awaited: a stop that comes at any moment from here on is seen.
-    const generation = this.generation;
+    // A stop that comes at any moment from here on is seen; before an old daemon is looked for, as the pid
+    // file may name a newer agent's own by then.
     await this.halt();
+    if (this.stopped) throw new Error("Cua Driver was stopped as it started.");
     await this.endEarlier();
-    if (generation !== this.generation) throw new Error("Cua Driver was stopped as it started.");
+    if (this.stopped) throw new Error("Cua Driver was stopped as it started.");
     mkdirSync(join(this.opts.home, "cua"), { recursive: true });
-    writeFileSync(join(this.opts.home, "cua", "policy.yaml"), cuaPolicy());
+    writeFileSync(join(this.opts.home, "cua", "policy.yaml"), cuaPolicy(this.platform));
     const env = cuaProcessEnv(this.opts.home);
     const socket = this.socketPath();
     const daemon = Bun.spawn(
@@ -406,20 +563,22 @@ export class CuaDriver {
         "--no-automation-prompts",
         "--parent-liveness-stdio",
       ],
-      { env, stdin: "pipe", stdout: "pipe", stderr: "pipe" },
+      // In the person's home, where a desktop starts apps: the apps it opens inherit it (on Windows a folder an
+      // app works in cannot be removed, so never the agent's), and it is sent no name to look for there.
+      { env, cwd: homedir(), stdin: "pipe", stdout: "pipe", stderr: "pipe" },
     );
     this.daemon = daemon;
     this.pipeLog(daemon.stdout as ReadableStream<Uint8Array>, "cua-driver");
     this.pipeLog(daemon.stderr as ReadableStream<Uint8Array>, "cua-driver");
     const until = Date.now() + READY_MS;
     for (;;) {
-      if (generation !== this.generation) throw new Error("Cua Driver was stopped as it started.");
+      if (this.stopped) throw new Error("Cua Driver was stopped as it started.");
       if (daemon.exitCode !== null || daemon.signalCode !== null) {
         throw new Error(`Cua Driver stopped as it started (${daemon.signalCode ?? `exit code ${daemon.exitCode}`}).`);
       }
       // The relay says whether the daemon listens yet: it ends at once while it does not.
       try {
-        await this.connect(socket, env);
+        await this.connect(socket, env, until);
         break;
       } catch (err) {
         if (Date.now() > until) throw new Error(`Cua Driver did not start in time (${err instanceof Error ? err.message : err}).`);
@@ -428,30 +587,32 @@ export class CuaDriver {
     }
   }
 
-  /** The relay to the daemon, over MCP: Cua's words on its use, and the tools bots get. */
-  private async connect(socket: string, env: Record<string, string | undefined>) {
+  /** The relay to the daemon, over MCP, and the tools bots get; its answers come before `until`. */
+  private async connect(socket: string, env: Record<string, string | undefined>, until: number) {
     const relay: Relay = new Relay(
-      spawn(this.opts.program, ["mcp", "--embedded", "--socket", socket], { env, windowsHide: true }),
+      spawn(this.opts.program, ["mcp", "--embedded", "--socket", socket], { env, cwd: homedir(), windowsHide: true }),
       (msg: any) => {
         // A reply has an id and no method; the relay's own requests are not replies.
         if (typeof msg?.id === "number" && msg.method === undefined) this.pending.get(msg.id)?.resolve(msg);
       },
       () => {
         if (this.relay !== relay) return;
-        for (const [, p] of this.pending) p.resolve({ error: { message: "Cua Driver stopped." } });
+        for (const [, p] of this.pending) p.resolve({ error: { message: STOPPED } });
         this.pending.clear();
       },
       (line) => this.opts.log(`cua-driver mcp: ${line.slice(0, 500)}`),
     );
     this.relay = relay;
     try {
-      await this.rpc("initialize", {
-        protocolVersion: "2025-06-18",
-        capabilities: {},
-        clientInfo: { name: "openbot", version: "1" },
-      });
+      const left = () => Math.max(1, until - Date.now());
+      await this.rpc(
+        "initialize",
+        { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "openbot", version: "1" } },
+        undefined,
+        left(),
+      );
       this.notify("notifications/initialized", {});
-      const list = await this.rpc("tools/list", {});
+      const list = await this.rpc("tools/list", {}, undefined, left());
       if (list.error) throw new Error(String(list.error.message));
       const tools: any[] = list.result?.tools ?? [];
       this.tools = DESKTOP_TOOLS.flatMap((name) => {
@@ -467,25 +628,27 @@ export class CuaDriver {
   }
 
   async stop() {
-    this.generation++;
+    this.stopped = true;
     await this.halt();
   }
 
   /** Ends the daemon and the relay, if there are any. */
   private async halt() {
+    // Taken before anything is awaited: a start meanwhile makes its own.
     const relay = this.relay;
     const daemon = this.daemon;
+    const dir = this.socketDir;
     this.relay = null;
     this.daemon = null;
+    this.socketDir = null;
     this.tools = [];
-    for (const [, p] of this.pending) p.resolve({ error: { message: "Cua Driver stopped." } });
+    for (const [, p] of this.pending) p.resolve({ error: { message: STOPPED } });
     this.pending.clear();
     relay?.kill();
     daemon?.kill();
     await Promise.race([daemon?.exited, Bun.sleep(3000)]);
     if (daemon && daemon.exitCode === null) daemon.kill(9);
-    if (this.socketDir) rmSync(this.socketDir, { recursive: true, force: true });
-    this.socketDir = null;
+    if (dir) rmSync(dir, { recursive: true, force: true });
   }
 
   /** Ends a daemon an earlier run of this agent left behind: known by the pid file it was given, never by a name alone. */
@@ -506,14 +669,17 @@ export class CuaDriver {
     try {
       command =
         process.platform === "win32"
-          ? Bun.spawnSync([
-              "powershell.exe",
-              "-NoProfile",
-              "-NonInteractive",
-              "-Command",
-              `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CommandLine`,
-            ]).stdout.toString()
-          : Bun.spawnSync(["ps", "-p", String(pid), "-o", "command="]).stdout.toString();
+          ? Bun.spawnSync(
+              [
+                "powershell.exe",
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CommandLine`,
+              ],
+              { timeout: 10_000 },
+            ).stdout.toString()
+          : Bun.spawnSync(["ps", "-p", String(pid), "-o", "command="], { timeout: 10_000 }).stdout.toString();
     } catch {
       return; // nothing to ask: then nothing is ended
     }
@@ -546,19 +712,30 @@ export class CuaDriver {
       const refused = refusalOf(tool, input);
       if (refused) return fail(refused);
     }
+    const deadline = Date.now() + timeoutMs;
+    const left = () => Math.max(1, deadline - Date.now());
     if (!this.running) {
       try {
-        await this.start();
+        await within(this.start(), signal, timeoutMs);
       } catch (err) {
         return fail(`Apps on this computer cannot be used now: ${err instanceof Error ? err.message : String(err)}`);
       }
     }
-    if (tool === "open") return this.open(signal, timeoutMs);
+    if (deadline - Date.now() < 100) return fail("Cua Driver has started, but this call's time is up: try it again.");
+    if (tool === "open") return this.open(signal, left());
     const session = `bot-${botId}`;
+    let sent = input;
+    let said = "";
+    if (tool === "launch_app") {
+      const app = await this.installedApp(input, session, signal, Math.min(left(), LIST_MS));
+      if (typeof app === "string") return fail(app);
+      sent = app.open;
+      said = app.note ?? "";
+    }
     const seen = this.seen.get(session) ?? new Seen();
     this.seen.set(session, seen);
     const before = this.noteBefore(tool, input, seen);
-    const reply = await this.rpc("tools/call", { name: tool, arguments: { ...input, session } }, signal, timeoutMs);
+    const reply = await this.rpc("tools/call", { name: tool, arguments: { ...sent, session } }, signal, left());
     if (reply.error) return fail(String(reply.error.message ?? "Cua Driver could not do it."));
     const result = reply.result ?? {};
     const note = this.noteAfter(tool, result.structuredContent, before, seen);
@@ -570,7 +747,59 @@ export class CuaDriver {
       return [];
     });
     if (content.length === 0) content.push({ type: "text", text: result.isError ? "Cua Driver could not do it." : "Done." });
+    if (said) content.push({ type: "text", text: said });
     return { isError: result.isError === true, content, ...(note ? { meta: { desktop: note } } : {}) };
+  }
+
+  /**
+   * The installed app a launch names, as Cua lists them, in the form Cua opens it by without looking for it
+   * (launchOf): the bot's own words never reach Cua. A string: why nothing is opened.
+   */
+  private async installedApp(
+    a: Record<string, unknown>,
+    session: string,
+    signal: AbortSignal,
+    ms: number,
+  ): Promise<{ open: Record<string, string>; note?: string } | string> {
+    const reply = await this.rpc("tools/call", { name: "list_apps", arguments: { session } }, signal, ms);
+    const listed: unknown[] | undefined = reply.result?.structuredContent?.apps;
+    if (!Array.isArray(listed)) return "The apps here could not be listed, so nothing was opened. Try it again.";
+    const key = (s: unknown) => (typeof s === "string" ? s.trim().toLowerCase() : "");
+    const apps = listed.flatMap((app) => {
+      const open = launchOf(app, this.platform);
+      const { name, launch_path: path } = app as { name?: unknown; launch_path?: unknown };
+      // A Windows shortcut's own arguments, which are left out.
+      const left =
+        open?.path && typeof path === "string"
+          ? path
+              .slice(path.indexOf(open.path) + open.path.length)
+              .replace(/^"/, "")
+              .trim()
+          : "";
+      return open ? [{ open, name: typeof name === "string" ? name.trim() : "", id: idOf(app, this.platform), left }] : [];
+    });
+    const byId = typeof a.bundle_id === "string";
+    const asked = key(byId ? a.bundle_id : a.name);
+    const found = asked ? apps.filter((app) => (byId ? key(app.id) === asked : key(app.name) === asked)) : [];
+    // The same app listed twice opens one way; two apps of one name are told apart by their ids.
+    const ways = [...new Map(found.map((app) => [JSON.stringify(app.open), app])).values()];
+    if (ways.length === 1 && ways[0]) {
+      const { open, left } = ways[0];
+      return left
+        ? { open, note: `Its shortcut's arguments were left out (${left.slice(0, 200)}): if the app does not appear, that is why.` }
+        : { open };
+    }
+    if (ways.length > 1) {
+      const what = byId ? `have the id "${a.bundle_id}"` : `are named "${a.name}"`;
+      const ids = ways.flatMap((app) => (app.id ? [app.id] : []));
+      if (!ids.length) return `${ways.length} apps here ${what}, and none has an id: open it from a window that is open.`;
+      const rest = ids.length < ways.length ? `; ${ways.length - ids.length} of them have none` : "";
+      return `${ways.length} apps here ${what}: give the id of the one you mean (${ids.join(", ")}${rest}).`;
+    }
+    if (byId) return `No app with the id "${a.bundle_id}" is installed here.`;
+    const names = [...new Set(apps.map((app) => app.name).filter(Boolean))].sort((x, y) => x.localeCompare(y));
+    const list = names.join(", ");
+    return `No app named "${a.name}" is installed here. The apps here: ${list.length > MAX_NAMES ? `${list.slice(0, MAX_NAMES)}…` : list}`;
   }
 
   /** A bot's first desktop call in a task: whether apps can be used here, and how. */

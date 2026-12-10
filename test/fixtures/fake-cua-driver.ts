@@ -5,6 +5,8 @@
 // FAKE_CUA_SERVE_DELAY: milliseconds before the daemon listens. As Cua's relay does, `mcp` ends when no
 // daemon listens; it ends its output first and exits only a while later (GAP_MS), as a relay whose exit is
 // seen late. A call of `scroll` with amount 666 ends the relay the same way, without an answer.
+// `list_apps` lists apps as Cua does: installed ones with a launch path (a Mac's, a Windows package's, a
+// Linux .desktop entry's), a program that only runs without; FAKE_CUA_APPS=0: no list.
 
 import { appendFileSync, closeSync, existsSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
 
@@ -27,7 +29,7 @@ const flag = (name: string) => {
   return i >= 0 ? argv[i + 1] : undefined;
 };
 const cuaEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith("CUA_")));
-log({ start: argv[0], argv, env: cuaEnv, pid: process.pid });
+log({ start: argv[0], argv, env: cuaEnv, pid: process.pid, cwd: process.cwd() });
 
 if (argv[0] === "--version") {
   console.log("cua-driver 0.0.0-fake");
@@ -136,7 +138,59 @@ const TREE =
   '- [0] AXWindow "Calculator" [id=main actions=[raise]]\n    - AXStaticText = "0" (Edit field)\n    - [5] AXButton (7) [id=Seven actions=[press]]\n    - [8] AXButton (Multiply) [id=Multiply actions=[press]]\n    - [21] AXToolbar\n';
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
 
+const APPS = [
+  // A Mac: every app by its bundle; two of one name.
+  { name: "Calculator", bundle_id: "com.apple.calculator", launch_path: "/System/Applications/Calculator.app", kind: "desktop" },
+  { name: "ChatGPT", bundle_id: "com.openai.codex", launch_path: "/Applications/ChatGPT.app", kind: "desktop" },
+  {
+    name: "ChatGPT",
+    bundle_id: "com.openai.codex.cli",
+    launch_path: "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app",
+    kind: "desktop",
+  },
+  { name: "", bundle_id: "x.nameless", launch_path: "/Applications/Nameless.app", kind: "desktop" },
+  // Windows: a package by its app id; a shortcut's program as its bundle_id, its command line as launch_path.
+  {
+    name: "计算器",
+    bundle_id: "Microsoft.WindowsCalculator_8wekyb3d8bbwe",
+    launch_path: "shell:appsFolder\\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App",
+    kind: "uwp",
+  },
+  {
+    name: "Notepad++",
+    bundle_id: "C:\\Program Files\\Notepad++\\notepad++.exe",
+    launch_path: "C:\\Program Files\\Notepad++\\notepad++.exe",
+    kind: "desktop",
+  },
+  {
+    name: "Microsoft Edge",
+    bundle_id: "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+    launch_path: '"C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe" --source-shortcut-location=start-menu',
+    kind: "desktop",
+  },
+  {
+    name: "Developer Command Prompt",
+    bundle_id: "C:\\Windows\\System32\\cmd.exe",
+    launch_path: 'C:\\Windows\\System32\\cmd.exe /k "C:\\VS\\VsDevCmd.bat"',
+    kind: "desktop",
+  },
+  { name: "Odd Folder", bundle_id: "C:\\Tools\\a.exe files\\app.exe", launch_path: "C:\\Tools\\a.exe files\\app.exe", kind: "desktop" },
+  { name: "Network Tool", bundle_id: "\\\\server\\share\\tool.exe", launch_path: "\\\\server\\share\\tool.exe", kind: "desktop" },
+  { name: "Two Bangs", bundle_id: "A.B_x", launch_path: "shell:appsFolder\\A.B_x!App!Two", kind: "uwp" },
+  { name: "Chrome App", bundle_id: "Chrome", launch_path: "shell:appsFolder\\Chrome", kind: "desktop" },
+  // Linux: a .desktop entry by its Exec line.
+  { name: "Google Chrome", bundle_id: "google-chrome", launch_path: "/usr/bin/google-chrome-stable", kind: "desktop" },
+  { name: "Byobu Terminal", bundle_id: "byobu", launch_path: "env TERM=xterm-256color byobu", kind: "desktop" },
+  { name: "dconf Editor", bundle_id: "ca.desrt.dconf-editor", launch_path: "dconf-editor", kind: "desktop" },
+  // A program that runs, on any system: not an installed app.
+  { name: "winver", bundle_id: null, launch_path: null, kind: "desktop", pid: 7, running: true },
+];
+
 function answer(name: string, args: Record<string, any>) {
+  if (name === "list_apps") {
+    if (process.env.FAKE_CUA_APPS === "0") return { content: [{ type: "text", text: "No apps." }], isError: true };
+    return { content: [{ type: "text", text: `Found ${APPS.length} app(s).` }], structuredContent: { apps: APPS } };
+  }
   if (name === "check_permissions")
     return { content: [{ type: "text", text: "ok" }], structuredContent: { accessibility: process.env.FAKE_CUA_AX !== "0" } };
   if (name === "get_window_state") {

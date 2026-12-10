@@ -971,6 +971,21 @@ web port, and one UDP and one TCP port for the relay.
     until the daemon listens, the same way on every system; the relay runs through
     node:child_process. Bots read OpenBot's own guide for their eleven tools (Cua's names tools they
     do not have). The trial script runs on Windows in any language.
+155e. [x] What the second readers of 155c to 155e found. A launch name that no installed app has
+    made Windows start a program found on PATH (shown with winver on the thinkpad), and Linux runs
+    every launch name as a command first, its first word from PATH (shown with a program of the
+    test's own; Cua's source says so); a Mac does neither. A launch now names an app in Cua's own
+    list of installed apps, by its name, a Mac's bundle id or a Windows app id with `!`, and Cua is
+    sent that entry's own form as the system would open it (a Mac's bundle id, a Windows package's
+    app id or a program's file without a shortcut's arguments, a Linux app's own launch command),
+    never the bot's words; two apps of one name are told apart by their ids, an unknown name is
+    answered with the names there are. Cua's policy refuses any name and allows that id, file or
+    command only on the system that needs it; Cua works in the person's home (the apps it opens inherit its folder). A stopped
+    Cua Driver is never started again (a call while the agent started it again could start a
+    second daemon nobody held); the agent's restarts go one at a time in `CuaKeeper`, a start that
+    a restart overtook is never used, and none starts once the agent leaves. The relay's answers
+    keep to the start's 15 s, a call waiting on a start to its own time, and a call cut off by the
+    relay's end says it may have happened.
 156. [ ] Browser scripts: one tool runs a short script against the bot's browser in pi's sandbox
     (`pi-codemode`), whose only power is calling OpenBot's browser actions, each still checked
     (per-site approval, the site checked right before acting, vault values). The chat's step for

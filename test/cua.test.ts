@@ -5,10 +5,10 @@
 // Cua; a call that does not answer ends at its time; a daemon left behind is ended.
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { CuaDriver, cuaPolicy, GUIDE, kindOf, rowsOf, writeOut } from "../src/computer/cua.ts";
+import { CuaDriver, CuaKeeper, cuaPolicy, GUIDE, kindOf, rowsOf, writeOut } from "../src/computer/cua.ts";
 import { ALLOWED_ARGS, cleanNote, DESKTOP_TOOLS, STEP_TARGET_ARGS } from "../src/shared/desktop.ts";
 
 const FAKE = join(import.meta.dir, "fixtures", "fake-cua-driver.ts");
@@ -101,19 +101,37 @@ describe.skipIf(!unix)("Cua Driver for bots", () => {
     const policy = JSON.parse(readFileSync(join(home, "cua", "policy.yaml"), "utf8"));
     expect(policy).toEqual(JSON.parse(cuaPolicy()));
     const rule = (tool: string) => policy.allow.rules.find((r: { tool: string }) => r.tool === tool)?.constraints;
-    expect(rule("launch_app")).toMatchObject({ path: { allowed: [] }, launch_path: { allowed: [] }, urls: { allowed: [] } });
-    // A name or an id, never a path, a drive or an address: in Cua as well.
-    for (const key of ["name", "bundle_id"]) {
-      const pattern = new RegExp(rule("launch_app")[key].pattern);
-      for (const bad of ["C:\\x.exe", "/tmp/x", "C:x.exe", "ms-settings:"])
-        expect([key, bad, pattern.test(bad)]).toEqual([key, bad, false]);
-      for (const good of ["Calculator", "com.apple.calculator", "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"])
-        expect(pattern.test(good)).toBe(true);
-    }
+    expect(rule("launch_app")).toMatchObject({ urls: { allowed: [] }, additional_arguments: { allowed: [] } });
+    // A path only on Windows, as the agent opens a listed program by its own file; a launch command only on
+    // Linux, as it opens a listed app by its own; never either elsewhere.
+    const launch = (platform: NodeJS.Platform) =>
+      JSON.parse(cuaPolicy(platform)).allow.rules.find((r: { tool: string }) => r.tool === "launch_app").constraints;
+    expect(launch("darwin")).toMatchObject({ path: { allowed: [] }, launch_path: { allowed: [] } });
+    expect(launch("win32")).toMatchObject({ launch_path: { allowed: [] } });
+    expect(launch("linux")).toMatchObject({ path: { allowed: [] } });
+    expect(new RegExp(launch("linux").launch_path.pattern).test("dconf-editor")).toBe(true);
+    const program = new RegExp(launch("win32").path.pattern);
+    expect(program.test("C:\\Program Files\\Notepad++\\notepad++.exe")).toBe(true);
+    for (const bad of ["C:\\x.bat", "/tmp/x.exe", "\\\\server\\x.exe", "C:\\x.exe:ads", "C:x.exe", "x.exe"])
+      expect([bad, program.test(bad)]).toEqual([bad, false]);
+    // Never a name, which Linux runs as a command (the agent sends none); an id only as each system has one.
+    for (const platform of ["darwin", "win32", "linux"] as const) expect(launch(platform).name).toEqual({ optional: true, allowed: [] });
+    expect(launch("linux").bundle_id).toEqual({ optional: true, allowed: [] });
+    const macId = new RegExp(launch("darwin").bundle_id.pattern);
+    const winId = new RegExp(launch("win32").bundle_id.pattern);
+    expect(macId.test("com.apple.calculator")).toBe(true);
+    expect(winId.test("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App")).toBe(true);
+    for (const bad of ["C:\\x.exe", "/tmp/x", "C:x.exe", "ms-settings:"])
+      expect([bad, macId.test(bad), winId.test(bad)]).toEqual([bad, false, false]);
+    for (const bad of ["Microsoft.WindowsCalculator_8wekyb3d8bbwe", "A!B!C", "Calculator"])
+      expect([bad, winId.test(bad)]).toEqual([bad, false]);
     expect(rule("click")).toMatchObject({ delivery_mode: { allowed: ["background"] }, scope: { allowed: ["window"] } });
     expect(rule("type_text")).toMatchObject({ locked_input: { allowed: [] } });
     expect(rule("run_steps")).toMatchObject({ foreground_fallback: { allowed: [] } });
     expect(serve.argv).toEqual(expect.arrayContaining(["--embedded", "--no-overlay", "--no-automation-prompts"]));
+    // In the person's home, never the agent's folder or the one it was started in: the apps it opens work there.
+    expect(realpathSync(serve.cwd)).toBe(realpathSync(homedir()));
+    expect(realpathSync(heard().find((e) => e.start === "mcp").cwd)).toBe(realpathSync(homedir()));
     const socket = serve.argv[serve.argv.indexOf("--socket") + 1] as string;
     expect(Buffer.byteLength(socket)).toBeLessThan(104);
     // The relay is started the same way.
@@ -180,13 +198,10 @@ describe.skipIf(!unix)("Cua Driver for bots", () => {
     expect(calls()).toEqual([]);
   });
 
-  test("what may be given passes: a launch by name, a press with an action, steps that name their target", async () => {
+  test("what may be given passes: a press with an action, steps that name their target", async () => {
     const c = await started();
     const signal = new AbortController().signal;
     for (const [tool, args] of [
-      ["launch_app", { name: "Calculator" }],
-      ["launch_app", { bundle_id: "com.apple.calculator" }],
-      ["launch_app", { bundle_id: "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App" }],
       ["click", { element_token: "s00000001:5", action: "show_menu", modifier: ["cmd"] }],
       ["click", { x: 1, y: 2, target: { kind: "window", pid: 42, window_id: 1 } }],
       ["run_steps", { steps: [{ tool: "click", args: { role: "button", name: "7" } }], observe: { pid: 42, query: "Edit" } }],
@@ -194,7 +209,7 @@ describe.skipIf(!unix)("Cua Driver for bots", () => {
       const r = await c.call("b1", tool, args, signal, 5000);
       expect([tool, r.isError]).toEqual([tool, false]);
     }
-    expect(calls().map((p) => p.name)).toEqual(["launch_app", "launch_app", "launch_app", "click", "click", "run_steps"]);
+    expect(calls().map((p) => p.name)).toEqual(["click", "click", "run_steps"]);
   });
 
   test("a request of the relay's own, with a call's id, is not taken for that call's answer", async () => {
@@ -387,9 +402,10 @@ setInterval(() => {}, 1 << 30);
       const t0 = Date.now();
       const c = await started();
       expect(c.running).toBe(true);
-      // Each relay that found no daemon ended its output at once; its exit came only later.
+      // Each relay that found no daemon ended its output at once (its exit came 1.5 s later): several were
+      // tried in the 600 ms, which a relay known only by its exit would not allow.
       expect(Date.now() - t0).toBeLessThan(4000);
-      expect(heard().filter((e) => e.ended).length).toBeGreaterThan(0);
+      expect(heard().filter((e) => e.ended).length).toBeGreaterThanOrEqual(2);
       expect(heard().filter((e) => e.start === "mcp").length).toBe(heard().filter((e) => e.ended).length + 1);
       expect((await c.call("b1", "scroll", { amount: 1 }, new AbortController().signal, 5000)).isError).toBe(false);
     } finally {
@@ -403,11 +419,276 @@ setInterval(() => {}, 1 << 30);
     const t0 = Date.now();
     const r = await c.call("b1", "scroll", { amount: 666 }, signal, 20_000);
     expect(r.isError).toBe(true);
+    // It may have been done before the relay ended.
+    expect(r.content).toEqual([{ type: "text", text: expect.stringContaining("It may have happened") }]);
     // Known when its output ended, not when its exit is seen (a moment later on Windows, here 1.5 s).
     expect(Date.now() - t0).toBeLessThan(1000);
     expect(c.running).toBe(false);
     expect((await c.call("b1", "scroll", { amount: 1 }, signal, 5000)).isError).toBe(false);
     expect(heard().filter((e) => e.start === "serve").length).toBe(2);
+  });
+
+  /** Cua Driver with the apps of one system (the stand-in lists all three systems' shapes). */
+  async function startedAs(platform: NodeJS.Platform) {
+    await cua?.stop();
+    cua = new CuaDriver({ home, program, log: () => {}, platform });
+    await cua.start();
+    return cua;
+  }
+  /** Launches, each as a bot would; what Cua was sent for each (null: refused, Cua sent nothing). */
+  async function launches(c: CuaDriver, all: Record<string, string>[]) {
+    const out: [Record<string, string>, unknown][] = [];
+    for (const args of all) {
+      const before = calls().filter((p) => p.name === "launch_app").length;
+      const r = await c.call("b1", "launch_app", args, new AbortController().signal, 5000);
+      const sent = calls().filter((p) => p.name === "launch_app");
+      expect([args, r.isError]).toEqual([args, sent.length === before]);
+      out.push([args, sent.length > before ? (({ session: _s, ...rest }) => rest)(sent.at(-1)?.arguments) : null]);
+    }
+    return out;
+  }
+
+  test("a launch opens only an app installed here, never a program found on PATH, an address or an unknown id", async () => {
+    // On every system: nothing that is not an installed app's name or id reaches Cua.
+    for (const platform of ["darwin", "win32", "linux"] as const) {
+      const c = await startedAs(platform);
+      const nothing: Record<string, string>[] = [
+        { name: "winver" },
+        { name: "x.bat" },
+        { name: "www.example.com" },
+        { name: "  " },
+        { bundle_id: "com.example.none" },
+      ];
+      expect([platform, await launches(c, nothing)]).toEqual([platform, nothing.map((a) => [a, null])]);
+    }
+    // Without the list, nothing is launched.
+    await cua?.stop();
+    process.env.FAKE_CUA_APPS = "0";
+    try {
+      const c = await started();
+      expect((await c.call("b2", "launch_app", { name: "Calculator" }, new AbortController().signal, 5000)).isError).toBe(true);
+      expect(calls().filter((p) => p.name === "launch_app")).toEqual([]);
+    } finally {
+      delete process.env.FAKE_CUA_APPS;
+    }
+  });
+
+  test("Windows: a package by its app id, a program by its own file without a shortcut's arguments, nothing else", async () => {
+    const c = await startedAs("win32");
+    expect(
+      await launches(c, [
+        { name: "计算器" },
+        { bundle_id: "microsoft.windowscalculator_8wekyb3d8bbwe!app" },
+        { bundle_id: "Microsoft.WindowsCalculator_8wekyb3d8bbwe" }, // without `!` Windows takes it for a name
+        { name: "notepad++ " },
+        { name: "Microsoft Edge" },
+        { name: "Developer Command Prompt" },
+        { name: "Odd Folder" }, // ".exe " inside a folder's name
+        { name: "Network Tool" }, // a share: never
+        { name: "Two Bangs" }, // two `!`: Windows takes it for a name
+        { name: "Chrome App" }, // an app id without `!`
+        { name: "Calculator" }, // a Mac's: not here
+        { name: "Google Chrome" }, // a Linux one: not here
+      ]),
+    ).toEqual([
+      [{ name: "计算器" }, { bundle_id: "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App" }],
+      [{ bundle_id: "microsoft.windowscalculator_8wekyb3d8bbwe!app" }, { bundle_id: "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App" }],
+      [{ bundle_id: "Microsoft.WindowsCalculator_8wekyb3d8bbwe" }, null],
+      [{ name: "notepad++ " }, { path: "C:\\Program Files\\Notepad++\\notepad++.exe" }],
+      [{ name: "Microsoft Edge" }, { path: "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe" }],
+      [{ name: "Developer Command Prompt" }, { path: "C:\\Windows\\System32\\cmd.exe" }],
+      [{ name: "Odd Folder" }, { path: "C:\\Tools\\a.exe files\\app.exe" }],
+      [{ name: "Network Tool" }, null],
+      [{ name: "Two Bangs" }, null],
+      [{ name: "Chrome App" }, null],
+      [{ name: "Calculator" }, null],
+      [{ name: "Google Chrome" }, null],
+    ]);
+    // The bot is told what was left out of a shortcut.
+    const edge = await c.call("b1", "launch_app", { name: "Microsoft Edge" }, new AbortController().signal, 5000);
+    expect(edge.content.at(-1)).toEqual({
+      type: "text",
+      text: "Its shortcut's arguments were left out (--source-shortcut-location=start-menu): if the app does not appear, that is why.",
+    });
+    const plain = await c.call("b1", "launch_app", { name: "Notepad++" }, new AbortController().signal, 5000);
+    expect(plain.content).toEqual([{ type: "text", text: "launch_app done" }]);
+  });
+
+  test("a Mac: an app by its bundle id; two apps of one name are told apart by their ids", async () => {
+    const c = await startedAs("darwin");
+    expect(
+      await launches(c, [
+        { name: "calculator" },
+        { bundle_id: "COM.apple.Calculator" },
+        { name: "ChatGPT" },
+        { bundle_id: "com.openai.codex.cli" },
+        { name: "Notepad++" },
+      ]),
+    ).toEqual([
+      [{ name: "calculator" }, { bundle_id: "com.apple.calculator" }],
+      [{ bundle_id: "COM.apple.Calculator" }, { bundle_id: "com.apple.calculator" }],
+      [{ name: "ChatGPT" }, null],
+      [{ bundle_id: "com.openai.codex.cli" }, { bundle_id: "com.openai.codex.cli" }],
+      [{ name: "Notepad++" }, null],
+    ]);
+    const twins = await c.call("b1", "launch_app", { name: "ChatGPT" }, new AbortController().signal, 5000);
+    expect(twins.content).toEqual([
+      { type: "text", text: '2 apps here are named "ChatGPT": give the id of the one you mean (com.openai.codex, com.openai.codex.cli).' },
+    ]);
+    // An unknown name is answered with the names there are (in the system's own words), never the ids alone.
+    const unknown = await c.call("b1", "launch_app", { name: "Rechner" }, new AbortController().signal, 5000);
+    expect(unknown.content).toEqual([{ type: "text", text: expect.stringContaining("The apps here: Calculator, ChatGPT") }]);
+  });
+
+  test("Linux: an app by its own launch command, never its name, which Cua would run as a command first", async () => {
+    const c = await startedAs("linux");
+    expect(await launches(c, [{ name: "google chrome" }, { bundle_id: "byobu" }, { name: "dconf Editor" }, { name: "dconf" }])).toEqual([
+      [{ name: "google chrome" }, { launch_path: "/usr/bin/google-chrome-stable" }],
+      [{ bundle_id: "byobu" }, { launch_path: "env TERM=xterm-256color byobu" }],
+      [{ name: "dconf Editor" }, { launch_path: "dconf-editor" }],
+      [{ name: "dconf" }, null],
+    ]);
+  });
+
+  test("a stopped Cua Driver is never started again, nor ends the one the agent started after it", async () => {
+    const c = await started();
+    const signal = new AbortController().signal;
+    const stopping = c.stop();
+    const r = await c.call("b1", "scroll", { amount: 1 }, signal, 5000);
+    await stopping;
+    expect(r.isError).toBe(true);
+    expect(heard().filter((e) => e.start === "serve" && alive(e.pid))).toEqual([]);
+    // The agent starts a new one in the same folder (the same pid file): a late call to the old one
+    // starts nothing and leaves the new daemon be.
+    const next = await started();
+    const daemon = Number(pidFile());
+    expect((await c.call("b1", "scroll", { amount: 1 }, signal, 5000)).isError).toBe(true);
+    expect(alive(daemon)).toBe(true);
+    expect(next.running).toBe(true);
+    expect(heard().filter((e) => e.start === "serve").length).toBe(2);
+  });
+
+  test("the agent's restarts go one at a time; the one before is out of reach at once", async () => {
+    const lines: string[] = [];
+    let changes = 0;
+    const keeper = new CuaKeeper({
+      make: async () => new CuaDriver({ home, program, log: () => {} }),
+      log: (l) => lines.push(l),
+      changed: () => changes++,
+    });
+    try {
+      await keeper.restart();
+      const first = keeper.ready as CuaDriver;
+      expect(first.running).toBe(true);
+      // Three screen changes close together.
+      const restarts = [keeper.restart(), keeper.restart(), keeper.restart()];
+      expect(keeper.ready).toBe(null);
+      // A call to the one before starts nothing.
+      expect((await first.call("b1", "scroll", { amount: 1 }, new AbortController().signal, 5000)).isError).toBe(true);
+      await Promise.all(restarts);
+      expect(keeper.ready?.running).toBe(true);
+      // Of three restarts asked for together, only the last starts one.
+      const serves = heard().filter((e) => e.start === "serve");
+      expect(serves.length).toBe(2);
+      expect(serves.filter((e) => alive(e.pid)).map((e) => e.pid)).toEqual([Number(pidFile())]);
+      expect(changes).toBeGreaterThanOrEqual(8);
+    } finally {
+      await keeper.stop();
+    }
+    expect(heard().filter((e) => e.start === "serve" && alive(e.pid))).toEqual([]);
+  });
+
+  test("the agent leaving while it starts Cua Driver again leaves nothing running", async () => {
+    const keeper = new CuaKeeper({ make: async () => new CuaDriver({ home, program, log: () => {} }), log: () => {}, changed: () => {} });
+    await keeper.restart();
+    // A daemon that listens late: the agent leaves while the new one starts.
+    process.env.FAKE_CUA_SERVE_DELAY = "1000";
+    const restarting = keeper.restart();
+    try {
+      for (let i = 0; i < 100 && heard().filter((e) => e.start === "serve").length < 2; i++) await Bun.sleep(20);
+      expect(heard().filter((e) => e.start === "serve").length).toBe(2);
+      await keeper.stop();
+      await restarting;
+    } finally {
+      delete process.env.FAKE_CUA_SERVE_DELAY;
+    }
+    expect(keeper.ready).toBe(null);
+    await Bun.sleep(300);
+    expect(heard().filter((e) => e.start === "serve" && alive(e.pid))).toEqual([]);
+    expect(heard().filter((e) => e.start === "serve").length).toBe(2);
+    // And when it leaves before a start asked for has begun, none is even made.
+    let made = 0;
+    const early = new CuaKeeper({
+      make: async () => {
+        made++;
+        return new CuaDriver({ home, program, log: () => {} });
+      },
+      log: () => {},
+      changed: () => {},
+    });
+    const asked = early.restart();
+    await early.stop();
+    await asked;
+    expect(made).toBe(0);
+    expect(heard().filter((e) => e.start === "serve").length).toBe(2);
+  });
+
+  test("a restart asked for while one starts keeps that one from being used", async () => {
+    const made: CuaDriver[] = [];
+    const readies: (CuaDriver | null)[] = [];
+    const keeper = new CuaKeeper({
+      make: async () => {
+        const d = new CuaDriver({ home, program, log: () => {} });
+        made.push(d);
+        return d;
+      },
+      log: () => {},
+      changed: () => readies.push(keeper.ready),
+    });
+    try {
+      process.env.FAKE_CUA_SERVE_DELAY = "500";
+      const first = keeper.restart();
+      for (let i = 0; i < 100 && heard().filter((e) => e.start === "serve").length < 1; i++) await Bun.sleep(10);
+      const second = keeper.restart();
+      delete process.env.FAKE_CUA_SERVE_DELAY;
+      await Promise.all([first, second]);
+      expect(made.length).toBe(2);
+      // The first was never offered: a restart was asked for while it started.
+      expect(readies.filter(Boolean)).toEqual([made[1]]);
+      expect(keeper.ready).toBe(made[1]);
+    } finally {
+      delete process.env.FAKE_CUA_SERVE_DELAY;
+      await keeper.stop();
+    }
+  });
+
+  test("a failure while starting it again is told, and what the computer offers is sent again", async () => {
+    const lines: string[] = [];
+    let changes = 0;
+    const keeper = new CuaKeeper({
+      make: async () => {
+        throw new Error("the disk is full");
+      },
+      log: (l) => lines.push(l),
+      changed: () => changes++,
+    });
+    await keeper.restart();
+    expect(lines).toEqual(["Cua Driver could not be started again: the disk is full"]);
+    expect(changes).toBe(2);
+    expect(keeper.ready).toBe(null);
+  });
+
+  test("a call that waits on a start ends at its own time", async () => {
+    process.env.FAKE_CUA_SERVE_DELAY = "3000";
+    try {
+      cua = new CuaDriver({ home, program, log: () => {} });
+      const t0 = Date.now();
+      const r = await cua.call("b1", "scroll", { amount: 1 }, new AbortController().signal, 500);
+      expect(r.isError).toBe(true);
+      expect(Date.now() - t0).toBeLessThan(1500);
+    } finally {
+      delete process.env.FAKE_CUA_SERVE_DELAY;
+    }
   });
 
   test("a bot opening the desktop reads OpenBot's guide for its tools, never Cua's, which names others", async () => {

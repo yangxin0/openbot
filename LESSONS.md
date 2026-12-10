@@ -85,10 +85,10 @@ Add a line in the commit that found it, or sharpen an old line instead of repeat
 - The Mac's hardware H.264 takes at most 8,704 macroblocks at 60 fps, with a height that is a multiple of 4.
 - imapflow 2.x: set `disableAutoIdle: true` and call `idle({ whenFree: true })`.
 - pi 1.8.0 (`@earendil-works/*`): set `identity` (`attribution: null`), or it credits itself to OpenRouter.
-- Cua Driver 0.73 sends telemetry unless told (`cuaEnv`); its daemon outlives a killed parent without
-  `--parent-liveness-stdio`; a Mac refuses socket paths over 104 bytes; tokens belong to a named session; its policy
-  passes arguments a rule does not name. On Windows a launch id without `!` is a name; an unknown name, a program search.
-  Empty windows: a locked Mac, a Linux app started before org.a11y.Status IsEnabled. A locked Windows reads and acts.
+- Cua Driver 0.73 sends telemetry unless told (`cuaEnv`); its daemon outlives a killed parent without `--parent-liveness-stdio`;
+  a Mac refuses socket paths over 104 bytes; tokens belong to a named session; its policy passes arguments no rule names.
+  A launch name: Linux runs its first word from PATH, Windows searches PATH if no Start-menu app has it; a Windows id without
+  `!` is a name; Linux ignores `bundle_id`; opened apps get its working folder. Empty windows: a locked Mac, Linux before a11y.
 
 ## Bun
 - UDP: on Linux a refused send ends the process unless the socket has an `error` handler; `Bun.udp.Socket<"buffer">`.
