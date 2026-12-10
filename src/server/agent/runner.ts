@@ -22,21 +22,26 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { z } from "zod";
 import type { ApprovalDTO, RunState, WordsSoFar } from "../../shared/api.ts";
+import type { BrowserNote, BrowserStep } from "../../shared/browser-steps.ts";
+import { browserWords } from "../../shared/browser-words.ts";
 import { type DesktopNote, mapNote } from "../../shared/desktop.ts";
 import { fileMarks, filePart, type SentFile } from "../../shared/message-files.ts";
 import { type ApprovalRequestMessage, type BrowserTab, type ComputerToolName, mapBrowserState } from "../../shared/protocol.ts";
 import { type Redaction, Redactor } from "../../shared/redact.ts";
+import { BROWSER_AIMED } from "../../shared/toolsets.ts";
 import { type AgentRuns, taskTitle } from "../agent-runs.ts";
 import { type BotRow, type InboxRow, MAIN_THREAD, type MessageRow, SHOWN_ROLES, type Store, type VaultItemRow } from "../db.ts";
 import { approvalDTO, inboxDTO, messageDTO, vaultRequestDTO } from "../dto.ts";
 import type { Events } from "../events.ts";
 import { errorResult, type Hub, type ToolResult } from "../hub.ts";
 import { type Vault, VaultError } from "../vault.ts";
+import { type BrowserAction, RefLabels, runScript } from "./browser-script.ts";
 import { browserStateText } from "./browser-state.ts";
 import type { Calls } from "./calls.ts";
 import { contextNote, systemPrompt } from "./context.ts";
 import type { Models } from "./models.ts";
 import {
+  BROWSER_ACTION,
   desktopTools,
   type Grants,
   groupAllowed,
@@ -57,7 +62,7 @@ import { findPlaceholders, SECRET_FIELDS, substitute, VAULT_FIELDS, type VaultRe
 const APPROVAL_TTL_CHAT_MS = 12 * 3600 * 1000;
 const APPROVAL_TTL_AUTOMATED_MS = 30 * 60 * 1000;
 /** Tools that work on the bot's browser: they wait while its owner has it. */
-const BROWSER_TOOLS: ReadonlySet<string> = new Set(["browser", "browser_dialog", "restart_browser"]);
+const BROWSER_TOOLS: ReadonlySet<string> = new Set(["browser", "restart_browser"]);
 
 export type InputSource = "chat" | "routine" | "webhook" | "call" | "channel";
 
@@ -131,10 +136,15 @@ function describeError(err: unknown): string {
  * A tool's result in pi's words: text and pictures. The browser's tabs are text the model reads, marked
  * `tabs` so a chat's step leaves them out (pi sends only a part's text); an error carries no tabs.
  */
-export function piResult(r: ToolResult): { content: (TextContent | ImageContent)[]; isError: boolean; desktop?: DesktopNote } {
+export function piResult(r: ToolResult): {
+  content: (TextContent | ImageContent)[];
+  isError: boolean;
+  desktop?: DesktopNote;
+  browser?: BrowserNote;
+} {
   const content = r.content.flatMap((c): (TextContent | ImageContent)[] =>
     c.type === "text"
-      ? [{ type: "text", text: c.text || "(no output)" }]
+      ? [{ type: "text", text: c.text || "(no output)", ...(c.page ? { page: true } : {}) } as TextContent]
       : c.type === "image"
         ? [{ type: "image", data: c.data, mimeType: c.mediaType }]
         : r.isError
@@ -238,6 +248,8 @@ export class Runner {
   private handlers: ThreadHandler[] = [];
   /** The page each bot's browser shows, from the last browser result (for per-site approvals). */
   private browserUrls = new Map<string, string>();
+  /** What each ref of a bot's pages was called when it read them: a step and a card name what an action is on. */
+  private refLabels = new Map<string, RefLabels>();
   /** Bots whose owner had the browser since then (live view): the page may be another. */
   private movedBrowsers = new Set<string>();
   routines: RoutineService | null = null;
@@ -598,7 +610,7 @@ export class Runner {
           if (group && r.isError) halted.add(group);
           if (spec.name === "desktop" && !r.isError) run.desktopOpen = true;
           // What a desktop call was about, for the chat's words (the app, the controls it named).
-          const kept = r.desktop ? { ...details, desktop: r.desktop } : details;
+          const kept = { ...details, ...(r.desktop ? { desktop: r.desktop } : {}), ...(r.browser ? { browser: r.browser } : {}) };
           return { content: r.content, details: kept, ...(r.isError ? { isError: true } : {}) };
         },
       } as ToolDefinition;
@@ -915,6 +927,12 @@ export class Runner {
     let bot = this.store.bot(run.botId);
     if (!bot) return result(errorResult("The bot was deleted."));
 
+    // A browser script asks for each of its actions as it comes to it: someone else's request too.
+    if (def.name === "browser") {
+      const { result: r, note } = await this.browserScript(run, bot, toolUse.id, input);
+      return { ...result(r), browser: note };
+    }
+
     // Asked by someone other than the owner: every action needs the owner's approval first.
     let ownerApproved = false;
     if (run.directedBy && !run.grants.has("others")) {
@@ -933,15 +951,53 @@ export class Runner {
     }
 
     if (def.where === "server") return result(await this.serverTool(run, bot, def, input, toolUse.id));
+    // A browser started again has new pages: no label of the old ones holds.
+    if (def.name === "restart_browser") this.refLabels.delete(bot.id);
+    return result(await this.onComputer(run, toolUse.id, def, input, { ownerApproved }));
+  }
 
-    if (!bot.computer_id) return result(errorResult(NO_COMPUTER));
+  /**
+   * One action on the bot's computer, checked where it is: it fails at once when the computer is offline;
+   * it waits while the owner has the screen (`noWait`: it fails instead); the owner is asked when the bot
+   * must ask (`ask` is what the card shows, `others` the title when someone else asked, `beforeAsk` reads
+   * what a card is about first); the computer checks the site right before acting; vault values come last.
+   */
+  private async onComputer(
+    run: ActiveRun,
+    toolUseId: string,
+    def: ToolDef,
+    input: Record<string, unknown>,
+    opts: {
+      ownerApproved: boolean;
+      ask?: Record<string, unknown>;
+      others?: () => string;
+      beforeAsk?: () => Promise<void>;
+      noWait?: boolean;
+    },
+  ): Promise<ToolResult> {
+    let bot = this.store.bot(run.botId);
+    if (!bot) return errorResult("The bot was deleted.");
+    let { ownerApproved } = opts;
+    if (!bot.computer_id) return errorResult(NO_COMPUTER);
     if (!this.hub.isOnline(bot.computer_id)) {
       // Fails at once with the offline message; never asks for approval first.
-      return result(await this.callComputer(run, bot, toolUse.id, def, input));
+      return this.callComputer(run, bot, toolUseId, def, input);
+    }
+    const screen = isDesktopTool(def) ? "desktop" : BROWSER_TOOLS.has(def.name) ? "browser" : null;
+    if (opts.noWait && screen && this.views?.controlled(bot.id, screen)) return errorResult(`Your user has the ${screen} now.`);
+
+    // Someone other than the owner asked: this action needs the owner's yes, as each call did.
+    if (opts.others && run.directedBy && !run.grants.has("others")) {
+      await opts.beforeAsk?.();
+      const outcome = await this.askApproval(run, bot, toolUseId, def.name, opts.ask ?? input, "others", { title: opts.others() });
+      const refused = refusal(outcome);
+      if (refused) return errorResult(`${refused} (You were asked by ${run.directedBy}, not by your user, so your user decides.)`);
+      ownerApproved = outcome === "allow";
+      bot = this.store.bot(run.botId);
+      if (!bot?.computer_id) return errorResult(NO_COMPUTER);
     }
 
     const group = permissionFor(def, input);
-    const screen = isDesktopTool(def) ? "desktop" : BROWSER_TOOLS.has(def.name) ? "browser" : null;
     // The approval must be about what is true when the action runs. While the owner has
     // this screen (live view) the action waits, and afterwards the bot may be on another
     // computer and its browser on another site: so wait first, then decide. A card can stay
@@ -950,21 +1006,22 @@ export class Runner {
     for (;;) {
       if (screen && this.views?.controlled(bot.id, screen)) {
         const waited = await this.waitForScreen(run, bot.id, screen);
-        if (waited) return result(errorResult(waited));
+        if (waited) return errorResult(waited);
         bot = this.store.bot(run.botId);
-        if (!bot) return result(errorResult("The bot was deleted."));
-        if (!bot.computer_id) return result(errorResult(NO_COMPUTER));
-        if (!this.hub.isOnline(bot.computer_id)) return result(await this.callComputer(run, bot, toolUse.id, def, input));
+        if (!bot) return errorResult("The bot was deleted.");
+        if (!bot.computer_id) return errorResult(NO_COMPUTER);
+        if (!this.hub.isOnline(bot.computer_id)) return this.callComputer(run, bot, toolUseId, def, input);
       }
-      site = group === "browser" ? await this.siteOfAction(run, bot, def, input) : null;
+      site = group === "browser" ? await this.siteOfAction(run, bot, input) : null;
       // An owner who approved this very call (asked by someone else) is not asked twice.
       if (!group || ownerApproved || !needsApproval(bot, def, this.grantsOf(run, bot), site, input)) break;
-      const outcome = await this.askApproval(run, bot, toolUse.id, def.name, input, group, { site });
+      await opts.beforeAsk?.();
+      const outcome = await this.askApproval(run, bot, toolUseId, def.name, opts.ask ?? input, group, { site });
       const refused = refusal(outcome);
-      if (refused) return result(errorResult(refused));
+      if (refused) return errorResult(refused);
       // The user may have rebound the bot while the card was open.
       bot = this.store.bot(run.botId);
-      if (!bot?.computer_id) return result(errorResult(NO_COMPUTER));
+      if (!bot?.computer_id) return errorResult(NO_COMPUTER);
       if (!screen || !this.views?.controlled(bot.id, screen)) break;
     }
 
@@ -974,13 +1031,77 @@ export class Runner {
 
     // Vault placeholders are filled in after approval, in a copy for the computer only.
     const refs = findPlaceholders(input);
-    if (refs.length === 0) return result(await this.callComputer(run, bot, toolUse.id, def, input, input, [], only));
+    if (refs.length === 0) return this.callComputer(run, bot, toolUseId, def, input, input, [], only);
     if (def.name === "code_agent") {
-      return result(errorResult("Vault values cannot be given to a coding agent: it is another model and would see them."));
+      return errorResult("Vault values cannot be given to a coding agent: it is another model and would see them.");
     }
-    const filled = await this.fillVault(run, bot, toolUse.id, def.name, input, refs);
-    if ("error" in filled) return result(errorResult(filled.error));
-    return result(await this.callComputer(run, bot, toolUse.id, def, input, filled.input, filled.redact, only));
+    const filled = await this.fillVault(run, bot, toolUseId, def.name, input, refs, opts.ask ?? input);
+    if ("error" in filled) return errorResult(filled.error);
+    return this.callComputer(run, bot, toolUseId, def, input, filled.input, filled.redact, only);
+  }
+
+  /**
+   * A bot's browser script (browser-script.ts): each of its actions takes the path of one action on the
+   * computer, and its card shows that action with the script. What it did is told to the owner's apps as it goes.
+   */
+  private async browserScript(
+    run: ActiveRun,
+    bot: BotRow,
+    toolUseId: string,
+    input: Record<string, unknown>,
+  ): Promise<{ result: ToolResult; note: BrowserNote }> {
+    const empty: BrowserNote = { site: null, steps: [] };
+    // Fails at once without a computer, or with one that is offline.
+    if (!bot.computer_id || !this.hub.isOnline(bot.computer_id)) {
+      return { result: await this.callComputer(run, bot, toolUseId, BROWSER_ACTION, { action: "list_tabs" }), note: empty };
+    }
+    const labels = this.refLabels.get(bot.id) ?? new RefLabels();
+    this.refLabels.set(bot.id, labels);
+    const script = { doing: input.doing, done: input.done, script: input.script };
+    return runScript({
+      script: String(input.script),
+      signal: run.abort.signal,
+      labels,
+      site: () => siteOf(this.browserUrls.get(bot.id)),
+      page: () => this.browserUrls.get(bot.id) ?? null,
+      act: (action, step, o) =>
+        this.onComputer(run, toolUseId, BROWSER_ACTION, action, {
+          ownerApproved: false,
+          ask: { ...script, step },
+          others: () => `${run.directedBy} asks ${bot.name}: ${browserWords(step, "ask", true)}`,
+          // A card names what the live page holds now, and the computer then acts only on that.
+          beforeAsk: () => this.describe(run, toolUseId, action, step),
+          noWait: o?.after,
+        }),
+      progress: (change) =>
+        this.events.toUser(bot.user_id, { type: "tool.progress", botId: bot.id, threadId: run.threadId, toolUseId, change }),
+    });
+  }
+
+  /**
+   * What an action of a script is about, asked of the computer for its approval card: a ref's element as the
+   * page's last whole snapshot named it, or the question a page asks. The action then carries the element as
+   * `expect`, and the computer does it only if that ref is still that element.
+   */
+  private async describe(run: ActiveRun, toolUseId: string, action: BrowserAction, step: BrowserStep): Promise<void> {
+    const target = action.target as { type?: string; ref?: string } | undefined;
+    if (action.action !== "dialog" && (!BROWSER_AIMED.has(action.action) || target?.type !== "ref")) return;
+    const bot = this.store.bot(run.botId);
+    if (!bot?.computer_id) return;
+    const ref = target?.type === "ref" ? target.ref : undefined;
+    const r = await this.callComputer(run, bot, toolUseId, BROWSER_ACTION, {
+      action: "describe",
+      ...(ref ? { target: { type: "ref", ref } } : {}),
+    });
+    const meta = r.isError ? undefined : r.meta?.browser;
+    if (action.action === "dialog") {
+      if (meta?.asks) step.asks = meta.asks;
+      return;
+    }
+    if (meta?.target) {
+      step.target = { ...(ref ? { ref } : {}), ...meta.target };
+      action.expect = meta.target;
+    } else delete action.expect;
   }
 
   /**
@@ -995,6 +1116,8 @@ export class Runner {
     tool: string,
     input: Record<string, unknown>,
     refs: VaultRef[],
+    /** What the card shows, when it is not the input itself (a script's action). */
+    shown: Record<string, unknown> = input,
   ): Promise<{ input: Record<string, unknown>; redact: Redaction[] } | { error: string }> {
     if (!this.vault) return { error: "The vault is not available on this server." };
     const items = new Map<string, VaultItemRow>();
@@ -1019,7 +1142,7 @@ export class Runner {
     const toAsk = [...items.values()].filter((i) => i.policy === "ask" && !run.vaultGrants.has(i.id));
     if (toAsk.length) {
       const title = `use ${toAsk.map((i) => i.name).join(", ")} from the vault in ${tool}`;
-      const outcome = await this.askApproval(run, bot, toolUseId, tool, input, "vault", { title });
+      const outcome = await this.askApproval(run, bot, toolUseId, tool, shown, "vault", { title });
       const refused = refusal(outcome);
       if (refused) {
         for (const i of toAsk) log(i, "denied");
@@ -1314,6 +1437,7 @@ export class Runner {
   screenTaken(botId: string, screen: "browser" | "desktop") {
     if (screen !== "browser") return;
     this.browserUrls.delete(botId);
+    this.refLabels.delete(botId);
     this.movedBrowsers.add(botId);
   }
 
@@ -1322,9 +1446,9 @@ export class Runner {
    * that asks; else of the one the bot is on. A named tab whose page is not known has no site,
    * and the action needs an approval.
    */
-  private async siteOfAction(run: ActiveRun, bot: BotRow, def: ToolDef, input: Record<string, unknown>): Promise<string | null> {
+  private async siteOfAction(run: ActiveRun, bot: BotRow, input: Record<string, unknown>): Promise<string | null> {
     const tabs = this.tabs?.of(bot.id) ?? [];
-    const asking = def.name === "browser_dialog" ? tabs.filter((t) => t.needs === "dialog") : [];
+    const asking = input.action === "dialog" ? tabs.filter((t) => t.needs === "dialog") : [];
     const named = typeof input.tab_id === "string" ? input.tab_id : asking.length && !asking.some((t) => t.active) ? asking[0].id : null;
     if (named === null) return this.siteNow(run, bot);
     return siteOf(tabs.find((t) => t.id === named)?.url);
@@ -1562,6 +1686,15 @@ function redactResult(r: Redactor, result: ToolResult): ToolResult {
       url: result.meta.url && r.text(result.meta.url),
       title: result.meta.title && r.text(result.meta.title),
       desktop: result.meta.desktop && mapNote(result.meta.desktop, (s) => r.text(s)),
+      browser: result.meta.browser && {
+        ...result.meta.browser,
+        ...(result.meta.browser.asks !== undefined ? { asks: r.text(result.meta.browser.asks) } : {}),
+        ...(result.meta.browser.notes ? { notes: result.meta.browser.notes.map((n) => r.text(n)) } : {}),
+        ...(result.meta.browser.asked !== undefined ? { asked: r.text(result.meta.browser.asked) } : {}),
+        ...(result.meta.browser.target?.name
+          ? { target: { ...result.meta.browser.target, name: r.text(result.meta.browser.target.name) } }
+          : {}),
+      },
     },
   };
 }

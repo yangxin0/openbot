@@ -110,7 +110,7 @@ describe.skipIf(!cap)("a bot's page and the picture of it", () => {
     expect(await page().title()).toBe("clicked");
   }, 60_000);
 
-  test("moving, pressing, dragging and scrolling use the picture's positions too", async () => {
+  test("pointing, dragging and scrolling use the picture's positions too", async () => {
     await browser.exec("bot", "navigate", { url: `${base}/grid` });
     const near = (got: [string, number, number] | undefined, kind: string, x: number, y: number) => {
       expect(got?.[0]).toBe(kind);
@@ -118,25 +118,8 @@ describe.skipIf(!cap)("a bot's page and the picture of it", () => {
       expect(Math.abs((got?.[2] ?? -99) - y)).toBeLessThanOrEqual(1);
     };
     await forget();
-    await browser.exec("bot", "mouse_move", { target: { type: "coordinate", x: 128, y: 80 } });
-    near((await seen()).at(-1), "mousemove", 144, 90);
     await browser.exec("bot", "hover", { target: { type: "coordinate", x: 640, y: 400 } });
     near((await seen()).at(-1), "mousemove", 720, 450);
-    await forget();
-    await browser.exec("bot", "left_mouse_down", { target: { type: "coordinate", x: 320, y: 160 } });
-    await browser.exec("bot", "left_mouse_up", { target: { type: "coordinate", x: 480, y: 240 } });
-    near(
-      (await seen()).find((e) => e[0] === "mousedown"),
-      "mousedown",
-      360,
-      180,
-    );
-    near(
-      (await seen()).find((e) => e[0] === "mouseup"),
-      "mouseup",
-      540,
-      270,
-    );
     await forget();
     await browser.exec("bot", "left_click_drag", { from: { x: 128, y: 80 }, target: { x: 1152, y: 720 } });
     near(

@@ -1,5 +1,5 @@
-// Browser use: runs the members of Anthropic's browser toolset
-// (browser_toolset_20260801) against a real browser through Playwright.
+// Browser use: runs a bot's browser actions (each one action of its script, src/server/agent/browser-script.ts)
+// against a real browser through Playwright.
 // Each bot gets its own persistent profile, so its logins survive restarts.
 // The browser runs headless (a window would take focus from what you are doing);
 // you watch it and take over in live view.
@@ -17,14 +17,17 @@ import { readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import { chmod, mkdir, stat } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { type BrowserContext, type CDPSession, chromium, type Dialog, type Download, type Frame, type Page } from "playwright-core";
+import { type BrowserWhy, cleanLabel } from "../shared/browser-steps.ts";
 import type {
   BrowserCapability,
+  BrowserMeta,
   BrowserStateBlock,
   BrowserStateChange,
   BrowserTab,
   PageDialog,
   ToolResultContent,
 } from "../shared/protocol.ts";
+import { BROWSER_AIMED } from "../shared/toolsets.ts";
 import { freePath, MAX_DOWNLOAD_BYTES, MAX_DOWNLOADS, MAX_DOWNLOADS_AT_ONCE, reportedUrl, safeName, uploadPaths } from "./browser-files.ts";
 import { checkOf, humanChecks, waitsForPerson } from "./human-check.ts";
 import { placeLines, placeWords, rankedSnapshot, refsOf } from "./page-snapshot.ts";
@@ -74,10 +77,10 @@ const SANDBOX = process.getuid?.() !== 0;
 const DISABLED_MEMBERS = new Set(["javascript_exec", "read_console", "read_network"]);
 
 /** What works while a page stands still or is stuck: everything else asks the page. */
-const DESPITE_DIALOG = new Set(["navigate", "new_tab", "list_tabs", "switch_tab", "close_tab", "wait", "dialog", "restart"]);
+const DESPITE_DIALOG = new Set(["navigate", "new_tab", "list_tabs", "switch_tab", "close_tab", "wait", "dialog", "restart", "describe"]);
 
 /** Looks: they change nothing, so one that got no answer is tried once more. */
-const READS = new Set(["screenshot", "zoom", "read_page", "find", "get_page_text", "list_tabs"]);
+const READS = new Set(["screenshot", "zoom", "read_page", "find", "get_page_text", "list_tabs", "wait_for", "describe"]);
 
 /** How long an action may take before the bot is told, in milliseconds. */
 function budget(member: string, a: Record<string, any>): number {
@@ -89,7 +92,7 @@ function budget(member: string, a: Record<string, any>): number {
     case "file_upload":
       return 45_000;
     case "wait":
-    case "hold_key":
+    case "wait_for":
       return 10_000 + Math.max(0, Math.min(30, Number(a.duration ?? 1))) * 1000;
     case "type":
       return 20_000 + Math.min(40_000, String(a.text ?? "").length * 5);
@@ -121,7 +124,7 @@ const INTERACTIVE_ROLES = new Set([
 export interface BrowserOutcome {
   isError: boolean;
   content: ToolResultContent[];
-  meta?: { url?: string; title?: string };
+  meta?: { url?: string; title?: string; browser?: BrowserMeta };
 }
 
 interface Session {
@@ -165,6 +168,11 @@ interface Session {
   /** What the bot hears with its next result. */
   notes: string[];
   titles: WeakMap<Page, string>;
+  /**
+   * Each page's elements by ref, as its last whole snapshot named them. Playwright finds `aria-ref=` only in a
+   * frame's last snapshot (any snapshot, also of one element, replaces it), so this is what a ref will hit.
+   */
+  labels: WeakMap<Page, Map<string, { role: string; name?: string }>>;
   /** When each tab's own DevTools session is set up. */
   ready: WeakMap<Page, Promise<void>>;
   headless: boolean;
@@ -190,6 +198,18 @@ interface Piece {
   text?: string;
   image?: Extract<ToolResultContent, { type: "image" }>;
   isError?: boolean;
+  /** Why it could not reach its element. */
+  why?: BrowserWhy;
+  /** wait_for: whether the text showed. */
+  seen?: boolean;
+  /** describe: what a page asks. */
+  asks?: string;
+  /** describe: a look for an approval card, which takes nothing the bot was not told yet. */
+  quiet?: true;
+  /** The element it was done on, as the page names it. */
+  target?: { role: string; name?: string };
+  /** A dialog: what it had asked. */
+  asked?: string;
   /** "only": a result about tabs, which holds nothing but their list; "none": no list. */
   tabs?: "only" | "none";
   /** The tab this call opened. */
@@ -334,7 +354,7 @@ export class BrowserManager {
     const waiting = on && s.dialogs.get(on);
     if (waiting && !DESPITE_DIALOG.has(member)) {
       waiting.told = true;
-      return fail(`Not done: ${dialogText(waiting.info)} The page waits for it. Answer it first with browser_dialog.`);
+      return fail(`Not done: ${dialogText(waiting.info)} The page waits for it. Answer it first with dialog().`);
     }
     const doubt = on && s.uncertain.get(on);
     if (doubt && !DESPITE_DIALOG.has(member)) {
@@ -345,7 +365,7 @@ export class BrowserManager {
       }
       if (doubt.acted && !READS.has(member)) {
         return fail(
-          `Not done: ${doubt.member} ran out of time before and may have happened. Look at the page first (read_page or screenshot).`,
+          `Not done: ${doubt.member} ran out of time before and may have happened. Look at the page first (snapshot() or screenshot()).`,
         );
       }
     }
@@ -371,7 +391,11 @@ export class BrowserManager {
     /** One try: what it came to, or why it was not waited for any longer. */
     const attempt = async (): Promise<Piece | "dialog" | "late" | "stopped"> => {
       const work = this.run(s, member, args).catch(
-        (err): Piece => ({ isError: true, text: `Error: ${err instanceof Error ? err.message.split("\n")[0] : String(err)}` }),
+        (err): Piece => ({
+          isError: true,
+          text: `Error: ${err instanceof Error ? err.message.split("\n")[0] : String(err)}`,
+          ...(err instanceof Unreachable ? { why: err.why } : {}),
+        }),
       );
       let timer: ReturnType<typeof setTimeout> | undefined;
       const late = new Promise<"late">((resolve) => {
@@ -451,33 +475,42 @@ export class BrowserManager {
       }
       return { isError: false, content: [block], meta: this.meta(s) };
     }
-    const check = piece.isError ? "" : await this.checkNote(s);
-    const notes = this.takeNotes(s);
-    const text = [piece.text, ...(check ? [check] : []), ...notes].filter(Boolean).join("\n");
-    if (piece.isError) return { isError: true, content: [{ type: "text", text }] };
+    // A look for an approval card tells the bot nothing: what it was not told yet waits for its next action.
+    const check = piece.isError || piece.quiet ? "" : await this.checkNote(s);
+    const browser: BrowserMeta = {
+      ...(piece.why ? { why: piece.why } : {}),
+      ...(piece.seen !== undefined ? { seen: piece.seen } : {}),
+      ...(piece.target ? { target: piece.target } : {}),
+      ...(piece.asked ? { asked: piece.asked } : {}),
+      ...(piece.quiet ? {} : this.takeNotes(s, check)),
+      ...(piece.asks ? { asks: piece.asks } : {}),
+    };
+    const meta = { ...this.meta(s), ...(Object.keys(browser).length ? { browser } : {}) };
+    if (piece.isError) return { isError: true, content: [{ type: "text", text: piece.text ?? "" }], meta };
     return {
       isError: false,
       content: [
-        ...(text ? [{ type: "text" as const, text }] : []),
+        ...(piece.text ? [{ type: "text" as const, text: piece.text }] : []),
         ...(piece.image ? [piece.image] : []),
         ...(piece.tabs === "none" ? [] : [await this.state(s)]),
       ],
-      meta: this.meta(s),
+      meta,
     };
   }
 
-  /** What the bot was not told yet: dialogs that opened, and what happened meanwhile. */
-  private takeNotes(s: Session): string[] {
-    const out = s.notes.splice(0).map((n) => `[${n}]`);
+  /** What the bot was not told yet: what happened meanwhile, and a page that asks (the first one not told). */
+  private takeNotes(s: Session, check: string): Pick<BrowserMeta, "notes" | "asks"> {
+    const notes = [...s.notes.splice(0), ...(check ? [check] : [])];
+    let asks: string | undefined;
     for (const [page, d] of s.dialogs) {
       if (d.told) continue;
       d.told = true;
       const where = s.ids.get(page);
-      out.push(
-        `[${where && where !== s.active ? `In ${where}: ` : ""}${dialogText(d.info)} The page waits for it. Answer it with browser_dialog.]`,
-      );
+      const said = `${where && where !== s.active ? `In ${where}: ` : ""}${dialogText(d.info)}`;
+      if (asks === undefined) asks = said;
+      else notes.push(`${said} The page waits for it.`);
     }
-    return out;
+    return { ...(notes.length ? { notes } : {}), ...(asks !== undefined ? { asks } : {}) };
   }
 
   /** A page opened a dialog: it stays open until the bot or its owner answers it. */
@@ -768,6 +801,7 @@ export class BrowserManager {
         targets: new Map(),
         notes: [],
         titles: new WeakMap(),
+        labels: new WeakMap(),
         ready: new WeakMap(),
         headless,
         workspace: "",
@@ -974,7 +1008,7 @@ export class BrowserManager {
     );
     page.on("filechooser", (chooser) => {
       if (s.uploading) return;
-      s.notes.push(`The page asks for ${chooser.isMultiple() ? "files" : "a file"}. Give it with file_upload on the element you used.`);
+      s.notes.push(`The page asks for ${chooser.isMultiple() ? "files" : "a file"}. Give it with upload() on the element you used.`);
     });
     page.on("close", () => {
       s.dialogs.delete(page);
@@ -1080,7 +1114,7 @@ export class BrowserManager {
   private page(s: Session, tabId?: string): Page {
     const id = tabId ?? s.active;
     const page = id ? s.tabs.get(id) : undefined;
-    if (!page) throw new Error(tabId ? `There is no tab ${tabId}. Use list_tabs.` : "There is no open tab. Use new_tab.");
+    if (!page) throw new Error(tabId ? `There is no tab ${tabId}. See tabs().` : "There is no open tab. Use newTab().");
     return page;
   }
 
@@ -1125,10 +1159,62 @@ export class BrowserManager {
     const fresh = (await humanChecks(page)).filter((kind) => !s.toldChecks.has(`${s.active} ${where} ${kind}`));
     for (const kind of fresh) s.toldChecks.add(`${s.active} ${where} ${kind}`);
     if (fresh.length === 0) return "";
-    return `[This page shows a check that a person is there (${fresh.join(", ")}). Do not try to solve it: hand it to your user with hand_over.]`;
+    return `This page shows a check that a person is there (${fresh.join(", ")}). Do not try to solve it: hand it to your user with hand_over.`;
   }
 
+  /**
+   * One action. One on an element (a ref) says what that element is, as the page's last whole snapshot named it
+   * (what the bot is told it did, what a card asked about): when the server says which was allowed (`expect`),
+   * it must be that one.
+   */
   private async run(s: Session, member: string, a: Record<string, any>): Promise<Piece> {
+    const ref = a.target?.type === "ref" ? a.target.ref : undefined;
+    if (!BROWSER_AIMED.has(member) || ref === undefined) return this.act(s, member, a);
+    const page = this.page(s, a.tab_id);
+    const target = await this.elementOf(s, page, ref);
+    const expect = a.expect as { role?: unknown; name?: unknown } | undefined;
+    if (expect && target && (target.role !== expect.role || (target.name ?? "") !== (expect.name ?? ""))) {
+      const what = (t: { role?: unknown; name?: unknown }) => `${String(t.role)}${t.name ? ` "${String(t.name)}"` : ""}`;
+      throw new Unreachable(
+        "changed",
+        `Not done: ${ref} is ${what(target)} now, not the ${what(expect)} your user allowed. Read the page again.`,
+      );
+    }
+    const piece = await this.act(s, member, a);
+    return target ? { ...piece, target } : piece;
+  }
+
+  /** What a ref's element is, as the page's last whole snapshot named it; null when it is not on the page. */
+  private async elementOf(s: Session, page: Page, ref: unknown): Promise<{ role: string; name?: string } | null> {
+    const label = s.labels.get(page)?.get(String(ref));
+    if (
+      !label ||
+      (await this.locate(page, ref)
+        .count()
+        .catch(() => 0)) !== 1
+    )
+      return null;
+    return label;
+  }
+
+  /** Takes a whole snapshot's names of its refs: what `aria-ref=` finds from now on. */
+  private snapshotTaken(s: Session, page: Page, raw: string) {
+    const labels = new Map<string, { role: string; name?: string }>();
+    for (const line of raw.split("\n")) {
+      const head = /^\s*-\s*([a-z][\w-]*)(?: "((?:\\.|[^"\\])*)")?/.exec(line);
+      const ref = head && /\[ref=(f\d+e\d+|e\d+)\]/.exec(line.slice(head[0].length));
+      if (!head?.[1] || !ref?.[1]) continue;
+      let name = head[2];
+      try {
+        name = name === undefined ? undefined : JSON.parse(`"${name}"`);
+      } catch {}
+      const label = name ? cleanLabel(name) : "";
+      labels.set(`ref_${ref[1].replace(/^e/, "")}`, { role: head[1], ...(label ? { name: label } : {}) });
+    }
+    s.labels.set(page, labels);
+  }
+
+  private async act(s: Session, member: string, a: Record<string, any>): Promise<Piece> {
     switch (member) {
       case "navigate": {
         const page = this.page(s, a.tab_id);
@@ -1194,19 +1280,6 @@ export class BrowserManager {
         else await page.mouse.move(onPage(t?.x), onPage(t?.y));
         return { text: "Hovered." };
       }
-      case "mouse_move": {
-        const page = this.page(s, a.tab_id);
-        await page.mouse.move(onPage(a.target?.x), onPage(a.target?.y));
-        return { text: "Moved the pointer." };
-      }
-      case "left_mouse_down":
-      case "left_mouse_up": {
-        const page = this.page(s, a.tab_id);
-        await page.mouse.move(onPage(a.target?.x), onPage(a.target?.y));
-        if (member === "left_mouse_down") await page.mouse.down();
-        else await page.mouse.up();
-        return { text: member === "left_mouse_down" ? "Pressed the left button." : "Released the left button." };
-      }
       case "left_click_drag": {
         const page = this.page(s, a.tab_id);
         await page.mouse.move(onPage(a.from?.x), onPage(a.from?.y));
@@ -1232,8 +1305,14 @@ export class BrowserManager {
       }
       case "type": {
         const page = this.page(s, a.tab_id);
+        const t = a.target as Target | undefined;
+        if (t?.type === "ref") {
+          // Into a field as a person types: clicked first (what covers it is said), what it holds replaced unless kept.
+          await this.reach(page, t.ref, "click");
+          if (!a.append) await page.keyboard.press("ControlOrMeta+A");
+        }
         await page.keyboard.type(String(a.text ?? ""));
-        return { text: "Typed the text." };
+        return { text: t?.type === "ref" ? `Typed the text into ${t.ref}.` : "Typed the text." };
       }
       case "key": {
         const page = this.page(s, a.tab_id);
@@ -1245,31 +1324,49 @@ export class BrowserManager {
         await settle(page);
         return { text: `Pressed ${a.text}.` };
       }
-      case "hold_key": {
-        const page = this.page(s, a.tab_id);
-        const keys = String(a.text ?? "")
-          .split("+")
-          .map((k) => playwrightKey(k));
-        for (const k of keys) await page.keyboard.down(k);
-        await page.waitForTimeout(Math.max(0, Math.min(30, Number(a.duration ?? 1))) * 1000);
-        for (const k of keys.reverse()) await page.keyboard.up(k);
-        return { text: `Held ${a.text}.` };
-      }
       case "wait": {
         await new Promise((r) => setTimeout(r, Math.max(0, Math.min(30, Number(a.duration ?? 1))) * 1000));
         return { text: "Waited." };
+      }
+      case "wait_for": {
+        // Until a text shows on the page; that it did not is an answer, not a failure.
+        const page = this.page(s, a.tab_id);
+        const text = String(a.text ?? "");
+        if (!text) return { isError: true, text: "waitFor needs a text." };
+        const seconds = Math.max(0, Math.min(30, Number(a.duration ?? 10)));
+        const seen = await page
+          .getByText(text)
+          .first()
+          .waitFor({ state: "visible", timeout: seconds * 1000 })
+          .then(
+            () => true,
+            (err) => {
+              if (/Timeout \d+ms exceeded/.test(String(err))) return false;
+              throw err;
+            },
+          );
+        return {
+          text: seen ? `${JSON.stringify(text)} shows on the page.` : `${JSON.stringify(text)} did not show within ${seconds} s.`,
+          seen,
+        };
       }
       case "read_page": {
         const page = this.page(s, a.tab_id);
         const depth = a.depth == null ? 15 : Math.max(1, Number(a.depth));
         if (a.ref) {
-          // A part of the page, all of it.
-          let text = renderSnapshot(await this.locate(page, a.ref).ariaSnapshot({ mode: "ai", depth }), a.filter === "interactive");
+          // A part of the page, all of it: cut from a whole snapshot, which keeps every ref of the page found.
+          const whole = await page.ariaSnapshot({ mode: "ai" });
+          this.snapshotTaken(s, page, whole);
+          const aria = /^ref_(f\d+e\d+|e?\d+)$/.exec(String(a.ref))?.[1];
+          const part = aria ? partOf(whole, /^\d+$/.test(aria) ? `e${aria}` : aria, depth) : "";
+          if (!part) throw new Error(`${String(a.ref)} is not on the page any more. Read the page again for fresh refs.`);
+          let text = renderSnapshot(part, a.filter === "interactive");
           if (text.length > MAX_TEXT) text = `${text.slice(0, MAX_TEXT)}\n[Cut at ${MAX_TEXT} characters. Read a smaller part.]`;
           return { text: text || "(This part of the page has no accessible content.)" };
         }
         // The page as a person sees it: what is in view first, then how much lies around it.
         const raw = await page.ariaSnapshot({ mode: "ai", depth, boxes: true });
+        this.snapshotTaken(s, page, raw);
         return {
           text: rankedSnapshot(raw, page.viewportSize() ?? VIEWPORT, { interactiveOnly: a.filter === "interactive", max: MAX_TEXT }),
         };
@@ -1277,7 +1374,9 @@ export class BrowserManager {
       case "find": {
         const page = this.page(s, a.tab_id);
         // Every element of the page, each saying where it lies when it is out of view.
-        const lines = placeLines(await page.ariaSnapshot({ mode: "ai", boxes: true }), page.viewportSize() ?? VIEWPORT)
+        const whole = await page.ariaSnapshot({ mode: "ai", boxes: true });
+        this.snapshotTaken(s, page, whole);
+        const lines = placeLines(whole, page.viewportSize() ?? VIEWPORT)
           .map((l) => ({ l: refsOf(l.text).trim(), where: placeWords(l.place) }))
           .filter((x) => /\[ref_[\w]+\]/.test(x.l));
         const words = String(a.query ?? "")
@@ -1296,7 +1395,7 @@ export class BrowserManager {
           .sort((x, y) => y.score - x.score)
           .slice(0, 20);
         return {
-          text: scored.length ? scored.map((x) => `${x.l}${x.where}`).join("\n") : `No elements match "${a.query}". Try read_page.`,
+          text: scored.length ? scored.map((x) => `${x.l}${x.where}`).join("\n") : `No elements match "${a.query}". Try snapshot().`,
         };
       }
       case "get_page_text": {
@@ -1387,7 +1486,16 @@ export class BrowserManager {
         s.dialogs.delete(page);
         await (accept ? open.dialog.accept(open.info.type === "prompt" ? String(a.text ?? "") : undefined) : open.dialog.dismiss());
         await settle(page);
-        return { text: `Answered ${accept ? "OK" : "Cancel"} to: ${dialogText(open.info)}` };
+        return { text: `Answered ${accept ? "OK" : "Cancel"} to: ${dialogText(open.info)}`, asked: dialogText(open.info) };
+      }
+      case "describe": {
+        // What an action would be about, for its approval card: a page that asks, or a ref's element.
+        const asking = this.asking(s);
+        const open = asking && s.dialogs.get(asking);
+        if (open) return { text: "", asks: dialogText(open.info), tabs: "none", quiet: true };
+        const page = this.page(s, a.tab_id);
+        const target = a.target?.type === "ref" ? await this.elementOf(s, page, a.target.ref) : null;
+        return { text: "", ...(target ? { target } : {}), tabs: "none", quiet: true };
       }
       case "restart":
         return { text: "The browser was started again. Its tabs are gone, its sign-ins are kept. Navigate again." };
@@ -1435,7 +1543,8 @@ export class BrowserManager {
     opts: { button?: "left" | "right" | "middle"; clickCount?: number; modifiers?: ReturnType<typeof parseModifiers> } = {},
   ) {
     const target = this.locate(page, ref);
-    if ((await target.count()) === 0) throw new Error(`${String(ref)} is not on the page any more. Read the page again for fresh refs.`);
+    if ((await target.count()) === 0)
+      throw new Unreachable("gone", `${String(ref)} is not on the page any more. Read the page again for fresh refs.`);
     try {
       // The time is for reaching the element, never for the page a click starts: a click that happened is
       // never told as one that did not (the caller settles the page after it).
@@ -1445,7 +1554,8 @@ export class BrowserManager {
       const message = err instanceof Error ? err.message : String(err);
       // Only a time that ran out is a reach that failed; anything else (the page closed) is itself.
       if (!/Timeout \d+ms exceeded/.test(message)) throw err;
-      throw new Error(unreachable(String(ref), message));
+      const { why, text } = unreachable(String(ref), message);
+      throw new Unreachable(why, text);
     }
   }
 
@@ -1453,7 +1563,7 @@ export class BrowserManager {
     // "ref_5" is e5 of the page; "ref_f2e5" is e5 of its second frame (and, after some
     // navigations, of the page itself).
     const m = /^ref_(f\d+e\d+|e?\d+)$/.exec(String(ref ?? ""));
-    if (!m) throw new Error(`${String(ref)} is not an element reference. Use one from read_page or find.`);
+    if (!m) throw new Error(`${String(ref)} is not an element reference. Use one from snapshot() or find().`);
     const aria = /^\d+$/.test(m[1]) ? `e${m[1]}` : m[1];
     return page.locator(`aria-ref=${aria}`).describe(String(ref));
   }
@@ -1464,7 +1574,7 @@ export class BrowserManager {
  * are its own (the log also quotes the page). What covers it is Playwright's short preview of that element:
  * page content, cut here.
  */
-export function unreachable(ref: string, log: string): string {
+export function unreachable(ref: string, log: string): { why: BrowserWhy; text: string } {
   const lines = log
     // biome-ignore lint/suspicious/noControlCharactersInRegex: the call log is coloured
     .replace(/\u001b\[\d+m/g, "")
@@ -1477,15 +1587,33 @@ export function unreachable(ref: string, log: string): string {
     .at(-1);
   if (cover) {
     const what = cover.length > 100 ? `${cover.slice(0, 100)}…` : cover;
-    return `${ref} is covered by an element of the page: ${what}. Close or answer what covers it, or act on that element if it is the one you mean.`;
+    return {
+      why: "covered",
+      text: `${ref} is covered by an element of the page: ${what}. Close or answer what covers it, or act on that element if it is the one you mean.`,
+    };
   }
-  if (said("element is not enabled")) return `${ref} is disabled on the page.`;
-  if (said("element is not visible")) return `${ref} cannot be reached: it is hidden or has no size. Read the page again.`;
-  if (said("element is not stable")) return `${ref} keeps moving on the page. Wait a moment, then try again.`;
-  if (said("element was detached from the DOM, retrying")) return `${ref} is not on the page any more. Read the page again for fresh refs.`;
+  if (said("element is not enabled")) return { why: "disabled", text: `${ref} is disabled on the page.` };
+  if (said("element is not visible"))
+    return { why: "hidden", text: `${ref} cannot be reached: it is hidden or has no size. Read the page again.` };
+  if (said("element is not stable")) return { why: "moving", text: `${ref} keeps moving on the page. Wait a moment, then try again.` };
+  if (said("element was detached from the DOM, retrying"))
+    return { why: "gone", text: `${ref} is not on the page any more. Read the page again for fresh refs.` };
   if (said("element is outside of the viewport"))
-    return `${ref} lies outside the view and cannot be scrolled to (in a carousel or a clipped box): bring it into view another way.`;
-  return `${ref} could not be reached in ${REACH_MS / 1000} s. Read the page again.`;
+    return {
+      why: "outside",
+      text: `${ref} lies outside the view and cannot be scrolled to (in a carousel or a clipped box): bring it into view another way.`,
+    };
+  return { why: "slow", text: `${ref} could not be reached in ${REACH_MS / 1000} s. Read the page again.` };
+}
+
+/** An element an action could not reach, and why. */
+class Unreachable extends Error {
+  constructor(
+    readonly why: BrowserWhy,
+    message: string,
+  ) {
+    super(message);
+  }
 }
 
 /** When a call is cancelled, for a race; `forget` when it is over. */
@@ -1522,6 +1650,21 @@ function siteOf(url: string): string {
 }
 
 /** Playwright's AI snapshot with refs written as [ref_5]; noise (pointer marks, boxes) removed. */
+/** The lines of one element of a snapshot and those under it (to a depth), moved to the left edge. */
+export function partOf(raw: string, aria: string, depth: number): string {
+  const lines = raw.split("\n");
+  const at = lines.findIndex((l) => l.includes(`[ref=${aria}]`));
+  if (at < 0) return "";
+  const indent = (l: string) => l.length - l.trimStart().length;
+  const base = indent(lines[at] as string);
+  const out = [lines[at] as string];
+  for (const l of lines.slice(at + 1)) {
+    if (indent(l) <= base) break;
+    if ((indent(l) - base) / 2 < depth) out.push(l);
+  }
+  return out.map((l) => l.slice(base)).join("\n");
+}
+
 export function renderSnapshot(raw: string, interactiveOnly: boolean): string {
   const lines = raw.split("\n").map(refsOf);
   if (!interactiveOnly) return lines.join("\n");

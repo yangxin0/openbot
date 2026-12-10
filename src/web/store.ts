@@ -24,6 +24,7 @@ import type {
   UserDTO,
   VaultRequestDTO,
 } from "../shared/api.ts";
+import { type BrowserNote, withChange } from "../shared/browser-steps.ts";
 import { follow } from "../shared/changes.ts";
 import type { FileLink, SentFile } from "../shared/message-files.ts";
 import type { PictureLink } from "../shared/message-pictures.ts";
@@ -65,6 +66,8 @@ export interface State {
   inbox: Record<string, InboxDTO[]>;
   streaming: Record<string, Streaming>;
   toolOutput: Record<string, string>;
+  /** What each running browser script has done so far, by its tool call. */
+  toolProgress: Record<string, BrowserNote>;
   threads: Record<string, ThreadDTO[]>;
   memories: Record<string, MemoryDTO[]>;
   routines: Record<string, RoutineDTO[]>;
@@ -142,6 +145,7 @@ let state: State = {
   agentRuns: {},
   streaming: {},
   toolOutput: {},
+  toolProgress: {},
   threads: {},
   memories: {},
   routines: {},
@@ -1196,6 +1200,9 @@ function apply(e: ServerEvent) {
         const joined = prev + e.chunk;
         return { toolOutput: { ...s.toolOutput, [e.toolUseId]: joined.length > 60_000 ? joined.slice(-60_000) : joined } };
       });
+      return;
+    case "tool.progress":
+      setState((s) => ({ toolProgress: { ...s.toolProgress, [e.toolUseId]: withChange(s.toolProgress[e.toolUseId], e.change) } }));
       return;
     case "approval":
       setState((s) => ({ approvals: [...s.approvals.filter((a) => a.id !== e.approval.id), e.approval] }));

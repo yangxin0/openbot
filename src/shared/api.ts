@@ -1,5 +1,6 @@
 // Shapes the server sends to the web UI (REST responses and live events).
 
+import type { BrowserChange, BrowserNote } from "./browser-steps.ts";
 import type { DesktopNote } from "./desktop.ts";
 import type { PictureStyle } from "./pictures.ts";
 import type { AgentStep, BrowserTab, ComputerCapabilities, Part } from "./protocol.ts";
@@ -257,6 +258,8 @@ export interface MessageDTO {
   input?: Record<string, unknown>;
   /** A desktop call's result: the app and the controls it was about (for the chat's words). */
   desktop?: DesktopNote;
+  /** A browser script's result: its actions, where, and the page after (for the chat's words). */
+  browser?: BrowserNote;
   meta: Record<string, unknown> | null;
   createdAt: number;
 }
@@ -533,6 +536,8 @@ export type ServerEvent =
   | { type: "delta"; botId: string; threadId: string; kind: "text" | "thinking"; text: string }
   | { type: "delta.reset"; botId: string; threadId: string }
   | { type: "tool.output"; botId: string; threadId: string; toolUseId: string; chunk: string }
+  /** What a browser script has done so far, while it runs. */
+  | { type: "tool.progress"; botId: string; threadId: string; toolUseId: string; change: BrowserChange }
   | { type: "approval"; approval: ApprovalDTO }
   | { type: "approval.resolved"; botId: string; approvalId: string; status: string }
   | { type: "vault.request"; request: VaultRequestDTO }

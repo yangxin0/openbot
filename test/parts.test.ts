@@ -192,46 +192,70 @@ describe("allowed on a site", () => {
     await f.api("POST", `/api/bots/${b.id}/inbox`, { text });
   };
 
-  test("an action is about the site of the tab it names, not of the one the bot is on", async () => {
+  // A script's actions as the computer is asked for them, without the read of the page after.
+  // (Nor the look at what a card is about, which the computer answers with the element a ref is.)
+  const acts = () => calls().filter((c) => c.input?.member !== "read_page" && c.input?.member !== "describe");
+  const at = (url: string) => (call: any) => ({ text: call.input?.member ?? call.tool, meta: { url } });
+
+  test("each action of a script is about the site of the tab it acts on, asked right before it", async () => {
     b = await f.bot("Sites");
-    f.onCall = (call) => ({ text: call.tool, meta: { url: "https://docs.example/notes" } });
+    f.onCall = at("https://docs.example/notes");
     f.send({ t: "browser.tabs", botId: b.id, tabs });
     await waitFor(() => f.app.tabs.of(b.id));
     f.app.store.addSiteGrant(b.id, "docs.example");
-    await ask('/browse navigate {"url":"https://docs.example/notes"}');
+    await ask('/browse await navigate("https://docs.example/notes")');
     await lastResult(b.id);
 
     // Its own tab: allowed without a word, and for that site only.
-    await ask('/browse left_click {"target":{"type":"ref","ref":"ref_1"}}');
-    expect(await waitFor(() => calls()[0])).toMatchObject({ site: "docs.example" });
+    await ask("/browse await click(1)");
+    expect(await waitFor(() => acts()[0])).toMatchObject({ site: "docs.example", input: { member: "left_click" } });
     await f.app.runner.idle(b.id);
 
-    // Another tab, on another site: asked about that one.
-    await ask('/browse left_click {"tab_id":"tab-2","target":{"type":"ref","ref":"ref_1"}}');
-    expect(await card(b.id)).toMatchObject({ group: "browser", site: "bank.example" });
-    expect(calls()).toHaveLength(0);
-    await f.api("PATCH", `/api/approvals/${(await card(b.id)).id}`, { decision: "allow" });
-    expect(await waitFor(() => calls()[0])).toMatchObject({ site: "bank.example", input: { input: { tab_id: "tab-2" } } });
+    // Another tab, on another site: switching is a look; the click there is asked about that site.
+    f.onCall = (call) =>
+      at(
+        call.input?.member === "switch_tab" || calls().some((c) => c.input?.member === "switch_tab")
+          ? "https://bank.example/pay"
+          : "https://docs.example/notes",
+      )(call);
+    await ask('/browse await switchTab("tab-2"); await click(1)');
+    const asked = await card(b.id);
+    expect(asked).toMatchObject({ group: "browser", site: "bank.example", input: { step: { do: "click", target: { ref: "ref_1" } } } });
+    expect(asked.input.script).toBe('await switchTab("tab-2"); await click(1)');
+    expect(acts().map((c) => c.input.member)).toEqual(["switch_tab"]);
+    await f.api("PATCH", `/api/approvals/${asked.id}`, { decision: "allow" });
+    expect(await waitFor(() => acts()[1])).toMatchObject({ site: "bank.example", input: { member: "left_click" } });
     await f.app.runner.idle(b.id);
     // Once is once.
     expect(f.app.store.siteGrants(b.id)).toEqual(["docs.example"]);
   }, 20_000);
 
-  test("a tab nobody knows has no site: the owner is asked", async () => {
-    await ask('/browse left_click {"tab_id":"tab-9","target":{"type":"ref","ref":"ref_1"}}');
-    expect(await card(b.id)).toMatchObject({ group: "browser", site: null });
-    await f.api("PATCH", `/api/approvals/${(await card(b.id)).id}`, { decision: "deny" });
-    await f.app.runner.idle(b.id);
-    expect(calls()).toHaveLength(0);
+  test("a page whose site is not known: the owner is asked, and a no ends the script", async () => {
+    const fresh = await f.bot("Unknown");
+    f.onCall = (call) => ({ text: String(call.input?.member ?? call.tool) });
+    f.got.length = 0;
+    await f.api("POST", `/api/bots/${fresh.id}/inbox`, { text: "/browse await click(1); await click(2)" });
+    const asked = await card(fresh.id);
+    expect(asked).toMatchObject({ group: "browser", site: null });
+    await f.api("PATCH", `/api/approvals/${asked.id}`, { decision: "deny" });
+    await f.app.runner.idle(fresh.id);
+    expect(acts()).toHaveLength(0);
+    const result = await lastResult(fresh.id);
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toContain("Stopped at action 1, click(1)");
+    expect(result.browser.steps).toEqual([
+      expect.objectContaining({ do: "click", error: expect.stringContaining("The user denied this action") }),
+    ]);
   }, 20_000);
 
   test("what is allowed everywhere, or only looks, is not tied to a site", async () => {
-    await ask('/browse screenshot {"tab_id":"tab-2"}');
-    expect((await waitFor(() => calls()[0])).site).toBeUndefined();
+    f.onCall = at("https://bank.example/pay");
+    await ask("/browse await screenshot()");
+    expect((await waitFor(() => acts()[0])).site).toBeUndefined();
     await f.app.runner.idle(b.id);
     await f.api("PATCH", `/api/bots/${b.id}`, { permissions: { browser: "allow" } });
-    await ask('/browse left_click {"tab_id":"tab-2","target":{"type":"ref","ref":"ref_1"}}');
-    expect((await waitFor(() => calls()[0])).site).toBeUndefined();
+    await ask("/browse await click(1)");
+    expect((await waitFor(() => acts()[0])).site).toBeUndefined();
     await f.app.runner.idle(b.id);
     f.onCall = (call) => ({ text: `${call.tool} done` });
   }, 20_000);

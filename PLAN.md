@@ -1021,15 +1021,28 @@ web port, and one UDP and one TCP port for the relay.
     a click of its own), and a short time that counted the next page (a slow form post would have
     been told as not clicked, and clicked again). Measured on five public pages (10 Dec 2026, Chrome
     158 at 1440 x 900): 15 to 80% of today's `read_page`, which cut long pages at 50,000 characters.
-156b. [ ] One browser tool that takes a short script (pi's sandbox, `pi-codemode`), whose only power
-    is OpenBot's browser actions: snapshot, click, type, select, press, scroll, navigate, tabs,
-    wait, dialog, upload, download, screenshot. The script runs on the server and each action goes
-    to the computer as a browser call does today (the developer chose A on the board), so each is
-    still checked where it is: the site's approval right before acting, vault values filled in on
-    the computer, the uploads folder, time budgets, and no dialog answered behind anyone's back.
-    After the script the page settles and a new snapshot (or what changed) comes back with what the
-    script returned. Its cost on the slow link (`test/slow-link.ts`) is measured. The old one-action
-    browser tools go.
+156b. [x] One browser tool that takes a short script (pi's sandbox, `pi-codemode`), whose only power
+    is the browser's actions: snapshot, find, pageText, screenshot, navigate, click, hover, type,
+    select, press, scroll, scrollTo, drag, upload, wait, waitFor, dialog and the tabs. It runs on the
+    server (the developer chose A on the board) and each action goes to the computer one at a time,
+    in the script's order, through the path one browser call took: the owner's approval per site
+    right before it, the site checked again on the computer, vault values filled in there, its
+    time budget. A card names the element as the page's last whole read named that ref (asked of
+    the computer right before the card), and the computer then acts only on that element; someone
+    else's request asks for each action. A script stops at the first action that cannot happen
+    (its own catch never runs), at a page that asks, after 50 actions, or after 10 s of computing
+    without waiting (pi's run mode says when the VM waits); then the page is read again and comes
+    back with what it returned and printed. The chat shows what the script is for and where, its
+    actions by name as they happen, why one could not, and opens to the script and the page after.
+    The second reader found six problems in the first build, each a test now: one approval of
+    someone else's request covered a whole script; a card could name another element than the one
+    clicked (labels kept across tabs and pages); a page's label could end its quote on a card; a
+    loop beside a running action was not timed, and memory had no limit; the read after a script
+    waited again for the owner's screen; a dialog told with a failure was dropped. Reading one part
+    of a page dropped every other ref (Playwright keeps only the last snapshot's): a part is now cut
+    from a whole snapshot. Measured on the relayed link (`test/slow-link.ts`): three actions shown as
+    they happened for 3.3 KB in 2.4 s, each change of a step about 270 bytes. The old one-action
+    tools (`browser` with an action, `browser_dialog`) are gone.
 156c. [ ] On Linux a bot's Chrome has a window on OpenBot's own screen, where nobody works: input
     the page takes as a person's, and fewer signs of automation. On a Mac or Windows desktop it
     stays headless (no screen of OpenBot's own there). The live view is the same either way.

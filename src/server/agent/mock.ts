@@ -9,7 +9,7 @@
 //   /routine <cron> | <text> create a schedule routine
 //   /ask <bot> <message>     ask another bot (ask_bot)
 //   /code <agent> <prompt>   hand a task to a coding agent (code_agent)
-//   /browse <action> <json>  use the browser, e.g. /browse navigate {"url":"https://example.com"}
+//   /browse <script>         use the browser with a script, e.g. /browse await navigate("https://example.com")
 //   /vault-list              list the vault items shared with the bot
 //   /vault-request <name> <kind> <reason>   ask the user for a secret
 //   /handover <what>         hand a step to the user on the bot's browser (hand_over)
@@ -45,12 +45,7 @@ const COMMANDS: Record<string, (arg: string) => { name: string; input: Record<st
     const [name, kind, ...reason] = arg.split(" ");
     return { name: "vault_request", input: { name, kind, reason: reason.join(" ") || "needed" } };
   },
-  "/browse": (arg) => {
-    const space = arg.indexOf(" ");
-    const action = space < 0 ? arg : arg.slice(0, space);
-    const json = space < 0 ? "{}" : arg.slice(space + 1);
-    return { name: "browser", input: { action, ...JSON.parse(json) } };
-  },
+  "/browse": (arg) => ({ name: "browser", input: { doing: "Using the browser", done: "Used the browser", script: arg } }),
   "/handover": (arg) => ({ name: "hand_over", input: { what: arg } }),
   "/desktop": (arg) => ({ name: "desktop", input: { purpose: arg || "use an app" } }),
   "/app": (arg) => {

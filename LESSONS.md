@@ -14,15 +14,13 @@ Add a line in the commit that found it, or sharpen an old line instead of repeat
   Reference screenshots from a Mac are 2×: halve what you measure in them.
 
 ## Tests
-- `getByText` in a chat also finds your own bubble. Streamed words show before the message does.
+- `getByText` in a chat also finds your own bubble; streamed words show before the message. The mock model reads a message's last line only.
 - `setOffline` is not offline: use `link.down()` of `test/slow-link.ts`. `boundingBox` measures hidden elements.
 - A button under growing text needs `force`. A `reader.read()` loop that misses `done` spins: no timer fires again.
-- A pseudo-element's computed size is there without `content`: check `content` to know it is drawn.
-- `requestVideoFrameCallback` counts paints, not decoded frames: use `framesDecoded`.
+- A pseudo-element's computed size is there without `content`: check `content`. `requestVideoFrameCallback` counts paints: use `framesDecoded`.
 - `startApp` serves pages only with `{ routes: await webRoutes() }`. Hooks have the 5 s limit too.
 - Xvfb resets when its last client leaves (CI uses `-noreset`). A test that means "no screen" says so.
-- Read a window's place only after it stops moving. Put the pointer in a known place first.
-- `rsync` without `-c` misses edits of the same size. zsh does not word-split `$vars`. Use `grep -a`.
+- Read a window's place only after it stops moving, the pointer in a known place first. `rsync` needs `-c`; zsh does not word-split `$vars`; use `grep -a`.
 - Never expect ids or sizes that depend on neighbouring tests. Resolve outside paths; never just join them.
 
 ## Live view
@@ -73,6 +71,7 @@ Add a line in the commit that found it, or sharpen an old line instead of repeat
   poll `Target.getTargets` for titles.
 - Playwright 1.65 `ariaSnapshot({ mode: "ai", boxes: true })`: each box in viewport px, a frame's in its own; no hidden ones.
   `trial: true` still sends a click (page listeners see it); a click's timeout counts the page it starts (`noWaitAfter`).
+  `aria-ref=` finds only a frame's last snapshot: any `ariaSnapshot`, of one element too, replaces its refs.
 - Virtual authenticators for `internal`, `usb` and `cable` end every passkey request in about 10 ms.
 - WebRTC: `WebRTC-ForceSendPlayoutDelay` (130 to 33 ms) and `x-google-start-bitrate=2000` (2.5 to 0.5 s).
 - WebRTC: set the codec with `sender.setParameters`. Microphone permission (never opened) shows every address.
@@ -85,6 +84,7 @@ Add a line in the commit that found it, or sharpen an old line instead of repeat
 - macOS logs why a capture ended: `/usr/bin/log show --predicate 'process == "replayd"'`.
 - The Mac's hardware H.264 takes at most 8,704 macroblocks at 60 fps, with a height that is a multiple of 4.
 - imapflow 2.x: `disableAutoIdle`, `idle({ whenFree: true })`. pi 1.8.0: `identity.attribution: null` (else it credits OpenRouter).
+- pi-codemode 1.8: an abort from a global ends the script at once (its `catch` never runs); `start()`'s `onIdle` says when the VM waits.
 - Cua Driver 0.73 sends telemetry unless told (`cuaEnv`); its daemon outlives a killed parent without `--parent-liveness-stdio`;
   a Mac refuses socket paths over 104 bytes; tokens belong to a named session; its policy passes arguments no rule names.
   A launch name: Linux runs its first word from PATH, Windows searches PATH if no Start-menu app has it; a Windows id without

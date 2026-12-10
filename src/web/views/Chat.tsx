@@ -1,5 +1,7 @@
 import { type CSSProperties, Fragment, type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ApprovalDTO, BotDTO, ComputerDTO, Decision, InboxDTO, MessageDTO, ThreadDTO, VaultRequestDTO } from "../../shared/api.ts";
+import type { BrowserNote, BrowserStep } from "../../shared/browser-steps.ts";
+import { actionsOf, asked, browserWords, failedWords } from "../../shared/browser-words.ts";
 import { saysComputerOff } from "../../shared/computer-off.ts";
 import type { DesktopNote } from "../../shared/desktop.ts";
 import { MAX_FILE_BYTES, textBytes } from "../../shared/message-files.ts";
@@ -447,6 +449,7 @@ function Transcript(props: {
 }) {
   const { bot, messages, streaming, approvals } = props;
   const toolOutput = useStore((s) => s.toolOutput);
+  const toolProgress = useStore((s) => s.toolProgress);
   const stopping = useStore((s) => bot.id in s.stopping);
   const vaultRequests = useStore((s) => s.vaultRequests);
   // Another of your computers that is on: where the bot could go on when its own is off.
@@ -481,7 +484,18 @@ function Transcript(props: {
     if (el && pinned.current) el.scrollTop = el.scrollHeight;
     else if (el && before) el.scrollTop = before.top + (el.scrollHeight - before.height);
     oldest.current = first;
-  }, [messages, streaming, toolOutput, approvals, props.inbox, props.outgoing, bot.state, props.computer?.online, elsewhere?.id]);
+  }, [
+    messages,
+    streaming,
+    toolOutput,
+    toolProgress,
+    approvals,
+    props.inbox,
+    props.outgoing,
+    bot.state,
+    props.computer?.online,
+    elsewhere?.id,
+  ]);
 
   // Earlier messages come by themselves (the canvas's "Earlier messages as you scroll" board):
   // asked for while less than a screen of messages is left above, also when nobody scrolls,
@@ -522,6 +536,7 @@ function Transcript(props: {
     results,
     desktop,
     toolOutput,
+    progress: toolProgress,
     approvalFor,
     vaultRequests,
     computer: props.computer,
@@ -707,6 +722,8 @@ interface StepContext {
   results: Map<string, any>;
   desktop: DesktopIndex;
   toolOutput: Record<string, string>;
+  /** What running browser scripts have done so far. */
+  progress: Record<string, BrowserNote>;
   approvalFor: Map<string, ApprovalDTO>;
   vaultRequests: VaultRequestDTO[];
   computer: ComputerDTO | null;
@@ -784,6 +801,7 @@ function StepRow({ step, ctx }: { step: Step; ctx: StepContext }) {
       </li>
     );
   }
+  if (isScript(b.name, b.arguments)) return <ScriptStep step={step} ctx={ctx} />;
   const result = ctx.results.get(b.id);
   const waiting = ctx.approvalFor.has(b.id) || ctx.vaultRequests.some((r) => r.toolUseId === b.id);
   const status = waiting ? "waiting" : result ? (result.isError ? "failed" : "done") : "running";
@@ -845,6 +863,137 @@ function StepRow({ step, ctx }: { step: Step; ctx: StepContext }) {
     </li>
   );
 }
+
+/** A call of the browser tool with a script (old calls named one action). */
+const isScript = (name: string, input: any) => name === "browser" && typeof input?.script === "string";
+
+/**
+ * A browser script (the canvas's "A bot using its browser" board): what it is for and where, its actions by
+ * name under it (the one running now, one that could not happen and why), and when it opens the script and
+ * the page as the bot read it after. A script of one action is that action.
+ */
+function ScriptStep({ step, ctx }: { step: Step; ctx: StepContext }) {
+  const b = step.block;
+  const result = ctx.results.get(b.id);
+  const input = (result?.input ?? b.arguments ?? {}) as Record<string, any>;
+  const note: BrowserNote | undefined = result ? result.browser : ctx.progress[b.id];
+  const waiting = ctx.approvalFor.has(b.id) || ctx.vaultRequests.some((r) => r.toolUseId === b.id);
+  const status = waiting ? "waiting" : result ? (result.isError ? "failed" : "done") : "running";
+  const steps = note?.steps ?? [];
+  const actions = note ? actionsOf(note) : [];
+  const site = note?.site ? ` on ${note.site}` : "";
+  const only = result && actions.length === 1 && !note?.asks ? actions[0] : null;
+  const title = only
+    ? only.error
+      ? failedWords(only, true)
+      : browserWords(only, "done", true)
+    : result
+      ? `${input.done ?? "Used the browser"}${site}${actions.length ? ` · ${actions.length} ${actions.length === 1 ? "action" : "actions"}` : ""}`
+      : `${input.doing ?? "Using the browser"}${site}`;
+  const content: any[] = result?.content ?? [];
+  const after: string | undefined = content.find((c) => c.type === "text" && c.page)?.text?.replace(/^The page now:\n/, "");
+  // Before any action, what stopped it (a mistake in the script) is all there is to show.
+  const said = actions.length
+    ? ""
+    : content
+        .filter((c) => c.type === "text" && !c.tabs && !c.page)
+        .map((c) => c.text)
+        .join("\n");
+  const pictures = content
+    .filter((c) => c.type === "image" && c.source?.type === "url")
+    .map((c) => pictureOf(ctx.bot.id, ctx.threadId, c.source));
+  const row = (s: BrowserStep, i: number) => {
+    const now = !result && note?.running && i === steps.length - 1;
+    return (
+      <li key={i} className={`step ${s.error ? "failed" : now ? "running" : "done"}`}>
+        <span className="step-head">
+          {now ? <span className="spinner" aria-hidden="true" /> : <Icon name={STEP_DO_ICON[s.do] ?? "globe"} size={15} />}
+          <span className="step-title">{s.error ? failedWords(s) : browserWords(s, now ? "now" : "done")}</span>
+          {s.error ? <span className="step-status">Failed</span> : null}
+        </span>
+      </li>
+    );
+  };
+  const list =
+    !only && (steps.length || note?.asks) ? (
+      <ol className="step-list script-steps">
+        {steps.map(row)}
+        {note?.asks ? (
+          <li className="step done">
+            <span className="step-head">
+              <Icon name="message" size={15} />
+              <span className="step-title">The page asks: “{asked(note.asks)}”</span>
+            </span>
+          </li>
+        ) : null}
+      </ol>
+    ) : null;
+  return (
+    <li className={`step ${status}`}>
+      {/* While it runs, its actions show; once done, they show when it opens. */}
+      <details open={status === "running" || status === "waiting" ? true : undefined}>
+        <summary>
+          {status === "running" ? <span className="spinner" aria-hidden="true" /> : <Icon name="globe" size={15} />}
+          <span className="step-title">{title}</span>
+          {status === "failed" ? (
+            <span className="step-status">Failed</span>
+          ) : status === "waiting" ? (
+            <span className="step-status">Waiting</span>
+          ) : null}
+        </summary>
+        <div className="step-body script-body">
+          {list}
+          {result ? (
+            <>
+              <details className="script-part" open>
+                <summary>
+                  <Icon name="chevron" size={13} /> The script
+                </summary>
+                <pre className="output">{String(input.script ?? "")}</pre>
+              </details>
+              {after ? (
+                <>
+                  <span className="script-label">The page after</span>
+                  <pre className="output">{after}</pre>
+                </>
+              ) : null}
+            </>
+          ) : null}
+          {said ? <pre className="output">{said}</pre> : null}
+          {pictures.map((picture, i) => (
+            <ChatPictureView
+              key={picture.url}
+              kind="step"
+              picture={picture}
+              alt="Step output"
+              onOpen={() =>
+                ctx.showPictures({ pictures, first: i, caption: `${ctx.bot.name}: ${title}`, file: `screenshot-${fileDay(step.at)}` })
+              }
+            />
+          ))}
+        </div>
+      </details>
+    </li>
+  );
+}
+
+const STEP_DO_ICON: Partial<Record<BrowserStep["do"], string>> = {
+  navigate: "globe",
+  snapshot: "eye",
+  find: "search",
+  text: "eye",
+  screenshot: "image",
+  click: "pointer",
+  hover: "pointer",
+  type: "pencil",
+  select: "check",
+  press: "pencil",
+  upload: "upload",
+  download: "download",
+  dialog: "message",
+  wait: "clock",
+  waitFor: "clock",
+};
 
 /** While the bot works: its picture, what it does now, the time so far, and the steps. */
 function LiveRow({
@@ -1206,6 +1355,11 @@ interface DesktopWordsFrom {
 }
 
 export function toolTitle(name: string, input: any, desktop: DesktopWordsFrom = {}): string {
+  if (isScript(name, input)) {
+    // A card about one of its actions asks with that action; otherwise the script is what it is for.
+    if (input.step) return browserWords(input.step as BrowserStep, desktop.mode ?? "done");
+    return String((desktop.mode === "now" ? input.doing : input.done) ?? "Used the browser");
+  }
   if (name === "browser") return browserTitle(String(input?.action ?? ""), input);
   if (isDesktopName(name)) return desktopWords(name, input, desktop.note, desktop.index ?? NO_DESKTOP, desktop.mode ?? "done");
   switch (name) {
@@ -1265,12 +1419,14 @@ function PendingCard({ step, ctx }: { step: Step; ctx: StepContext }) {
 }
 
 /** A browser call that gives a site files. */
-const isUpload = (block: any, input: any) => block?.name === "file_upload" || input?.action === "file_upload";
+const isUpload = (block: any, input: any) =>
+  block?.name === "file_upload" || input?.action === "file_upload" || input?.step?.do === "upload";
 const uploadNames = (input: any): string[] => (Array.isArray(input?.paths) ? input.paths.map(String) : []);
 
 /** What an approval asks, in words: a title, a line under it and the code it would run. */
 function approvalWords(a: ApprovalDTO, block: any, bot: BotDTO, computer: ComputerDTO | null, desktop: DesktopIndex) {
-  const input = (block?.arguments ?? a.input) as Record<string, any>;
+  // A card about one action of a browser script holds that action (and the script); else it is about the call.
+  const input = (a.input?.step ? a.input : (block?.arguments ?? a.input)) as Record<string, any>;
   const purpose = typeof input.purpose === "string" && input.purpose.trim() ? input.purpose.trim() : null;
   const on = computer?.name ?? "its computer";
   if (a.title)
@@ -1299,7 +1455,7 @@ function approvalWords(a: ApprovalDTO, block: any, bot: BotDTO, computer: Comput
       };
     case "browser":
       if (isUpload(block, input)) {
-        const files = uploadNames(input);
+        const files: string[] = input.step ? (input.step.files ?? []) : uploadNames(input);
         return {
           title: `Upload ${files.length === 1 ? "a file" : "files"}${a.site ? ` to ${a.site}` : ""}`,
           sub: "From the bot's uploads folder, the only place it may upload from",
@@ -1310,7 +1466,7 @@ function approvalWords(a: ApprovalDTO, block: any, bot: BotDTO, computer: Comput
       return {
         title: a.site ? `Use the browser on ${a.site}` : "Use the browser",
         sub: "Clicking or typing on a page",
-        code: toolTitle(a.tool, input),
+        code: toolTitle(a.tool, input, { mode: "ask" }),
         where: null,
       };
     case "desktop":
@@ -1371,8 +1527,23 @@ export function ApprovalCard({
         </pre>
       ) : null}
       {approval.tool === "write_file" ? <pre className="output">{String(input.content ?? "").slice(0, 4000)}</pre> : null}
+      {isScript(approval.tool, approval.input) ? <ScriptOfCard input={approval.input} /> : null}
       <ApprovalBar approval={approval} />
     </section>
+  );
+}
+
+/** The script an action of a card belongs to: what it is for, and its lines when opened. */
+function ScriptOfCard({ input }: { input: Record<string, any> }) {
+  const script = String(input.script ?? "");
+  const lines = script.split("\n").length;
+  return (
+    <details className="script-part">
+      <summary>
+        <Icon name="chevron" size={13} /> Its script, {lines} {lines === 1 ? "line" : "lines"}: {String(input.done ?? "")}
+      </summary>
+      <pre className="output">{script}</pre>
+    </details>
   );
 }
 

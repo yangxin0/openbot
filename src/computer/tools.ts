@@ -81,9 +81,6 @@ export async function runTool(run: ToolRun): Promise<ToolOutcome> {
           run.site,
         );
       }
-      case "browser_dialog":
-        if (!run.browser) return fail("This computer has no browser.");
-        return await run.browser.exec(run.context.botId, "dialog", run.input, run.signal, workspace, run.site);
       case "restart_browser":
         if (!run.browser) return fail("This computer has no browser.");
         return await run.browser.exec(run.context.botId, "restart", {}, run.signal, workspace);

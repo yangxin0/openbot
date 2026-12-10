@@ -32,11 +32,13 @@ describe.skipIf(!chrome)("a bot's tabs", () => {
     },
   });
   const at = (path: string) => `http://127.0.0.1:${site.port}${path}`;
-  const text = (r: { content: any[] }) =>
-    r.content
-      .filter((c) => c.type === "text")
-      .map((c) => c.text)
-      .join("\n");
+  /** What the bot is told of an action: its text, and what else happened (a script says these after it). */
+  const text = (r: { content: any[]; meta?: { browser?: { asks?: string; notes?: string[] } } }) =>
+    [
+      ...r.content.filter((c) => c.type === "text").map((c) => c.text),
+      ...(r.meta?.browser?.asks ? [r.meta.browser.asks] : []),
+      ...(r.meta?.browser?.notes ?? []),
+    ].join("\n");
 
   beforeAll(() => {
     dir = mkdtempSync(join(tmpdir(), "openbot-tabs-"));

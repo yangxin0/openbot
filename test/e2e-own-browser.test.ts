@@ -165,7 +165,7 @@ describe.skipIf(!can)("a computer without a browser", () => {
     expect(asked).toBe(1);
 
     const bot = (await api("POST", "/api/bots", { name: "Browser", computerId: ready.id, workspace: join(dir, "ws") })).body as BotDTO;
-    await api("POST", `/api/bots/${bot.id}/inbox`, { text: `/browse navigate {"url":"http://127.0.0.1:${site.port}/"}` });
+    await api("POST", `/api/bots/${bot.id}/inbox`, { text: `/browse return await navigate("http://127.0.0.1:${site.port}/")` });
     const result = await waitFor("the bot's page", async () => {
       const msgs = (await api("GET", `/api/bots/${bot.id}/messages`)).body.messages as MessageDTO[];
       const r = msgs.find((m) => m.role === "toolResult") as any;

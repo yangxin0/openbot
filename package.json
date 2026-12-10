@@ -23,6 +23,7 @@
     "@agentclientprotocol/sdk": "2.12.0",
     "@earendil-works/pi-agent-core": "1.8.0",
     "@earendil-works/pi-ai": "1.8.0",
+    "@earendil-works/pi-codemode": "1.8.0",
     "@earendil-works/pi-coding-agent": "1.8.0",
     "@fontsource/inter": "5",
     "croner": "^11.0.1",

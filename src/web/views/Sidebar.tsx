@@ -28,7 +28,8 @@ export function wantText(a: ApprovalDTO | undefined, r: VaultRequestDTO | undefi
   const input = a.input as Record<string, unknown>;
   if (a.group === "shell" && typeof input.command === "string") return `Wants to run ${input.command}`;
   if (a.group === "write" && typeof input.path === "string") return `Wants to change ${input.path}`;
-  if (a.group === "browser" && input.action === "file_upload") return a.site ? `Wants to upload to ${a.site}` : "Wants to upload a file";
+  const upload = input.action === "file_upload" || (input.step as { do?: string } | undefined)?.do === "upload";
+  if (a.group === "browser" && upload) return a.site ? `Wants to upload to ${a.site}` : "Wants to upload a file";
   if (a.group === "browser") return a.site ? `Wants to act on ${a.site}` : "Wants to use the browser";
   if (a.group === "desktop") return "Wants to use the desktop";
   if (a.group === "vault") return "Wants to use a vault item";

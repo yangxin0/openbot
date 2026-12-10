@@ -3,6 +3,7 @@
 // never waits for a computer to come back.
 
 import type { ServerWebSocket } from "bun";
+import { cleanLabel, isBrowserWhy } from "../shared/browser-steps.ts";
 import { computerOff } from "../shared/computer-off.ts";
 import { cleanDesktopTools, cleanNote, type DesktopNote } from "../shared/desktop.ts";
 import {
@@ -11,6 +12,7 @@ import {
   type ApprovalRequestMessage,
   type ApprovalResponseMessage,
   BASIC_CAPABILITIES,
+  type BrowserMeta,
   type ComputerCapabilities,
   type ComputerToolName,
   type ComputerToServer,
@@ -36,7 +38,7 @@ export interface ComputerSocketData {
 export interface ToolResult {
   isError: boolean;
   content: ToolResultContent[];
-  meta?: { url?: string; title?: string; desktop?: DesktopNote };
+  meta?: { url?: string; title?: string; desktop?: DesktopNote; browser?: BrowserMeta };
 }
 
 export type ApprovalHandler = (req: ApprovalRequestMessage) => Promise<Pick<ApprovalResponseMessage, "allow" | "scope">>;
@@ -169,6 +171,7 @@ export class Hub {
                 url: str(msg.meta.url, 2000) || undefined,
                 title: str(msg.meta.title) || undefined,
                 desktop: cleanNote((msg.meta as { desktop?: unknown }).desktop),
+                browser: cleanBrowserMeta((msg.meta as { browser?: unknown }).browser),
               }
             : undefined;
         this.finish(msg.id, { isError: Boolean(msg.isError), content: Array.isArray(msg.content) ? msg.content : [], meta });
@@ -411,4 +414,22 @@ export function sanitizeCapabilities(raw: unknown): ComputerCapabilities {
 
 export function errorResult(text: string): ToolResult {
   return { isError: true, content: [{ type: "text", text }] };
+}
+
+/** What a browser action told besides its text, with only what it may hold. */
+export function cleanBrowserMeta(raw: unknown): BrowserMeta | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const r = raw as Record<string, unknown>;
+  const meta: BrowserMeta = {};
+  if (isBrowserWhy(r.why)) meta.why = r.why;
+  if (typeof r.asks === "string") meta.asks = r.asks.slice(0, 2000);
+  if (Array.isArray(r.notes)) meta.notes = r.notes.slice(0, 20).map((n) => str(n, 2000));
+  if (typeof r.seen === "boolean") meta.seen = r.seen;
+  if (typeof r.asked === "string") meta.asked = r.asked.slice(0, 2000);
+  const t = r.target && typeof r.target === "object" ? (r.target as Record<string, unknown>) : null;
+  if (t && typeof t.role === "string" && /^[a-z][\w-]{0,39}$/.test(t.role)) {
+    const name = typeof t.name === "string" ? cleanLabel(t.name) : "";
+    meta.target = { role: t.role, ...(name ? { name } : {}) };
+  }
+  return Object.keys(meta).length ? meta : undefined;
 }

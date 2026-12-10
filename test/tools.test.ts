@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { desktopTools, needsApproval, TOOL_BY_NAME, TOOLS, toolSpecs, toolsFor } from "../src/server/agent/tools.ts";
+import { BROWSER_ACTION, desktopTools, needsApproval, TOOL_BY_NAME, TOOLS, toolSpecs, toolsFor } from "../src/server/agent/tools.ts";
 import type { BotRow } from "../src/server/db.ts";
 import { BASIC_CAPABILITIES } from "../src/shared/protocol.ts";
 
@@ -85,10 +85,15 @@ describe("approvals", () => {
     expect(toolsFor({ ...caps, desktop: { ...caps.desktop, tools: [] } }).map((t) => t.name)).not.toContain("desktop");
   });
 
-  test("browser reads never ask; clicks follow the browser permission", () => {
-    const browser = TOOL_BY_NAME.get("browser")!;
-    expect(needsApproval(bot(), browser, undefined, "a.example", { action: "read_page" })).toBe(false);
-    expect(needsApproval(bot(), browser, undefined, "a.example", { action: "left_click" })).toBe(true);
+  test("a script's reads never ask; its clicks, typing and a dialog's OK follow the browser permission", () => {
+    const ask = (input: Record<string, unknown>) => needsApproval(bot(), BROWSER_ACTION, undefined, "a.example", input);
+    for (const action of ["read_page", "find", "screenshot", "wait_for", "navigate", "scroll", "list_tabs"])
+      expect(ask({ action })).toBe(false);
+    for (const action of ["left_click", "type", "form_input", "key", "file_upload", "left_click_drag"]) expect(ask({ action })).toBe(true);
+    expect(ask({ action: "dialog", accept: false })).toBe(false);
+    expect(ask({ action: "dialog", accept: true })).toBe(true);
+    // The script itself asks nothing: each of its actions does.
+    expect(needsApproval(bot(), TOOL_BY_NAME.get("browser")!)).toBe(false);
   });
 
   test("reads never ask", () => {

@@ -5,6 +5,7 @@
 // never connects to a computer; every tool call travels down that socket and
 // its output comes back up the same socket.
 
+import type { BrowserWhy } from "./browser-steps.ts";
 import type { DesktopNote, DesktopToolSpec } from "./desktop.ts";
 
 /** Version 2 adds capabilities to the hello. The server also accepts version 1. */
@@ -25,7 +26,6 @@ export type ComputerToolName =
   | "screenshot"
   | "code_agent"
   | "browser"
-  | "browser_dialog"
   | "restart_browser"
   | "desktop";
 
@@ -225,7 +225,8 @@ export interface PageDialog {
 }
 
 export type ToolResultContent =
-  | { type: "text"; text: string }
+  /** `page`: the page after a browser script, which a chat's step shows apart (marked on the server). */
+  | { type: "text"; text: string; page?: true }
   | { type: "image"; mediaType: "image/png" | "image/jpeg" | "image/gif" | "image/webp"; data: string }
   | BrowserStateBlock;
 
@@ -262,7 +263,22 @@ export interface ToolResultMessage {
   isError: boolean;
   content: ToolResultContent[];
   /** Browser tools report the active tab, so the server knows the site for approvals; desktop tools what they were about. */
-  meta?: { url?: string; title?: string; desktop?: DesktopNote };
+  meta?: { url?: string; title?: string; desktop?: DesktopNote; browser?: BrowserMeta };
+}
+
+/** What a browser action tells besides its text: why it could not happen, what a page asks, what else happened. */
+export interface BrowserMeta {
+  why?: BrowserWhy;
+  /** A page waits for an answer to this (alert, confirm, prompt, leaving). */
+  asks?: string;
+  /** What the bot was not told yet: a page asking for files, a check that a person is there, its user's actions. */
+  notes?: string[];
+  /** wait_for: whether the text showed. */
+  seen?: boolean;
+  /** The element the action was on (a ref, or the focused one), as the page names it, read right before it. */
+  target?: { role: string; name?: string };
+  /** dialog: what the page had asked. */
+  asked?: string;
 }
 
 /** What a computer-side approval is about. "read" needs no approval. */

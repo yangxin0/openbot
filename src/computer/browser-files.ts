@@ -55,7 +55,7 @@ export function reportedUrl(raw: string): string {
 
 /** The files to upload: each must really be (links followed) in the uploads folder. */
 export async function uploadPaths(workspace: string, paths: string[]): Promise<string[]> {
-  if (paths.length === 0) throw new Error("file_upload needs paths.");
+  if (paths.length === 0) throw new Error("upload needs paths.");
   if (paths.length > MAX_UPLOAD_FILES) throw new Error(`At most ${MAX_UPLOAD_FILES} files at a time.`);
   const folder = join(workspace, "uploads");
   await mkdir(folder, { recursive: true, mode: 0o700 });

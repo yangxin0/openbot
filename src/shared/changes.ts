@@ -10,7 +10,14 @@ import type { Have, ServerEvent } from "./api.ts";
  * and what a notification says. Losing some does no harm; an app that connects is told the
  * words so far.
  */
-const UNNUMBERED: ReadonlySet<ServerEvent["type"]> = new Set(["delta", "delta.reset", "tool.output", "notification", "error"]);
+const UNNUMBERED: ReadonlySet<ServerEvent["type"]> = new Set([
+  "delta",
+  "delta.reset",
+  "tool.output",
+  "tool.progress",
+  "notification",
+  "error",
+]);
 
 export const numbered = (type: ServerEvent["type"]) => !UNNUMBERED.has(type);
 

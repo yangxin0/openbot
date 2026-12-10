@@ -2,10 +2,11 @@
 // the app by its own (the canvas's "A bot using apps on its desktop"). The names come from what the
 // bot read before: the notes the computer adds to desktop results (src/shared/desktop.ts).
 
+import type { WordsMode } from "../shared/browser-words.ts";
 import { DESKTOP_TOOLS, type DesktopControl, type DesktopNote } from "../shared/desktop.ts";
 
 /** "done": a step that ran; "now": one that runs or waits; "ask": what an approval card asks. */
-export type WordsMode = "done" | "now" | "ask";
+export type { WordsMode };
 
 const DESKTOP = new Set<string>([...DESKTOP_TOOLS, "desktop"]);
 

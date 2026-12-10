@@ -54,11 +54,13 @@ afterAll(async () => {
   rmSync(dir, { recursive: true, force: true });
 }, 15_000);
 
-const text = (r: { content: any[] }) =>
-  r.content
-    .filter((c) => c.type === "text")
-    .map((c) => c.text)
-    .join("\n");
+/** What the bot is told of an action: its text, and what else happened (a script says these after it). */
+const text = (r: { content: any[]; meta?: { browser?: { asks?: string; notes?: string[] } } }) =>
+  [
+    ...r.content.filter((c) => c.type === "text").map((c) => c.text),
+    ...(r.meta?.browser?.asks ? [r.meta.browser.asks] : []),
+    ...(r.meta?.browser?.notes ?? []),
+  ].join("\n");
 const state = (r: { content: any[] }) => r.content.find((c) => c.type === "browser_state") as BrowserStateBlock | undefined;
 const refOf = (snapshot: string, pattern: RegExp) => pattern.exec(snapshot)?.[1] ?? "";
 
@@ -594,10 +596,10 @@ describe.skipIf(!cap)("a page that hangs does not hang the bot", () => {
 
     const during = new AbortController();
     const started = Date.now();
-    const typing = run("hold_key", { text: "a", duration: 1 }, during.signal);
+    const typing = run("type", { text: "a".repeat(4000) }, during.signal);
     await Bun.sleep(200);
     during.abort();
-    expect(text(await typing)).toContain("hold_key was cancelled. It may have happened");
+    expect(text(await typing)).toContain("type was cancelled. It may have happened");
     expect(Date.now() - started).toBeLessThan(900);
   }, 30_000);
 });
@@ -710,7 +712,8 @@ describe.skipIf(!cap)("what a page asks waits for an answer", () => {
     const asked = await click("Delete");
     expect(asked.isError).toBe(false);
     expect(text(asked)).toContain('A confirm dialog is open: "Delete the draft?"');
-    expect(text(asked)).toContain("browser_dialog");
+    // Said apart from the text, so that a script stops there for the bot to answer.
+    expect(asked.meta?.browser?.asks).toBe('A confirm dialog is open: "Delete the draft?".');
     expect(Date.now() - started).toBeLessThan(4000);
     // Nothing else works on that page, and says why at once; the tabs can still be listed.
     for (const member of ["read_page", "screenshot", "left_click"]) {
@@ -849,16 +852,19 @@ describe("browser helpers", () => {
         '    - locator resolved to <a href="/h/9">3 bed semi-detached house, element is not enabled</a>',
         ...own.map((l) => `      - ${l}`),
       ].join("\n");
-    expect(unreachable("ref_7", log("element is outside of the viewport"))).toBe(
-      "ref_7 lies outside the view and cannot be scrolled to (in a carousel or a clipped box): bring it into view another way.",
-    );
-    expect(unreachable("ref_7", log("element is not visible"))).toBe(
-      "ref_7 cannot be reached: it is hidden or has no size. Read the page again.",
-    );
-    expect(unreachable("ref_7", log('<div class="modal">…</div> intercepts pointer events'))).toBe(
-      'ref_7 is covered by an element of the page: <div class="modal">…</div>. Close or answer what covers it, or act on that element if it is the one you mean.',
-    );
-    expect(unreachable("ref_7", log())).toBe("ref_7 could not be reached in 2.5 s. Read the page again.");
+    expect(unreachable("ref_7", log("element is outside of the viewport"))).toEqual({
+      why: "outside",
+      text: "ref_7 lies outside the view and cannot be scrolled to (in a carousel or a clipped box): bring it into view another way.",
+    });
+    expect(unreachable("ref_7", log("element is not visible"))).toEqual({
+      why: "hidden",
+      text: "ref_7 cannot be reached: it is hidden or has no size. Read the page again.",
+    });
+    expect(unreachable("ref_7", log('<div class="modal">…</div> intercepts pointer events'))).toEqual({
+      why: "covered",
+      text: 'ref_7 is covered by an element of the page: <div class="modal">…</div>. Close or answer what covers it, or act on that element if it is the one you mean.',
+    });
+    expect(unreachable("ref_7", log())).toEqual({ why: "slow", text: "ref_7 could not be reached in 2.5 s. Read the page again." });
   });
 
   test("snapshots get ref_ tags and lose pointer noise", () => {
@@ -1064,7 +1070,7 @@ describe.skipIf(!cap)("a page as the bot reads it, and what its clicks reach", (
     const deep = text(await pages.exec(bot, "find", { query: "deep in the frame" })).split("\n")[0];
     expect(deep).toMatch(/^- button "Deep in the frame" \[ref_\w+\] \(below the view\)$/);
     // Words that only say where a line lies find nothing.
-    expect(text(await pages.exec(bot, "find", { query: "below view" }))).toBe('No elements match "below view". Try read_page.');
+    expect(text(await pages.exec(bot, "find", { query: "below view" }))).toBe('No elements match "below view". Try snapshot().');
   }, 30_000);
 
   test("a click whose page answers late is a click that happened, once", async () => {
@@ -1075,5 +1081,95 @@ describe.skipIf(!cap)("a page as the bot reads it, and what its clicks reach", (
     for (let i = 0; i < 60 && (await on().title()) !== "Ordered"; i++) await Bun.sleep(100);
     expect(await on().title()).toBe("Ordered");
     expect(posts).toBe(1);
+  }, 30_000);
+});
+
+describe.skipIf(!cap)("what a script types, and the text it waits for", () => {
+  let site: ReturnType<typeof Bun.serve>;
+  let pages: BrowserManager;
+  let home = "";
+  const bot = "typist";
+  const FORM = `<!doctype html><title>Form</title><body style="margin:0;font:16px sans-serif">
+    <p><label>Name <input id="n" value="Old"></label></p>
+    <p><label>Note <input id="note" value="Hello"></label></p>
+    <div style="position:relative"><label>Code <input id="code"></label><div id="cover" style="position:absolute;inset:0;background:#fff">Cover</div></div>
+    <button onclick="setTimeout(() => { const p = document.createElement('p'); p.textContent = 'Order placed'; document.body.append(p) }, 300)">Place order</button>
+  </body>`;
+
+  beforeAll(() => {
+    site = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response(FORM, { headers: { "content-type": "text/html" } }) });
+    home = mkdtempSync(join(tmpdir(), "openbot-typist-"));
+    pages = new BrowserManager(cap, home);
+  });
+
+  afterAll(async () => {
+    await pages.closeAll();
+    site.stop(true);
+    rmSync(home, { recursive: true, force: true });
+  }, 15_000);
+
+  const value = (id: string) => pages.activePage(bot)!.inputValue(`#${id}`);
+
+  test("typing into a field clicks it and replaces what it holds unless kept; a covered or gone one says why", async () => {
+    await pages.exec(bot, "navigate", { url: `http://127.0.0.1:${site.port}/` });
+    const read = text(await pages.exec(bot, "read_page", {}));
+    const ref = (name: string) => refOf(read, new RegExp(`textbox "${name}" \\[(ref_\\w+)\\]`));
+    expect((await pages.exec(bot, "type", { target: { type: "ref", ref: ref("Name") }, text: "Ada" })).isError).toBe(false);
+    expect(await value("n")).toBe("Ada");
+    await pages.exec(bot, "type", { target: { type: "ref", ref: ref("Note") }, text: " there", append: true });
+    expect(await value("note")).toBe("Hello there");
+    const covered = await pages.exec(bot, "type", { target: { type: "ref", ref: ref("Code") }, text: "1234" });
+    expect(covered.isError).toBe(true);
+    expect(covered.meta?.browser?.why).toBe("covered");
+    expect(await value("code")).toBe("");
+    const gone = await pages.exec(bot, "left_click", { target: { type: "ref", ref: "ref_999" } });
+    expect(gone.meta?.browser?.why).toBe("gone");
+    // Without a ref, where the focus is.
+    await pages.exec(bot, "type", { text: "!" });
+    expect(await value("note")).toBe("Hello there!");
+  }, 30_000);
+
+  test("what an action is on is what the page's last whole read named; given the one allowed, it acts only on that", async () => {
+    await pages.exec(bot, "navigate", { url: `http://127.0.0.1:${site.port}/` });
+    const read = text(await pages.exec(bot, "read_page", {}));
+    const name = refOf(read, /textbox "Name" \[(ref_\w+)\]/);
+    const note = refOf(read, /textbox "Note" \[(ref_\w+)\]/);
+    // A look for a card: the element, as the page's last whole read named it.
+    const seen = await pages.exec(bot, "describe", { target: { type: "ref", ref: name } });
+    expect([seen.isError, seen.meta?.browser?.target]).toEqual([false, { role: "textbox", name: "Name" }]);
+    // Done on the one allowed; refused on another, and nothing typed.
+    const typed = await pages.exec(bot, "type", {
+      target: { type: "ref", ref: name },
+      text: "Bea",
+      expect: { role: "textbox", name: "Name" },
+    });
+    expect([typed.isError, typed.meta?.browser?.target]).toEqual([false, { role: "textbox", name: "Name" }]);
+    const other = await pages.exec(bot, "type", {
+      target: { type: "ref", ref: note },
+      text: "x",
+      expect: { role: "textbox", name: "Name" },
+    });
+    expect(other.isError).toBe(true);
+    expect(other.meta?.browser?.why).toBe("changed");
+    expect(text(other)).toContain(`${note} is textbox "Note" now, not the textbox "Name" your user allowed`);
+    expect(await value("note")).toBe("Hello");
+    // Reading one part keeps every ref of the page found (any snapshot of Playwright's replaces its refs).
+    expect(text(await pages.exec(bot, "read_page", { ref: name }))).toBe(`- textbox "Name" [active] [${name}]: Bea`);
+    expect((await pages.exec(bot, "left_click", { target: { type: "ref", ref: note } })).isError).toBe(false);
+    // Another tab has refs of its own: what the first one's ref_N was says nothing there.
+    await pages.exec(bot, "new_tab", {});
+    await pages.exec(bot, "navigate", { url: `http://127.0.0.1:${site.port}/?other` });
+    expect((await pages.exec(bot, "describe", { target: { type: "ref", ref: name } })).meta?.browser?.target).toBeUndefined();
+  }, 30_000);
+
+  test("waiting for a text: true once it shows, false when it does not, and neither is a failure", async () => {
+    const read = text(await pages.exec(bot, "read_page", {}));
+    await pages.exec(bot, "left_click", { target: { type: "ref", ref: refOf(read, /button "Place order" \[(ref_\w+)\]/) } });
+    const seen = await pages.exec(bot, "wait_for", { text: "Order placed", duration: 3 });
+    expect([seen.isError, seen.meta?.browser?.seen]).toEqual([false, true]);
+    const t0 = Date.now();
+    const not = await pages.exec(bot, "wait_for", { text: "Never there", duration: 0.5 });
+    expect([not.isError, not.meta?.browser?.seen, text(not)]).toEqual([false, false, '"Never there" did not show within 0.5 s.']);
+    expect(Date.now() - t0).toBeLessThan(3000);
   }, 30_000);
 });

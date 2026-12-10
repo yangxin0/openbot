@@ -195,6 +195,7 @@ export const messageDTO = (m: MessageRow): MessageDTO => {
           isError: message.isError === true,
           input: message.details?.input,
           ...(message.details?.desktop ? { desktop: message.details.desktop } : {}),
+          ...(message.details?.browser ? { browser: message.details.browser } : {}),
         }
       : {}),
     meta,

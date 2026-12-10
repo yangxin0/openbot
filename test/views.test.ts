@@ -45,7 +45,15 @@ async function waitFor<T>(fn: () => T | undefined | null | false, ms = 3000): Pr
 /** A fake computer agent; `caps` says what it offers. */
 async function connectComputer(caps: object) {
   computer = new WebSocket(`${app.url.replace("http", "ws")}/api/computer/ws`, { headers: { authorization: `Bearer ${token}` } } as any);
-  computer.onmessage = (ev) => toComputer.push(JSON.parse(String(ev.data)));
+  computer.onmessage = (ev) => {
+    const m = JSON.parse(String(ev.data));
+    // The read of the page after a browser script is answered at once; the tests answer the actions.
+    if (m.t === "tool.call" && m.input?.member === "read_page") {
+      computer.send(JSON.stringify({ t: "tool.result", id: m.id, isError: false, content: [{ type: "text", text: '- heading "Shop"' }] }));
+      return;
+    }
+    toComputer.push(m);
+  };
   await new Promise((r) => (computer.onopen = r));
   computer.send(
     JSON.stringify({
@@ -294,7 +302,7 @@ describe("taking over", () => {
     v.ws.send(JSON.stringify({ type: "control", take: true }));
     await waitFor(() => app.views.controlled(bot.id, "browser"));
     const before = toComputer.filter((m) => m.t === "tool.call").length;
-    await api("POST", `/api/bots/${bot.id}/inbox`, { text: '/browse navigate {"url":"https://example.com"}' });
+    await api("POST", `/api/bots/${bot.id}/inbox`, { text: '/browse await navigate("https://example.com")' });
     await Bun.sleep(500);
     expect(toComputer.filter((m) => m.t === "tool.call").length).toBe(before);
     expect((await api("GET", `/api/bots/${bot.id}`)).body.state).toBe("waiting_approval");
@@ -305,6 +313,33 @@ describe("taking over", () => {
       JSON.stringify({ t: "tool.result", id: (call as { id: string }).id, isError: false, content: [{ type: "text", text: "ok" }] }),
     );
     await app.runner.idle(bot.id);
+    v.ws.close();
+  });
+
+  test("the read of the page after a script waits for nobody: when the owner has the browser then, it says so", async () => {
+    const v = await viewer();
+    await waitFor(() => v.got.some((m) => m.type === "started"));
+    const before = toComputer.filter((m) => m.t === "tool.call").length;
+    await api("POST", `/api/bots/${bot.id}/inbox`, { text: "/browse await screenshot()" });
+    const call = await waitFor(() => toComputer.filter((m) => m.t === "tool.call")[before]);
+    // The owner takes the browser while the action runs; then it ends.
+    v.ws.send(JSON.stringify({ type: "control", take: true }));
+    await waitFor(() => app.views.controlled(bot.id, "browser"));
+    computer.send(
+      JSON.stringify({
+        t: "tool.result",
+        id: (call as { id: string }).id,
+        isError: false,
+        content: [{ type: "text", text: "Screenshot" }],
+      }),
+    );
+    await app.runner.idle(bot.id);
+    const results = (await api("GET", `/api/bots/${bot.id}/messages`)).body.messages.filter(
+      (m: { role: string }) => m.role === "toolResult",
+    );
+    expect(JSON.stringify(results.at(-1).content)).toContain("The page could not be read afterwards: Your user has the browser now.");
+    v.ws.send(JSON.stringify({ type: "control", take: false }));
+    await waitFor(() => !app.views.controlled(bot.id, "browser"));
     v.ws.close();
   });
 
@@ -322,11 +357,11 @@ describe("taking over", () => {
       }
       throw new Error("no approval card");
     };
-    const click = '/browse left_click {"target":{"type":"coordinate","x":5,"y":5}}';
+    const click = "/browse await click({x: 5, y: 5})";
 
     // The bot is on a site, and may click there from now on.
     let n = calls().length;
-    await api("POST", `/api/bots/${bot.id}/inbox`, { text: '/browse navigate {"url":"https://shop.example/"}' });
+    await api("POST", `/api/bots/${bot.id}/inbox`, { text: '/browse await navigate("https://shop.example/")' });
     answer(await waitFor(() => calls()[n]), "https://shop.example/");
     await app.runner.idle(bot.id);
     n = calls().length;

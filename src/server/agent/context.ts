@@ -85,7 +85,7 @@ export function contextNote(opts: {
     }
     if (caps?.browser) {
       lines.push(
-        `browser: ${caps.browser.engine} (downloads are saved in downloads/ of your working folder; file_upload takes files from uploads/ only)`,
+        `browser: ${caps.browser.engine} (downloads are saved in downloads/ of your working folder; upload() takes files from uploads/ only)`,
       );
     }
     if (caps?.desktop) {

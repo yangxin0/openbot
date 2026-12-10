@@ -1,6 +1,6 @@
 // End to end: a real computer agent drives a real (headless) browser for a bot.
-// The mock model uses the browser function tool; clicking asks for approval
-// per site, and "always on this site" is remembered. Its owner watches it as video that the
+// The mock model writes browser scripts; a click asks for approval per site, right
+// before it, and "always on this site" is remembered. Its owner watches it as video that the
 // bot's own browser makes: the offer and the answer pass the real server, the video does not.
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
@@ -126,22 +126,34 @@ describe.skipIf(!hasBrowser)("browser end to end", () => {
     const bot = (await api("POST", "/api/bots", { name: "Clicker", computerId: computer.id, workspace: join(dir, "ws") })).body as BotDTO;
     const url = `http://127.0.0.1:${site.port}/`;
 
-    expect(await step(bot, `/browse navigate {"url":"${url}"}`)).toContain(`Navigated to ${url}`);
-    const page = await step(bot, "/browse read_page {}");
+    // Going there is a look: the page as it is then comes back with the script.
+    const page = await step(bot, `/browse await navigate("${url}")`);
+    expect(page).toContain("The page now:");
     const ref = /button "Add one" \[(ref_\d+)\]/.exec(page)?.[1];
     expect({ ref: Boolean(ref), page }).toMatchObject({ ref: true });
 
+    // Two clicks and a read in one script: the first click asks, named by the button's label; after
+    // "always on this site" the second needs no card.
     const host = `127.0.0.1:${site.port}`;
-    const clicked = await step(bot, `/browse left_click {"target":{"type":"ref","ref":"${ref}"}}`, async (card) => {
-      expect(card).toMatchObject({ group: "browser", site: host });
+    const clicked = await step(bot, `/browse await click("${ref}"); await click("${ref}"); return await pageText()`, async (card) => {
+      expect(card).toMatchObject({
+        group: "browser",
+        site: host,
+        input: { step: { do: "click", target: { role: "button", name: "Add one" } } },
+      });
       await api("PATCH", `/api/approvals/${card.id}`, { decision: "site" });
     });
-    expect(clicked).toBe(`Clicked element ${ref}.`);
+    expect(clicked).toMatch(/Returned: Counter\s+2\s+Add one/);
     expect((await api("GET", `/api/bots/${bot.id}`)).body.allowedSites).toEqual([host]);
-
-    // The site is allowed now: the next click needs no card.
-    await step(bot, `/browse left_click {"target":{"type":"ref","ref":"${ref}"}}`);
-    expect(await step(bot, "/browse get_page_text {}")).toMatch(/Counter\s+2\s+Add one/);
+    const last = ((await api("GET", `/api/bots/${bot.id}/messages`)).body.messages as MessageDTO[])
+      .filter((m) => m.role === "toolResult")
+      .at(-1);
+    expect(last?.browser?.steps.map((s) => [s.do, s.target?.name, s.site])).toEqual([
+      ["click", "Add one", host],
+      ["click", "Add one", host],
+      ["text", undefined, host],
+    ]);
+    expect(last?.content.find((c) => c.page)?.text).toMatch(/^The page now:\n[\s\S]*button "Add one"/);
 
     // The owner watches the bot's browser: real video, made by the agent's Chrome of its own page,
     // at the page's own size. Nothing of the picture passes the server.
@@ -195,7 +207,7 @@ describe.skipIf(!hasBrowser)("browser end to end", () => {
     ]);
 
     // The bot opens its browser: the same view goes live by itself, with a video made then.
-    await step(bot, `/browse navigate {"url":"http://127.0.0.1:${site.port}/"}`);
+    await step(bot, `/browse await navigate("http://127.0.0.1:${site.port}/")`);
     expect(await waitFor("the first picture", async () => first.look())).toMatchObject({ width: 1440, height: 900 });
     expect(first.got.filter((m) => m.type === "state").at(-1)).toEqual({ type: "state", state: "live" });
     expect(first.got.filter((m) => m.type === "video")).toHaveLength(1);

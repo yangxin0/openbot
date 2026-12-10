@@ -6499,3 +6499,43 @@ button.file-card:hover:not(:disabled) {
   height: 8px;
   -webkit-app-region: drag;
 }
+
+/* A browser script's step: its actions under it, then its script and the page after. */
+.script-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.step-list.script-steps {
+  margin-left: 6px;
+  width: calc(100% - 6px);
+}
+
+.script-part > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 20px;
+  font-size: 13px;
+  color: var(--ink-2);
+  cursor: pointer;
+  list-style: none;
+}
+
+.script-part > summary::-webkit-details-marker {
+  display: none;
+}
+
+.script-part[open] > summary .icon-svg {
+  transform: rotate(90deg);
+}
+
+.script-part > .output {
+  margin-top: 6px;
+}
+
+.script-label {
+  font-size: 13px;
+  color: var(--ink-2);
+}
