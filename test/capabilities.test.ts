@@ -198,7 +198,7 @@ describe("OpenBot's own browser", () => {
         tools: [],
         acp: [],
         browser: null,
-        desktop: { driver: "macos", width: 1, height: 1, scale: 1, screen: true, input: true, tools, guide: "g" },
+        desktop: { driver: "macos", width: 1, height: 1, scale: 1, screen: true, input: true, tools, guide: "g" } as never,
       }).desktop;
     const kept = desktop([
       { name: "click", description: "Click.", inputSchema: schema },
@@ -210,7 +210,8 @@ describe("OpenBot's own browser", () => {
       { name: "set_value", description: "Too big.", inputSchema: { type: "object", description: "x".repeat(50_000) } },
     ]);
     expect(kept?.tools).toEqual([{ name: "click", description: "Click.", inputSchema: schema }]);
-    expect(kept?.guide).toBe("g");
+    // A guide of the computer's own is not kept: bots read OpenBot's (cua.ts).
+    expect(kept).not.toHaveProperty("guide");
     expect(desktop("nothing")).not.toHaveProperty("tools");
   });
 

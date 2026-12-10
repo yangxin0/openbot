@@ -146,8 +146,8 @@ export const templateDTO = (t: TemplateRow, viewerId: string, author: string): T
 
 /** What apps get of a computer's capabilities: Cua Driver's tool definitions (some 50 KB) are for bots alone. */
 const forApps = (caps: ComputerCapabilities): ComputerCapabilities => {
-  if (!caps.desktop?.tools && !caps.desktop?.guide) return caps;
-  const { tools: _tools, guide: _guide, ...desktop } = caps.desktop;
+  if (!caps.desktop?.tools) return caps;
+  const { tools: _tools, ...desktop } = caps.desktop;
   return { ...caps, desktop };
 };
 

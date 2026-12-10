@@ -963,6 +963,14 @@ web port, and one UDP and one TCP port for the relay.
     `bundle_id` without "!" as a name, and a name that is no app's as a program to look for (tried
     on the thinkpad: an id of `C:\Windows\System32\calc.exe` started it). `launch_app`'s name and id
     may hold no `/`, `\` or `:` (no path, drive or address), in OpenBot's check and in Cua's policy.
+155d. [x] Cua Driver starts on Windows, and its relay can end at any moment without harm: found by
+    the Windows run on the thinkpad. Its relay ends at once while the daemon does not listen yet,
+    and OpenBot waited 30 s for answers from it, then wrote to it after it ended (on Windows an EPIPE
+    nothing could catch). Now the relay is closed for good when its output ends or it exits; what
+    waits on it is answered at once and nothing more is written; the start tries the relay again
+    until the daemon listens, the same way on every system; the relay runs through
+    node:child_process. Bots read OpenBot's own guide for their eleven tools (Cua's names tools they
+    do not have). The trial script runs on Windows in any language.
 156. [ ] Browser scripts: one tool runs a short script against the bot's browser in pi's sandbox
     (`pi-codemode`), whose only power is calling OpenBot's browser actions, each still checked
     (per-site approval, the site checked right before acting, vault values). The chat's step for

@@ -2,8 +2,21 @@
 // until it is ended; `mcp` answers MCP on stdin and stdout as Cua's relay does, with a few tools
 // (some the agent must not offer) and a window of Calculator. Each start and each message it gets
 // is written, as a line of JSON, to the file FAKE_CUA_LOG names. FAKE_CUA_AX=0: no Accessibility.
+// FAKE_CUA_SERVE_DELAY: milliseconds before the daemon listens. As Cua's relay does, `mcp` ends when no
+// daemon listens; it ends its output first and exits only a while later (GAP_MS), as a relay whose exit is
+// seen late. A call of `scroll` with amount 666 ends the relay the same way, without an answer.
 
-import { appendFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
+
+const GAP_MS = 1500;
+/** Ends as a relay does: its output first, its exit a while later. */
+const endRelay = (why: string) => {
+  log({ ended: why });
+  console.error(why);
+  // The descriptor itself (the relay writes to it alone): Bun's process.stdout keeps it open until the exit.
+  closeSync(1);
+  setTimeout(() => process.exit(1), GAP_MS);
+};
 
 const log = (entry: unknown) => {
   if (process.env.FAKE_CUA_LOG) appendFileSync(process.env.FAKE_CUA_LOG, `${JSON.stringify(entry)}\n`);
@@ -27,6 +40,7 @@ if (argv[0] === "serve") {
   const socket = flag("--socket") as string;
   const pidFile = flag("--pid-file");
   if (pidFile) writeFileSync(pidFile, String(process.pid));
+  await Bun.sleep(Number(process.env.FAKE_CUA_SERVE_DELAY ?? 0));
   const server = Bun.listen({ unix: socket, socket: { data() {} } });
   const end = () => {
     server.stop(true);
@@ -139,8 +153,10 @@ function answer(name: string, args: Record<string, any>) {
   return { content: [{ type: "text", text: `${name} done` }], isError: false };
 }
 
-if (argv[0] === "mcp") {
-  const send = (msg: unknown) => process.stdout.write(`${JSON.stringify(msg)}\n`);
+if (argv[0] === "mcp" && !existsSync(flag("--socket") as string)) {
+  endRelay(`cua-driver-rs: no Cua Driver daemon listening on ${flag("--socket")}.`);
+} else if (argv[0] === "mcp") {
+  const send = (msg: unknown) => writeSync(1, `${JSON.stringify(msg)}\n`);
   let buf = "";
   process.stdin.on("data", (chunk: Buffer) => {
     buf += chunk.toString();
@@ -150,13 +166,17 @@ if (argv[0] === "mcp") {
       if (!line) continue;
       const msg = JSON.parse(line);
       log({ heard: msg });
-      if (msg.method === "initialize")
-        send({ jsonrpc: "2.0", id: msg.id, result: { instructions: "Read narrowly; act by element_token." } });
+      if (msg.method === "initialize") send({ jsonrpc: "2.0", id: msg.id, result: { instructions: "Call verify_state and run_script." } });
       else if (msg.method === "tools/list") send({ jsonrpc: "2.0", id: msg.id, result: { tools: TOOLS } });
       else if (msg.method === "tools/call") {
         const { name, arguments: args } = msg.params;
         // A call that never answers: for the time limit.
         if (name === "scroll" && args?.amount === 999) continue;
+        // The relay dies during a call.
+        if (name === "scroll" && args?.amount === 666) {
+          endRelay("the relay died");
+          return;
+        }
         // The relay's own request first, with the same id: it is not the answer.
         if (name === "scroll" && args?.amount === 7) send({ jsonrpc: "2.0", id: msg.id, method: "sampling/createMessage", params: {} });
         send({ jsonrpc: "2.0", id: msg.id, result: answer(name, args ?? {}) });

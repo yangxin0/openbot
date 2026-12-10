@@ -9,15 +9,14 @@ Add a line in the commit that found it, or sharpen an old line instead of repeat
 - The developer's link may be relayed (570 ms, 8 KB/s). Heavy things get their own address, fetched two at a time.
 - Render canvas boards with the artifact's `artifact-type/dc-runtime.js`, served as `support.js` beside `.dc.html`.
 - Boards measure boxes without padding; the app uses `border-box`. Headless screenshots show no scrollbars.
-- Check built boxes against the board by measuring the element itself, not its holder:
-  `button { min-height: 40px }` outgrew a 26 px button, and a tab's button grew out of its 32 px slot.
+- Measure a built box itself against the board, not its holder: `button { min-height: 40px }` outgrew a 26 px button.
 - A changed colour is grepped by its old value in the styles and on every board (an old blue stayed a day).
   Reference screenshots from a Mac are 2×: halve what you measure in them.
 
 ## Tests
 - `getByText` in a chat also finds your own bubble. Streamed words show before the message does.
-- `setOffline` is not offline: cut the link with `link.down()` of `test/slow-link.ts`.
-- `boundingBox` measures hidden elements. A button under growing text needs `force`.
+- `setOffline` is not offline: use `link.down()` of `test/slow-link.ts`. `boundingBox` measures hidden elements.
+- A button under growing text needs `force`. A `reader.read()` loop that misses `done` spins: no timer fires again.
 - A pseudo-element's computed size is there without `content`: check `content` to know it is drawn.
 - `requestVideoFrameCallback` counts paints, not decoded frames: use `framesDecoded`.
 - `startApp` serves pages only with `{ routes: await webRoutes() }`. Hooks have the 5 s limit too.
@@ -92,8 +91,9 @@ Add a line in the commit that found it, or sharpen an old line instead of repeat
   Empty windows: a locked Mac, a Linux app started before org.a11y.Status IsEnabled. A locked Windows reads and acts.
 
 ## Bun
-- On Linux, a refused UDP send ends the process unless the socket has an `error` handler.
+- UDP: on Linux a refused send ends the process unless the socket has an `error` handler; `Bun.udp.Socket<"buffer">`.
 - Compiled programs bake in `__dirname`: the build ships Playwright's `package.json` and `browsers.json`.
 - The HTML bundle is not compressed and inlines files named in CSS. `web.ts` builds and gzips them.
 - `writeFileSync`'s `mode` applies only on create. `Bun.spawn` needs `env: process.env` to see later changes.
-- The UDP socket type is `Bun.udp.Socket<"buffer">`. Handle SIGTERM yourself. A signalled child has `signalCode`.
+- Handle SIGTERM yourself. A signalled child has `signalCode`. A Bun child's `process.stdout` holds fd 1 till it exits.
+- Windows: writing a `Bun.spawn` child's stdin after its output ended is an uncatchable EPIPE; use `node:child_process`.

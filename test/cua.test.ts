@@ -8,8 +8,8 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CuaDriver, cuaPolicy, kindOf, rowsOf, writeOut } from "../src/computer/cua.ts";
-import { ALLOWED_ARGS, cleanNote, DESKTOP_TOOLS } from "../src/shared/desktop.ts";
+import { CuaDriver, cuaPolicy, GUIDE, kindOf, rowsOf, writeOut } from "../src/computer/cua.ts";
+import { ALLOWED_ARGS, cleanNote, DESKTOP_TOOLS, STEP_TARGET_ARGS } from "../src/shared/desktop.ts";
 
 const FAKE = join(import.meta.dir, "fixtures", "fake-cua-driver.ts");
 const unix = process.platform !== "win32";
@@ -139,7 +139,6 @@ describe.skipIf(!unix)("Cua Driver for bots", () => {
     expect((c.tools.find((t) => t.name === "get_window_state") as { inputSchema: { required?: string[] } }).inputSchema.required).toEqual([
       "pid",
     ]);
-    expect(c.guide).toBe("Read narrowly; act by element_token.");
   });
 
   test("refuses what no bot may do before Cua Driver hears of it", async () => {
@@ -257,7 +256,7 @@ describe.skipIf(!unix)("Cua Driver for bots", () => {
     const open = await c.call("b1", "open", {}, signal, 5000);
     expect(open.isError).toBe(false);
     const text = (open.content[0] as { text: string }).text;
-    expect(text).toContain("Read narrowly; act by element_token.");
+    expect(text).toContain(GUIDE);
     expect(text).toContain("get_window_state, click, scroll, run_steps");
     process.env.FAKE_CUA_AX = "0";
     await c.start(); // Started again, as after a permission changed.
@@ -320,15 +319,22 @@ setInterval(() => {}, 1 << 30);
     );
     const agent = Bun.spawn([process.execPath, script], { env: { ...process.env }, stdout: "pipe", stderr: "inherit" });
     let daemon = 0;
+    // The wait for "started" ends with the agent's output: at the latest when it is killed here.
+    const limit = setTimeout(() => agent.kill(9), 10_000);
     try {
       const reader = (agent.stdout as ReadableStream<Uint8Array>).getReader();
-      for (let out = ""; !out.includes("started"); ) out += new TextDecoder().decode((await reader.read()).value);
+      for (let out = ""; !out.includes("started"); ) {
+        const { done, value } = await reader.read();
+        if (done) throw new Error(`The agent ended before Cua Driver started: ${out}`);
+        out += new TextDecoder().decode(value);
+      }
       daemon = Number(readFileSync(join(home, "cua", "daemon.pid"), "utf8"));
       expect(alive(daemon)).toBe(true);
       agent.kill(9);
       for (let i = 0; i < 60 && alive(daemon); i++) await Bun.sleep(50);
       expect(alive(daemon)).toBe(false);
     } finally {
+      clearTimeout(limit);
       agent.kill(9);
       if (daemon && alive(daemon)) process.kill(daemon, 9);
     }
@@ -373,6 +379,46 @@ setInterval(() => {}, 1 << 30);
     } finally {
       other.kill(9);
     }
+  });
+
+  test("a daemon that listens late: the relay, which ends while it does not, is started again until it does", async () => {
+    process.env.FAKE_CUA_SERVE_DELAY = "600";
+    try {
+      const t0 = Date.now();
+      const c = await started();
+      expect(c.running).toBe(true);
+      // Each relay that found no daemon ended its output at once; its exit came only later.
+      expect(Date.now() - t0).toBeLessThan(4000);
+      expect(heard().filter((e) => e.ended).length).toBeGreaterThan(0);
+      expect(heard().filter((e) => e.start === "mcp").length).toBe(heard().filter((e) => e.ended).length + 1);
+      expect((await c.call("b1", "scroll", { amount: 1 }, new AbortController().signal, 5000)).isError).toBe(false);
+    } finally {
+      delete process.env.FAKE_CUA_SERVE_DELAY;
+    }
+  });
+
+  test("a relay that dies during a call: the call ends at once, and the next starts Cua Driver again", async () => {
+    const c = await started();
+    const signal = new AbortController().signal;
+    const t0 = Date.now();
+    const r = await c.call("b1", "scroll", { amount: 666 }, signal, 20_000);
+    expect(r.isError).toBe(true);
+    // Known when its output ended, not when its exit is seen (a moment later on Windows, here 1.5 s).
+    expect(Date.now() - t0).toBeLessThan(1000);
+    expect(c.running).toBe(false);
+    expect((await c.call("b1", "scroll", { amount: 1 }, signal, 5000)).isError).toBe(false);
+    expect(heard().filter((e) => e.start === "serve").length).toBe(2);
+  });
+
+  test("a bot opening the desktop reads OpenBot's guide for its tools, never Cua's, which names others", async () => {
+    const c = await started();
+    const opened = await c.call("b1", "open", {}, new AbortController().signal, 5000);
+    const text = opened.content.map((p) => (p.type === "text" ? p.text : "")).join("");
+    expect(text).toContain(GUIDE);
+    expect(text).not.toContain("verify_state");
+    // Every tool and argument the guide names is one bots have.
+    const theirs = new Set<string>([...DESKTOP_TOOLS, ...Object.values(ALLOWED_ARGS).flat(), ...STEP_TARGET_ARGS, "snapshot_id"]);
+    for (const n of [...GUIDE.matchAll(/`([a-z_]+)`/g)].map((m) => m[1] as string)) expect([n, theirs.has(n)]).toEqual([n, true]);
   });
 
   test("a daemon that dies as it starts is known at once", async () => {

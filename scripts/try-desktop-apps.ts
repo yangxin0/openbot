@@ -20,10 +20,24 @@ import type { ApprovalDTO, BotDTO, ComputerDTO, MessageDTO } from "../src/shared
 import { desktopIndexOf, desktopWords } from "../src/web/desktop-words.ts";
 import { scriptedModel, type Turn } from "../test/fixtures/scripted-model.ts";
 
-const CALCULATOR: Record<string, { launch: Record<string, string>; process: string }> = {
-  darwin: { launch: { bundle_id: "com.apple.calculator" }, process: "Calculator" },
-  win32: { launch: { name: "Calculator" }, process: "CalculatorApp" },
-  linux: { launch: { name: "gnome-calculator" }, process: "gnome-calculator" },
+// Each system's calculator: how it is opened, and its buttons for 7 × 6 = (by name, or by an id that is the
+// same in every language: Windows names them in the system's language).
+const CALCULATOR: Record<string, { launch: Record<string, string>; process: string; keys: { name?: string; id?: string }[] }> = {
+  darwin: {
+    launch: { bundle_id: "com.apple.calculator" },
+    process: "Calculator",
+    keys: [{ name: "7" }, { name: "Multiply" }, { name: "6" }, { name: "Equals" }],
+  },
+  win32: {
+    launch: { bundle_id: "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App" },
+    process: "CalculatorApp",
+    keys: [{ id: "num7Button" }, { id: "multiplyButton" }, { id: "num6Button" }, { id: "equalButton" }],
+  },
+  linux: {
+    launch: { name: "gnome-calculator" },
+    process: "gnome-calculator",
+    keys: [{ name: "7" }, { name: "×" }, { name: "6" }, { name: "=" }],
+  },
 };
 const calc = CALCULATOR[process.platform];
 if (!calc) throw new Error(`No calculator known for ${process.platform}.`);
@@ -71,12 +85,17 @@ const steps = [
   (turn: Turn) => {
     const tree = lastResult(turn);
     const snapshot = /snapshot_id=(s[0-9a-f]+)/.exec(tree)?.[1];
-    if (!snapshot || !/\(7\)|"7"/.test(tree)) console.log(`(the window read had no buttons to press: ${tree.slice(0, 600)})`);
-    const row = (label: string) => new RegExp(`\\[(\\d+)\\] \\S+ (?:"${label}"|\\(${label}\\))`).exec(tree)?.[1];
-    const presses = ["7", "Multiply", "6", "Equals"].map((l) => ({ tool: "click", args: { element_token: `${snapshot}:${row(l)}` } }));
+    // A row: "[5] AXButton (7)" or '[28] Button "七" [id=num7Button ...]'.
+    const row = (key: { name?: string; id?: string }) =>
+      key.id
+        ? new RegExp(`\\[(\\d+)\\] [^\\n]*\\[id=${key.id}[ \\]]`).exec(tree)?.[1]
+        : new RegExp(`\\[(\\d+)\\] \\S+ (?:"${key.name}"|\\(${key.name}\\))`).exec(tree)?.[1];
+    if (!snapshot || calc.keys.some((k) => !row(k))) console.log(`(the window read lacks a button to press: ${tree.slice(0, 600)})`);
+    const presses = calc.keys.map((k) => ({ tool: "click", args: { element_token: `${snapshot}:${row(k)}` } }));
     return call("run_steps", { steps: presses, observe: { pid, window_id: windowId } });
   },
-  (turn: Turn) => ({ text: /"42"/.test(lastResult(turn)) ? "7 × 6 = 42." : "I could not read the result." }),
+  // "42" on a Mac, "Display is 42" (in the system's language) on Windows.
+  (turn: Turn) => ({ text: /"(?:[^"\n]*\s)?42"/.test(lastResult(turn)) ? "7 × 6 = 42." : "I could not read the result." }),
 ];
 
 const dir = realpathSync(mkdtempSync(join(tmpdir(), "openbot-try-apps-")));
@@ -113,15 +132,18 @@ try {
   await api("POST", "/api/users", { username: "owner", password: "password123" });
   const { code } = await api("POST", "/api/pairing-codes", {});
   const home = join(dir, "agent");
-  const joined = Bun.spawn(["bun", "src/computer/main.ts", "join", app.url, code, "--name", "this", "--home", home, "--no-run"], {
-    stdout: "ignore",
-    stderr: "inherit",
-  });
+  const joined = Bun.spawn(
+    [process.execPath, "src/computer/main.ts", "join", app.url, code, "--name", "this", "--home", home, "--no-run"],
+    {
+      stdout: "ignore",
+      stderr: "inherit",
+    },
+  );
   if ((await joined.exited) !== 0) throw new Error("The agent could not join.");
   const cfg = JSON.parse(readFileSync(join(home, "computer.json"), "utf8"));
   cfg.acp = { claude: { disabled: true }, codex: { disabled: true } };
   writeFileSync(join(home, "computer.json"), JSON.stringify(cfg));
-  agent = Bun.spawn(["bun", "src/computer/main.ts", "run", "--home", home], {
+  agent = Bun.spawn([process.execPath, "src/computer/main.ts", "run", "--home", home], {
     stdout: "ignore",
     stderr: "ignore",
     env: { ...process.env, OPENBOT_CHECK_AGENTS: "off" },

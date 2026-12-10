@@ -51,7 +51,6 @@ const CAPS = {
     input: true,
     // Cua Driver runs on it, with one of its tools (src/shared/desktop.ts).
     tools: [{ name: "click", description: "Click.", inputSchema: { type: "object", properties: { element_token: { type: "string" } } } }],
-    guide: "Act by element.",
   },
   view: true,
   // It can show its desktop as video (a test that wants the video itself plays the computer's end: desktop-video-page.test.ts).

@@ -381,9 +381,7 @@ export function sanitizeCapabilities(raw: unknown): ComputerCapabilities {
             screen: Boolean(r.desktop.screen),
             input: Boolean(r.desktop.input),
             ...(r.desktop.own === true ? { own: true } : {}),
-            ...(cleanDesktopTools(r.desktop.tools).length
-              ? { tools: cleanDesktopTools(r.desktop.tools), guide: str(r.desktop.guide, 8000) }
-              : {}),
+            ...(cleanDesktopTools(r.desktop.tools).length ? { tools: cleanDesktopTools(r.desktop.tools) } : {}),
           }
         : null,
     view: r.view === true,

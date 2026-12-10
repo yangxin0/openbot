@@ -179,7 +179,7 @@ async function run(home: string) {
           desktop: {
             ...found.desktop,
             ...(ownScreen.now.state === "running" ? { own: true } : {}),
-            ...(cua?.running ? { tools: cua.tools, guide: cua.guide } : {}),
+            ...(cua?.running ? { tools: cua.tools } : {}),
           },
         }
       : {}),

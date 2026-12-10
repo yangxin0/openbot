@@ -51,7 +51,7 @@ beforeEach(() => {
   const computer = store.createComputer(user.id, "pc", "h");
   store.setComputerCapabilities(computer.id, {
     ...BASIC_CAPABILITIES,
-    desktop: { driver: "macos", width: 1440, height: 900, scale: 2, screen: true, input: true, tools: CUA_TOOLS, guide: "Act by element." },
+    desktop: { driver: "macos", width: 1440, height: 900, scale: 2, screen: true, input: true, tools: CUA_TOOLS },
   });
   bot = store.createBot({
     user_id: user.id,

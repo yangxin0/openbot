@@ -101,11 +101,9 @@ export interface DesktopCapability {
   /** A screen of OpenBot's own, in memory: this computer has no other. */
   own?: boolean;
   /**
-   * Cua Driver's tools for apps on this desktop (src/shared/desktop.ts), and its words on how to use
-   * them; none while it is not running here.
+   * Cua Driver's tools for apps on this desktop (src/shared/desktop.ts); none while it is not running here.
    */
   tools?: DesktopToolSpec[];
-  guide?: string;
 }
 
 /** One action of a coding agent in a task. `kind` is ACP's: read, edit, execute, search, fetch, ... */

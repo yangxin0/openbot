@@ -117,7 +117,8 @@ says what was pressed and in which app ("Pressed “Save” in TextEdit").
   `scroll`, `invoke_menu`, `run_steps`), each with only the arguments on OpenBot's list (in a step
   of `run_steps` too): never ones that write files, start a program by its path or with arguments,
   open an address, take your front app or act on the whole desktop. Cua's own policy file holds the
-  same line inside Cua. Each bot has a Cua session of its own.
+  same line inside Cua. Each bot has a Cua session of its own, and reads a short guide of OpenBot's
+  on using these tools.
 - An approval card shows everything the bot will do: each step on its own line, the whole text it
   will type. When you take control of the desktop in a live view, what bots are doing there stops.
 - Cua Driver runs embedded: on a Mac it has the permissions of the app that started the agent
