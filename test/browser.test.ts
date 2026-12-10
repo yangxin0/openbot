@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BrowserManager, checkUrl, playwrightKey, renderSnapshot } from "../src/computer/browser.ts";
+import { BrowserManager, checkUrl, playwrightKey, renderSnapshot, unreachable } from "../src/computer/browser.ts";
 import { reportedUrl, safeName, uploadPaths } from "../src/computer/browser-files.ts";
 import { detectBrowser, realEnv } from "../src/computer/capabilities.ts";
 import { checkOf } from "../src/computer/human-check.ts";
@@ -840,6 +840,27 @@ describe("browser helpers", () => {
     expect(playwrightKey("f5")).toBe("F5");
   });
 
+  test("why a click could not reach its element comes from Playwright's own lines, never from the page's words", () => {
+    const log = (...own: string[]) =>
+      [
+        "click: Timeout 2500ms exceeded.",
+        "Call log:",
+        "  - waiting for locator('aria-ref=e7')",
+        '    - locator resolved to <a href="/h/9">3 bed semi-detached house, element is not enabled</a>',
+        ...own.map((l) => `      - ${l}`),
+      ].join("\n");
+    expect(unreachable("ref_7", log("element is outside of the viewport"))).toBe(
+      "ref_7 lies outside the view and cannot be scrolled to (in a carousel or a clipped box): bring it into view another way.",
+    );
+    expect(unreachable("ref_7", log("element is not visible"))).toBe(
+      "ref_7 cannot be reached: it is hidden or has no size. Read the page again.",
+    );
+    expect(unreachable("ref_7", log('<div class="modal">…</div> intercepts pointer events'))).toBe(
+      'ref_7 is covered by an element of the page: <div class="modal">…</div>. Close or answer what covers it, or act on that element if it is the one you mean.',
+    );
+    expect(unreachable("ref_7", log())).toBe("ref_7 could not be reached in 2.5 s. Read the page again.");
+  });
+
   test("snapshots get ref_ tags and lose pointer noise", () => {
     const raw = '- main [ref=e2]:\n  - link "Help" [ref=e7] [cursor=pointer]:\n    - /url: "#x"\n  - heading "Hi" [level=1] [ref=e3]';
     expect(renderSnapshot(raw, false)).toBe(
@@ -847,4 +868,212 @@ describe("browser helpers", () => {
     );
     expect(renderSnapshot(raw, true)).toBe('link "Help" [ref_7]:');
   });
+});
+
+describe.skipIf(!cap)("a page as the bot reads it, and what its clicks reach", () => {
+  let site: ReturnType<typeof Bun.serve>;
+  let other: ReturnType<typeof Bun.serve>;
+  let pages: BrowserManager;
+  let home = "";
+  const bot = "reader";
+  let posts = 0;
+  // Another site (localhost, not 127.0.0.1): its frame runs in a process of its own.
+  const inner = `<!doctype html><button onclick="this.textContent='Pressed in another site'">Inside another site</button>`;
+  const page = (otherPort: number) => `<!doctype html><title>Order</title><body style="margin:0;font:16px sans-serif">
+    <h1>Order</h1>
+    <label>Name <input id="n"></label>
+    <button onclick="document.getElementById('out').textContent='Bought'">Buy</button>
+    <p id="out">Nothing yet</p>
+    <div id="host"></div>
+    <script>document.getElementById('host').attachShadow({mode:'open'}).innerHTML='<button onclick="this.textContent=\\'Pressed in a shadow\\'">In a shadow</button>'</script>
+    <iframe id="same" srcdoc="<button onclick=&quot;this.textContent='Pressed in the frame'&quot;>Same site frame</button>" style="width:300px;height:60px"></iframe>
+    <div style="position:relative;width:300px;height:60px"><iframe src="http://localhost:${otherPort}/" style="width:300px;height:60px;border:0"></iframe><div id="veil" style="position:absolute;inset:0;background:rgb(0 0 0 / .1)">Veil</div></div>
+    <button id="vanish">Vanishing</button> <button id="hide">Hiding</button>
+    <div id="banner" style="position:fixed;left:0;top:0;width:100%;height:140px;background:#fff">We use cookies <button onclick="document.getElementById('banner').remove()">Accept</button></div>
+    <div style="height:2400px"></div>
+    <h2>Reviews</h2><button onclick="this.textContent='Far pressed'">Far below</button>
+  </body>`;
+
+  const MORE = `<!doctype html><title>More</title><body style="margin:0;font:16px sans-serif">
+    <header style="position:sticky;top:0;height:60px;background:#eee;z-index:5">Home Products</header>
+    <p id="wrap" style="width:300px;font:16px monospace">Read this note now: <a href="#" onclick="document.title='Wrapped pressed';return false">go on to the next one</a> here.</p>
+    <icon-button id="ib"><span slot="icon">x</span></icon-button>
+    <script>customElements.define('icon-button', class extends HTMLElement { constructor() { super(); this.attachShadow({ mode: 'open' }).innerHTML = '<button aria-label="Close" onclick="this.getRootNode().host.dataset.pressed = 1"><slot name="icon"></slot></button>'; } });</script>
+    <button disabled>Not yet</button>
+    <button onclick="this.textContent='Faded pressed'">Under a fading veil</button>
+    <div id="fader" style="display:none;position:fixed;inset:0;background:rgb(0 0 0 / .2);z-index:9"></div>
+    <iframe id="tall" srcdoc="<body style='margin:0'><button onclick=&quot;this.textContent='Tall pressed'&quot;>Near the top</button><button style='margin-top:780px;display:block'>Deep in the frame</button><div style='height:1200px'></div></body>" style="width:400px;height:2000px;border:0;display:block"></iframe>
+    <div style="position:fixed;left:0;bottom:0;width:100%;height:60px;background:#ddd;z-index:4">Ad bar</div>
+    <a id="under" href="#" onclick="document.title='Under the header pressed';return false">Link under the header</a>
+    <div style="height:3000px"></div>
+  </body>`;
+
+  beforeAll(() => {
+    other = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response(inner, { headers: { "content-type": "text/html" } }) });
+    site = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: async (req) => {
+        const path = new URL(req.url).pathname;
+        // A form whose server answers late: the click lands at once, the next page comes 4 s later.
+        if (path === "/slow") {
+          posts++;
+          await Bun.sleep(4000);
+          return new Response("<!doctype html><title>Ordered</title><h1>Ordered</h1>", { headers: { "content-type": "text/html" } });
+        }
+        const body =
+          path === "/more"
+            ? MORE
+            : path === "/form"
+              ? '<!doctype html><title>Form</title><form method="post" action="/slow"><button>Place order</button></form>'
+              : page(other.port as number);
+        return new Response(body, { headers: { "content-type": "text/html" } });
+      },
+    });
+    home = mkdtempSync(join(tmpdir(), "openbot-reader-"));
+    pages = new BrowserManager(cap, home);
+  });
+
+  afterAll(async () => {
+    await pages.closeAll();
+    site.stop(true);
+    other.stop(true);
+    rmSync(home, { recursive: true, force: true });
+  }, 15_000);
+
+  const on = () => pages.activePage(bot) as NonNullable<ReturnType<BrowserManager["activePage"]>>;
+  const click = (ref: string) => pages.exec(bot, "left_click", { target: { type: "ref", ref } });
+
+  test("what is in view comes first, through a shadow root and frames of this site and another; then what lies below", async () => {
+    await pages.exec(bot, "navigate", { url: `http://127.0.0.1:${site.port}/` });
+    await on().waitForTimeout(500);
+    const read = text(await pages.exec(bot, "read_page", {}));
+    for (const seen of [
+      'heading "Order"',
+      'button "Buy"',
+      'button "In a shadow"',
+      'button "Same site frame"',
+      'button "Inside another site"',
+    ])
+      expect([seen, read.includes(seen)]).toEqual([seen, true]);
+    expect(read).not.toContain("Far below");
+    expect(read).not.toContain("box=");
+    expect(read).toMatch(/Below the view: 2 more elements, about [\d.]+ screens? \(heading "Reviews"\)\./);
+    // Found by name wherever it lies, saying where.
+    expect(text(await pages.exec(bot, "find", { query: "far below" }))).toMatch(/button "Far below" \[ref_\w+\] \(below the view\)/);
+  }, 30_000);
+
+  test("a click on a covered control is refused soon, saying what covers it; once that is gone, it lands", async () => {
+    const read = text(await pages.exec(bot, "read_page", {}));
+    const buy = refOf(read, /button "Buy" \[(ref_\w+)\]/);
+    const t0 = Date.now();
+    const covered = await click(buy);
+    expect(covered.isError).toBe(true);
+    // Playwright's own preview of what covers it: page content, short.
+    expect(text(covered)).toBe(
+      `Error: ${buy} is covered by an element of the page: <div id="banner">…</div>. Close or answer what covers it, or act on that element if it is the one you mean.`,
+    );
+    expect(Date.now() - t0).toBeLessThan(5000);
+    expect((await click(refOf(read, /button "Accept" \[(ref_\w+)\]/))).isError).toBe(false);
+    expect((await click(buy)).isError).toBe(false);
+    expect(await on().textContent("#out")).toBe("Bought");
+  }, 30_000);
+
+  test("clicks reach into a shadow root, a frame of this site, and one of another site unless the page covers it", async () => {
+    const read = text(await pages.exec(bot, "read_page", {}));
+    expect((await click(refOf(read, /button "In a shadow" \[(ref_\w+)\]/))).isError).toBe(false);
+    expect(await on().evaluate(() => document.getElementById("host")?.shadowRoot?.textContent)).toBe("Pressed in a shadow");
+    expect((await click(refOf(read, /button "Same site frame" \[(ref_\w+)\]/))).isError).toBe(false);
+    expect(await on().frameLocator("#same").locator("button").textContent()).toBe("Pressed in the frame");
+    const away = refOf(read, /button "Inside another site" \[(ref_\w+)\]/);
+    const veiled = await click(away);
+    expect(text(veiled)).toMatch(new RegExp(`^Error: ${away} is covered by an element of the page: <div id="veil">`));
+    await on().evaluate(() => document.getElementById("veil")?.remove());
+    expect((await click(away)).isError).toBe(false);
+    expect(
+      await on()
+        .frames()
+        .find((f) => f.url().includes("localhost"))
+        ?.textContent("button"),
+    ).toBe("Pressed in another site");
+  }, 30_000);
+
+  test("a control that went is refused as gone, one that hid as out of reach, and one far below is scrolled to", async () => {
+    const read = text(await pages.exec(bot, "read_page", { filter: "interactive" }));
+    const vanish = refOf(read, /button "Vanishing" \[(ref_\w+)\]/);
+    const hide = refOf(read, /button "Hiding" \[(ref_\w+)\]/);
+    await on().evaluate(() => {
+      document.getElementById("vanish")?.remove();
+      (document.getElementById("hide") as HTMLElement).style.display = "none";
+    });
+    expect(text(await click(vanish))).toBe(`Error: ${vanish} is not on the page any more. Read the page again for fresh refs.`);
+    expect(text(await click(hide))).toBe(`Error: ${hide} cannot be reached: it is hidden or has no size. Read the page again.`);
+    const far = refOf(text(await pages.exec(bot, "find", { query: "far below" })), /\[(ref_\w+)\]/);
+    expect((await click(far)).isError).toBe(false);
+    expect(await on().textContent("text=Far pressed")).toBe("Far pressed");
+  }, 30_000);
+
+  test("sticky headers, slotted controls, wrapped links and a tall frame over a fixed bar do not stop a click", async () => {
+    await pages.exec(bot, "navigate", { url: `http://127.0.0.1:${site.port}/more` });
+    const all = text(await pages.exec(bot, "find", { query: "link button" }));
+    const refIn = (pattern: RegExp) => refOf(all, pattern);
+    // A link wrapped on to a second line, past the middle of the first and short on the second: the middle of its
+    // whole box is plain text (so a check there refuses it); Playwright aims at its first line.
+    const middleIsText = await on().evaluate(() => {
+      const link = document.querySelector("#wrap a") as HTMLElement;
+      const parts = [...link.getClientRects()];
+      const all = link.getBoundingClientRect();
+      const x = all.left + all.width / 2;
+      const y = all.top + all.height / 2;
+      return parts.length === 2 && !parts.some((r) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom);
+    });
+    expect(middleIsText).toBe(true);
+    expect((await click(refIn(/link "go on to the next one" \[(ref_\w+)\]/))).isError).toBe(false);
+    expect(await on().title()).toBe("Wrapped pressed");
+    // A button in a shadow root whose label is a slotted element of the page.
+    expect((await click(refIn(/button "Close" \[(ref_\w+)\]/))).isError).toBe(false);
+    expect(await on().getAttribute("#ib", "data-pressed")).toBe("1");
+    // A tall frame whose middle lies under a fixed bar: the click aims where the button is.
+    const near = refOf(text(await pages.exec(bot, "find", { query: "near the top" })), /\[(ref_\w+)\]/);
+    expect((await click(near)).isError).toBe(false);
+    expect(await on().frameLocator("#tall").locator("button").first().textContent()).toBe("Tall pressed");
+    // A link lying under the sticky header after a scroll is scrolled out from under it.
+    const under = refIn(/link "Link under the header" \[(ref_\w+)\]/);
+    await on().evaluate(() => window.scrollTo(0, (document.getElementById("under") as HTMLElement).offsetTop - 20));
+    expect((await click(under)).isError).toBe(false);
+    expect(await on().title()).toBe("Under the header pressed");
+  }, 30_000);
+
+  test("a cover that fades is waited out; a disabled control says so; a frame's content is placed by the frame", async () => {
+    await pages.exec(bot, "navigate", { url: `http://127.0.0.1:${site.port}/more` });
+    const all = text(await pages.exec(bot, "find", { query: "button" }));
+    await on().evaluate(() => {
+      const fader = document.getElementById("fader") as HTMLElement;
+      fader.style.display = "block";
+      setTimeout(() => fader.remove(), 400);
+    });
+    expect((await click(refOf(all, /button "Under a fading veil" \[(ref_\w+)\]/))).isError).toBe(false);
+    expect(await on().textContent("text=Faded pressed")).toBe("Faded pressed");
+    const off = refOf(all, /button "Not yet" \[disabled\] \[(ref_\w+)\]/);
+    expect(text(await click(off))).toBe(`Error: ${off} is disabled on the page.`);
+    // 780 px down a frame that starts about 150 px down: below the view, though 780 alone would be in it.
+    await on().evaluate(() => window.scrollTo(0, 0));
+    const read = text(await pages.exec(bot, "read_page", {}));
+    expect(read).toContain('button "Near the top"');
+    expect(read).not.toContain("Deep in the frame");
+    const deep = text(await pages.exec(bot, "find", { query: "deep in the frame" })).split("\n")[0];
+    expect(deep).toMatch(/^- button "Deep in the frame" \[ref_\w+\] \(below the view\)$/);
+    // Words that only say where a line lies find nothing.
+    expect(text(await pages.exec(bot, "find", { query: "below view" }))).toBe('No elements match "below view". Try read_page.');
+  }, 30_000);
+
+  test("a click whose page answers late is a click that happened, once", async () => {
+    await pages.exec(bot, "navigate", { url: `http://127.0.0.1:${site.port}/form` });
+    const order = refOf(text(await pages.exec(bot, "find", { query: "place order" })), /\[(ref_\w+)\]/);
+    const r = await click(order);
+    expect([text(r), r.isError]).toEqual([`Clicked element ${order}.`, false]);
+    for (let i = 0; i < 60 && (await on().title()) !== "Ordered"; i++) await Bun.sleep(100);
+    expect(await on().title()).toBe("Ordered");
+    expect(posts).toBe(1);
+  }, 30_000);
 });

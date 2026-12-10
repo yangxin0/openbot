@@ -1005,19 +1005,30 @@ web port, and one UDP and one TCP port for the relay.
     keeps its own Chrome per bot (profile, identity, the live view's video, downloads, passkeys,
     time budgets), its per-site approvals checked right before acting and its vault. Computer use
     stays on Cua. Drawn on the canvas first ("A bot using its browser"). In steps:
-156a. [ ] The snapshot and the grounding, on the computer: a short text tree of the page with
-    numbered refs, what is in view first and how much lies above and below, through frames (also out
-    of the page's own process) and open shadow roots; a ref resolves to the live element, which is
-    scrolled into view and hit-tested, and one that is covered, gone or out of reach is refused with
-    what to do instead. Tested on local pages for each case; its size measured against today's
-    `read_page` on real pages.
+156a. [x] The snapshot and the grounding, on the computer (`page-snapshot.ts`, Playwright's snapshot
+    with each element's box): a short text tree of the page with numbered refs, what is in view
+    first (with the lines that hold it) and how much lies above, below and beside with the headings
+    there, through frames (also those of another site) and open shadow roots; what a frame has
+    scrolled out of its own edges is counted apart, and a box in a name or a text moves nothing.
+    `find` says where an element lies. A click or a hover goes through Playwright's own checks in
+    its isolated world (it scrolls the element out from under sticky bars, looks through shadow
+    roots and slots, aims at a wrapped link's first line and tests the point in each frame) with 2.5
+    s to reach its element instead of 10, never counting the page a click starts: one that is gone,
+    hidden, disabled, outside the view or covered is refused saying so, a cover named in
+    Playwright's short preview, cut and marked as the page's; a fading cover is waited out. Three
+    first tries were wrong, each found by the second reader: a hit test of my own in the page's
+    world (it refused clicks Playwright lands; five cases, now tests), Playwright's trial (it sends
+    a click of its own), and a short time that counted the next page (a slow form post would have
+    been told as not clicked, and clicked again). Measured on five public pages (10 Dec 2026, Chrome
+    158 at 1440 x 900): 15 to 80% of today's `read_page`, which cut long pages at 50,000 characters.
 156b. [ ] One browser tool that takes a short script (pi's sandbox, `pi-codemode`), whose only power
     is OpenBot's browser actions: snapshot, click, type, select, press, scroll, navigate, tabs,
-    wait, dialog, upload, download, screenshot. Each action is still checked as today: the site's
-    approval right before acting, vault values filled in on the computer, the uploads folder, time
-    budgets, and no dialog answered behind anyone's back. After the script the page settles and a
-    new snapshot (or what changed) comes back with what the script returned. Where the script runs,
-    and its cost on the slow link (`test/slow-link.ts`), is decided on the board. The old one-action
+    wait, dialog, upload, download, screenshot. The script runs on the server and each action goes
+    to the computer as a browser call does today (the developer chose A on the board), so each is
+    still checked where it is: the site's approval right before acting, vault values filled in on
+    the computer, the uploads folder, time budgets, and no dialog answered behind anyone's back.
+    After the script the page settles and a new snapshot (or what changed) comes back with what the
+    script returned. Its cost on the slow link (`test/slow-link.ts`) is measured. The old one-action
     browser tools go.
 156c. [ ] On Linux a bot's Chrome has a window on OpenBot's own screen, where nobody works: input
     the page takes as a person's, and fewer signs of automation. On a Mac or Windows desktop it

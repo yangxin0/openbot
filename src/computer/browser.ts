@@ -27,6 +27,7 @@ import type {
 } from "../shared/protocol.ts";
 import { freePath, MAX_DOWNLOAD_BYTES, MAX_DOWNLOADS, MAX_DOWNLOADS_AT_ONCE, reportedUrl, safeName, uploadPaths } from "./browser-files.ts";
 import { checkOf, humanChecks, waitsForPerson } from "./human-check.ts";
+import { placeLines, placeWords, rankedSnapshot, refsOf } from "./page-snapshot.ts";
 import { endPasskeyPrompts } from "./passkeys.ts";
 
 /**
@@ -45,6 +46,8 @@ export const PICTURE = { width: 1280, height: 800 };
 /** A length in the picture a bot is shown, as a length on its page. */
 const onPage = (v: unknown) => (num(v) * VIEWPORT.width) / PICTURE.width;
 const MAX_TEXT = 50_000;
+/** How long a click or a hover may wait for its element before it counts as out of reach (a fading cover is waited out). */
+const REACH_MS = 2500;
 const IDLE_MS = 30 * 60 * 1000;
 /** How long a browser may take to answer "are you there" before it counts as gone. */
 const ANSWER_MS = 3000;
@@ -1177,7 +1180,7 @@ export class BrowserManager {
         const clickCount = member === "double_click" ? 2 : member === "triple_click" ? 3 : 1;
         const modifiers = parseModifiers(a.modifiers);
         const t = a.target as Target;
-        if (t?.type === "ref") await this.locate(page, t.ref).click({ button, clickCount, modifiers, timeout: 10_000 });
+        if (t?.type === "ref") await this.reach(page, t.ref, "click", { button, clickCount, modifiers });
         else {
           await withModifiers(page, modifiers, () => page.mouse.click(onPage(t?.x), onPage(t?.y), { button, clickCount }));
         }
@@ -1187,7 +1190,7 @@ export class BrowserManager {
       case "hover": {
         const page = this.page(s, a.tab_id);
         const t = a.target as Target;
-        if (t?.type === "ref") await this.locate(page, t.ref).hover({ timeout: 10_000 });
+        if (t?.type === "ref") await this.reach(page, t.ref, "hover");
         else await page.mouse.move(onPage(t?.x), onPage(t?.y));
         return { text: "Hovered." };
       }
@@ -1259,34 +1262,42 @@ export class BrowserManager {
       case "read_page": {
         const page = this.page(s, a.tab_id);
         const depth = a.depth == null ? 15 : Math.max(1, Number(a.depth));
-        const raw = a.ref
-          ? await this.locate(page, a.ref).ariaSnapshot({ mode: "ai", depth })
-          : await page.ariaSnapshot({ mode: "ai", depth });
-        let text = renderSnapshot(raw, a.filter === "interactive");
-        if (text.length > MAX_TEXT)
-          text = `${text.slice(0, MAX_TEXT)}\n[Cut at ${MAX_TEXT} characters. Read a part with a smaller depth or a ref.]`;
-        return { text: text || "(The page has no accessible content.)" };
+        if (a.ref) {
+          // A part of the page, all of it.
+          let text = renderSnapshot(await this.locate(page, a.ref).ariaSnapshot({ mode: "ai", depth }), a.filter === "interactive");
+          if (text.length > MAX_TEXT) text = `${text.slice(0, MAX_TEXT)}\n[Cut at ${MAX_TEXT} characters. Read a smaller part.]`;
+          return { text: text || "(This part of the page has no accessible content.)" };
+        }
+        // The page as a person sees it: what is in view first, then how much lies around it.
+        const raw = await page.ariaSnapshot({ mode: "ai", depth, boxes: true });
+        return {
+          text: rankedSnapshot(raw, page.viewportSize() ?? VIEWPORT, { interactiveOnly: a.filter === "interactive", max: MAX_TEXT }),
+        };
       }
       case "find": {
         const page = this.page(s, a.tab_id);
-        const lines = renderSnapshot(await page.ariaSnapshot({ mode: "ai" }), false)
-          .split("\n")
-          .map((l) => l.trim())
-          .filter((l) => /\[ref_[\w]+\]/.test(l));
+        // Every element of the page, each saying where it lies when it is out of view.
+        const lines = placeLines(await page.ariaSnapshot({ mode: "ai", boxes: true }), page.viewportSize() ?? VIEWPORT)
+          .map((l) => ({ l: refsOf(l.text).trim(), where: placeWords(l.place) }))
+          .filter((x) => /\[ref_[\w]+\]/.test(x.l));
         const words = String(a.query ?? "")
           .toLowerCase()
           .split(/\W+/)
           .filter((w) => w.length > 1);
+        // A control counts a little more; "- button ..." is a button.
         const scored = lines
-          .map((l) => ({
-            l,
+          .map((x) => ({
+            ...x,
             score:
-              words.reduce((n, w) => n + (l.toLowerCase().includes(w) ? 1 : 0), 0) + (INTERACTIVE_ROLES.has(l.split(" ")[0]) ? 0.5 : 0),
+              words.reduce((n, w) => n + (x.l.toLowerCase().includes(w) ? 1 : 0), 0) +
+              (INTERACTIVE_ROLES.has(x.l.replace(/^-\s*/, "").split(/[\s:]/)[0] ?? "") ? 0.5 : 0),
           }))
           .filter((x) => x.score >= 1)
           .sort((x, y) => y.score - x.score)
           .slice(0, 20);
-        return { text: scored.length ? scored.map((x) => x.l).join("\n") : `No elements match "${a.query}". Try read_page.` };
+        return {
+          text: scored.length ? scored.map((x) => `${x.l}${x.where}`).join("\n") : `No elements match "${a.query}". Try read_page.`,
+        };
       }
       case "get_page_text": {
         const page = this.page(s, a.tab_id);
@@ -1410,6 +1421,34 @@ export class BrowserManager {
     }
   }
 
+  /**
+   * Clicks or hovers the element a ref names, through Playwright's own checks in its isolated world (it scrolls
+   * the element out from under sticky bars, looks through shadow roots and slots, aims at a wrapped link's first
+   * line and tests the point in each frame) and with a short time: one that is gone, hidden, disabled or covered
+   * is refused within REACH_MS, saying why, where the action waited out 10 s. No event is sent before the checks
+   * pass (a trial would send a click of its own: LESSONS.md).
+   */
+  private async reach(
+    page: Page,
+    ref: unknown,
+    how: "click" | "hover",
+    opts: { button?: "left" | "right" | "middle"; clickCount?: number; modifiers?: ReturnType<typeof parseModifiers> } = {},
+  ) {
+    const target = this.locate(page, ref);
+    if ((await target.count()) === 0) throw new Error(`${String(ref)} is not on the page any more. Read the page again for fresh refs.`);
+    try {
+      // The time is for reaching the element, never for the page a click starts: a click that happened is
+      // never told as one that did not (the caller settles the page after it).
+      if (how === "click") await target.click({ ...opts, timeout: REACH_MS, noWaitAfter: true });
+      else await target.hover({ timeout: REACH_MS });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      // Only a time that ran out is a reach that failed; anything else (the page closed) is itself.
+      if (!/Timeout \d+ms exceeded/.test(message)) throw err;
+      throw new Error(unreachable(String(ref), message));
+    }
+  }
+
   private locate(page: Page, ref: unknown) {
     // "ref_5" is e5 of the page; "ref_f2e5" is e5 of its second frame (and, after some
     // navigations, of the page itself).
@@ -1418,6 +1457,35 @@ export class BrowserManager {
     const aria = /^\d+$/.test(m[1]) ? `e${m[1]}` : m[1];
     return page.locator(`aria-ref=${aria}`).describe(String(ref));
   }
+}
+
+/**
+ * Why Playwright could not reach an element in time, in words for the bot, from the lines of its call log that
+ * are its own (the log also quotes the page). What covers it is Playwright's short preview of that element:
+ * page content, cut here.
+ */
+export function unreachable(ref: string, log: string): string {
+  const lines = log
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: the call log is coloured
+    .replace(/\u001b\[\d+m/g, "")
+    .split("\n")
+    .map((l) => l.trim().replace(/^\d+ × /, ""));
+  const said = (line: string) => lines.includes(`- ${line}`);
+  const cover = lines
+    .map((l) => /^- (.+) intercepts pointer events$/.exec(l)?.[1])
+    .filter(Boolean)
+    .at(-1);
+  if (cover) {
+    const what = cover.length > 100 ? `${cover.slice(0, 100)}…` : cover;
+    return `${ref} is covered by an element of the page: ${what}. Close or answer what covers it, or act on that element if it is the one you mean.`;
+  }
+  if (said("element is not enabled")) return `${ref} is disabled on the page.`;
+  if (said("element is not visible")) return `${ref} cannot be reached: it is hidden or has no size. Read the page again.`;
+  if (said("element is not stable")) return `${ref} keeps moving on the page. Wait a moment, then try again.`;
+  if (said("element was detached from the DOM, retrying")) return `${ref} is not on the page any more. Read the page again for fresh refs.`;
+  if (said("element is outside of the viewport"))
+    return `${ref} lies outside the view and cannot be scrolled to (in a carousel or a clipped box): bring it into view another way.`;
+  return `${ref} could not be reached in ${REACH_MS / 1000} s. Read the page again.`;
 }
 
 /** When a call is cancelled, for a race; `forget` when it is over. */
@@ -1453,14 +1521,9 @@ function siteOf(url: string): string {
   }
 }
 
-/** Playwright's AI snapshot with refs written as [ref_5]; noise removed. */
+/** Playwright's AI snapshot with refs written as [ref_5]; noise (pointer marks, boxes) removed. */
 export function renderSnapshot(raw: string, interactiveOnly: boolean): string {
-  const lines = raw.split("\n").map((l) =>
-    l
-      .replace(/\[ref=e(\d+)\]/g, "[ref_$1]")
-      .replace(/\[ref=([a-z]+\d+e\d+)\]/g, "[ref_$1]")
-      .replace(/ \[cursor=pointer\]/g, ""),
-  );
+  const lines = raw.split("\n").map(refsOf);
   if (!interactiveOnly) return lines.join("\n");
   return lines
     .map((l) => l.replace(/^\s*-\s*/, ""))

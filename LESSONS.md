@@ -69,8 +69,10 @@ Add a line in the commit that found it, or sharpen an old line instead of repeat
 ## Libraries (measured on Chrome 158 and Bun 1.4.5, Dec 2026)
 - Playwright answers dialogs nobody listens for, drops unsaved downloads, and turns Chrome's sandbox off by default.
 - Only `Emulation.setUserAgentOverride` with `userAgentMetadata`, per page and frame, hides "Headless".
-- Screenshot clips count from the top of the document: add `cssVisualViewport.pageX` and `pageY`.
-- Screencast with `everyNthFrame: 2` drops lone repaints. Poll `Target.getTargets` for titles.
+- Screenshot clips count from the page's top (add `cssVisualViewport.pageX`/`pageY`). `everyNthFrame: 2` drops lone repaints;
+  poll `Target.getTargets` for titles.
+- Playwright 1.65 `ariaSnapshot({ mode: "ai", boxes: true })`: each box in viewport px, a frame's in its own; no hidden ones.
+  `trial: true` still sends a click (page listeners see it); a click's timeout counts the page it starts (`noWaitAfter`).
 - Virtual authenticators for `internal`, `usb` and `cable` end every passkey request in about 10 ms.
 - WebRTC: `WebRTC-ForceSendPlayoutDelay` (130 to 33 ms) and `x-google-start-bitrate=2000` (2.5 to 0.5 s).
 - WebRTC: set the codec with `sender.setParameters`. Microphone permission (never opened) shows every address.
@@ -79,12 +81,10 @@ Add a line in the commit that found it, or sharpen an old line instead of repeat
 - Without GTK, Chrome ignores lent keys. Ubuntu 23.10+ refuses Chrome for Testing's sandbox to non-root users.
 - A wheel notch is 40 points on a Mac, 100 on Windows, 120 on Linux. Send one notch per event, 20 ms apart.
 - The Mac input helper must keep running (a program that exits loses its events). Give the wheel its location.
-- On Windows, call `SetProcessDPIAware`, or you get a scaled screen (1536 × 960 at 125 %).
-- On X11, give each missing character its own lent key, and press it 25 ms after lending.
+- Windows: call `SetProcessDPIAware` (else 1536 × 960 at 125 %). X11: a lent key per missing character, pressed 25 ms later.
 - macOS logs why a capture ended: `/usr/bin/log show --predicate 'process == "replayd"'`.
 - The Mac's hardware H.264 takes at most 8,704 macroblocks at 60 fps, with a height that is a multiple of 4.
-- imapflow 2.x: set `disableAutoIdle: true` and call `idle({ whenFree: true })`.
-- pi 1.8.0 (`@earendil-works/*`): set `identity` (`attribution: null`), or it credits itself to OpenRouter.
+- imapflow 2.x: `disableAutoIdle`, `idle({ whenFree: true })`. pi 1.8.0: `identity.attribution: null` (else it credits OpenRouter).
 - Cua Driver 0.73 sends telemetry unless told (`cuaEnv`); its daemon outlives a killed parent without `--parent-liveness-stdio`;
   a Mac refuses socket paths over 104 bytes; tokens belong to a named session; its policy passes arguments no rule names.
   A launch name: Linux runs its first word from PATH, Windows searches PATH if no Start-menu app has it; a Windows id without
