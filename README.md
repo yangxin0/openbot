@@ -127,8 +127,10 @@ says what was pressed and in which app ("Pressed “Save” in TextEdit").
   Recording for pictures of a window and the live view).
 - **Linux:** an X11 session (Wayland is not supported). A server without a monitor gets a screen
   of OpenBot's own, which exists only in memory (1280 × 800): bots open programs on it like on
-  any desktop, and you watch and take over in live view. See [Add a computer](#2-add-a-computer)
-  for what the installer adds for it.
+  any desktop, and you watch and take over in live view. It has a session bus of its own with
+  accessibility switched on, so bots read its apps by name (the installer adds `at-spi2-core`;
+  without it they see the apps as pictures). See [Add a computer](#2-add-a-computer) for what
+  the installer adds for it.
 - **Windows:** Cua Driver's two programs ship inside the agent; nothing to allow.
 - Cua Driver adds about 26 MB to the agent on a Mac, 34–38 MB on Linux and 57 MB on Windows.
   The build fetches it once and checks every file against the lock (`scripts/fetch-cua.ts`).

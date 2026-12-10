@@ -129,6 +129,8 @@ function made(m: Made) {
 const ALL = [
   "xvfb",
   "openbox",
+  "at-spi2-core",
+  "dbus",
   "ca-certificates",
   "fonts-liberation",
   "libasound2",
@@ -233,6 +235,8 @@ describe("openbot-computer install-packages", () => {
       aptInstall([
         "xvfb",
         "openbox",
+        "at-spi2-core",
+        "dbus",
         "fonts-liberation",
         "libasound2",
         "libatk1.0-0",
@@ -246,8 +250,8 @@ describe("openbot-computer install-packages", () => {
     expect(m.said).toEqual([
       "This computer has no screen, and lacks what Chrome needs.",
       "Installing from the system's packages (asks for your password):",
-      "  xvfb openbox fonts-liberation libasound2 libatk1.0-0 libcurl4 libgtk-3-0",
-      "  libnss3 fonts-noto-cjk fonts-noto-color-emoji",
+      "  xvfb openbox at-spi2-core dbus fonts-liberation libasound2 libatk1.0-0",
+      "  libcurl4 libgtk-3-0 libnss3 fonts-noto-cjk fonts-noto-color-emoji",
       "Installed. Bots here have a screen and a browser.",
     ]);
     expect([...m.installed].sort()).toEqual([...ALL].sort());
@@ -306,13 +310,29 @@ describe("openbot-computer install-packages", () => {
     // A browser of its own came with its libraries: only the screen is added.
     const withBrowser = made({ installed: ["libc6"], available: ALL });
     expect(await withBrowser.run({ browser: null })).toBe(0);
-    expect(withBrowser.asAdmin).toEqual([aptInstall(["xvfb", "openbox"])]);
+    expect(withBrowser.asAdmin).toEqual([aptInstall(["xvfb", "openbox", "at-spi2-core", "dbus"])]);
     expect(withBrowser.said).toEqual([
       "This computer has no screen.",
       "Installing from the system's packages (asks for your password):",
-      "  xvfb openbox",
+      "  xvfb openbox at-spi2-core dbus",
       "Installed. Bots here have a screen.",
     ]);
+  });
+
+  test("a screen that is there, but cannot say what its apps are: only that is added, and only that is said", async () => {
+    const m = made({ installed: ALL.filter((n) => n !== "at-spi2-core"), available: ALL });
+    expect(await m.run()).toBe(0);
+    expect(m.asAdmin).toEqual([aptInstall(["at-spi2-core"])]);
+    expect(m.said).toEqual([
+      "This computer lacks what lets bots read its apps.",
+      "Installing from the system's packages (asks for your password):",
+      "  at-spi2-core",
+      "Installed. Bots here have a screen whose apps they read.",
+    ]);
+    // A computer with a screen of its own has its own accessibility: nothing of this is added there.
+    const withScreen = made({ installed: ALL.filter((n) => n !== "at-spi2-core"), available: ALL });
+    expect(await withScreen.run({ env: { DISPLAY: ":0" } })).toBe(0);
+    expect(withScreen.asAdmin).toEqual([]);
   });
 
   test("the system's admin is not asked for a password", async () => {
@@ -324,7 +344,7 @@ describe("openbot-computer install-packages", () => {
   test("lists that are empty are fetched anew first", async () => {
     const m = made({ installed: ["libc6", "ca-certificates"], available: [], afterUpdate: ALL });
     expect(await m.run({ browser: null })).toBe(0);
-    expect(m.asAdmin).toEqual([["apt-get", "update"], aptInstall(["xvfb", "openbox"])]);
+    expect(m.asAdmin).toEqual([["apt-get", "update"], aptInstall(["xvfb", "openbox", "at-spi2-core", "dbus"])]);
     expect(m.said[1]).toBe("Asking the system for its newest list of packages (asks for your password)...");
   });
 
@@ -333,7 +353,7 @@ describe("openbot-computer install-packages", () => {
     expect(await m.run({ browser: null })).toBe(1);
     expect(m.asAdmin).toEqual([["apt-get", "update"], aptInstall(["xvfb"])]);
     // And nothing is claimed that is not there: no "bots here have a screen".
-    expect(m.said.at(-1)).toBe("This system's packages do not have: openbox");
+    expect(m.said.at(-1)).toBe("This system's packages do not have: openbox at-spi2-core dbus");
   });
 
   test("the password was not given: it says so, how to do it later, and that bots work without", async () => {
@@ -352,7 +372,7 @@ describe("openbot-computer install-packages", () => {
     expect(m.said).toEqual([
       "This computer has no screen.",
       "Adding it needs the system's admin. As root, run:",
-      "  apt-get install -y --no-install-recommends --no-remove xvfb openbox",
+      "  apt-get install -y --no-install-recommends --no-remove xvfb openbox at-spi2-core dbus",
     ]);
   });
 

@@ -8,7 +8,14 @@ import { chmodSync, existsSync, mkdtempSync, rmSync, statSync, writeFileSync } f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { X11Driver } from "../src/computer/drivers/x11.ts";
-import { authorityFile, OWN_SCREEN, OwnScreen, type OwnScreenState, wantsOwnScreen } from "../src/computer/own-screen.ts";
+import {
+  ACCESSIBILITY_SERVICE,
+  authorityFile,
+  OWN_SCREEN,
+  OwnScreen,
+  type OwnScreenState,
+  wantsOwnScreen,
+} from "../src/computer/own-screen.ts";
 import { cookieFor, displayNumber, X11, xRequest } from "../src/computer/x11.ts";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -110,6 +117,9 @@ describe("a screen of OpenBot's own", () => {
 
 // The real programs, in memory: where the tests are told to, and both are there.
 const real = process.platform === "linux" && process.env.OPENBOT_TEST_X11 === "1" && !!Bun.which("Xvfb") && !!Bun.which("openbox");
+// Where the system has the accessibility bus, the screen also has a session bus: three programs, not two.
+const accessible = existsSync(ACCESSIBILITY_SERVICE) && !!Bun.which("dbus-daemon") && !!Bun.which("dbus-send");
+const PROGRAMS = accessible ? 3 : 2;
 
 describe.skipIf(!real)("a screen of OpenBot's own, for real", () => {
   const dir = home();
@@ -148,9 +158,27 @@ describe.skipIf(!real)("a screen of OpenBot's own, for real", () => {
     expect(String(Bun.spawnSync(["ps", "-o", "args=", "-p", String(pids()[0])]).stdout)).toContain("-nolisten tcp");
   }, 30_000);
 
+  test.skipIf(!accessible)("its apps can say what their controls are: a session bus of its own, with accessibility on", async () => {
+    expect(env.DBUS_SESSION_BUS_ADDRESS).toStartWith(`unix:path=${join(dir, "screen", "bus")},`);
+    const asked = Bun.spawnSync(
+      [
+        "dbus-send",
+        "--session",
+        "--print-reply",
+        "--dest=org.a11y.Bus",
+        "/org/a11y/bus",
+        "org.freedesktop.DBus.Properties.Get",
+        "string:org.a11y.Status",
+        "string:IsEnabled",
+      ],
+      { env: { PATH: process.env.PATH, DBUS_SESSION_BUS_ADDRESS: env.DBUS_SESSION_BUS_ADDRESS } },
+    );
+    expect(String(asked.stdout)).toContain("boolean true");
+  });
+
   test("asked again while it runs, nothing more is started", async () => {
     const before = pids();
-    expect(before).toHaveLength(2);
+    expect(before).toHaveLength(PROGRAMS);
     expect(await screen.ensure()).toEqual({ state: "running", display: env.DISPLAY as string, authority });
     expect(pids()).toEqual(before);
     expect(said).toHaveLength(1);
@@ -211,7 +239,11 @@ describe.skipIf(!real)("a screen of OpenBot's own, for real", () => {
     try {
       // Its title dragged as a person in control of the live view does: press, move, let go.
       await d.button({ x: a.x + 150, y: a.y - 10 }, "left", true);
-      for (let i = 1; i <= 12; i++) await d.move({ x: a.x + 150 + (200 * i) / 12, y: a.y - 10 + (100 * i) / 12 });
+      // A moment between steps, as a hand drags (the old drag of the driver waited 8 ms too).
+      for (let i = 1; i <= 12; i++) {
+        await d.move({ x: a.x + 150 + (200 * i) / 12, y: a.y - 10 + (100 * i) / 12 });
+        await sleep(8);
+      }
       await d.button({ x: a.x + 350, y: a.y + 90 }, "left", false);
       const b = await until(async () => {
         const now = await where();
@@ -241,7 +273,7 @@ describe.skipIf(!real)("a screen of OpenBot's own, for real", () => {
     process.kill(first as number, "SIGKILL");
     await until(() => said.length >= 3 && said.at(-1)?.state === "running");
     expect(said.slice(1, 3).map((s) => s.state)).toEqual(["none", "running"]);
-    expect(pids()).toHaveLength(2);
+    expect(pids()).toHaveLength(PROGRAMS);
     expect(pids()).not.toContain(first);
     // The new one is a screen like the first.
     const x = await X11.open(env.DISPLAY, env);
@@ -250,7 +282,7 @@ describe.skipIf(!real)("a screen of OpenBot's own, for real", () => {
     // Its window manager ending takes the screen with it, and both come back.
     process.kill(pids()[1] as number, "SIGKILL");
     await until(() => said.length >= 5 && said.at(-1)?.state === "running");
-    expect(pids()).toHaveLength(2);
+    expect(pids()).toHaveLength(PROGRAMS);
     // A third time within the minute: it is not started for ever.
     process.kill(pids()[0] as number, "SIGKILL");
     await until(() => said.at(-1)?.state === "failed");
@@ -260,7 +292,7 @@ describe.skipIf(!real)("a screen of OpenBot's own, for real", () => {
     expect(pids()).toEqual([]);
     // Asked again (its owner's "Try again"), it starts.
     expect((await screen.ensure()).state).toBe("running");
-    expect(pids()).toHaveLength(2);
+    expect(pids()).toHaveLength(PROGRAMS);
   }, 60_000);
 
   test("it ends with the agent: both programs gone, the computer without a screen again", async () => {
@@ -270,6 +302,7 @@ describe.skipIf(!real)("a screen of OpenBot's own, for real", () => {
     expect(pids()).toEqual([]);
     expect(env.DISPLAY).toBeUndefined();
     expect(env.XAUTHORITY).toBeUndefined();
+    expect(env.DBUS_SESSION_BUS_ADDRESS).toBeUndefined();
     expect(existsSync(`/tmp/.X11-unix/X${number}`)).toBe(false);
     // Stopped is stopped: it is not started again behind the agent that is leaving.
     expect((await screen.ensure()).state).not.toBe("running");
@@ -327,7 +360,7 @@ describe.skipIf(!real)("a screen of OpenBot's own, for real", () => {
         String(Bun.spawnSync(["pgrep", "-f", join(other, "screen")]).stdout)
           .split("\n")
           .filter(Boolean);
-      expect(theirs()).toHaveLength(2);
+      expect(theirs()).toHaveLength(PROGRAMS);
       host.kill("SIGKILL");
       await host.exited;
       await until(() => theirs().length === 0, 8000);

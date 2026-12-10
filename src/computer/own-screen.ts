@@ -16,9 +16,16 @@
 // server, kept through a client that leaves) and from OpenMausBot (a password file of its
 // own instead of the user's, leftovers of an earlier run ended, a start that is waited for
 // by asking the screen itself). Tried on a real server before it was built (LESSONS.md).
+//
+// Where the system has the accessibility bus (at-spi2-core, which the installer adds), the screen
+// also gets a session bus of its own with accessibility switched on: the apps on it then say what
+// their controls are, and bots read them by name (cua.ts). Without it the screen is the same, and
+// bots see its apps as pictures. (Tried on a real server: without accessibility switched on before
+// an app starts, the app says nothing.)
 
 import { randomBytes } from "node:crypto";
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { X11, xRequest } from "./x11.ts";
 
@@ -29,6 +36,8 @@ export const SCREEN_PROGRAMS = [
   { program: "Xvfb", name: "Xvfb" },
   { program: "openbox", name: "Openbox" },
 ] as const;
+/** Where at-spi2-core is: the session bus starts the accessibility bus from this. */
+export const ACCESSIBILITY_SERVICE = "/usr/share/dbus-1/services/org.a11y.Bus.service";
 /** An empty screen is dark grey, never black: black would look like a view without a picture. */
 const EMPTY = 0x2b2d31;
 const START_MS = 10_000;
@@ -52,8 +61,8 @@ export interface OwnScreenOptions {
   /** Told when it started, ended or failed after the first look. */
   onChange?: (state: OwnScreenState) => void;
   log?: (line: string) => void;
-  /** Other programs in place of the two (tests). */
-  programs?: { screen: string; windows: string };
+  /** Other programs in place of the two, and of the session bus and its client (tests; null: none). */
+  programs?: { screen: string; windows: string; bus?: string | null; send?: string | null };
   startMs?: number;
 }
 
@@ -129,6 +138,8 @@ interface Running {
   /** Ends the programs if the agent dies without doing so. */
   watcher: Proc;
   display: string;
+  /** The screen's session bus, with accessibility on: null where the system has no accessibility bus. */
+  bus: string | null;
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -174,10 +185,20 @@ export class OwnScreen {
     const windows = this.opts.programs?.windows ?? which(SCREEN_PROGRAMS[1].program);
     const lacks = [screen ? "" : SCREEN_PROGRAMS[0].name, windows ? "" : SCREEN_PROGRAMS[1].name].filter(Boolean);
     if (!screen || !windows) return this.set({ state: "missing", lacks });
+    // The accessibility bus is the system's (at-spi2-core): with it, a session bus for the screen.
+    const given = this.opts.programs;
+    const access =
+      given && "bus" in given
+        ? given.bus && given.send
+          ? { bus: given.bus, send: given.send }
+          : null
+        : existsSync(ACCESSIBILITY_SERVICE) && which("dbus-daemon") && which("dbus-send")
+          ? { bus: which("dbus-daemon") as string, send: which("dbus-send") as string }
+          : null;
     // The times it ended by itself count, not the times somebody asked for it again.
     this.starts = this.starts.filter((t) => Date.now() - t < 60_000);
     try {
-      const run = await this.start(screen, windows);
+      const run = await this.start(screen, windows, access);
       if (this.stopped) {
         await end(run);
         return this.state;
@@ -185,6 +206,8 @@ export class OwnScreen {
       this.run = run;
       this.env.DISPLAY = run.display;
       this.env.XAUTHORITY = this.authority();
+      // What starts on the screen (an app a bot opens, Cua Driver) finds its session bus.
+      if (run.bus) this.env.DBUS_SESSION_BUS_ADDRESS = run.bus;
       // One that ends by itself takes the other with it, and both are started again.
       for (const p of run.procs) void p.exited.then(() => this.gone(run));
       this.opts.log?.(`own screen: ${OWN_SCREEN.width}x${OWN_SCREEN.height} at ${run.display}`);
@@ -221,6 +244,7 @@ export class OwnScreen {
 
   /** The screen is no longer this computer's: nothing is sent to one that is gone. */
   private forget(run: Running) {
+    if (run.bus && this.env.DBUS_SESSION_BUS_ADDRESS === run.bus) delete this.env.DBUS_SESSION_BUS_ADDRESS;
     if (this.env.DISPLAY !== run.display) return;
     delete this.env.DISPLAY;
     delete this.env.XAUTHORITY;
@@ -241,7 +265,7 @@ export class OwnScreen {
     void this.ensure();
   }
 
-  private async start(screen: string, windows: string): Promise<Running> {
+  private async start(screen: string, windows: string, access: { bus: string; send: string } | null): Promise<Running> {
     const dir = join(this.home, "screen");
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     chmodSync(dir, 0o700);
@@ -305,12 +329,62 @@ export class OwnScreen {
       } finally {
         conn.close();
       }
-      return { procs, watcher: watch(procs), display };
+      const bus = access ? await startBusFor(access, dir, env, procs, startMs, this.opts.log) : null;
+      return { procs, watcher: watch(procs), display, bus };
     } catch (err) {
       await end({ procs, watcher: null });
       throw err;
     }
   }
+}
+
+/**
+ * A session bus for the screen, its socket in the screen's own folder (only this user may enter it), and
+ * accessibility switched on, so that what starts later says what its controls are. Its address, or null
+ * when it did not start (the screen is the same without it; bots then see its apps as pictures).
+ */
+async function startBusFor(
+  access: { bus: string; send: string },
+  dir: string,
+  env: Record<string, string | undefined>,
+  procs: Proc[],
+  ms: number,
+  log?: (line: string) => void,
+): Promise<string | null> {
+  // A socket's path has room for 107 bytes: a long folder gets a private one of the system's.
+  const socket = join(dir, "bus").length < 100 ? join(dir, "bus") : join(mkdtempSync(join(tmpdir(), "openbot-bus-")), "bus");
+  const b = Bun.spawn([access.bus, "--session", "--nofork", `--address=unix:path=${socket}`, "--print-address=1"], {
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "pipe",
+    env,
+  });
+  procs.push(b);
+  const address = await firstLine(b, ms);
+  if (!address.startsWith("unix:")) {
+    log?.("own screen: its session bus did not start; bots see its apps as pictures");
+    return null;
+  }
+  const on = Bun.spawn(
+    [
+      access.send,
+      "--session",
+      "--print-reply",
+      "--dest=org.a11y.Bus",
+      "/org/a11y/bus",
+      "org.freedesktop.DBus.Properties.Set",
+      "string:org.a11y.Status",
+      "string:IsEnabled",
+      "variant:boolean:true",
+    ],
+    { stdin: "ignore", stdout: "ignore", stderr: "pipe", env: { ...env, DBUS_SESSION_BUS_ADDRESS: address } },
+  );
+  await Promise.race([on.exited, sleep(ms)]);
+  if (on.exitCode !== 0) {
+    on.kill("SIGKILL");
+    log?.("own screen: accessibility could not be switched on; bots see its apps as pictures");
+  }
+  return address;
 }
 
 /** The first line a program says, or "" when it ended or took too long. */

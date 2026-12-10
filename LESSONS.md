@@ -53,7 +53,7 @@ Add a line in the commit that found it, or sharpen an old line instead of repeat
 - React passes `close` and `cancel` on to outer dialogs: check `e.target`.
 - Read the device store together with the writes still pending (`readCopy`). "Not known yet" is `null`.
 - An answer can be older than an event heard on its way. A `data:` link opens a blank page (`PictureView.tsx`).
-- Outside macOS, a tap right after a swipe is swallowed: call `preventDefault` in a non-passive `touchmove`.
+  Outside macOS, a tap right after a swipe is swallowed: call `preventDefault` in a non-passive `touchmove`.
 
 ## Agent loop and models
 - `ThreadHandler` hooks must not throw. To remove a feature, also grep its words, routes and class names.
@@ -88,11 +88,11 @@ Add a line in the commit that found it, or sharpen an old line instead of repeat
 - pi 1.8.0 (`@earendil-works/*`): set `identity` (`attribution: null`), or it credits itself to OpenRouter.
 - Cua Driver 0.73 sends telemetry unless told (`cuaEnv`); its daemon outlives a killed parent without
   `--parent-liveness-stdio`; a Mac refuses socket paths over 104 bytes; tokens belong to a named session.
-  Its policy passes arguments a rule does not name: list allowed ones yourself. A locked Mac reads as empty windows.
+  Its policy passes arguments a rule does not name. A locked Mac, and a Linux app started before accessibility was on
+  (org.a11y.Status IsEnabled), read as empty windows.
 
 ## Bun
 - On Linux, a refused UDP send ends the process unless the socket has an `error` handler.
-- 1.3.11 closed a finished subprocess's pipes twice (fixed in 1.4.0). Check `ps` when a child seems to hang.
 - Compiled programs bake in `__dirname`: the build ships Playwright's `package.json` and `browsers.json`.
 - The HTML bundle is not compressed and inlines files named in CSS. `web.ts` builds and gzips them.
 - `writeFileSync`'s `mode` applies only on create. `Bun.spawn` needs `env: process.env` to see later changes.

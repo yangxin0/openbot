@@ -56,15 +56,16 @@ const steps = [
   () => call("desktop", { purpose: "Work out 7 times 6 in the calculator" }),
   () => call("launch_app", calc.launch),
   (turn: Turn) => {
-    pid = Number(/pid (\d+)/.exec(lastResult(turn))?.[1] ?? 0);
+    // "(pid 123)" on a Mac, "pid=123" elsewhere: each system's driver words it its own way.
+    pid = Number(/pid[ =](\d+)/.exec(lastResult(turn))?.[1] ?? 0);
     return call("list_windows", { pid });
   },
   (turn: Turn) => {
     // A window that is on the screen (an app may also have hidden panels).
     const line = lastResult(turn)
       .split("\n")
-      .find((l) => l.includes("[window_id:") && !l.includes("off-screen"));
-    windowId = Number(/\[window_id: (\d+)\]/.exec(line ?? "")?.[1] ?? 0);
+      .find((l) => /window_id[:=]/.test(l) && !l.includes("off-screen"));
+    windowId = Number(/window_id[:=] ?(\d+)/.exec(line ?? "")?.[1] ?? 0);
     return call("get_window_state", { pid, window_id: windowId });
   },
   (turn: Turn) => {

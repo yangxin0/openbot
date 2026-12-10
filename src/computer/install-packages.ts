@@ -11,6 +11,7 @@ import { configPath, loadComputerConfig } from "./config.ts";
 import { OwnBrowser } from "./own-browser.ts";
 import { SCREEN_PROGRAMS, wantsOwnScreen } from "./own-screen.ts";
 import {
+  ACCESSIBILITY_PACKAGES,
   aptInstall,
   aptPlan,
   browserWants,
@@ -84,14 +85,19 @@ export async function installPackages(home: string, opts: InstallOptions = {}): 
   const env = opts.env ?? process.env;
   const root = opts.root ?? process.getuid?.() === 0;
 
-  // A screen of OpenBot's own, on a computer that has none.
-  const programs = wantsOwnScreen(platform, env) ? missingScreenPrograms(system.which) : [];
+  // A screen of OpenBot's own, on a computer that has none, and what lets bots read its apps.
+  const ownScreen = wantsOwnScreen(platform, env);
+  const programs = ownScreen ? missingScreenPrograms(system.which) : [];
   // The browser OpenBot brought, on a computer that has no other.
   const browser = await (opts.ownBrowser ?? (() => ownBrowser(home, say)))();
   const libraries = browser ? await missingLibraries(system, browser) : [];
   // The browser OpenBot brought, for a normal user, on a system that keeps it from one: it will not start.
   const rootOnly = !!browser && !root && (opts.sandboxRefused ?? sandboxRefused)();
-  const wanted = [...screenWants(programs), ...(browser ? [...browserWants(system, browser), ...FONT_PACKAGES.map((f) => [f])] : [])];
+  const wanted = [
+    ...screenWants(programs),
+    ...(ownScreen ? ACCESSIBILITY_PACKAGES : []),
+    ...(browser ? [...browserWants(system, browser), ...FONT_PACKAGES.map((f) => [f])] : []),
+  ];
 
   const programNames = programs.map((p) => SCREEN_PROGRAMS.find((s) => s.program === p)?.name ?? p);
 
@@ -131,9 +137,18 @@ export async function installPackages(home: string, opts: InstallOptions = {}): 
       return code;
     });
   // What is said to be missing is what will be installed for it.
-  const forScreen = new Set(screenWants(programs).flat());
+  const forAccess = new Set(ACCESSIBILITY_PACKAGES.flat());
+  const forScreen = new Set([...screenWants(programs).flat(), ...forAccess]);
   const forChrome = [...plan.packages, ...plan.unknown].some((name) => !forScreen.has(name) && !forScreen.has(name.replace(/t64$/, "")));
-  const lacks = [programs.length ? "has no screen" : "", forChrome ? "lacks what Chrome needs" : ""].filter(Boolean).join(", and ");
+  // A screen that is there, without what says what its apps are: only that is added.
+  const readable = programs.length === 0 && [...plan.packages, ...plan.unknown].some((name) => forAccess.has(name));
+  const lacks = [
+    programs.length ? "has no screen" : "",
+    readable ? "lacks what lets bots read its apps" : "",
+    forChrome ? "lacks what Chrome needs" : "",
+  ]
+    .filter(Boolean)
+    .join(", and ");
   say(`This computer ${lacks}.`);
   if (!root && !system.which("sudo")) {
     say("Adding it needs the system's admin. As root, run:");
@@ -170,7 +185,10 @@ export async function installPackages(home: string, opts: InstallOptions = {}): 
   if (left.packages.length || left.unknown.length) return 1;
   // Said of what was added: a browser that was whole before is not this command's doing. And nothing is claimed
   // of a browser that cannot start here.
-  const has = [programs.length ? "a screen" : "", forChrome && !rootOnly ? "a browser" : ""].filter(Boolean);
+  const has = [
+    programs.length ? "a screen" : readable ? "a screen whose apps they read" : "",
+    forChrome && !rootOnly ? "a browser" : "",
+  ].filter(Boolean);
   say(`Installed.${has.length ? ` Bots here have ${list(has)}.` : ""}`);
   if (rootOnly) say(ROOT_ONLY);
   return 0;

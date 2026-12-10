@@ -29,6 +29,11 @@ export interface SystemEnv {
 
 /** The packages of the two programs a screen needs, by the program's name on PATH. */
 const SCREEN_PACKAGES: Record<string, string> = { Xvfb: "xvfb", openbox: "openbox" };
+/**
+ * For a screen of OpenBot's own, what lets bots read its apps by name: the accessibility bus, and the
+ * session bus that carries it (own-screen.ts). Without them the screen works, and its apps are pictures.
+ */
+export const ACCESSIBILITY_PACKAGES = [["at-spi2-core"], ["dbus"]];
 /** Fonts for what Chrome's makers do not list: Chinese, Japanese and Korean, and emoji. */
 export const FONT_PACKAGES = ["fonts-noto-cjk", "fonts-noto-color-emoji"];
 

@@ -6,11 +6,11 @@
 // what bots start, and takes it along when it ends.
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Subprocess } from "bun";
-import { OWN_SCREEN } from "../src/computer/own-screen.ts";
+import { ACCESSIBILITY_SERVICE, OWN_SCREEN } from "../src/computer/own-screen.ts";
 import { type App, startApp } from "../src/server/app.ts";
 import { loadConfig } from "../src/server/config.ts";
 import type { BotDTO, ComputerDTO, MessageDTO } from "../src/shared/api.ts";
@@ -113,7 +113,9 @@ describe.skipIf(!real)("a Linux computer without a screen", () => {
     // Nothing is missing, so nothing is said to be.
     expect(c.capabilities.ownScreen).toBeUndefined();
     expect(c.capabilities.tools).toContain("screenshot");
-    expect(programs()).toHaveLength(2);
+    // The screen and its window manager, and its session bus where the system has the accessibility bus.
+    const accessible = existsSync(ACCESSIBILITY_SERVICE) && !!Bun.which("dbus-daemon") && !!Bun.which("dbus-send");
+    expect(programs()).toHaveLength(accessible ? 3 : 2);
   }, 60_000);
 
   test("what a bot starts gets that screen, and the bot sees it", async () => {
