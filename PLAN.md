@@ -959,6 +959,10 @@ web port, and one UDP and one TCP port for the relay.
     at-spi2-core): the installer adds it; the screen starts a session bus of its own with
     accessibility switched on, and what starts on it (an app, Cua Driver) finds that bus. Without
     it the screen is the same, and its apps are pictures. Canvas: the installer's lines.
+155c. [x] A bot never starts a program by its path, on Windows either: there Cua Driver took a
+    `bundle_id` without "!" as a name, and a name that is no app's as a program to look for (tried
+    on the thinkpad: an id of `C:\Windows\System32\calc.exe` started it). `launch_app`'s name and id
+    may hold no `/`, `\` or `:` (no path, drive or address), in OpenBot's check and in Cua's policy.
 156. [ ] Browser scripts: one tool runs a short script against the bot's browser in pi's sandbox
     (`pi-codemode`), whose only power is calling OpenBot's browser actions, each still checked
     (per-site approval, the site checked right before acting, vault values). The chat's step for

@@ -67,11 +67,14 @@ export function cuaPolicy(): string {
   const none = { optional: true, allowed: [] };
   const background = { delivery_mode: { optional: true, allowed: ["background"] } };
   const window = { scope: { optional: true, allowed: ["window"] } };
+  // An app by its name or its id, never a path, a drive's folder or an address (APP_NAME).
+  const app = { optional: true, pattern: "^[^/\\\\:]*$" };
   const rules = [
     {
       tool: "launch_app",
       constraints: {
-        name: { optional: true, pattern: "^[^/\\\\]*$" },
+        name: app,
+        bundle_id: app,
         urls: none,
         additional_arguments: none,
         path: none,
@@ -148,6 +151,13 @@ export function offeredSpec(tool: { name: string; description?: string; inputSch
   return { name: tool.name, description: tool.description ?? "", inputSchema: schema };
 }
 
+/**
+ * What an app's name or id may hold. On Windows an id without "!" is taken as a name, and a name that is no
+ * app's as a program to look for: a path, a drive's own folder ("C:x.exe") or an address would start what it
+ * names (tried on Windows 11: an id of "C:\\Windows\\System32\\calc.exe" started it).
+ */
+const APP_NAME = /^[^/\\:]*$/;
+
 /** Why the arguments of one tool may not be given as written, or null. */
 function argsRefusal(tool: string, args: unknown, extra: readonly string[] = []): string | null {
   if (!args || typeof args !== "object" || Array.isArray(args)) return `The arguments of ${tool} must be an object.`;
@@ -163,8 +173,8 @@ function argsRefusal(tool: string, args: unknown, extra: readonly string[] = [])
     }
     if (k === "action" && !(CLICK_ACTIONS as readonly string[]).includes(String(v)))
       return `A click's action is one of: ${CLICK_ACTIONS.join(", ")}.`;
-    if (k === "name" && tool === "launch_app" && (typeof v !== "string" || /[/\\]/.test(v)))
-      return "Name an app by its name, never by a path.";
+    if ((k === "name" || k === "bundle_id") && tool === "launch_app" && (typeof v !== "string" || !APP_NAME.test(v)))
+      return "Name an app by its name or its id, never by a path or an address.";
   }
   return null;
 }

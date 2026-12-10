@@ -87,9 +87,9 @@ Add a line in the commit that found it, or sharpen an old line instead of repeat
 - imapflow 2.x: set `disableAutoIdle: true` and call `idle({ whenFree: true })`.
 - pi 1.8.0 (`@earendil-works/*`): set `identity` (`attribution: null`), or it credits itself to OpenRouter.
 - Cua Driver 0.73 sends telemetry unless told (`cuaEnv`); its daemon outlives a killed parent without
-  `--parent-liveness-stdio`; a Mac refuses socket paths over 104 bytes; tokens belong to a named session.
-  Its policy passes arguments a rule does not name. A locked Mac, and a Linux app started before accessibility was on
-  (org.a11y.Status IsEnabled), read as empty windows.
+  `--parent-liveness-stdio`; a Mac refuses socket paths over 104 bytes; tokens belong to a named session; its policy
+  passes arguments a rule does not name. On Windows a launch id without `!` is a name; an unknown name, a program search.
+  Empty windows: a locked Mac, a Linux app started before org.a11y.Status IsEnabled. A locked Windows reads and acts.
 
 ## Bun
 - On Linux, a refused UDP send ends the process unless the socket has an `error` handler.

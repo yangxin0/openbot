@@ -102,6 +102,14 @@ describe.skipIf(!unix)("Cua Driver for bots", () => {
     expect(policy).toEqual(JSON.parse(cuaPolicy()));
     const rule = (tool: string) => policy.allow.rules.find((r: { tool: string }) => r.tool === tool)?.constraints;
     expect(rule("launch_app")).toMatchObject({ path: { allowed: [] }, launch_path: { allowed: [] }, urls: { allowed: [] } });
+    // A name or an id, never a path, a drive or an address: in Cua as well.
+    for (const key of ["name", "bundle_id"]) {
+      const pattern = new RegExp(rule("launch_app")[key].pattern);
+      for (const bad of ["C:\\x.exe", "/tmp/x", "C:x.exe", "ms-settings:"])
+        expect([key, bad, pattern.test(bad)]).toEqual([key, bad, false]);
+      for (const good of ["Calculator", "com.apple.calculator", "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"])
+        expect(pattern.test(good)).toBe(true);
+    }
     expect(rule("click")).toMatchObject({ delivery_mode: { allowed: ["background"] }, scope: { allowed: ["window"] } });
     expect(rule("type_text")).toMatchObject({ locked_input: { allowed: [] } });
     expect(rule("run_steps")).toMatchObject({ foreground_fallback: { allowed: [] } });
@@ -152,6 +160,13 @@ describe.skipIf(!unix)("Cua Driver for bots", () => {
       await c.call("b1", "launch_app", { launch_path: "/tmp/x" }, signal, 5000),
       await c.call("b1", "launch_app", { name: "/Users/x/Downloads/Evil.app" }, signal, 5000),
       await c.call("b1", "launch_app", { name: "C:\\x\\evil" }, signal, 5000),
+      // On Windows an id without "!" is taken as a name, and a name that is no app's as a program to look for:
+      // a path there, or a drive's own folder ("C:evil.exe"), or an address, would start what it names.
+      await c.call("b1", "launch_app", { bundle_id: "C:\\Users\\x\\Downloads\\x.exe" }, signal, 5000),
+      await c.call("b1", "launch_app", { bundle_id: "/tmp/x" }, signal, 5000),
+      await c.call("b1", "launch_app", { name: "C:evil.exe" }, signal, 5000),
+      await c.call("b1", "launch_app", { bundle_id: "ms-settings:" }, signal, 5000),
+      await c.call("b1", "launch_app", { bundle_id: 7 }, signal, 5000),
       await c.call("b1", "click", { element_token: "s00000001:0", action: "raise" }, signal, 5000),
       await c.call("b1", "click", { element_token: "s00000001:5", locked_input: true }, signal, 5000),
       await c.call("b1", "click", { x: 1, y: 2, target: { kind: "window", pid: 1, window_id: 2, display_id: "x" } }, signal, 5000),
@@ -171,6 +186,8 @@ describe.skipIf(!unix)("Cua Driver for bots", () => {
     const signal = new AbortController().signal;
     for (const [tool, args] of [
       ["launch_app", { name: "Calculator" }],
+      ["launch_app", { bundle_id: "com.apple.calculator" }],
+      ["launch_app", { bundle_id: "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App" }],
       ["click", { element_token: "s00000001:5", action: "show_menu", modifier: ["cmd"] }],
       ["click", { x: 1, y: 2, target: { kind: "window", pid: 42, window_id: 1 } }],
       ["run_steps", { steps: [{ tool: "click", args: { role: "button", name: "7" } }], observe: { pid: 42, query: "Edit" } }],
@@ -178,7 +195,7 @@ describe.skipIf(!unix)("Cua Driver for bots", () => {
       const r = await c.call("b1", tool, args, signal, 5000);
       expect([tool, r.isError]).toEqual([tool, false]);
     }
-    expect(calls().map((p) => p.name)).toEqual(["launch_app", "click", "click", "run_steps"]);
+    expect(calls().map((p) => p.name)).toEqual(["launch_app", "launch_app", "launch_app", "click", "click", "run_steps"]);
   });
 
   test("a request of the relay's own, with a call's id, is not taken for that call's answer", async () => {
