@@ -991,30 +991,38 @@ web port, and one UDP and one TCP port for the relay.
     time in `CuaKeeper`, a start that a restart overtook is never used, and none starts once the
     agent leaves. The relay's answers keep to the start's 15 s, a call waiting on a start to its
     own time, and a call cut off by the relay's end says it may have happened.
-156. [ ] Browser use through Cua Driver, as computer use already is (the developer's two goals:
-    pi as OpenBot's core, and state-of-the-art computer and browser use with Cua as the base of
-    both). Cua's typed browser tools take the place of OpenBot's own: `get_browser_state` (its
-    `semantic_v2` snapshot ranks dialogs and visible controls first, then what is near and beyond,
-    within a budget, through frames and shadow roots), `browser_navigate`, `browser_click` (trusted
-    input, hit-tested), `browser_type`, `browser_pointer`, `browser_dialog`,
-    `browser_set_input_files` and `browser_download`. Tried in its real role on Linux (10 Dec 2026,
-    Chrome 158, Cua 0.73.7): Cua attaches to a Chrome the agent started itself (`browser_prepare`
-    with `existing_profile`, Cua started with `--grant existing-profile`) in 12 to 46 ms without a
-    prompt, OpenBot's own Chrome for Testing included; its snapshot came in 55 to 144 ms; typing,
-    clicks, a confirm dialog and a button inside a frame all worked. So OpenBot keeps its Chrome (a
-    profile per bot, its identity, the live view's video, downloads, passkeys) and the bot reads and
-    acts through Cua. Cua binds a browser by its window, so a bot's Chrome gets one, on the bot's
-    screen: on OpenBot's own Linux screen with foreground delivery (in the background Linux refuses
-    trusted clicks, and an unanswered dialog holds every later call). Where that window goes on a
-    Mac or Windows desktop is drawn on the canvas for the developer first; then the design on the
-    canvas with the live view, per-site approvals checked right before acting, vault values, the
-    uploads and downloads folders and dialogs; then built, and OpenBot's own browser tools go.
-    OpenMausBot keeps an engine of its own beside Cua and hides Cua's browser tools: what it teaches
-    goes into the design.
-157. [ ] Browser scripts: several browser actions in one call (pi's sandbox `pi-codemode`, or Cua's
-    `run_script`), each still checked (per-site approval, the site checked right before acting,
-    vault values). The chat's step for a script is drawn on the canvas first.
-158. [x] One window at a time: a bot works in one app's window, in the background where the system
+156. Browser use as the state of the art does it (the developer's goals: pi as OpenBot's core, and
+    state-of-the-art computer and browser use; "yes" to this design, 10 Dec 2026). What the
+    references teach: the leading agents (Codex, ego lite, browser-use 1.0; gaocegege's "Browser Use
+    and Computer Use", 5 Dec 2026) share one loop: a compact snapshot of the page with numbered
+    refs; the model writes a short script that does several actions in one turn (Code-Act); each ref
+    is resolved in code to the real element, through frames and shadow roots, scrolled into view and
+    hit-tested; input, dialogs, file pickers and downloads go through the browser's own protocol;
+    and the page settles before a new snapshot comes back. Cua's `semantic_v2` is the model for the
+    snapshot and the grounding (ranked, within a budget, refusals that say what to do next), but its
+    browser tools bind a browser by its window and so cannot drive a headless Chrome (tried 10 Dec
+    2026: "requires an exact window_id"); OpenMausBot drives a headless engine of its own. OpenBot
+    keeps its own Chrome per bot (profile, identity, the live view's video, downloads, passkeys,
+    time budgets), its per-site approvals checked right before acting and its vault. Computer use
+    stays on Cua. Drawn on the canvas first ("A bot using its browser"). In steps:
+156a. [ ] The snapshot and the grounding, on the computer: a short text tree of the page with
+    numbered refs, what is in view first and how much lies above and below, through frames (also out
+    of the page's own process) and open shadow roots; a ref resolves to the live element, which is
+    scrolled into view and hit-tested, and one that is covered, gone or out of reach is refused with
+    what to do instead. Tested on local pages for each case; its size measured against today's
+    `read_page` on real pages.
+156b. [ ] One browser tool that takes a short script (pi's sandbox, `pi-codemode`), whose only power
+    is OpenBot's browser actions: snapshot, click, type, select, press, scroll, navigate, tabs,
+    wait, dialog, upload, download, screenshot. Each action is still checked as today: the site's
+    approval right before acting, vault values filled in on the computer, the uploads folder, time
+    budgets, and no dialog answered behind anyone's back. After the script the page settles and a
+    new snapshot (or what changed) comes back with what the script returned. Where the script runs,
+    and its cost on the slow link (`test/slow-link.ts`), is decided on the board. The old one-action
+    browser tools go.
+156c. [ ] On Linux a bot's Chrome has a window on OpenBot's own screen, where nobody works: input
+    the page takes as a person's, and fewer signs of automation. On a Mac or Windows desktop it
+    stays headless (no screen of OpenBot's own there). The live view is the same either way.
+157. [x] One window at a time: a bot works in one app's window, in the background where the system
     allows it, instead of taking the whole screen. Done with 155: every target of Cua Driver's
     tools is a window, its input goes in the background, its policy allows nothing else, and the
     tool that took the whole screen is gone.
