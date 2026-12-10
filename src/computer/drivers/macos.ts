@@ -2,7 +2,7 @@
 // which ships ready-made inside the agent and stays running while the agent does. The agent
 // needs the Accessibility permission.
 
-import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Button, InputDriver, Point } from "../desktop.ts";
 import helperFile from "./mac-input.bin" with { type: "file" };
@@ -117,14 +117,17 @@ export function macKeys(keys: string[]): { flags: number; codes: number[]; text:
 const ANSWER_MS = 10_000;
 
 /**
- * Where the helper is as a program that can be started: written once into the agent's folder,
- * named by what is in it (inside the built agent it is only bytes).
+ * Where the helper is as a program that can be started: written into the agent's folder, named by
+ * what is in it (inside the built agent it is only bytes), and checked against the lock's hash each
+ * time: a copy someone changed there would run with the app's Accessibility permission.
  */
 export async function helperProgram(home: string): Promise<string> {
   const dir = join(home, "bin");
   const to = join(dir, `openbot-input-${lock.binary.slice(0, 12)}`);
-  if (!existsSync(to)) {
+  const same = existsSync(to) && new Bun.CryptoHasher("sha256").update(readFileSync(to)).digest("hex") === lock.binary;
+  if (!same) {
     mkdirSync(dir, { recursive: true });
+    rmSync(to, { force: true });
     writeFileSync(to, new Uint8Array(await Bun.file(helperFile).arrayBuffer()), { mode: 0o755 });
     chmodSync(to, 0o755);
   }

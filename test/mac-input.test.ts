@@ -5,7 +5,7 @@
 
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { helperProgram, MacDriver } from "../src/computer/drivers/macos.ts";
@@ -20,6 +20,22 @@ describe("the Mac's input helper", () => {
     expect(sha(join(DIR, "mac-input.bin"))).toBe(lock.binary);
     // One file for both kinds of Mac ("fat": its first bytes say so).
     expect(readFileSync(join(DIR, "mac-input.bin")).subarray(0, 4).toString("hex")).toBe("cafebabe");
+  });
+
+  test("a copy in the agent's folder that someone changed is written again before it is started", async () => {
+    const home = mkdtempSync(join(tmpdir(), "openbot-mac-input-"));
+    try {
+      const program = await helperProgram(home);
+      expect(sha(program)).toBe(lock.binary);
+      // Another program of the same size in its place.
+      const size = statSync(program).size;
+      writeFileSync(program, Buffer.alloc(size, 0x41));
+      expect(await helperProgram(home)).toBe(program);
+      expect(sha(program)).toBe(lock.binary);
+      expect(statSync(program).mode & 0o111).not.toBe(0);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
   });
 
   test("the wheel: a notch is an event of its own, a moment after the one before", () => {
