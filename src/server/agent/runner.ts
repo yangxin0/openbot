@@ -22,8 +22,9 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { z } from "zod";
 import type { ApprovalDTO, RunState, WordsSoFar } from "../../shared/api.ts";
+import { type DesktopNote, mapNote } from "../../shared/desktop.ts";
 import { fileMarks, filePart, type SentFile } from "../../shared/message-files.ts";
-import { type ApprovalRequestMessage, type BrowserTab, mapBrowserState } from "../../shared/protocol.ts";
+import { type ApprovalRequestMessage, type BrowserTab, type ComputerToolName, mapBrowserState } from "../../shared/protocol.ts";
 import { type Redaction, Redactor } from "../../shared/redact.ts";
 import { type AgentRuns, taskTitle } from "../agent-runs.ts";
 import { type BotRow, type InboxRow, MAIN_THREAD, type MessageRow, SHOWN_ROLES, type Store, type VaultItemRow } from "../db.ts";
@@ -36,13 +37,17 @@ import type { Calls } from "./calls.ts";
 import { contextNote, systemPrompt } from "./context.ts";
 import type { Models } from "./models.ts";
 import {
+  desktopTools,
   type Grants,
   groupAllowed,
+  isDesktopTool,
   needsApproval,
+  offers,
   type PermissionGroup,
   permissionFor,
-  TOOL_BY_NAME,
+  TOOLS,
   type ToolDef,
+  toolNamed,
   toolSpecs,
   toolsFor,
 } from "./tools.ts";
@@ -71,7 +76,7 @@ export const SUMMARY_RULES =
 /** What a browser or desktop action answers when an earlier one of the same message failed. */
 const HALTED = {
   browser: "Not done: an earlier browser action in this message failed. Look at the page before you go on.",
-  computer: "Not done: an earlier desktop action in this message failed. Take a screenshot before you go on.",
+  desktop: "Not done: an earlier desktop action in this message failed. Look at the window before you go on.",
 };
 
 /**
@@ -126,7 +131,7 @@ function describeError(err: unknown): string {
  * A tool's result in pi's words: text and pictures. The browser's tabs are text the model reads, marked
  * `tabs` so a chat's step leaves them out (pi sends only a part's text); an error carries no tabs.
  */
-export function piResult(r: ToolResult): { content: (TextContent | ImageContent)[]; isError: boolean } {
+export function piResult(r: ToolResult): { content: (TextContent | ImageContent)[]; isError: boolean; desktop?: DesktopNote } {
   const content = r.content.flatMap((c): (TextContent | ImageContent)[] =>
     c.type === "text"
       ? [{ type: "text", text: c.text || "(no output)" }]
@@ -137,7 +142,7 @@ export function piResult(r: ToolResult): { content: (TextContent | ImageContent)
           : [{ type: "text", text: browserStateText(c), tabs: true } as TextContent],
   );
   if (content.length === 0) content.push({ type: "text", text: "(no output)" });
-  return { content, isError: r.isError };
+  return { content, isError: r.isError, ...(r.meta?.desktop ? { desktop: r.meta.desktop } : {}) };
 }
 
 /** What a stored message remembers of its inputs: all but what its blocks hold already (pictures, files). */
@@ -212,6 +217,10 @@ interface ActiveRun {
   pending: Input[];
   /** Inbox rows taken for the session (still in the inbox until then): never taken twice. */
   taken: Set<number>;
+  /** The bot called `desktop` in this run: it has Cua Driver's tools for the rest of it. */
+  desktopOpen: boolean;
+  /** Cua Driver's tools pi was given as the run started: the only ones it can run, so the only ones offered. */
+  desktopNames: Set<string>;
 }
 
 type VaultRequestOutcome = "fulfilled" | "declined" | "expired" | "cancelled";
@@ -410,6 +419,8 @@ export class Runner {
       words: { text: "", thinking: "" },
       pending: [],
       taken: new Set(),
+      desktopOpen: false,
+      desktopNames: new Set(),
     };
     this.runs.set(botId, run);
     this.loop(run)
@@ -511,7 +522,11 @@ export class Runner {
       pi.on("context_with_system", (event, ctx) => {
         try {
           const b = bot();
-          const offered = toolSpecs(this.toolsOf(b)).map((t) => ({ name: t.name, description: t.description, parameters: t.input_schema }));
+          const offered = toolSpecs(this.toolsOf(b, run)).map((t) => ({
+            name: t.name,
+            description: t.description,
+            parameters: t.input_schema,
+          }));
           const head = { role: "system" as const, content: system(b), toolsAdded: offered, timestamp: 0 };
           return { messages: [head, ...event.messages.filter((m) => m.role !== "system")] as never };
         } catch (err) {
@@ -561,9 +576,13 @@ export class Runner {
         }
       });
     };
-    // pi may run every tool, so that a call to one the bot cannot use reaches `execTool`, which says why.
-    const customTools: ToolDefinition[] = toolSpecs().map((spec) => {
-      const group: keyof typeof HALTED | null = spec.name === "computer" ? "computer" : BROWSER_TOOLS.has(spec.name) ? "browser" : null;
+    // pi may run every tool, so that a call to one the bot cannot use reaches `execTool`, which says why. Cua
+    // Driver's are those of the computer the bot is on as the run starts.
+    const onDesktop = desktopTools(first.computer_id ? this.store.capabilitiesOf(first.computer_id) : null);
+    run.desktopNames = new Set(onDesktop.map((t) => t.name));
+    const customTools: ToolDefinition[] = toolSpecs([...TOOLS, ...onDesktop]).map((spec) => {
+      const desktop = spec.name === "desktop" || onDesktop.some((t) => t.name === spec.name);
+      const group: keyof typeof HALTED | null = desktop ? "desktop" : BROWSER_TOOLS.has(spec.name) ? "browser" : null;
       return {
         name: spec.name,
         label: spec.name,
@@ -577,7 +596,10 @@ export class Runner {
           if (group && halted.has(group)) return { content: [{ type: "text" as const, text: HALTED[group] }], details, isError: true };
           const r = await this.execTool(run, { id, name: spec.name, input: params ?? {} });
           if (group && r.isError) halted.add(group);
-          return { content: r.content, details, ...(r.isError ? { isError: true } : {}) };
+          if (spec.name === "desktop" && !r.isError) run.desktopOpen = true;
+          // What a desktop call was about, for the chat's words (the app, the controls it named).
+          const kept = r.desktop ? { ...details, desktop: r.desktop } : details;
+          return { content: r.content, details: kept, ...(r.isError ? { isError: true } : {}) };
         },
       } as ToolDefinition;
     });
@@ -864,9 +886,13 @@ export class Runner {
 
   // ---------- tools ----------
 
-  /** The tools a bot gets on the computer it is bound to now. */
-  private toolsOf(bot: BotRow): ToolDef[] {
-    return toolsFor(bot.computer_id ? this.store.capabilitiesOf(bot.computer_id) : null);
+  /** The tools a bot gets on the computer it is bound to now (Cua Driver's once it called `desktop` in this run). */
+  private toolsOf(bot: BotRow, run?: ActiveRun): ToolDef[] {
+    const tools = toolsFor(bot.computer_id ? this.store.capabilitiesOf(bot.computer_id) : null, run?.desktopOpen ?? false);
+    if (!run) return tools;
+    // Cua Driver's tools reach pi as the run starts: one that came later is not offered (pi could not run it),
+    // nor is `desktop` when there were none.
+    return tools.filter((t) => !isDesktopTool(t) || (t.name === "desktop" ? run.desktopNames.size > 0 : run.desktopNames.has(t.name)));
   }
 
   /** Runs one tool call the OpenBot way: its input checked, approvals, the bot's computer, vault values. */
@@ -874,10 +900,13 @@ export class Runner {
     const result = piResult;
     const name = toolUse.name;
     const raw = toolUse.input ?? {};
-    const def = TOOL_BY_NAME.get(name);
-    if (!def) return result(errorResult(`Unknown tool "${toolUse.name}".`));
     const current = this.store.bot(run.botId);
-    if (current && !this.toolsOf(current).includes(def)) {
+    const def = toolNamed(name, current?.computer_id ? this.store.capabilitiesOf(current.computer_id) : null);
+    if (!def) return result(errorResult(`Unknown tool "${toolUse.name}".`));
+    if (isDesktopTool(def) && def.name !== "desktop" && !run.desktopOpen) {
+      return result(errorResult("Call desktop first: it gives you the desktop tools for this task."));
+    }
+    if (current && !offers(this.toolsOf(current, run), def)) {
       return result(errorResult(cannotRun(def)));
     }
     const parsed = def.schema.safeParse(raw);
@@ -912,7 +941,7 @@ export class Runner {
     }
 
     const group = permissionFor(def, input);
-    const screen = def.name === "computer" ? "desktop" : BROWSER_TOOLS.has(def.name) ? "browser" : null;
+    const screen = isDesktopTool(def) ? "desktop" : BROWSER_TOOLS.has(def.name) ? "browser" : null;
     // The approval must be about what is true when the action runs. While the owner has
     // this screen (live view) the action waits, and afterwards the bot may be on another
     // computer and its browser on another site: so wait first, then decide. A card can stay
@@ -930,8 +959,7 @@ export class Runner {
       site = group === "browser" ? await this.siteOfAction(run, bot, def, input) : null;
       // An owner who approved this very call (asked by someone else) is not asked twice.
       if (!group || ownerApproved || !needsApproval(bot, def, this.grantsOf(run, bot), site, input)) break;
-      const title = group === "desktop" ? `control the desktop (${String(input.action ?? "").replace(/_/g, " ")})` : undefined;
-      const outcome = await this.askApproval(run, bot, toolUse.id, def.name, input, group, { site, title });
+      const outcome = await this.askApproval(run, bot, toolUse.id, def.name, input, group, { site });
       const refused = refusal(outcome);
       if (refused) return result(errorResult(refused));
       // The user may have rebound the bot while the card was open.
@@ -1218,7 +1246,7 @@ export class Runner {
   ): Promise<ToolResult> {
     if (def.where !== "computer" || !bot.computer_id) return errorResult(NO_COMPUTER);
     // Its owner may have turned this part of the computer off while a card was open.
-    if (!this.toolsOf(bot).includes(def)) return errorResult(cannotRun(def));
+    if (!offers(this.toolsOf(bot, run), def)) return errorResult(cannotRun(def));
     // The computer hides the values of this call; the server hides every value
     // in the owner's vault, so a value that comes back some other way (a file
     // read back, a page that shows it) is caught too.
@@ -1230,7 +1258,7 @@ export class Runner {
     const signal = task ? AbortSignal.any([run.abort.signal, task.signal]) : run.abort.signal;
     const raw = await this.hub.call({
       computerId: bot.computer_id,
-      tool: def.name,
+      tool: def.computerTool ?? (def.name as ComputerToolName),
       input: def.toComputer ? def.toComputer(sent) : sent,
       ...(redact.length ? { redact } : {}),
       ...(site ? { site } : {}),
@@ -1533,6 +1561,7 @@ function redactResult(r: Redactor, result: ToolResult): ToolResult {
       ...result.meta,
       url: result.meta.url && r.text(result.meta.url),
       title: result.meta.title && r.text(result.meta.title),
+      desktop: result.meta.desktop && mapNote(result.meta.desktop, (s) => r.text(s)),
     },
   };
 }

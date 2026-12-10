@@ -60,7 +60,7 @@ setting given as an environment variable wins and shows as set on the server.
 - **Run routines** on a cron schedule in your time zone, or when a secret webhook URL is called
   (for example from GitHub). Bots can create their own routines.
 - **Use a browser and the desktop** of its computer (see below).
-- **Ask before acting.** Per bot, commands, file changes, browser actions and desktop control
+- **Ask before acting.** Per bot, commands, file changes, browser actions and apps on the desktop
   are each "Ask" or "Allow". With "Ask", the bot shows an approval card in the chat: allow
   once, for the task, always, or deny.
 - **Take new instructions mid-task.** A message sent while the bot works reaches it right after
@@ -101,24 +101,37 @@ and typing follow the bot's browser permission, asked per site ("Always on githu
 The browser runs headless, so no window ever takes your focus; watch it live (below). Set
 `"browser": { "headless": false }` in a computer's `computer.json` for a window per bot.
 
-A bot whose computer has a desktop it may control gets **computer use**: screenshots, the
-mouse and the keyboard. Every desktop action except waiting follows the bot's desktop
-permission; one approval covers the rest of the task. Bots on one computer take turns with
-the mouse and keyboard.
+A bot whose computer has a desktop uses its **apps** through
+[Cua Driver](https://github.com/trycua/cua) (MIT), which ships inside the computer agent at the
+version `src/computer/cua-driver.lock.json` pins. The bot reads an app's window as text through
+the system's accessibility (macOS AX, Windows UI Automation, Linux AT-SPI) and presses its
+controls by name, in the background: your pointer, keyboard and front app stay yours. Where a
+window tells nothing about its controls, it clicks a point in that window. Each step in the chat
+says what was pressed and in which app ("Pressed “Save” in TextEdit").
 
-- Every model gets the `browser` and `computer` function tools, which reach the same code on the
-  computer.
-- **macOS:** allow the agent under System Settings > Privacy & Security > Screen Recording
-  and Accessibility. Nothing else has to be installed: the small helper for mouse and
-  keyboard ships inside OpenBot.
-- **Linux:** an X11 session; nothing else has to be installed (Wayland is not supported). A
-  server without a monitor gets a screen of OpenBot's own, which exists only in memory
-  (1280 × 800): bots open programs on it like on any desktop, and you watch and take over in
-  live view. See [Add a computer](#2-add-a-computer) for what the installer adds for it.
-- **Windows:** the helper is built with the .NET Framework's `csc.exe`, present on Windows 10
-  and 11. Screens that show text larger (125 %, 150 %) are counted in their real pixels.
-- Screenshots are scaled to at most 1568 pixels on the long side; coordinates are scaled back,
-  so a Retina screen works without changes.
+- A bot gets the desktop's tools only when it starts on the desktop in a task (the `desktop`
+  tool, with what it will do): their definitions are long, and other tasks carry none of them.
+  That first step follows the bot's desktop permission; one approval covers the rest of the task.
+- The bot gets eleven of Cua Driver's tools, as Cua names and describes them (`list_windows`,
+  `launch_app`, `get_window_state`, `click`, `type_text`, `set_value`, `press_key`, `hotkey`,
+  `scroll`, `invoke_menu`, `run_steps`), each with only the arguments on OpenBot's list (in a step
+  of `run_steps` too): never ones that write files, start a program by its path or with arguments,
+  open an address, take your front app or act on the whole desktop. Cua's own policy file holds the
+  same line inside Cua. Each bot has a Cua session of its own.
+- An approval card shows everything the bot will do: each step on its own line, the whole text it
+  will type. When you take control of the desktop in a live view, what bots are doing there stops.
+- Cua Driver runs embedded: on a Mac it has the permissions of the app that started the agent
+  (OpenBot's) and never asks for its own. Its telemetry and update checks are always off, and Cua's
+  settings in the agent's environment never reach it. It ends with the agent.
+- **macOS:** allow OpenBot under System Settings > Privacy & Security > Accessibility (and Screen
+  Recording for pictures of a window and the live view).
+- **Linux:** an X11 session (Wayland is not supported). A server without a monitor gets a screen
+  of OpenBot's own, which exists only in memory (1280 × 800): bots open programs on it like on
+  any desktop, and you watch and take over in live view. See [Add a computer](#2-add-a-computer)
+  for what the installer adds for it.
+- **Windows:** Cua Driver's two programs ship inside the agent; nothing to allow.
+- Cua Driver adds about 26 MB to the agent on a Mac, 34–38 MB on Linux and 57 MB on Windows.
+  The build fetches it once and checks every file against the lock (`scripts/fetch-cua.ts`).
 - `openbot-computer doctor` shows what was found and which permissions are missing.
 
 **The computer behind a bot.** A bot's details list the same three things of its computer: the
@@ -527,7 +540,7 @@ bun src/server/main.ts user list
   instructions. That lowers the risk of prompt injection but does not remove it, which is
   another reason to keep approvals on.
 - Webhook URLs are secrets: anyone who has one can start the routine.
-- **Desktop control sees and does everything on that screen**, including other apps and
+- **A bot on the desktop can read and use every app on that screen**, including your mail and
   notifications. Prefer a separate user account or VM for it, and keep the desktop
   permission on "Ask". The browser uses its own profile, not your everyday one.
 

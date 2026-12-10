@@ -11,8 +11,7 @@ Add a line in the commit that found it, or sharpen an old line instead of repeat
 - Boards measure boxes without padding; the app uses `border-box`. Headless screenshots show no scrollbars.
 - Check built boxes against the board by measuring the element itself, not its holder:
   `button { min-height: 40px }` outgrew a 26 px button, and a tab's button grew out of its 32 px slot.
-- A changed colour is grepped by its old value in the styles and on every board: the picture view and two
-  boards kept the live view's old blue for a day.
+- A changed colour is grepped by its old value in the styles and on every board (an old blue stayed a day).
   Reference screenshots from a Mac are 2×: halve what you measure in them.
 
 ## Tests
@@ -53,22 +52,20 @@ Add a line in the commit that found it, or sharpen an old line instead of repeat
 - localhost is a secure context. Plain HTTP has no `crypto.randomUUID` and no `navigator.clipboard`.
 - React passes `close` and `cancel` on to outer dialogs: check `e.target`.
 - Read the device store together with the writes still pending (`readCopy`). "Not known yet" is `null`.
-- An answer can be older than an event heard while it was on its way.
+- An answer can be older than an event heard on its way. A `data:` link opens a blank page (`PictureView.tsx`).
 - Outside macOS, a tap right after a swipe is swallowed: call `preventDefault` in a non-passive `touchmove`.
-- A `data:` link opens a blank page. Pictures open in `PictureView.tsx`.
 
 ## Agent loop and models
-- 1280 × 800 is the model's unit (the tool descriptions say so); the page is 1440 × 900.
 - `ThreadHandler` hooks must not throw. To remove a feature, also grep its words, routes and class names.
 - A stored row is pi's session entry: helpers that take parts get `partsOf(stored)` (the file link broke).
-- pi sends the headers a key's `auth.resolve` returns, never a provider's `headers`; a runtime's own `apiKey`
-  in the options wins over it: drop it (every chat got 401). Test the key a request carries.
+- pi sends only a key's `auth.resolve` headers; a runtime's own `apiKey` in the options wins: drop it (all got 401).
 - pi's session: give prompt and tools in `context_with_system` (else its own and `<cwd>`); test on a fake provider.
 - pi's session keeps a user message as one text plus real pictures (others become text); marks go in the meta.
 - pi's session reports `entry_appended` only for custom entries (read `getEntries()`); it compacts by reported usage.
 - Bun's fetch `proxy` option is skipped under `NO_PROXY`. Use `fetch({ unix })` to `proxy.ts`.
 - Thinking blocks are bound to the exact prefix. Facts that change each turn go into the new user message.
 - Hide every one of the owner's vault values in every result, not only the values of the current call.
+- What a computer reports passes `sanitizeCapabilities` (a new field is dropped there) and is parsed on each read.
 
 ## Libraries (measured on Chrome 158 and Bun 1.4.5, Dec 2026)
 - Playwright answers dialogs nobody listens for, drops unsaved downloads, and turns Chrome's sandbox off by default.
@@ -89,6 +86,9 @@ Add a line in the commit that found it, or sharpen an old line instead of repeat
 - The Mac's hardware H.264 takes at most 8,704 macroblocks at 60 fps, with a height that is a multiple of 4.
 - imapflow 2.x: set `disableAutoIdle: true` and call `idle({ whenFree: true })`.
 - pi 1.8.0 (`@earendil-works/*`): set `identity` (`attribution: null`), or it credits itself to OpenRouter.
+- Cua Driver 0.73 sends telemetry unless told (`cuaEnv`); its daemon outlives a killed parent without
+  `--parent-liveness-stdio`; a Mac refuses socket paths over 104 bytes; tokens belong to a named session.
+  Its policy passes arguments a rule does not name: list allowed ones yourself. A locked Mac reads as empty windows.
 
 ## Bun
 - On Linux, a refused UDP send ends the process unless the socket has an `error` handler.
@@ -96,4 +96,4 @@ Add a line in the commit that found it, or sharpen an old line instead of repeat
 - Compiled programs bake in `__dirname`: the build ships Playwright's `package.json` and `browsers.json`.
 - The HTML bundle is not compressed and inlines files named in CSS. `web.ts` builds and gzips them.
 - `writeFileSync`'s `mode` applies only on create. `Bun.spawn` needs `env: process.env` to see later changes.
-- The UDP socket type is `Bun.udp.Socket<"buffer">`. Handle SIGTERM yourself.
+- The UDP socket type is `Bun.udp.Socket<"buffer">`. Handle SIGTERM yourself. A signalled child has `signalCode`.

@@ -469,7 +469,14 @@ describe("the relay alone", () => {
   ) {
     const store = new Store(":memory:");
     const sent: ServerToComputer[] = [];
-    const hub = { views: null, isOnline: () => true, sendTo: (_c: string, m: ServerToComputer) => sent.push(m) } as unknown as Hub;
+    // What would be stopped on the computer: a tool's calls, by computer.
+    const stopped: string[] = [];
+    const hub = {
+      views: null,
+      isOnline: () => true,
+      sendTo: (_c: string, m: ServerToComputer) => sent.push(m),
+      stopCalls: (c: string, tool: string) => stopped.push(`${c} ${tool}`),
+    } as unknown as Hub;
     const user = store.createUser("u", "x", true);
     const c = store.createComputer(user.id, "box", "hash");
     store.setComputerCapabilities(c.id, {
@@ -524,7 +531,7 @@ describe("the relay alone", () => {
     const startId = () => (sent.find((m) => m.t === "view.start") as { id: string }).id;
     /** The computer says what a view shows (its answer to `view.start`). */
     const say = (state: string, id = startId()) => views.state(c.id, { t: "view.state", id, state } as never);
-    return { store, sent, views, socket, say, startId, addBot, names, botId: b.id, computerId: c.id };
+    return { store, sent, views, socket, say, startId, addBot, names, stopped, botId: b.id, computerId: c.id };
   }
 
   test("what the page asks is passed on, checked, and told to who joins", () => {
@@ -781,7 +788,10 @@ describe("the relay alone", () => {
     expect(va.video.relay.username).not.toBe(vb.video.relay.username);
 
     const take = JSON.stringify({ type: "control", take: true });
+    expect(r.stopped).toEqual([]);
     r.views.message(a as any, take);
+    // What bots were doing on that desktop stops at once: one person controls a screen at a time.
+    expect(r.stopped).toEqual([`${r.computerId} desktop`]);
     // Whoever took the desktop through one bot holds it for every bot of the computer.
     expect(r.views.controlled(r.botId, "desktop")).toBe(true);
     expect(r.views.controlled(other, "desktop")).toBe(true);

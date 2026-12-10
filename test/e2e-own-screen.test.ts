@@ -130,7 +130,7 @@ describe.skipIf(!real)("a Linux computer without a screen", () => {
     expect(said.text).toMatch(/screen=:\d+ /);
     expect(said.text).toContain(`password=${join(home, "screen", "Xauthority")}`);
     // The bot's own look at the desktop: a picture of that screen.
-    const look = await result(bot, "/desktop screenshot {}");
+    const look = await result(bot, "/screenshot");
     expect(look.isError).toBe(false);
     expect(look.pictures).toBe(1);
   }, 60_000);

@@ -14,7 +14,7 @@ import { BrowserManager } from "./browser.ts";
 import { agentsFolder, describeCapabilities, desktopChanged, detectCapabilities, realEnv } from "./capabilities.ts";
 import { agentHome, configPath, loadComputerConfig, saveComputerConfig } from "./config.ts";
 import { Connection } from "./connection.ts";
-import { Desktop } from "./desktop.ts";
+import { CUA_VERSION, CuaDriver, cuaProcessEnv, cuaProgram } from "./cua.ts";
 import { driverFor } from "./drivers/index.ts";
 import { installPackages } from "./install-packages.ts";
 import { addLoginPath } from "./login-path.ts";
@@ -170,9 +170,19 @@ async function run(home: string) {
   const known = process.platform === "linux" && packageManager(realEnv()) !== null;
   let found = await detectCapabilities(config, realEnv(), folder, await ownNow(), seen);
   const acp = new AcpManager(config, log, realEnv(), undefined, folder);
+  // Apps on the desktop for bots, through Cua Driver: offered while it runs (cua.ts).
+  let cua: CuaDriver | null = null;
   const capabilities = () => ({
     ...found,
-    ...(found.desktop && ownScreen.now.state === "running" ? { desktop: { ...found.desktop, own: true } } : {}),
+    ...(found.desktop
+      ? {
+          desktop: {
+            ...found.desktop,
+            ...(ownScreen.now.state === "running" ? { own: true } : {}),
+            ...(cua?.running ? { tools: cua.tools, guide: cua.guide } : {}),
+          },
+        }
+      : {}),
     acp: agents.list(),
     ...(found.browser
       ? {}
@@ -194,9 +204,31 @@ async function run(home: string) {
   });
   conn.acp = acp;
   conn.browser = new BrowserManager(found.browser, home, { headless: config.browser?.headless });
-  // One driver for this computer's mouse and keyboard: bots act with it, and so does its owner when in control.
+  // This computer's mouse and keyboard for its owner, in control in a live view (bots use apps through Cua Driver).
   let driver = driverFor(found.desktop, home);
-  conn.desktop = new Desktop(found.desktop, driver);
+  /** Starts Cua Driver again: a new screen, or a permission granted (a Mac answers each program once). */
+  const startCua = async () => {
+    await cua?.stop();
+    cua = null;
+    conn.cua = null;
+    const program = found.desktop ? await cuaProgram(home) : null;
+    if (found.desktop && !program) log("Cua Driver is not in this agent: bots cannot use apps on this desktop.");
+    if (program) {
+      // Known before it starts: an agent that is stopped meanwhile stops it too.
+      const next = new CuaDriver({ home, program, log });
+      cua = next;
+      try {
+        await next.start();
+        if (cua === next) conn.cua = next;
+        log(`Cua Driver ${CUA_VERSION}: bots can use apps on this desktop.`);
+      } catch (err) {
+        await next.stop();
+        if (cua === next) cua = null;
+        log(`Cua Driver did not start: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+    conn.updateCapabilities(capabilities());
+  };
   // The desktop as video, made by a hidden Chrome of the agent's own (screen-video.ts): the way a bot's browser is shown.
   conn.screen = new ScreenVideo({
     home,
@@ -229,7 +261,7 @@ async function run(home: string) {
     if (screenNow() !== screenBefore) {
       void (driver as { close?: () => Promise<void> } | null)?.close?.().catch(() => {});
       driver = driverFor(found.desktop, home);
-      conn.desktop = new Desktop(found.desktop, driver);
+      void startCua().catch(() => {});
     }
     if (found.browser && !before.browser) {
       void conn.browser?.closeAll();
@@ -243,6 +275,7 @@ async function run(home: string) {
   };
   lookAgain = look;
   conn.start();
+  void startCua().catch(() => {});
   if (!found.browser) void own.get();
   log(`OpenBot computer agent ${VERSION} starting (${config.server}).`);
   for (const line of describeCapabilities(found, process.platform, ownScreen.now.state === "missing" ? ownScreen.now.lacks : undefined))
@@ -274,6 +307,8 @@ async function run(home: string) {
     conn.acp?.closeAll();
     void conn.browser?.closeAll();
     conn.stop();
+    // Cua Driver's daemon would outlive the agent.
+    await Promise.race([cua?.stop(), Bun.sleep(3000)]);
     // The hidden Chrome that shows this desktop is gone before the agent is: nothing that can see the screen runs on.
     await Promise.race([conn.screen?.stopAll(), Bun.sleep(2500)]);
     // A screen of OpenBot's own ends with the agent, and what is on it with the screen.
@@ -317,6 +352,20 @@ async function doctor(home: string, checkAgents: boolean) {
     : undefined;
   console.log(`OpenBot computer agent ${VERSION} on ${platform()} ${arch()}`);
   for (const line of describeCapabilities(caps, process.platform, ownScreen)) console.log(line);
+  if (caps.desktop) {
+    // Started only to ask its version: it says nothing about permissions and touches no app.
+    const program = await cuaProgram(home);
+    const version = program
+      ? Bun.spawnSync([program, "--version"], { env: cuaProcessEnv(home) })
+          .stdout.toString()
+          .trim()
+      : "";
+    console.log(
+      program
+        ? `Apps on the desktop: through Cua Driver (${version || `${CUA_VERSION}, does not start`})`
+        : "Apps on the desktop: no (Cua Driver is not in this agent)",
+    );
+  }
   if (lacking.length) {
     console.log(`  OpenBot's own browser is there but cannot start: this system lacks ${lacking.length} of the libraries it needs.`);
     console.log("  To add them: openbot-computer install-packages");

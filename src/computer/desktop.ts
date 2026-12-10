@@ -1,15 +1,5 @@
-// Computer use: runs the members of Anthropic's computer toolset
-// (computer_toolset_20260801) on this computer's desktop.
-//
-// Coordinates: the model works in the pixel space of the screenshots we send.
-// Screenshots are the logical screen scaled by `factor` to fit the model's
-// image limits; a model coordinate becomes a screen point by dividing by it.
-
-import type { DesktopCapability, ToolResultContent } from "../shared/protocol.ts";
-
-/** Image limits that every model with the computer toolset accepts. */
-const MAX_LONG_EDGE = 1568;
-const MAX_PIXELS = 1_150_000;
+// This computer's mouse and keyboard, for its owner in control in a live view (screen-video.ts).
+// Bots use apps through Cua Driver instead (cua.ts), never this.
 
 export interface Point {
   x: number;
@@ -18,15 +8,9 @@ export interface Point {
 
 export type Button = "left" | "right" | "middle";
 
-/** The OS-specific part: input in logical screen points, and image work. */
+/** The OS-specific part: input in logical screen points. */
 export interface InputDriver {
-  /** A full-resolution PNG of the main display; returns its path. */
-  capture(): Promise<string>;
-  /** The PNG at `path` resized to exactly w x h (as JPEG for live-view frames). */
-  resize(path: string, w: number, h: number, format?: "png" | "jpeg"): Promise<Buffer>;
-  /** A region of the PNG at `path` (in its own pixels), resized to w x h. */
-  crop(path: string, region: { x: number; y: number; w: number; h: number }, w: number, h: number): Promise<Buffer>;
-  cleanup(path: string): Promise<void>;
+  /** Where the pointer is (scripts/try-desktop-input.ts puts it back there). */
   position(): Promise<Point>;
   move(p: Point): Promise<void>;
   click(p: Point, button: Button, count: number, modifiers: string[]): Promise<void>;
@@ -34,192 +18,10 @@ export interface InputDriver {
   button(p: Point, button: Button, down: boolean, count?: number): Promise<void>;
   /** How many pixels a page moves for one notch of this system's wheel (about; 60 when not said). */
   wheelPixels?: number;
-  drag(from: Point, to: Point, modifiers: string[]): Promise<void>;
   scroll(p: Point, dx: number, dy: number, modifiers: string[]): Promise<void>;
   type(text: string): Promise<void>;
   /** keys: normalized names such as "ctrl", "shift", "return", "a". */
   key(keys: string[], down: boolean | "press"): Promise<void>;
-}
-
-export interface DesktopOutcome {
-  isError: boolean;
-  content: ToolResultContent[];
-}
-
-/** The scale from logical screen points to screenshot pixels. */
-export function imageScale(width: number, height: number): number {
-  return Math.min(1, MAX_LONG_EDGE / Math.max(width, height), Math.sqrt(MAX_PIXELS / (width * height)));
-}
-
-const INPUT_MEMBERS = new Set([
-  "left_click",
-  "right_click",
-  "middle_click",
-  "double_click",
-  "triple_click",
-  "left_click_drag",
-  "mouse_move",
-  "left_mouse_down",
-  "left_mouse_up",
-  "scroll",
-  "type",
-  "key",
-  "hold_key",
-]);
-
-export class Desktop {
-  private factor: number;
-  private imageW: number;
-  private imageH: number;
-  /** One action at a time: bots on one computer share its mouse and keyboard. */
-  private queue: Promise<unknown> = Promise.resolve();
-
-  constructor(
-    private cap: DesktopCapability | null,
-    private driver: InputDriver | null,
-  ) {
-    const w = cap?.width || 1280;
-    const h = cap?.height || 800;
-    this.factor = imageScale(w, h);
-    this.imageW = Math.round(w * this.factor);
-    this.imageH = Math.round(h * this.factor);
-  }
-
-  /** Model (screenshot) pixels to logical screen points. */
-  toScreen(c: unknown): Point {
-    const [x, y] = Array.isArray(c) ? c.map(Number) : [Number.NaN, Number.NaN];
-    if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error("A coordinate must be [x, y].");
-    if (x < 0 || y < 0 || x > this.imageW || y > this.imageH) {
-      throw new Error(`[${x}, ${y}] is outside the screenshot (${this.imageW}x${this.imageH}).`);
-    }
-    const w = this.cap?.width || 1280;
-    const h = this.cap?.height || 800;
-    const point = (v: number, max: number) => Math.min(max - 1, Math.round((v / this.factor) * 10) / 10);
-    return { x: point(x, w), y: point(y, h) };
-  }
-
-  get screenshotSize() {
-    return { width: this.imageW, height: this.imageH };
-  }
-
-  exec(member: string, a: Record<string, any>, signal?: AbortSignal): Promise<DesktopOutcome> {
-    // Waiting uses neither mouse nor keyboard: it holds nobody up.
-    if (member === "wait") return this.run(member, a, signal);
-    const next = this.queue.then(() => this.run(member, a, signal));
-    this.queue = next.catch(() => {});
-    return next;
-  }
-
-  private async run(member: string, a: Record<string, any>, signal?: AbortSignal): Promise<DesktopOutcome> {
-    if (!this.cap || !this.driver) return fail("This computer has no desktop that bots can control.");
-    if (signal?.aborted) return fail("Cancelled.");
-    const d = this.driver;
-    if ((member === "screenshot" || member === "zoom") && !this.cap.screen) {
-      return fail(
-        "Screen capture is not allowed for the OpenBot agent on this computer. Allow it in the system settings (on macOS: Privacy & Security > Screen Recording).",
-      );
-    }
-    if (INPUT_MEMBERS.has(member) && !this.cap.input) {
-      return fail(
-        "Mouse and keyboard control is not allowed for the OpenBot agent on this computer (on macOS: Privacy & Security > Accessibility).",
-      );
-    }
-    try {
-      switch (member) {
-        case "screenshot": {
-          const path = await d.capture();
-          try {
-            const png = await d.resize(path, this.imageW, this.imageH);
-            return image(png);
-          } finally {
-            await d.cleanup(path);
-          }
-        }
-        case "zoom": {
-          const [x0, y0, x1, y1] = (a.region ?? []).map(Number);
-          if (![x0, y0, x1, y1].every(Number.isFinite) || x1 <= x0 || y1 <= y0)
-            return fail("zoom needs region [x0, y0, x1, y1] with x1 > x0 and y1 > y0.");
-          // Screenshot pixels -> physical pixels of the full-resolution capture.
-          const k = (this.cap.scale || 1) / this.factor;
-          const region = { x: Math.round(x0 * k), y: Math.round(y0 * k), w: Math.round((x1 - x0) * k), h: Math.round((y1 - y0) * k) };
-          const fit = Math.min(this.imageW / region.w, this.imageH / region.h);
-          const path = await d.capture();
-          try {
-            return image(await d.crop(path, region, Math.max(1, Math.round(region.w * fit)), Math.max(1, Math.round(region.h * fit))));
-          } finally {
-            await d.cleanup(path);
-          }
-        }
-        case "cursor_position": {
-          const p = await d.position();
-          return ok(`X=${Math.round(p.x * this.factor)}, Y=${Math.round(p.y * this.factor)}`);
-        }
-        case "left_click":
-        case "right_click":
-        case "middle_click":
-        case "double_click":
-        case "triple_click": {
-          const p = a.coordinate ? this.toScreen(a.coordinate) : await d.position();
-          const button: Button = member === "right_click" ? "right" : member === "middle_click" ? "middle" : "left";
-          const count = member === "double_click" ? 2 : member === "triple_click" ? 3 : 1;
-          await d.click(p, button, count, modifierKeys(a.text));
-          return ok("OK");
-        }
-        case "left_click_drag":
-          await d.drag(this.toScreen(a.start_coordinate), this.toScreen(a.coordinate), modifierKeys(a.text));
-          return ok("OK");
-        case "mouse_move":
-          await d.move(this.toScreen(a.coordinate));
-          return ok("OK");
-        case "left_mouse_down":
-        case "left_mouse_up":
-          await d.button(await d.position(), "left", member === "left_mouse_down");
-          return ok("OK");
-        case "scroll": {
-          const p = a.coordinate ? this.toScreen(a.coordinate) : await d.position();
-          const n = Math.max(1, Math.min(50, Number(a.scroll_amount ?? 3)));
-          const [dx, dy] = { up: [0, -n], down: [0, n], left: [-n, 0], right: [n, 0] }[String(a.scroll_direction)] ?? [0, n];
-          await d.scroll(p, dx, dy, modifierKeys(a.text));
-          return ok("OK");
-        }
-        case "type": {
-          // Line breaks are Return presses; typing a newline character is unreliable.
-          const lines = String(a.text ?? "")
-            .replace(/\r\n?/g, "\n")
-            .split("\n");
-          for (let i = 0; i < lines.length; i++) {
-            if (i > 0) await d.key(["return"], "press");
-            if (lines[i]) await d.type(lines[i]);
-          }
-          return ok("OK");
-        }
-        case "key": {
-          const keys = parseChord(String(a.text ?? ""));
-          if (!keys.length) return fail("key needs text, such as Return or ctrl+s.");
-          const repeat = Math.max(1, Math.min(100, Number(a.repeat ?? 1)));
-          for (let i = 0; i < repeat; i++) await d.key(keys, "press");
-          return ok("OK");
-        }
-        case "hold_key": {
-          const keys = parseChord(String(a.text ?? ""));
-          await d.key(keys, true);
-          try {
-            await sleep(Math.max(0, Math.min(300, Number(a.duration ?? 1))) * 1000, signal);
-          } finally {
-            await d.key(keys, false);
-          }
-          return ok("OK");
-        }
-        case "wait":
-          await sleep(Math.max(0, Math.min(300, Number(a.duration ?? 1))) * 1000, signal);
-          return ok("OK");
-        default:
-          return fail(`Unknown computer action "${member}".`);
-      }
-    } catch (err) {
-      return fail(`Error: ${err instanceof Error ? err.message : String(err)}`);
-    }
-  }
 }
 
 const KEY_ALIASES: Record<string, string> = {
@@ -259,28 +61,3 @@ export function parseChord(text: string): string[] {
       return KEY_ALIASES[lower] ?? (k.length === 1 ? k : lower);
     });
 }
-
-function modifierKeys(text: unknown): string[] {
-  return text ? parseChord(String(text)).filter((k) => ["ctrl", "shift", "alt", "super"].includes(k)) : [];
-}
-
-function sleep(ms: number, signal?: AbortSignal): Promise<void> {
-  return new Promise((resolve) => {
-    const t = setTimeout(resolve, ms);
-    signal?.addEventListener(
-      "abort",
-      () => {
-        clearTimeout(t);
-        resolve();
-      },
-      { once: true },
-    );
-  });
-}
-
-const ok = (text: string): DesktopOutcome => ({ isError: false, content: [{ type: "text", text }] });
-const fail = (text: string): DesktopOutcome => ({ isError: true, content: [{ type: "text", text }] });
-const image = (png: Buffer): DesktopOutcome => ({
-  isError: false,
-  content: [{ type: "image", mediaType: "image/png", data: png.toString("base64") }],
-});

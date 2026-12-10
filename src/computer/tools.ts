@@ -5,10 +5,11 @@ import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import type { DesktopNote } from "../shared/desktop.ts";
 import type { AgentStep, ApprovalGroup, ComputerToolName, ToolCallContext, ToolResultContent } from "../shared/protocol.ts";
 import type { AcpManager } from "./acp.ts";
 import type { BrowserManager } from "./browser.ts";
-import type { Desktop } from "./desktop.ts";
+import type { CuaDriver } from "./cua.ts";
 import { fromBgrx, scale, toPng } from "./picture.ts";
 import { X11 } from "./x11.ts";
 
@@ -32,13 +33,14 @@ export interface ToolRun {
   }) => Promise<{ allow: boolean; scope: "once" | "run" | "always" }>;
   acp?: AcpManager;
   browser?: BrowserManager;
-  desktop?: Desktop;
+  /** Apps on this desktop (Cua Driver); none while it is not running here. */
+  cua?: CuaDriver | null;
 }
 
 export interface ToolOutcome {
   isError: boolean;
   content: ToolResultContent[];
-  meta?: { url?: string; title?: string };
+  meta?: { url?: string; title?: string; desktop?: DesktopNote };
 }
 
 const MAX_OUTPUT_CHARS = 30_000;
@@ -85,9 +87,9 @@ export async function runTool(run: ToolRun): Promise<ToolOutcome> {
       case "restart_browser":
         if (!run.browser) return fail("This computer has no browser.");
         return await run.browser.exec(run.context.botId, "restart", {}, run.signal, workspace);
-      case "computer": {
-        if (!run.desktop) return fail("This computer has no desktop that bots can control.");
-        return await run.desktop.exec(String(run.input.member), (run.input.input as Record<string, any>) ?? {}, run.signal);
+      case "desktop": {
+        if (!run.cua) return fail("Apps on this computer's desktop cannot be used: Cua Driver is not running here.");
+        return await run.cua.call(run.context.botId, String(run.input.tool), run.input.args ?? {}, run.signal, run.timeoutSeconds * 1000);
       }
       case "code_agent": {
         if (!run.acp) return fail("Coding agents are not available on this computer.");

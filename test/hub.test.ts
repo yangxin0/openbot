@@ -37,6 +37,25 @@ beforeEach(() => {
 });
 afterEach(() => hub.stop());
 
+test("the running calls of one tool on a computer can be ended at once, the computer told; others go on", async () => {
+  const s = socket();
+  hub.open(s.ws);
+  hub.message(s.ws, JSON.stringify(hello));
+  const call = (tool: "desktop" | "shell") =>
+    hub.call({ computerId, tool, input: {}, context: { botId: "b", workspace: "~" } as never, timeoutSeconds: 60 });
+  const desktop = call("desktop");
+  const shell = call("shell");
+  const ids = s.sent.filter((m) => m.t === "tool.call").map((m) => m as unknown as { id: string; tool: string });
+  hub.stopCalls(computerId, "desktop", "Stopped: taken over.");
+  expect(await desktop).toMatchObject({ isError: true, content: [{ type: "text", text: "Stopped: taken over." }] });
+  const cancels = s.sent.filter((m) => m.t === "tool.cancel") as unknown as { id: string }[];
+  expect(cancels.map((c) => c.id)).toEqual(ids.filter((m) => m.tool === "desktop").map((m) => m.id));
+  // The command still runs.
+  const shellId = ids.find((m) => m.tool === "shell")!.id;
+  hub.message(s.ws, JSON.stringify({ t: "tool.result", id: shellId, isError: false, content: [{ type: "text", text: "ok" }] }));
+  expect((await shell).isError).toBe(false);
+});
+
 test("a computer that connects anew ends what its old connection was doing: its views, and the tools that waited for it", async () => {
   const gone: string[] = [];
   hub.views = { computerGone: (id: string) => gone.push(`views ${id}`) } as unknown as Hub["views"];

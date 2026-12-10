@@ -948,10 +948,13 @@ web port, and one UDP and one TCP port for the relay.
     at the first failure; `directedBy` is kept for input that arrives during a reply; every model
     turn counts toward the step limit; the stored call holds the arguments that ran; a file cannot
     leave its fence.
-155. [ ] The desktop is read and used through the accessibility tree first (macOS AX, Windows UI
+155. [x] The desktop is read and used through the accessibility tree first (macOS AX, Windows UI
     Automation, Linux AT-SPI): elements by number, pressed or given a value; pixels only where an
     app has no tree (the developer: "implement them", after the browser-use and computer-use
-    research). Drawn on the canvas first where a step's words change.
+    research). Through Cua Driver inside the agent (the developer: "A!", after a trial on the
+    Mac), its own tools passed to the model and the live view's input kept ("A, A"), the tools
+    given for a task by `desktop` (on demand: 44 KB of definitions). The old `computer` tool and
+    the drivers' pictures and drags go. Canvas: "A bot using apps on its desktop".
 156. [ ] Browser scripts: one tool runs a short script against the bot's browser in pi's sandbox
     (`pi-codemode`), whose only power is calling OpenBot's browser actions, each still checked
     (per-site approval, the site checked right before acting, vault values). The chat's step for

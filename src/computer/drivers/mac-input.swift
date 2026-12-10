@@ -72,15 +72,6 @@ func run(_ a: [String]) throws -> String {
       mouse(dragged, p, b); arrive(p); mouse(up, p, b, click: n)
       held.removeAll { $0 == str(2) }
     }
-  case "drag":
-    let f = flags(5); let p1 = CGPoint(x: num(1), y: num(2)); let p2 = CGPoint(x: num(3), y: num(4))
-    mouse(.mouseMoved, p1, .left); arrive(p1); mouse(.leftMouseDown, p1, .left, f)
-    for i in 1...12 {
-      let t = Double(i) / 12
-      mouse(.leftMouseDragged, CGPoint(x: p1.x + (p2.x - p1.x) * t, y: p1.y + (p2.y - p1.y) * t), .left, f)
-      usleep(8000)
-    }
-    arrive(p2); mouse(.leftMouseUp, p2, .left, f)
   case "scroll":
     let p = CGPoint(x: num(1), y: num(2))
     mouse(.mouseMoved, p, .left); arrive(p)

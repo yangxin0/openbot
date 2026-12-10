@@ -5,7 +5,6 @@
 // only in memory.
 
 import type { Button, InputDriver, Point } from "../desktop.ts";
-import { crop, fromBgrx, type Pixels, scale, toPng } from "../picture.ts";
 import { FAKE, Keys, keysymOf, X11 } from "../x11.ts";
 
 const BUTTONS: Record<Button, number> = { left: 1, middle: 2, right: 3 };
@@ -21,7 +20,6 @@ const TYPE_GAP_MS = 8;
  * Chinese seven arrived with a character wrong in Chrome (measured; LESSONS.md).
  */
 const BIND_MS = 25;
-const DRAG_STEPS = 12;
 /**
  * Between two notches of the wheel, as a hand turns it. Notches with no time between them
  * are taken as one by a program, which then scrolls a page at most: of five, one arrived in
@@ -33,8 +31,6 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export class X11Driver implements InputDriver {
   private conn: Promise<X11> | null = null;
-  private shots = new Map<string, Pixels>();
-  private n = 0;
 
   constructor(
     private display: string | undefined = process.env.DISPLAY,
@@ -60,32 +56,6 @@ export class X11Driver implements InputDriver {
     // Asked each time: a person may change the keyboard's layout while the agent runs.
     const { per, syms } = await x.keyboard();
     return new Keys(x.minKeycode, per, syms);
-  }
-
-  async capture(): Promise<string> {
-    const x = await this.screen();
-    const { width, height } = x.screen;
-    const id = `x11:${++this.n}`;
-    this.shots.set(id, fromBgrx(await x.image(0, 0, width, height), width, height));
-    return id;
-  }
-
-  private shot(id: string): Pixels {
-    const p = this.shots.get(id);
-    if (!p) throw new Error("That picture of the screen is gone.");
-    return p;
-  }
-
-  async resize(id: string, w: number, h: number): Promise<Buffer> {
-    return toPng(scale(this.shot(id), w, h));
-  }
-
-  async crop(id: string, r: { x: number; y: number; w: number; h: number }, w: number, h: number): Promise<Buffer> {
-    return toPng(scale(crop(this.shot(id), r.x, r.y, r.w, r.h), w, h));
-  }
-
-  async cleanup(id: string) {
-    this.shots.delete(id);
   }
 
   async position(): Promise<Point> {
@@ -135,27 +105,6 @@ export class X11Driver implements InputDriver {
     x.fake(FAKE.motion, 0, Math.round(p.x), Math.round(p.y));
     x.fake(down ? FAKE.buttonDown : FAKE.buttonUp, BUTTONS[button]);
     await x.sync();
-  }
-
-  async drag(from: Point, to: Point, modifiers: string[]) {
-    const x = await this.screen();
-    const held = await this.held(x, modifiers);
-    x.fake(FAKE.motion, 0, Math.round(from.x), Math.round(from.y));
-    for (const code of held) x.fake(FAKE.keyDown, code);
-    x.fake(FAKE.buttonDown, BUTTONS.left);
-    try {
-      for (let i = 1; i <= DRAG_STEPS; i++) {
-        const t = i / DRAG_STEPS;
-        x.fake(FAKE.motion, 0, Math.round(from.x + (to.x - from.x) * t), Math.round(from.y + (to.y - from.y) * t));
-        await x.sync();
-        await sleep(8);
-      }
-    } finally {
-      // Whatever went wrong on the way, the button and the keys are let go.
-      x.fake(FAKE.buttonUp, BUTTONS.left);
-      for (const code of held.reverse()) x.fake(FAKE.keyUp, code);
-      await x.sync();
-    }
   }
 
   async scroll(p: Point, dx: number, dy: number, modifiers: string[]) {

@@ -4,6 +4,7 @@
 
 import type { ServerWebSocket } from "bun";
 import { computerOff } from "../shared/computer-off.ts";
+import { cleanDesktopTools, cleanNote, type DesktopNote } from "../shared/desktop.ts";
 import {
   type AgentStatus,
   type AgentStepsMessage,
@@ -35,7 +36,7 @@ export interface ComputerSocketData {
 export interface ToolResult {
   isError: boolean;
   content: ToolResultContent[];
-  meta?: { url?: string; title?: string };
+  meta?: { url?: string; title?: string; desktop?: DesktopNote };
 }
 
 export type ApprovalHandler = (req: ApprovalRequestMessage) => Promise<Pick<ApprovalResponseMessage, "allow" | "scope">>;
@@ -48,6 +49,7 @@ interface Connection {
 
 interface PendingCall {
   computerId: string;
+  tool: ComputerToolName;
   resolve: (r: ToolResult) => void;
   onOutput?: (chunk: string) => void;
   onSteps?: (msg: AgentStepsMessage) => void;
@@ -163,7 +165,11 @@ export class Hub {
         if (!p || p.computerId !== ws.data.computerId) return;
         const meta =
           msg.meta && typeof msg.meta === "object"
-            ? { url: str(msg.meta.url, 2000) || undefined, title: str(msg.meta.title) || undefined }
+            ? {
+                url: str(msg.meta.url, 2000) || undefined,
+                title: str(msg.meta.title) || undefined,
+                desktop: cleanNote((msg.meta as { desktop?: unknown }).desktop),
+              }
             : undefined;
         this.finish(msg.id, { isError: Boolean(msg.isError), content: Array.isArray(msg.content) ? msg.content : [], meta });
         return;
@@ -274,7 +280,7 @@ export class Hub {
         (opts.timeoutSeconds + 15) * 1000,
       );
       const { computerId, onOutput, onSteps, onApproval } = opts;
-      this.pending.set(id, { computerId, resolve, onOutput, onSteps, onApproval, timer });
+      this.pending.set(id, { computerId, tool: opts.tool, resolve, onOutput, onSteps, onApproval, timer });
       opts.signal?.addEventListener(
         "abort",
         () => {
@@ -294,6 +300,19 @@ export class Hub {
         ...(opts.redact?.length ? { redact: opts.redact } : {}),
       });
     });
+  }
+
+  /**
+   * Ends the calls of one tool that run on a computer now: the computer is told to stop each, and each
+   * answers `text` at once (the owner took the desktop: what a bot does there must not go on).
+   */
+  stopCalls(computerId: string, tool: ComputerToolName, text: string) {
+    const conn = this.conns.get(computerId);
+    for (const [id, p] of [...this.pending]) {
+      if (p.computerId !== computerId || p.tool !== tool) continue;
+      if (conn) this.send(conn.ws, { t: "tool.cancel", id });
+      this.finish(id, errorResult(text));
+    }
   }
 
   private finish(id: string, result: ToolResult) {
@@ -362,6 +381,9 @@ export function sanitizeCapabilities(raw: unknown): ComputerCapabilities {
             screen: Boolean(r.desktop.screen),
             input: Boolean(r.desktop.input),
             ...(r.desktop.own === true ? { own: true } : {}),
+            ...(cleanDesktopTools(r.desktop.tools).length
+              ? { tools: cleanDesktopTools(r.desktop.tools), guide: str(r.desktop.guide, 8000) }
+              : {}),
           }
         : null,
     view: r.view === true,

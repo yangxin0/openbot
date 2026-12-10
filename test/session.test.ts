@@ -22,10 +22,22 @@ let models: Models;
 let runner: Runner;
 let bot: BotRow;
 let seen: ServerEvent[];
-/** What reached the computer, as "member:text-or-coordinate" (desktop) or the command (shell). */
+/** What reached the computer, as "tool:what" (desktop: Cua's tool and its text, element or key) or the command (shell). */
 let sent: string[];
-/** Calls that fail at the computer, by member. */
+/** Desktop calls that fail at the computer, by Cua's tool. */
 let failing: Set<string>;
+
+/** Cua Driver's tools as a computer reports them (src/shared/desktop.ts). */
+const CUA_TOOLS = [
+  {
+    name: "click",
+    description: "Click a target pid.",
+    inputSchema: { type: "object", properties: { element_token: { type: "string" }, x: { type: "number" }, y: { type: "number" } } },
+  },
+  { name: "type_text", description: "Insert text.", inputSchema: { type: "object", properties: { text: { type: "string" } } } },
+  { name: "press_key", description: "Press a key.", inputSchema: { type: "object", properties: { key: { type: "string" } } } },
+];
+const open = (id = "o1") => ({ id, name: "desktop", input: { purpose: "save the notes" } });
 
 beforeEach(() => {
   store = new Store(":memory:");
@@ -39,7 +51,7 @@ beforeEach(() => {
   const computer = store.createComputer(user.id, "pc", "h");
   store.setComputerCapabilities(computer.id, {
     ...BASIC_CAPABILITIES,
-    desktop: { driver: "macos", width: 1440, height: 900, scale: 2, screen: true, input: true } as never,
+    desktop: { driver: "macos", width: 1440, height: 900, scale: 2, screen: true, input: true, tools: CUA_TOOLS, guide: "Act by element." },
   });
   bot = store.createBot({
     user_id: user.id,
@@ -59,10 +71,19 @@ beforeEach(() => {
   failing = new Set();
   (hub as any).isOnline = () => true;
   (hub as any).call = async (o: any) => {
-    const member = o.input.member;
-    sent.push(member ? `${member}:${o.input.input?.text ?? o.input.input?.coordinate}` : o.input.command);
-    const fails = failing.has(member);
-    return { isError: fails, content: [{ type: "text", text: fails ? "the window went away" : "ok" }] };
+    if (o.tool !== "desktop") {
+      sent.push(o.input.command);
+      return { isError: false, content: [{ type: "text", text: "ok" }] };
+    }
+    const { tool, args } = o.input;
+    sent.push(`${tool}:${args.text ?? args.element_token ?? args.key ?? (args.x !== undefined ? `${args.x},${args.y}` : "")}`);
+    const fails = failing.has(tool);
+    const note = tool === "open" ? undefined : { app: "TextEdit", pid: 7, targets: [["button", "Save"]] };
+    return {
+      isError: fails,
+      content: [{ type: "text", text: fails ? "the window went away" : "ok" }],
+      ...(note ? { meta: { desktop: note } } : {}),
+    };
   };
 });
 
@@ -94,36 +115,38 @@ describe("browser and desktop actions of one message", () => {
     (store as any).addVaultUse = () => {};
     runner.vault = { open: () => ({ password: "pw-123" }) } as never;
     scripted([
+      () => ({ calls: [open()] }),
       () => ({
         calls: [
-          { id: "c1", name: "computer", input: { action: "left_click", coordinate: [10, 10] } },
-          { id: "c2", name: "computer", input: { action: "type", text: "{{vault:bank}}" } },
-          { id: "c3", name: "computer", input: { action: "key", text: "Return" } },
+          { id: "c1", name: "click", input: { element_token: "s00000001:5" } },
+          { id: "c2", name: "type_text", input: { text: "{{vault:bank}}" } },
+          { id: "c3", name: "press_key", input: { key: "Return" } },
         ],
       }),
       () => ({ text: "Signed in." }),
     ]);
     runner.submit(bot, "sign in", { source: "chat" });
     await runner.idle(bot.id);
-    expect(sent).toEqual(["left_click:10,10", "type:pw-123", "key:Return"]);
+    expect(sent).toEqual(["open:", "click:s00000001:5", "type_text:pw-123", "press_key:Return"]);
   });
 
   test("after one fails, the rest of the message is not done", async () => {
-    failing.add("left_click");
+    failing.add("click");
     scripted([
+      () => ({ calls: [open()] }),
       () => ({
         calls: [
-          { id: "c1", name: "computer", input: { action: "left_click", coordinate: [10, 10] } },
-          { id: "c2", name: "computer", input: { action: "type", text: "hello" } },
-          { id: "c3", name: "computer", input: { action: "key", text: "Return" } },
+          { id: "c1", name: "click", input: { element_token: "s00000001:5" } },
+          { id: "c2", name: "type_text", input: { text: "hello" } },
+          { id: "c3", name: "press_key", input: { key: "Return" } },
         ],
       }),
       () => ({ text: "It went away." }),
     ]);
     runner.submit(bot, "type hello", { source: "chat" });
     await runner.idle(bot.id);
-    expect(sent).toEqual(["left_click:10,10"]);
-    const [click, type, key] = results();
+    expect(sent).toEqual(["open:", "click:s00000001:5"]);
+    const [, click, type, key] = results();
     expect(click?.isError).toBe(true);
     for (const r of [type, key]) {
       expect(r?.isError).toBe(true);
@@ -170,14 +193,176 @@ test("every model turn counts toward the limit, also one whose provider says it 
 
 test("a step shows the input that ran: pi tidies what the model wrote", async () => {
   scripted([
-    // Coordinates as text: pi makes them the numbers the tool takes.
-    () => ({ calls: [{ id: "c1", name: "computer", input: { action: "left_click", coordinate: ["10", "20"] } }] }),
+    () => ({ calls: [open()] }),
+    // Coordinates as text: pi makes them the numbers the tool takes (Cua's own definition says so).
+    () => ({ calls: [{ id: "c1", name: "click", input: { x: "10", y: "20" } }] }),
     () => ({ text: "Clicked." }),
   ]);
   runner.submit(bot, "click", { source: "chat" });
   await runner.idle(bot.id);
-  expect(sent).toEqual(["left_click:10,20"]);
-  expect(results()[0]?.input).toEqual({ action: "left_click", coordinate: [10, 20] });
+  expect(sent).toEqual(["open:", "click:10,20"]);
+  expect(results()[1]?.input).toEqual({ x: 10, y: 20 });
+});
+
+describe("the desktop's apps, on demand", () => {
+  // The tools pi sent: they travel in the system message, with OpenBot's prompt.
+  const names = (request: any) =>
+    request.messages.filter((m: any) => m.role === "system").flatMap((m: any) => (m.toolsAdded ?? []).map((t: any) => t.name));
+
+  test("a bot sees only desktop until it calls it, then Cua's tools for the rest of the run", async () => {
+    const model = scripted([
+      () => ({ calls: [open()] }),
+      () => ({ calls: [{ id: "c1", name: "click", input: { element_token: "s00000001:5" } }] }),
+      () => ({ text: "Saved." }),
+      () => ({ text: "Hello again." }),
+    ]);
+    runner.submit(bot, "save it", { source: "chat" });
+    await runner.idle(bot.id);
+    const [first, second, third] = model.requests.map(names);
+    expect(first).toContain("desktop");
+    for (const t of ["click", "type_text", "press_key"]) expect(first).not.toContain(t);
+    expect(second).not.toContain("desktop");
+    for (const t of ["click", "type_text", "press_key"]) expect(second).toContain(t);
+    expect(third).toContain("click");
+    // The next run starts without them again.
+    runner.submit(store.bot(bot.id)!, "hi", { source: "chat" });
+    await runner.idle(bot.id);
+    const next = names(model.requests.at(-1));
+    expect(next).toContain("desktop");
+    expect(next).not.toContain("click");
+  });
+
+  test("a desktop tool called before desktop is refused, and nothing reaches the computer", async () => {
+    scripted([() => ({ calls: [{ id: "c1", name: "click", input: { element_token: "s00000001:5" } }] }), () => ({ text: "Oh." })]);
+    runner.submit(bot, "click it", { source: "chat" });
+    await runner.idle(bot.id);
+    expect(sent).toEqual([]);
+    expect(results()[0]?.isError).toBe(true);
+    expect(text(results()[0]!)).toContain("Call desktop first");
+  });
+
+  test("the first desktop call asks; allowing it for the task covers the rest of it", async () => {
+    store.updateBot(bot.id, { perm_desktop: "ask" });
+    scripted([
+      () => ({ calls: [open()] }),
+      () => ({
+        calls: [
+          { id: "c1", name: "click", input: { element_token: "s00000001:5" } },
+          { id: "c2", name: "press_key", input: { key: "Return" } },
+        ],
+      }),
+      () => ({ text: "Done." }),
+    ]);
+    runner.submit(store.bot(bot.id)!, "save it", { source: "chat" });
+    const cards = () => seen.flatMap((e) => (e.type === "approval" ? [e.approval] : []));
+    for (let i = 0; i < 300 && cards().length === 0; i++) await Bun.sleep(10);
+    expect(cards()).toHaveLength(1);
+    expect(cards()[0]).toMatchObject({ group: "desktop", tool: "desktop", input: { purpose: "save the notes" } });
+    expect(sent).toEqual([]);
+    runner.resolveApproval(bot.user_id, cards()[0]!.id, "run");
+    await runner.idle(bot.id);
+    expect(cards()).toHaveLength(1);
+    expect(sent).toEqual(["open:", "click:s00000001:5", "press_key:Return"]);
+  });
+
+  test("allowed once, desktop gives the tools, and each of them asks again", async () => {
+    store.updateBot(bot.id, { perm_desktop: "ask" });
+    scripted([
+      () => ({ calls: [open()] }),
+      () => ({ calls: [{ id: "c1", name: "click", input: { element_token: "s00000001:5" } }] }),
+      () => ({ text: "Done." }),
+    ]);
+    runner.submit(store.bot(bot.id)!, "save it", { source: "chat" });
+    const cards = () => seen.flatMap((e) => (e.type === "approval" ? [e.approval] : []));
+    for (let i = 0; i < 300 && cards().length === 0; i++) await Bun.sleep(10);
+    runner.resolveApproval(bot.user_id, cards()[0]!.id, "allow");
+    for (let i = 0; i < 300 && cards().length < 2; i++) await Bun.sleep(10);
+    expect(cards()[1]).toMatchObject({ group: "desktop", tool: "click" });
+    expect(sent).toEqual(["open:"]);
+    runner.resolveApproval(bot.user_id, cards()[1]!.id, "allow");
+    await runner.idle(bot.id);
+    expect(sent).toEqual(["open:", "click:s00000001:5"]);
+  });
+
+  test("a vault value an app shows as a control's label is hidden in the note too", async () => {
+    const item = { id: "v1", name: "bank", kind: "login", policy: "allow", username: "u", url: null } as never;
+    (store as any).vaultItemByName = () => item;
+    (store as any).vaultAccess = () => [bot.id];
+    (store as any).vaultItems = () => [item];
+    runner.vault = { open: () => ({ password: "pw-123" }) } as never;
+    const call = (hub as any).call;
+    (hub as any).call = async (o: any) => {
+      const r = await call(o);
+      return o.input.tool === "get_window_state"
+        ? {
+            ...r,
+            meta: {
+              desktop: {
+                app: "Bank pw-123",
+                pid: 7,
+                snapshot: "s00000001",
+                rows: { "3": ["text field", "pw-123"] },
+                targets: [["text field", "pw-123"]],
+              },
+            },
+          }
+        : r;
+    };
+    scripted([
+      () => ({ calls: [open()] }),
+      () => ({ calls: [{ id: "c1", name: "get_window_state", input: { pid: 7 } }] }),
+      () => ({ text: "Read it." }),
+    ]);
+    // The computer reports the read as a tool of its own.
+    store.setComputerCapabilities(bot.computer_id!, {
+      ...store.capabilitiesOf(bot.computer_id!),
+      desktop: {
+        ...store.capabilitiesOf(bot.computer_id!).desktop!,
+        tools: [...CUA_TOOLS, { name: "get_window_state", description: "Read.", inputSchema: { type: "object" } }],
+      },
+    });
+    runner.submit(store.bot(bot.id)!, "read it", { source: "chat" });
+    await runner.idle(bot.id);
+    const note = results()[1]?.desktop;
+    expect(note?.pid).toBe(7);
+    expect(JSON.stringify(note)).not.toContain("pw-123");
+    expect(JSON.stringify(store.messages(bot.id))).not.toContain("pw-123");
+  });
+
+  test("Cua's tools that a computer reports after a run started are not offered in that run", async () => {
+    const caps = store.capabilitiesOf(bot.computer_id!);
+    store.setComputerCapabilities(bot.computer_id!, { ...caps, desktop: { ...caps.desktop!, tools: undefined } });
+    const model = scripted([
+      () => {
+        // Cua Driver started on the computer meanwhile.
+        store.setComputerCapabilities(bot.computer_id!, caps);
+        return { calls: [{ id: "l1", name: "list_bots", input: {} }] };
+      },
+      () => ({ text: "ok" }),
+    ]);
+    runner.submit(store.bot(bot.id)!, "hi", { source: "chat" });
+    await runner.idle(bot.id);
+    for (const r of model.requests) {
+      expect(names(r)).not.toContain("desktop");
+      expect(names(r)).not.toContain("click");
+    }
+    // The next run has them.
+    runner.submit(store.bot(bot.id)!, "again", { source: "chat" });
+    await runner.idle(bot.id);
+    expect(names(model.requests.at(-1))).toContain("desktop");
+  });
+
+  test("what a desktop call was about reaches the apps with its result", async () => {
+    scripted([
+      () => ({ calls: [open()] }),
+      () => ({ calls: [{ id: "c1", name: "click", input: { element_token: "s00000001:5" } }] }),
+      () => ({ text: "Saved." }),
+    ]);
+    runner.submit(bot, "save it", { source: "chat" });
+    await runner.idle(bot.id);
+    expect(results()[1]?.desktop).toEqual({ app: "TextEdit", pid: 7, targets: [["button", "Save"]] });
+    expect(results()[0]?.desktop).toBeUndefined();
+  });
 });
 
 test("a long chat is summarized by pi, and the next run starts from the summary", async () => {

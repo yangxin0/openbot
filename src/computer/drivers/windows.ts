@@ -1,6 +1,5 @@
 // Windows: a small C# helper (compiled once with the csc.exe that ships with
-// the .NET Framework, kept in ~/.openbot/bin) sends input through SendInput
-// and captures, crops and resizes screenshots with System.Drawing.
+// the .NET Framework, kept in ~/.openbot/bin) sends input through SendInput.
 //
 // It counts in the screen's real pixels (it tells Windows so before anything else). A
 // program that does not is given a smaller, made-up screen wherever text is shown larger
@@ -12,7 +11,7 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Button, InputDriver, Point } from "../desktop.ts";
-import { readAndRemove, remove, run, tempPng } from "./common.ts";
+import { run } from "./common.ts";
 
 /** Virtual-key codes for key names; single characters go through VkKeyScan. */
 const VK: Record<string, number> = {
@@ -93,15 +92,6 @@ static class OpenBotInput {
     foreach (var k in list.Split(',')) Key((ushort)int.Parse(k), up);
   }
 
-  static void Resize(Image src, Rectangle from, int w, int h, string output, bool jpeg = false) {
-    using (var dst = new Bitmap(w, h))
-    using (var g = Graphics.FromImage(dst)) {
-      g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-      g.DrawImage(src, new Rectangle(0, 0, w, h), from, GraphicsUnit.Pixel);
-      dst.Save(output, jpeg ? ImageFormat.Jpeg : ImageFormat.Png);
-    }
-  }
-
   static int Main(string[] a) {
     // Real pixels from here on: the screen's size, where the pointer is, and what is captured.
     SetProcessDPIAware();
@@ -113,12 +103,6 @@ static class OpenBotInput {
         for (int n = 0; n < int.Parse(a[4]); n++) { Mouse(Down(a[1])); Mouse(Up(a[1])); Thread.Sleep(40); }
         Mods(a[5], true); break;
       case "button": SetCursorPos(I(a[3]), I(a[4])); Mouse(a[1] == "down" ? Down(a[2]) : Up(a[2])); break;
-      case "drag": {
-        Mods(a[5], false); int x1 = I(a[1]), y1 = I(a[2]), x2 = I(a[3]), y2 = I(a[4]);
-        SetCursorPos(x1, y1); Mouse(0x2);
-        for (int s = 1; s <= 12; s++) { SetCursorPos(x1 + (x2 - x1) * s / 12, y1 + (y2 - y1) * s / 12); Thread.Sleep(8); }
-        Mouse(0x4); Mods(a[5], true); break;
-      }
       case "scroll": {
         Mods(a[5], false); SetCursorPos(I(a[1]), I(a[2])); int dx = I(a[3]), dy = I(a[4]);
         // One notch a message, a moment apart, as a hand turns a wheel. A program takes one
@@ -139,14 +123,6 @@ static class OpenBotInput {
         break;
       }
       case "type": foreach (var c in a[1]) { Unicode(c, false); Unicode(c, true); Thread.Sleep(4); } break;
-      case "capture": {
-        var b = Screen.PrimaryScreen.Bounds;
-        using (var bmp = new Bitmap(b.Width, b.Height))
-        using (var g = Graphics.FromImage(bmp)) { g.CopyFromScreen(b.Location, Point.Empty, b.Size); bmp.Save(a[1], ImageFormat.Png); }
-        break;
-      }
-      case "resize": using (var img = Image.FromFile(a[1])) Resize(img, new Rectangle(0, 0, img.Width, img.Height), int.Parse(a[2]), int.Parse(a[3]), a[4], a.Length > 5 && a[5] == "jpeg"); break;
-      case "crop": using (var img = Image.FromFile(a[1])) Resize(img, new Rectangle(int.Parse(a[2]), int.Parse(a[3]), int.Parse(a[4]), int.Parse(a[5])), int.Parse(a[6]), int.Parse(a[7]), a[8]); break;
       default: Console.Error.WriteLine("unknown command"); return 2;
     }
     return 0;
@@ -199,23 +175,6 @@ export class WindowsDriver implements InputDriver {
     return windowsKeys(modifiers).join(",") || "-";
   }
 
-  async capture(): Promise<string> {
-    const path = tempPng("shot");
-    await this.h("capture", path);
-    return path;
-  }
-  async resize(path: string, w: number, h: number, format: "png" | "jpeg" = "png") {
-    const out = tempPng("resized").replace(/\.png$/, format === "jpeg" ? ".jpg" : ".png");
-    await this.h("resize", path, w, h, out, format);
-    return readAndRemove(out);
-  }
-  async crop(path: string, r: { x: number; y: number; w: number; h: number }, w: number, h: number) {
-    const out = tempPng("crop");
-    await this.h("crop", path, r.x, r.y, r.w, r.h, w, h, out);
-    return readAndRemove(out);
-  }
-  cleanup = remove;
-
   async position(): Promise<Point> {
     const [x, y] = (await this.h("pos")).trim().split(/\s+/).map(Number);
     return { x: x || 0, y: y || 0 };
@@ -228,9 +187,6 @@ export class WindowsDriver implements InputDriver {
   }
   async button(p: Point, button: Button, down: boolean) {
     await this.h("button", down ? "down" : "up", button, p.x, p.y);
-  }
-  async drag(from: Point, to: Point, modifiers: string[]) {
-    await this.h("drag", from.x, from.y, to.x, to.y, this.mods(modifiers));
   }
   async scroll(p: Point, dx: number, dy: number, modifiers: string[]) {
     await this.h("scroll", p.x, p.y, dx, dy, this.mods(modifiers));

@@ -5,6 +5,8 @@
 // never connects to a computer; every tool call travels down that socket and
 // its output comes back up the same socket.
 
+import type { DesktopNote, DesktopToolSpec } from "./desktop.ts";
+
 /** Version 2 adds capabilities to the hello. The server also accepts version 1. */
 export const PROTOCOL_VERSION = 2;
 export const SUPPORTED_PROTOCOLS = [1, 2];
@@ -25,7 +27,7 @@ export type ComputerToolName =
   | "browser"
   | "browser_dialog"
   | "restart_browser"
-  | "computer";
+  | "desktop";
 
 export interface ComputerInfo {
   hostname: string;
@@ -98,6 +100,12 @@ export interface DesktopCapability {
   input: boolean;
   /** A screen of OpenBot's own, in memory: this computer has no other. */
   own?: boolean;
+  /**
+   * Cua Driver's tools for apps on this desktop (src/shared/desktop.ts), and its words on how to use
+   * them; none while it is not running here.
+   */
+  tools?: DesktopToolSpec[];
+  guide?: string;
 }
 
 /** One action of a coding agent in a task. `kind` is ACP's: read, edit, execute, search, fetch, ... */
@@ -255,8 +263,8 @@ export interface ToolResultMessage {
   id: string;
   isError: boolean;
   content: ToolResultContent[];
-  /** Browser tools report the active tab, so the server knows the site for approvals. */
-  meta?: { url?: string; title?: string };
+  /** Browser tools report the active tab, so the server knows the site for approvals; desktop tools what they were about. */
+  meta?: { url?: string; title?: string; desktop?: DesktopNote };
 }
 
 /** What a computer-side approval is about. "read" needs no approval. */

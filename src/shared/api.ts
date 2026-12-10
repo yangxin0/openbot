@@ -1,5 +1,6 @@
 // Shapes the server sends to the web UI (REST responses and live events).
 
+import type { DesktopNote } from "./desktop.ts";
 import type { PictureStyle } from "./pictures.ts";
 import type { AgentStep, BrowserTab, ComputerCapabilities, Part } from "./protocol.ts";
 import type { ProxyKind } from "./proxy.ts";
@@ -254,6 +255,8 @@ export interface MessageDTO {
   toolName?: string;
   isError?: boolean;
   input?: Record<string, unknown>;
+  /** A desktop call's result: the app and the controls it was about (for the chat's words). */
+  desktop?: DesktopNote;
   meta: Record<string, unknown> | null;
   createdAt: number;
 }

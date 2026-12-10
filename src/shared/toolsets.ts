@@ -1,5 +1,5 @@
-// The actions of the `browser` and `computer` tools, shared by the server and the computer agent. They
-// follow the members of Anthropic's browser and computer toolsets, whose formats the agent keeps.
+// The actions of the `browser` tool, shared by the server and the computer agent. They follow the
+// members of Anthropic's browser toolset, whose formats the agent keeps.
 
 /** browser_toolset_20260801: 27 default members and file_upload; the other optional ones stay off. */
 export const BROWSER_MEMBERS = [
@@ -51,24 +51,3 @@ export const BROWSER_READ_MEMBERS: ReadonlySet<string> = new Set([
   "mouse_move",
   "hover",
 ]);
-
-/** computer_toolset_20260801: 17 members. */
-export const COMPUTER_MEMBERS = [
-  "screenshot",
-  "zoom",
-  "left_click",
-  "right_click",
-  "middle_click",
-  "double_click",
-  "triple_click",
-  "left_click_drag",
-  "mouse_move",
-  "left_mouse_down",
-  "left_mouse_up",
-  "cursor_position",
-  "scroll",
-  "type",
-  "key",
-  "hold_key",
-  "wait",
-] as const;

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { needsApproval, TOOL_BY_NAME, TOOLS, toolSpecs } from "../src/server/agent/tools.ts";
+import { desktopTools, needsApproval, TOOL_BY_NAME, TOOLS, toolSpecs, toolsFor } from "../src/server/agent/tools.ts";
 import type { BotRow } from "../src/server/db.ts";
+import { BASIC_CAPABILITIES } from "../src/shared/protocol.ts";
 
 const bot = (perm: Partial<Pick<BotRow, "perm_shell" | "perm_write" | "perm_browser" | "perm_desktop">> = {}): BotRow => ({
   id: "bot_x",
@@ -57,11 +58,31 @@ describe("tool specs", () => {
 });
 
 describe("approvals", () => {
-  test("desktop actions follow the desktop permission, except waiting", () => {
-    const computer = TOOL_BY_NAME.get("computer")!;
-    expect(needsApproval(bot(), computer, undefined, null, { action: "screenshot" })).toBe(true);
-    expect(needsApproval(bot(), computer, undefined, null, { action: "wait", duration: 1 })).toBe(false);
-    expect(needsApproval(bot({ perm_desktop: "allow" }), computer, undefined, null, { action: "left_click" })).toBe(false);
+  test("the desktop and Cua Driver's tools follow the desktop permission; a run's grant covers them", () => {
+    const desktop = TOOL_BY_NAME.get("desktop")!;
+    const caps = {
+      ...BASIC_CAPABILITIES,
+      desktop: {
+        driver: "macos" as const,
+        width: 1,
+        height: 1,
+        scale: 1,
+        screen: true,
+        input: true,
+        tools: [{ name: "click", description: "Click.", inputSchema: { type: "object" } }],
+      },
+    };
+    const [click] = desktopTools(caps);
+    expect(needsApproval(bot(), desktop, undefined, null, { purpose: "x" })).toBe(true);
+    expect(needsApproval(bot(), click!, undefined, null, { element_token: "s00000001:1" })).toBe(true);
+    expect(needsApproval(bot({ perm_desktop: "allow" }), click!, undefined, null, {})).toBe(false);
+    expect(needsApproval(bot(), click!, { run: new Set(["desktop"]), sites: [] }, null, {})).toBe(false);
+    // Offered once the bot called desktop in the run, in place of it; never without a desktop that has them.
+    expect(toolsFor(caps).map((t) => t.name)).toContain("desktop");
+    expect(toolsFor(caps).map((t) => t.name)).not.toContain("click");
+    expect(toolsFor(caps, true).map((t) => t.name)).toContain("click");
+    expect(toolsFor(caps, true).map((t) => t.name)).not.toContain("desktop");
+    expect(toolsFor({ ...caps, desktop: { ...caps.desktop, tools: [] } }).map((t) => t.name)).not.toContain("desktop");
   });
 
   test("browser reads never ask; clicks follow the browser permission", () => {

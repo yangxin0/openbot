@@ -216,7 +216,7 @@ describe.skipIf(!chrome)("opening a picture", () => {
       finish = () => f.send({ t: "tool.result", id: call.id, isError: false, content: [{ type: "text", text: "done" }] });
       return undefined;
     };
-    await send("/desktop screenshot {}", []);
+    await send("/screenshot", []);
     const fold = page.locator(".steps-toggle").last();
     await fold.click();
     const step = page.locator(".step-list details").last();

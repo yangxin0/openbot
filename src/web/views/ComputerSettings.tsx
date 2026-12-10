@@ -236,7 +236,7 @@ function DesktopPart({ computer: c, here }: { computer: ComputerDTO; here: boole
     </PartLine>
   );
   return (
-    <PartCard computer={c} part="desktop" icon="pointer" name="Desktop" about="Bots see the screen and use its mouse and keyboard">
+    <PartCard computer={c} part="desktop" icon="pointer" name="Desktop" about="Bots use its apps; you watch and take over">
       {d ? (
         <>
           {row("Mouse and keyboard", "input", d.input)}

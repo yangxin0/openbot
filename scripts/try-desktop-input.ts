@@ -196,7 +196,13 @@ for (const n of ["mousemove", "mousedown", "mouseup", "click", "dblclick", "cont
       l.some((e) => e.t === "mousemove" && e.bs === 1),
     names(l, /^(mousedown|mouseup)$/),
   );
-  l = await after(() => driver.drag(at(60, 120), at(400, 150), []));
+  // A drag as the live view sends it: press, move, release.
+  l = await after(async () => {
+    await driver.button(at(60, 120), "left", true);
+    await driver.move(at(230, 135));
+    await driver.move(at(400, 150));
+    await driver.button(at(400, 150), "left", false);
+  });
   say(
     "a drag",
     near(

@@ -1,10 +1,12 @@
 import { type CSSProperties, Fragment, type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ApprovalDTO, BotDTO, ComputerDTO, Decision, InboxDTO, MessageDTO, ThreadDTO, VaultRequestDTO } from "../../shared/api.ts";
 import { saysComputerOff } from "../../shared/computer-off.ts";
+import type { DesktopNote } from "../../shared/desktop.ts";
 import { MAX_FILE_BYTES, textBytes } from "../../shared/message-files.ts";
 import { agentUsable, type Part } from "../../shared/protocol.ts";
 import { api, errorText } from "../api.ts";
 import { canWatch, firstPart } from "../computer-parts.ts";
+import { type DesktopIndex, desktopIndexOf, desktopWords, isDesktopName, type WordsMode } from "../desktop-words.ts";
 import { Icon, Turning } from "../icons.tsx";
 import { Markdown } from "../markdown.tsx";
 import type { Mood } from "../pictures.tsx";
@@ -468,6 +470,8 @@ function Transcript(props: {
     return map;
   }, [messages]);
   const items = useMemo(() => itemsOf(messages ?? [], results), [messages, results]);
+  // What desktop results said, for the names of apps and controls in the steps' words.
+  const desktop = useMemo(() => desktopIndexOf(results.values()), [results]);
   const approvalFor = useMemo(() => new Map(approvals.map((a) => [a.toolUseId, a])), [approvals]);
 
   // Stay at the bottom while new output arrives, unless the reader scrolled up.
@@ -516,6 +520,7 @@ function Transcript(props: {
     bot,
     threadId: props.threadId,
     results,
+    desktop,
     toolOutput,
     approvalFor,
     vaultRequests,
@@ -700,6 +705,7 @@ interface StepContext {
   bot: BotDTO;
   threadId: string;
   results: Map<string, any>;
+  desktop: DesktopIndex;
   toolOutput: Record<string, string>;
   approvalFor: Map<string, ApprovalDTO>;
   vaultRequests: VaultRequestDTO[];
@@ -752,7 +758,6 @@ const STEP_ICON: Record<string, string> = {
   routine_list: "clock",
   routine_delete: "clock",
   browser: "globe",
-  computer: "monitor",
   vault_list: "vault",
   vault_request: "vault",
   hand_over: "pointer",
@@ -799,10 +804,10 @@ function StepRow({ step, ctx }: { step: Step; ctx: StepContext }) {
     ? "upload"
     : b.name === "browser"
       ? "globe"
-      : b.name === "computer"
+      : isDesktopName(b.name)
         ? "monitor"
         : (STEP_ICON[b.name] ?? "tool");
-  const title = toolTitle(b.name, input);
+  const title = toolTitle(b.name, input, { index: ctx.desktop, note: result?.desktop, mode: result ? "done" : "now" });
   return (
     <li className={`step ${status}`}>
       <details>
@@ -877,7 +882,7 @@ function LiveRow({
     : waitingSteps.length
       ? "Waiting for you"
       : current
-        ? toolTitle(current.block.name, current.block.arguments)
+        ? toolTitle(current.block.name, current.block.arguments, { index: ctx.desktop, mode: "now" })
         : text
           ? "Writing"
           : thinking
@@ -1043,13 +1048,19 @@ function YourMessage({
   );
 }
 
+/** No desktop results to name things from. */
+const NO_DESKTOP = desktopIndexOf([]);
+
 /** A centred line for what happened between messages: calls to other bots, routine runs. */
 /** What a working bot does now, from its loaded chat: its running step, else writing, thinking or working. */
 export function doingLabel(messages: MessageDTO[] | undefined, streaming: Streaming | undefined): string {
   const last = messages?.at(-1);
   if (last?.role === "assistant") {
     const tool = [...last.content].reverse().find((c) => c?.type === "toolCall");
-    if (tool) return toolTitle(tool.name, tool.arguments);
+    if (tool) {
+      const index = desktopIndexOf((messages ?? []).filter((m) => m.role === "toolResult"));
+      return toolTitle(tool.name, tool.arguments, { index, mode: "now" });
+    }
   }
   if (streaming?.text) return "Writing";
   if (streaming?.thinking) return "Thinking";
@@ -1187,22 +1198,16 @@ function browserTitle(action: string, input: any): string {
   return `Browser: ${action.replace(/_/g, " ")}${detail ? ` ${detail}` : ""}`;
 }
 
-function desktopTitle(action: string, input: any): string {
-  const at = (c: unknown) => (Array.isArray(c) ? `(${c.join(", ")})` : "");
-  const detail =
-    action === "left_click_drag"
-      ? `${at(input?.start_coordinate)} to ${at(input?.coordinate)}`
-      : action === "type" || action === "key" || action === "hold_key"
-        ? JSON.stringify(String(input?.text ?? ""))
-        : action === "scroll"
-          ? `${input?.scroll_direction ?? "down"} ${at(input?.coordinate)}`.trim()
-          : at(input?.coordinate);
-  return `Desktop: ${action.replace(/_/g, " ")}${detail ? ` ${detail}` : ""}`;
+/** Where the names of a desktop step come from, and which of its forms is wanted. */
+interface DesktopWordsFrom {
+  index?: DesktopIndex;
+  note?: DesktopNote;
+  mode?: WordsMode;
 }
 
-export function toolTitle(name: string, input: any): string {
+export function toolTitle(name: string, input: any, desktop: DesktopWordsFrom = {}): string {
   if (name === "browser") return browserTitle(String(input?.action ?? ""), input);
-  if (name === "computer") return desktopTitle(String(input?.action ?? ""), input);
+  if (isDesktopName(name)) return desktopWords(name, input, desktop.note, desktop.index ?? NO_DESKTOP, desktop.mode ?? "done");
   switch (name) {
     case "shell":
       return `${input?.command ?? ""}`;
@@ -1255,7 +1260,7 @@ function PendingCard({ step, ctx }: { step: Step; ctx: StepContext }) {
   const request = ctx.vaultRequests.find((r) => r.toolUseId === step.block.id);
   if (request) return <VaultRequestCard request={request} />;
   if (approval?.group === "handoff") return <HandoverCard approval={approval} bot={ctx.bot} onTakeOver={ctx.takeOver} />;
-  if (approval) return <ApprovalCard approval={approval} block={step.block} computer={ctx.computer} bot={ctx.bot} />;
+  if (approval) return <ApprovalCard approval={approval} block={step.block} computer={ctx.computer} bot={ctx.bot} desktop={ctx.desktop} />;
   return null;
 }
 
@@ -1264,14 +1269,14 @@ const isUpload = (block: any, input: any) => block?.name === "file_upload" || in
 const uploadNames = (input: any): string[] => (Array.isArray(input?.paths) ? input.paths.map(String) : []);
 
 /** What an approval asks, in words: a title, a line under it and the code it would run. */
-function approvalWords(a: ApprovalDTO, block: any, bot: BotDTO, computer: ComputerDTO | null) {
+function approvalWords(a: ApprovalDTO, block: any, bot: BotDTO, computer: ComputerDTO | null, desktop: DesktopIndex) {
   const input = (block?.arguments ?? a.input) as Record<string, any>;
   const purpose = typeof input.purpose === "string" && input.purpose.trim() ? input.purpose.trim() : null;
   const on = computer?.name ?? "its computer";
   if (a.title)
     return {
       title: a.title,
-      sub: `${bot.name} asks through ${toolTitle(a.tool, input)}`,
+      sub: `${bot.name} asks through ${toolTitle(a.tool, input, { index: desktop, mode: "ask" })}`,
       code: null as string | null,
       where: null as string | null,
     };
@@ -1311,8 +1316,8 @@ function approvalWords(a: ApprovalDTO, block: any, bot: BotDTO, computer: Comput
     case "desktop":
       return {
         title: "Use the desktop",
-        sub: `Mouse and keyboard on ${computer?.name ?? "its computer"}, for this task`,
-        code: toolTitle(a.tool, input),
+        sub: `Apps on ${computer?.name ?? "its computer"}, for this task`,
+        code: a.tool === "desktop" ? String(input.purpose ?? "") || null : toolTitle(a.tool, input, { index: desktop, mode: "ask" }),
         where: null,
       };
     case "vault":
@@ -1321,7 +1326,7 @@ function approvalWords(a: ApprovalDTO, block: any, bot: BotDTO, computer: Comput
       return {
         title: "Act for someone else",
         sub: "Someone other than you asked it to do this",
-        code: toolTitle(a.tool, input),
+        code: toolTitle(a.tool, input, { index: desktop, mode: "ask" }),
         where: null,
       };
   }
@@ -1332,13 +1337,16 @@ export function ApprovalCard({
   block,
   bot,
   computer,
+  desktop = NO_DESKTOP,
 }: {
   approval: ApprovalDTO;
   block?: any;
   bot: BotDTO;
   computer: ComputerDTO | null;
+  /** What desktop results said, for the names in a desktop card. */
+  desktop?: DesktopIndex;
 }) {
-  const w = approvalWords(approval, block, bot, computer);
+  const w = approvalWords(approval, block, bot, computer, desktop);
   const input = (block?.arguments ?? approval.input) as Record<string, any>;
   return (
     <section className="card-in-chat approval-card" aria-label={`Approval for ${bot.name}`}>
@@ -1479,7 +1487,7 @@ const GROUP_LABEL: Record<ApprovalDTO["group"], string> = {
   shell: "commands and screenshots",
   write: "file changes",
   browser: "browser actions",
-  desktop: "desktop control",
+  desktop: "apps on the desktop",
   vault: "vault use",
   others: "directions from others in this chat",
   handoff: "steps handed to you",

@@ -209,7 +209,10 @@ describe.skipIf(!real)("a screen of OpenBot's own, for real", () => {
     expect(a.y).toBeGreaterThan(100);
     const d = new X11Driver(env.DISPLAY, env);
     try {
-      await d.drag({ x: a.x + 150, y: a.y - 10 }, { x: a.x + 350, y: a.y + 90 }, []);
+      // Its title dragged as a person in control of the live view does: press, move, let go.
+      await d.button({ x: a.x + 150, y: a.y - 10 }, "left", true);
+      for (let i = 1; i <= 12; i++) await d.move({ x: a.x + 150 + (200 * i) / 12, y: a.y - 10 + (100 * i) / 12 });
+      await d.button({ x: a.x + 350, y: a.y + 90 }, "left", false);
       const b = await until(async () => {
         const now = await where();
         return now.x !== a.x ? now : null;

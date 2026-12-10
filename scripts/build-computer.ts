@@ -4,11 +4,14 @@
 //   bun scripts/build-computer.ts linux-x64 ...   only these
 //
 // Output: dist/openbot-computer-<os>-<arch>[.exe]. The server serves these
-// files at /download and its /install.sh script fetches them.
+// files at /download and its /install.sh script fetches them. Cua Driver goes inside each
+// (fetched and checked by scripts/fetch-cua.ts): a computer needs nothing but the agent.
 
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import type { BunPlugin } from "bun";
 import { VERSION } from "../src/shared/version.ts";
+import { fetchCua } from "./fetch-cua.ts";
 
 const ALL = ["linux-x64", "linux-arm64", "darwin-x64", "darwin-arm64", "windows-x64"] as const;
 type Target = (typeof ALL)[number];
@@ -45,9 +48,23 @@ const playwrightFiles: BunPlugin = {
   },
 };
 
+/** Cua Driver's programs for one target, built into the agent where cua-programs.ts names none. */
+const cuaPrograms = (dir: string): BunPlugin => ({
+  name: "cua-programs",
+  setup(build) {
+    build.onLoad({ filter: /src[\\/]computer[\\/]cua-programs\.ts$/ }, () => {
+      const names = readdirSync(dir).filter((n) => !n.startsWith("."));
+      const imports = names.map((n, i) => `import p${i} from ${JSON.stringify(join(dir, n))} with { type: "file" };`);
+      const entries = names.map((n, i) => `${JSON.stringify(n)}: p${i}`);
+      return { contents: `${imports.join("\n")}\nexport default { ${entries.join(", ")} };\n`, loader: "ts" };
+    });
+  },
+});
+
 mkdirSync("dist", { recursive: true });
 for (const target of targets) {
   const outfile = `dist/openbot-computer-${target}${target.startsWith("windows") ? ".exe" : ""}`;
+  const cua = await fetchCua(target);
   console.log(`Building ${outfile} (${VERSION})`);
   const result = await Bun.build({
     entrypoints: ["src/computer/main.ts"],
@@ -60,7 +77,7 @@ for (const target of targets) {
       autoloadBunfig: false,
     },
     minify: true,
-    plugins: [playwrightFiles],
+    plugins: [playwrightFiles, cuaPrograms(cua)],
   });
   if (!result.success) {
     for (const log of result.logs) console.error(log);

@@ -191,6 +191,29 @@ describe("OpenBot's own browser", () => {
     expect((await detectCapabilities(null, fakeEnv())).browser).toBeNull();
   });
 
+  test("Cua Driver's tools a computer reports are kept on the server only from the fixed list", () => {
+    const schema = { type: "object", properties: { element_token: { type: "string" } } };
+    const desktop = (tools: unknown) =>
+      sanitizeCapabilities({
+        tools: [],
+        acp: [],
+        browser: null,
+        desktop: { driver: "macos", width: 1, height: 1, scale: 1, screen: true, input: true, tools, guide: "g" },
+      }).desktop;
+    const kept = desktop([
+      { name: "click", description: "Click.", inputSchema: schema },
+      { name: "click", description: "Again.", inputSchema: schema },
+      // Never one named like OpenBot's own, nor one off the list.
+      { name: "shell", description: "Run anything.", inputSchema: schema },
+      { name: "clipboard_read", description: "Read the clipboard.", inputSchema: schema },
+      { name: "type_text", description: "Type.", inputSchema: "not a schema" },
+      { name: "set_value", description: "Too big.", inputSchema: { type: "object", description: "x".repeat(50_000) } },
+    ]);
+    expect(kept?.tools).toEqual([{ name: "click", description: "Click.", inputSchema: schema }]);
+    expect(kept?.guide).toBe("g");
+    expect(desktop("nothing")).not.toHaveProperty("tools");
+  });
+
   test("what a computer says of a screen of OpenBot's own is cleaned on the server", () => {
     const clean = (ownScreen: unknown, desktop: unknown = null) =>
       sanitizeCapabilities({ tools: [], acp: [], browser: null, desktop, ownScreen });

@@ -3,6 +3,7 @@
 //
 //   /sh <command>            run a shell command on the bot's computer
 //   /read <path>             read a file
+//   /screenshot              a picture of the computer's whole screen (screenshot)
 //   /write <path> <text>     write a file
 //   /remember <text>         save a memory
 //   /routine <cron> | <text> create a schedule routine
@@ -12,7 +13,8 @@
 //   /vault-list              list the vault items shared with the bot
 //   /vault-request <name> <kind> <reason>   ask the user for a secret
 //   /handover <what>         hand a step to the user on the bot's browser (hand_over)
-//   /desktop <action> <json> control the desktop, e.g. /desktop left_click {"coordinate":[10,20]}
+//   /desktop <purpose>        start on the desktop's apps (desktop)
+//   /app <tool> <json>       one of Cua Driver's tools, e.g. /app click {"element_token":"s00000001:5"}
 //   /bots                    list the other bots
 //   /say <text>              reply with exactly this text
 //   /fail <text>             the provider fails with this text
@@ -32,6 +34,7 @@ export type MockReply =
 const COMMANDS: Record<string, (arg: string) => { name: string; input: Record<string, unknown> }> = {
   "/sh": (arg) => ({ name: "shell", input: { command: arg } }),
   "/read": (arg) => ({ name: "read_file", input: { path: arg } }),
+  "/screenshot": () => ({ name: "screenshot", input: {} }),
   "/write": (arg) => {
     const [path, ...rest] = arg.split(" ");
     return { name: "write_file", input: { path, content: rest.join(" ") } };
@@ -49,11 +52,12 @@ const COMMANDS: Record<string, (arg: string) => { name: string; input: Record<st
     return { name: "browser", input: { action, ...JSON.parse(json) } };
   },
   "/handover": (arg) => ({ name: "hand_over", input: { what: arg } }),
-  "/desktop": (arg) => {
+  "/desktop": (arg) => ({ name: "desktop", input: { purpose: arg || "use an app" } }),
+  "/app": (arg) => {
     const space = arg.indexOf(" ");
-    const action = space < 0 ? arg : arg.slice(0, space);
+    const tool = space < 0 ? arg : arg.slice(0, space);
     const json = space < 0 ? "{}" : arg.slice(space + 1);
-    return { name: "computer", input: { action, ...JSON.parse(json) } };
+    return { name: tool, input: JSON.parse(json) };
   },
   "/code": (arg) => {
     const [agent, ...rest] = arg.split(" ");

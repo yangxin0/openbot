@@ -390,7 +390,7 @@ describe.skipIf(!chrome)("Settings, Computers", () => {
   test("a Linux server without a monitor: a screen of OpenBot's own, or the one command that adds what is missing", async () => {
     // (The canvas's "A bot's computer" board, "A Linux server without a monitor".)
     const say = (over: object) => f.send({ t: "capabilities", capabilities: { ...f.caps, tabs: true, ...over } });
-    const desktopRows = () => set().locator(".part-card", { hasText: "Bots see the screen" }).locator(".part-row");
+    const desktopRows = () => set().locator(".part-card", { hasText: "Bots use its apps" }).locator(".part-row");
     const browserRows = () => set().locator(".part-card", { hasText: "Each bot has a Chrome of its own" }).locator(".part-row");
     const linux = { driver: "x11", width: 1280, height: 800, scale: 1, screen: true, input: true };
     const name = (await f.api("GET", "/api/computers")).body[0].name as string;

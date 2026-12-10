@@ -419,7 +419,7 @@ describe("turning a part off", () => {
 
   test("a part turned off while a card was open is not used after it", async () => {
     const b = await f.bot("Card");
-    await f.api("POST", `/api/bots/${b.id}/inbox`, { text: '/desktop left_click {"coordinate":[10,10]}' });
+    await f.api("POST", `/api/bots/${b.id}/inbox`, { text: "/desktop save a file" });
     const card = await waitFor(async () => ((await f.api("GET", "/api/approvals")).body as ApprovalDTO[]).find((a) => a.botId === b.id));
     await parts({ desktop: false });
     f.got.length = 0;
@@ -427,6 +427,13 @@ describe("turning a part off", () => {
     expect((await lastResult(b.id)).isError).toBe(true);
     expect(f.got.some((m) => m.t === "tool.call")).toBe(false);
     await parts({ desktop: true });
+  });
+
+  test("apps get a computer without Cua Driver's tool definitions, which are for bots alone", async () => {
+    const c = await computer();
+    expect(c.capabilities.desktop).toMatchObject({ driver: "x11" });
+    expect(c.capabilities.desktop).not.toHaveProperty("tools");
+    expect(c.capabilities.desktop).not.toHaveProperty("guide");
   });
 
   test("another person's computer cannot be switched", async () => {

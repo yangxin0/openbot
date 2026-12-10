@@ -1,6 +1,7 @@
 // The computer's one persistent WebSocket to the server: heartbeat, tool
 // calls, and reconnect with backoff.
 
+import { mapNote } from "../shared/desktop.ts";
 import {
   type ComputerCapabilities,
   type ComputerInfo,
@@ -18,7 +19,7 @@ import { relayIce } from "../shared/relay-ice.ts";
 import type { AcpManager } from "./acp.ts";
 import type { BrowserManager } from "./browser.ts";
 import type { ComputerConfig } from "./config.ts";
-import type { Desktop } from "./desktop.ts";
+import type { CuaDriver } from "./cua.ts";
 import { NOT_STARTED, NoVideo, type ScreenVideo } from "./screen-video.ts";
 import { runTool, type ToolOutcome } from "./tools.ts";
 import { ViewManager } from "./view.ts";
@@ -43,7 +44,8 @@ export class Connection {
   private approvalSeq = 0;
   acp: AcpManager | undefined;
   private browserNow: BrowserManager | undefined;
-  desktop: Desktop | undefined;
+  /** Apps on this desktop for bots (Cua Driver); none while it is not running here. */
+  cua: CuaDriver | null = null;
   /** Live views of bots' browsers, while the server asks for them. */
   readonly views = new ViewManager(
     (msg) => this.send(msg),
@@ -273,7 +275,7 @@ export class Connection {
           requestApproval: (req) => this.requestApproval(msg.id, req, abort.signal),
           acp: this.acp,
           browser: this.browser,
-          desktop: this.desktop,
+          cua: this.cua,
         }).then((result) => {
           this.running.delete(msg.id);
           const rest = redactor.flush();
@@ -334,6 +336,7 @@ export function redactResult(redactor: Redactor, result: ToolOutcome): ToolOutco
           ...result.meta,
           url: result.meta.url && redactor.text(result.meta.url),
           title: result.meta.title && redactor.text(result.meta.title),
+          desktop: result.meta.desktop && mapNote(result.meta.desktop, (s) => redactor.text(s)),
         }
       : result.meta,
   };

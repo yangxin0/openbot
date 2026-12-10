@@ -17,6 +17,7 @@ import { inputParts, linkFiles, markFiles, messageFileUrl } from "../shared/mess
 import { linkPictures, messagePictureUrl } from "../shared/message-pictures.ts";
 import { type PictureStyle, shapeFor } from "../shared/pictures.ts";
 import { previewText } from "../shared/preview.ts";
+import type { ComputerCapabilities } from "../shared/protocol.ts";
 import {
   type ApprovalRow,
   type BotRow,
@@ -143,6 +144,13 @@ export const templateDTO = (t: TemplateRow, viewerId: string, author: string): T
   updatedAt: t.updated_at,
 });
 
+/** What apps get of a computer's capabilities: Cua Driver's tool definitions (some 50 KB) are for bots alone. */
+const forApps = (caps: ComputerCapabilities): ComputerCapabilities => {
+  if (!caps.desktop?.tools && !caps.desktop?.guide) return caps;
+  const { tools: _tools, guide: _guide, ...desktop } = caps.desktop;
+  return { ...caps, desktop };
+};
+
 export const computerDTO = (c: ComputerRow, online: boolean, lastSeen: number | null, botIds: string[]): ComputerDTO => ({
   id: c.id,
   name: c.name,
@@ -155,7 +163,7 @@ export const computerDTO = (c: ComputerRow, online: boolean, lastSeen: number | 
   username: c.username,
   homedir: c.homedir,
   agentVersion: c.agent_version,
-  capabilities: capabilitiesOfRow(c),
+  capabilities: forApps(capabilitiesOfRow(c)),
   off: partsOff(c),
   createdAt: c.created_at,
   botIds,
@@ -181,7 +189,13 @@ export const messageDTO = (m: MessageRow): MessageDTO => {
       (n) => messageFileUrl(m.bot_id, m.id, n),
     ) as any[],
     ...(role === "toolResult"
-      ? { toolCallId: message.toolCallId, toolName: message.toolName, isError: message.isError === true, input: message.details?.input }
+      ? {
+          toolCallId: message.toolCallId,
+          toolName: message.toolName,
+          isError: message.isError === true,
+          input: message.details?.input,
+          ...(message.details?.desktop ? { desktop: message.details.desktop } : {}),
+        }
       : {}),
     meta,
     createdAt: m.created_at,

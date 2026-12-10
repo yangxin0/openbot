@@ -89,9 +89,10 @@ export function contextNote(opts: {
       );
     }
     if (caps?.desktop) {
-      const missing = [caps.desktop.screen ? "" : "screen capture", caps.desktop.input ? "" : "mouse and keyboard"].filter(Boolean);
+      const missing = [caps.desktop.input ? "" : "accessibility", caps.desktop.screen ? "" : "screen recording"].filter(Boolean);
+      const apps = caps.desktop.tools?.length ? "its apps through the desktop tool" : "its apps cannot be used here";
       lines.push(
-        `desktop: ${caps.desktop.width}x${caps.desktop.height}${missing.length ? ` (not allowed yet: ${missing.join(", ")})` : ""}`,
+        `desktop: ${caps.desktop.width}x${caps.desktop.height}, ${apps}${missing.length ? ` (not allowed yet: ${missing.join(", ")})` : ""}`,
       );
     }
   }

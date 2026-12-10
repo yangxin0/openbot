@@ -1,12 +1,10 @@
 // macOS: mouse and keyboard through a small helper built on CoreGraphics (mac-input.swift),
-// which ships ready-made inside the agent and stays running while the agent does; pictures
-// of the screen through screencapture and sips, which every Mac has. The agent needs the
-// Accessibility and Screen Recording permissions.
+// which ships ready-made inside the agent and stays running while the agent does. The agent
+// needs the Accessibility permission.
 
 import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Button, InputDriver, Point } from "../desktop.ts";
-import { readAndRemove, remove, run, tempPng } from "./common.ts";
 import helperFile from "./mac-input.bin" with { type: "file" };
 import lock from "./mac-input.lock.json";
 
@@ -200,28 +198,6 @@ export class MacDriver implements InputDriver {
     await proc.exited;
   }
 
-  async capture(): Promise<string> {
-    const path = tempPng("shot");
-    await run(["screencapture", "-x", "-t", "png", path]);
-    return path;
-  }
-  async resize(path: string, w: number, h: number, format: "png" | "jpeg" = "png") {
-    const out = tempPng("resized").replace(/\.png$/, format === "jpeg" ? ".jpg" : ".png");
-    const fmt = format === "jpeg" ? ["-s", "format", "jpeg", "-s", "formatOptions", "60"] : [];
-    await run(["sips", ...fmt, "-z", String(h), String(w), path, "--out", out]);
-    return readAndRemove(out);
-  }
-  async crop(path: string, r: { x: number; y: number; w: number; h: number }, w: number, h: number) {
-    const cropped = tempPng("crop");
-    await run(["sips", "-c", String(r.h), String(r.w), "--cropOffset", String(r.y), String(r.x), path, "--out", cropped]);
-    try {
-      return await this.resize(cropped, w, h);
-    } finally {
-      await remove(cropped);
-    }
-  }
-  cleanup = remove;
-
   async position(): Promise<Point> {
     const [x, y] = (await this.h("pos")).trim().split(/\s+/).map(Number);
     return { x: x || 0, y: y || 0 };
@@ -237,9 +213,6 @@ export class MacDriver implements InputDriver {
 
   async button(p: Point, button: Button, down: boolean, count = 1) {
     await this.h("button", down ? "down" : "up", button, p.x, p.y, count);
-  }
-  async drag(from: Point, to: Point, modifiers: string[]) {
-    await this.h("drag", from.x, from.y, to.x, to.y, macKeys(modifiers).flags);
   }
   async scroll(p: Point, dx: number, dy: number, modifiers: string[]) {
     await this.h("scroll", p.x, p.y, dx, dy, macKeys(modifiers).flags);

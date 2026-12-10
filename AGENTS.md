@@ -76,6 +76,8 @@ Plan: PLAN.md. UI spec: the design canvas. Full detail and history behind both f
   and anyone but the owner needs approval.
 - Each bot has one headless, sandboxed Chrome that looks like a real Chrome. The page is 1440 × 900; the
   model's picture is 1280 × 800.
+- Bots use a desktop's apps through Cua Driver inside the agent (`cua.ts`), embedded, telemetry off: only
+  `DESKTOP_TOOLS`, given for a task by `desktop`. A person's control in a live view keeps OpenBot's input.
 - Page dialogs are never answered behind anyone's back. A step only a person may do is handed over. Every
   action has a time budget.
 - The live view is video only, made the same way everywhere by a hidden Chrome on the computer. Nothing of a

@@ -535,6 +535,15 @@ export class Views {
     const before = s.controller;
     this.release(s);
     s.controller = ws;
+    // One person controls a screen at a time: what bots are doing on this desktop stops (a step of many
+    // presses would go on otherwise); their next desktop step waits until control is given back.
+    if (ws && s.source === "desktop") {
+      this.hub.stopCalls(
+        s.computerId,
+        "desktop",
+        "Stopped: your user took control of the desktop. Wait until it is given back, then look at the window again before you go on.",
+      );
+    }
     if (ws) {
       this.used(s);
       ws.send(JSON.stringify({ type: "focus", field: s.field }));

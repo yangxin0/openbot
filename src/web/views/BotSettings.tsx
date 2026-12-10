@@ -262,7 +262,7 @@ export function BotPage({ botId }: { botId: string }) {
                 onChange={(v) => patchBot(bot, { permissions: { browser: v } })}
               />
               <PermissionRow
-                label="Control the desktop (mouse and keyboard)"
+                label="Use apps on the desktop"
                 value={bot.permissions.desktop}
                 onChange={(v) => patchBot(bot, { permissions: { desktop: v } })}
               />
