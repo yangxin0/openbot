@@ -17,10 +17,11 @@ work on a computer), with one difference:
                                   - approvals, memory
 ```
 
-- The server runs each bot's agent loop and calls the model provider (Anthropic by default;
-  xAI Grok and any OpenAI-compatible API also work).
-- Tool calls (shell, files, screenshot) go to the bot's bound computer over that computer's one
-  persistent WebSocket. The computer only dials out; it never accepts connections.
+- The server runs each bot's agent loop (a pi session, step 154) and calls the model providers
+  set on it (Anthropic, OpenAI, DeepSeek or any compatible service).
+- Tool calls (shell, files, the browser, the desktop's apps) go to the bot's bound computer
+  over that computer's one persistent WebSocket. The computer only dials out; it never accepts
+  connections.
 - A tool call to an offline computer fails at once with a clear message; the bot tells the user.
 - Each bot has its own working folder on its computer (default `~/OpenBot/<bot-name>`).
 - Stack: Bun + TypeScript, SQLite (`bun:sqlite`), React web UI served by the server,
@@ -955,6 +956,10 @@ web port, and one UDP and one TCP port for the relay.
     Mac), its own tools passed to the model and the live view's input kept ("A, A"), the tools
     given for a task by `desktop` (on demand: 44 KB of definitions). The old `computer` tool and
     the drivers' pictures and drags go. Canvas: "A bot using apps on its desktop".
+155a. [x] The Mac input helper is checked by its hash at each start, as Cua Driver's copy is (the
+    developer: "fix it"): a file of its name in the agent's folder was trusted, so anyone who
+    could write there could put another program in its place, to run with OpenBot's
+    Accessibility permission.
 155b. [x] Bots read the apps on OpenBot's own Linux screen by name (the developer: "yes" to adding
     at-spi2-core): the installer adds it; the screen starts a session bus of its own with
     accessibility switched on, and what starts on it (an app, Cua Driver) finds that bus. Without
@@ -965,12 +970,12 @@ web port, and one UDP and one TCP port for the relay.
     may hold no `/`, `\` or `:` (no path, drive or address), in OpenBot's check and in Cua's policy.
 155d. [x] Cua Driver starts on Windows, and its relay can end at any moment without harm: found by
     the Windows run on the thinkpad. Its relay ends at once while the daemon does not listen yet,
-    and OpenBot waited 30 s for answers from it, then wrote to it after it ended (on Windows an EPIPE
-    nothing could catch). Now the relay is closed for good when its output ends or it exits; what
-    waits on it is answered at once and nothing more is written; the start tries the relay again
-    until the daemon listens, the same way on every system; the relay runs through
-    node:child_process. Bots read OpenBot's own guide for their eleven tools (Cua's names tools they
-    do not have). The trial script runs on Windows in any language.
+    and OpenBot waited 30 s for answers from it, then wrote to it after it ended (on Windows an
+    EPIPE nothing could catch). Now the relay is closed for good when its output ends or it exits;
+    what waits on it is answered at once and nothing more is written; the start tries the relay
+    again until the daemon listens, the same way on every system; the relay runs through
+    node:child_process. Bots read OpenBot's own guide for their eleven tools (Cua's names tools
+    they do not have). The trial script runs on Windows in any language.
 155e. [x] What the second readers of 155c to 155e found. A launch name that no installed app has
     made Windows start a program found on PATH (shown with winver on the thinkpad), and Linux runs
     every launch name as a command first, its first word from PATH (shown with a program of the
@@ -980,20 +985,39 @@ web port, and one UDP and one TCP port for the relay.
     app id or a program's file without a shortcut's arguments, a Linux app's own launch command),
     never the bot's words; two apps of one name are told apart by their ids, an unknown name is
     answered with the names there are. Cua's policy refuses any name and allows that id, file or
-    command only on the system that needs it; Cua works in the person's home (the apps it opens inherit its folder). A stopped
-    Cua Driver is never started again (a call while the agent started it again could start a
-    second daemon nobody held); the agent's restarts go one at a time in `CuaKeeper`, a start that
-    a restart overtook is never used, and none starts once the agent leaves. The relay's answers
-    keep to the start's 15 s, a call waiting on a start to its own time, and a call cut off by the
-    relay's end says it may have happened.
-156. [ ] Browser scripts: one tool runs a short script against the bot's browser in pi's sandbox
-    (`pi-codemode`), whose only power is calling OpenBot's browser actions, each still checked
-    (per-site approval, the site checked right before acting, vault values). The chat's step for
-    a script is drawn on the canvas first.
-157. [ ] A compact browser snapshot: the visible part first with what lies beyond, then only what
-    changed since the last one; across frames; an action waits for the page to settle.
-158. [ ] One window at a time: a bot works in one app's window, in the background where the system
-    allows it, instead of taking the whole screen.
+    command only on the system that needs it; Cua works in the person's home (the apps it opens
+    inherit its folder). A stopped Cua Driver is never started again (a call while the agent
+    started it again could start a second daemon nobody held); the agent's restarts go one at a
+    time in `CuaKeeper`, a start that a restart overtook is never used, and none starts once the
+    agent leaves. The relay's answers keep to the start's 15 s, a call waiting on a start to its
+    own time, and a call cut off by the relay's end says it may have happened.
+156. [ ] Browser use through Cua Driver, as computer use already is (the developer's two goals:
+    pi as OpenBot's core, and state-of-the-art computer and browser use with Cua as the base of
+    both). Cua's typed browser tools take the place of OpenBot's own: `get_browser_state` (its
+    `semantic_v2` snapshot ranks dialogs and visible controls first, then what is near and beyond,
+    within a budget, through frames and shadow roots), `browser_navigate`, `browser_click` (trusted
+    input, hit-tested), `browser_type`, `browser_pointer`, `browser_dialog`,
+    `browser_set_input_files` and `browser_download`. Tried in its real role on Linux (10 Dec 2026,
+    Chrome 158, Cua 0.73.7): Cua attaches to a Chrome the agent started itself (`browser_prepare`
+    with `existing_profile`, Cua started with `--grant existing-profile`) in 12 to 46 ms without a
+    prompt, OpenBot's own Chrome for Testing included; its snapshot came in 55 to 144 ms; typing,
+    clicks, a confirm dialog and a button inside a frame all worked. So OpenBot keeps its Chrome (a
+    profile per bot, its identity, the live view's video, downloads, passkeys) and the bot reads and
+    acts through Cua. Cua binds a browser by its window, so a bot's Chrome gets one, on the bot's
+    screen: on OpenBot's own Linux screen with foreground delivery (in the background Linux refuses
+    trusted clicks, and an unanswered dialog holds every later call). Where that window goes on a
+    Mac or Windows desktop is drawn on the canvas for the developer first; then the design on the
+    canvas with the live view, per-site approvals checked right before acting, vault values, the
+    uploads and downloads folders and dialogs; then built, and OpenBot's own browser tools go.
+    OpenMausBot keeps an engine of its own beside Cua and hides Cua's browser tools: what it teaches
+    goes into the design.
+157. [ ] Browser scripts: several browser actions in one call (pi's sandbox `pi-codemode`, or Cua's
+    `run_script`), each still checked (per-site approval, the site checked right before acting,
+    vault values). The chat's step for a script is drawn on the canvas first.
+158. [x] One window at a time: a bot works in one app's window, in the background where the system
+    allows it, instead of taking the whole screen. Done with 155: every target of Cua Driver's
+    tools is a window, its input goes in the background, its policy allows nothing else, and the
+    tool that took the whole screen is gone.
 
 ## Not planned yet
 
