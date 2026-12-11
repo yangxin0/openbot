@@ -280,9 +280,14 @@ describe.skipIf(!cap)("a bot's page reads what a real Chrome's would", () => {
       port: 0,
       hostname: "127.0.0.1",
       fetch: () =>
-        new Response('<!doctype html><title>Tall</title><body style="margin:0;height:3000px">', {
-          headers: { "content-type": "text/html" },
-        }),
+        // A scrollbar the page styles is drawn wherever Chrome draws scrollbars; a plain one is the system's own
+        // (none with a trackpad on a Mac, as in a real Chrome there).
+        new Response(
+          '<!doctype html><title>Tall</title><style>.s::-webkit-scrollbar{width:12px}</style><body style="margin:0;height:3000px"><div class="s" style="height:80px;overflow:auto"><div style="height:400px"></div></div>',
+          {
+            headers: { "content-type": "text/html" },
+          },
+        ),
     });
     manager = new BrowserManager(cap, home);
   });
@@ -294,7 +299,11 @@ describe.skipIf(!cap)("a bot's page reads what a real Chrome's would", () => {
   const sizes = (page: Page) =>
     page.evaluate(() => ({
       page: [innerWidth, innerHeight],
-      scrollbar: innerWidth - document.documentElement.clientWidth,
+      scrollbar: (() => {
+        // A popup is measured while it loads, too.
+        const s = document.querySelector<HTMLElement>(".s");
+        return s ? s.offsetWidth - s.clientWidth : -1;
+      })(),
       screen: [screen.width, screen.height],
       taken: screen.height - screen.availHeight + (screen.width - screen.availWidth),
       outer: outerWidth >= innerWidth && outerHeight > innerHeight,
@@ -305,7 +314,8 @@ describe.skipIf(!cap)("a bot's page reads what a real Chrome's would", () => {
     await manager.exec("real", "navigate", { url });
     const first = await sizes(manager.activePage("real")!);
     expect(first.page).toEqual([1440, 900]);
-    expect(first.scrollbar).toBeGreaterThan(0);
+    // Playwright hid every scrollbar, the page's own too (0 here).
+    expect(first.scrollbar).toBe(12);
     expect(first.screen).toEqual([1920, 1080]);
     expect(first.taken).toBeGreaterThan(0);
     expect(first.outer).toBe(true);

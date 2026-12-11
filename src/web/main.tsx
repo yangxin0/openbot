@@ -8,6 +8,7 @@ import "./desktop.ts";
 import { Icon } from "./icons.tsx";
 import { loadSession, needsYou, toast, useStore } from "./store.ts";
 import { pageTitle } from "./title.ts";
+import { fitToViewport } from "./viewport.ts";
 
 import { BotPage } from "./views/BotSettings.tsx";
 import { Chat } from "./views/Chat.tsx";
@@ -54,6 +55,9 @@ function installable() {
 }
 installable();
 applyTheme();
+// The system's light or dark changes the status bar's colour too, when the theme follows it.
+window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => applyTheme());
+fitToViewport();
 
 /**
  * Hash routes: #/bots/<id>, #/bots/<id>/settings, #/templates,

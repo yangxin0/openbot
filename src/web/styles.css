@@ -130,6 +130,22 @@ body,
   margin: 0;
 }
 
+/* The ground behind the page is the theme's, also where a phone shows past the page's edge (an iPhone
+   showed a light band in dark mode). The page never scrolls as a whole: its panes do. */
+html {
+  background: var(--canvas);
+}
+
+html,
+body {
+  overscroll-behavior: none;
+}
+
+/* What a phone's keyboard leaves (viewport.ts); without it, the whole window. */
+#root {
+  height: var(--app-height, 100%);
+}
+
 /* Panes scroll without a scrollbar, whatever the system setting (the design shows none); they
    still scroll by wheel, trackpad, touch and keys. Content inside a message that overflows its
    box (output, tables, code) keeps its scrollbar. */

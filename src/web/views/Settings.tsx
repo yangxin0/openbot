@@ -23,6 +23,9 @@ const SECTIONS = [
 export function applyTheme(theme = localStorage.getItem("openbot.theme") ?? "system") {
   if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
   else delete document.documentElement.dataset.theme;
+  // A phone colours its status bar with it: the page's own colour, in the theme shown.
+  const dark = theme === "dark" || (theme !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#121212" : "#ffffff");
 }
 
 /**

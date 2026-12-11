@@ -1085,6 +1085,27 @@ web port, and one UDP and one TCP port for the relay.
     A field is not aimed into (the caret went mid-text). On the real page the click lands on the
     button, where the bot's click by position signed in.
 
+159. [ ] The phone apps after Grok Bot's structure (the developer: "build it!" for the canvas's Phone page,
+    11 Dec): iPhone and Android show the web app's phone layout, so one layout serves both. One screen at
+    a time, controls floating over the content, no drawer; every control of the phone layout keeps a place.
+159a. [x] The phone's screen and keyboard: the page fills what the keyboard leaves and never slides; the
+    notch and the home bar are known to the page; the ground behind it is the theme's in both shells.
+    Seen on an iPhone: the app shrunk to the top half after the keyboard, slid down under a light band,
+    and the composer stood high above the keyboard. Found in the iPhone Simulator with the app's own
+    WebView (a UI test in apps/ios/UITests): the WebView slid the page up for the keyboard (the top
+    row went out of sight), took the keyboard off the window and called it a zoom (1.07), and kept
+    that zoom afterwards (the composer cut off at the right). Now the WebView covers the screen and
+    stays at the top, the page may not be zoomed, fits itself to what the keyboard leaves
+    (`viewport.ts`), knows the notch and the home bar (`viewport-fit=cover`), and has the theme's
+    ground behind it; the status bar takes the theme's colour.
+159b. [ ] Your bots on a phone: a screen of its own instead of the drawer, you and + at the top, Search at
+    the bottom, a bot's menu by holding it.
+159c. [ ] A chat on a phone: back, the bot and ⋯ (model, watch, threads) float over the messages; the
+    composer floats at the bottom; Watch floats above it while the bot works.
+159d. [ ] A bot's page on a phone, from its name: computer, memory, conversations; model, permissions,
+    routines, channels; Edit and ⋯ for the rest.
+159e. [ ] You on a phone, from your initial: Settings' sections as rows, the phone lock and another server.
+
 ## Not planned yet
 
 WhatsApp, Discord and Matrix channels; native push without a relay; voice.

@@ -83,6 +83,14 @@ struct WebScreen: UIViewRepresentable {
         config.userContentController.addUserScript(WKUserScript(source: bridge, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         config.userContentController.add(context.coordinator, name: "openbot")
         let web = WKWebView(frame: .zero, configuration: config)
+        // The page never moves as a whole (its panes scroll): no slide for the keyboard, no bounce, no insets
+        // added for the notch or the home bar (the page knows them); behind it, the page's own ground.
+        web.scrollView.contentInsetAdjustmentBehavior = .never
+        web.scrollView.bounces = false
+        web.isOpaque = false
+        web.backgroundColor = .clear
+        web.scrollView.backgroundColor = .clear
+        context.coordinator.keepInPlace(web)
         web.navigationDelegate = context.coordinator
         web.uiDelegate = context.coordinator
         web.allowsBackForwardNavigationGestures = true
@@ -104,7 +112,18 @@ struct WebScreen: UIViewRepresentable {
         let profile: ServerProfile
         private var lastToken: String?
 
+        private var pinned: NSKeyValueObservation?
+
         init(profile: ServerProfile) { self.profile = profile }
+
+        /// The WebView slid its page up for the keyboard (the top row went out of sight, and the app was left in
+        /// the top half of the screen): it stays at the top. The page fits itself to what the keyboard leaves
+        /// (viewport.ts, PLAN 159a).
+        func keepInPlace(_ web: WKWebView) {
+            pinned = web.scrollView.observe(\.contentOffset, options: [.new]) { scroll, _ in
+                if scroll.contentOffset != .zero { scroll.contentOffset = .zero }
+            }
+        }
 
         private func sameServer(_ url: URL?) -> Bool {
             guard let url, let host = url.host else { return false }

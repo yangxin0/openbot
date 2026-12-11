@@ -72,7 +72,10 @@ struct OpenBotApp: App {
         WindowGroup {
             ZStack {
                 if let profile = state.profile {
-                    WebScreen(profile: profile).id(profile.url).ignoresSafeArea(.container, edges: .bottom)
+                    // The whole screen, also under the keyboard: the page fits itself to what the notch, the home bar
+                    // and the keyboard leave (viewport.ts); a WebView made smaller for the keyboard left the app in
+                    // the top half of the screen after it (PLAN 159a).
+                    WebScreen(profile: profile).id(profile.url).ignoresSafeArea()
                 } else {
                     ServerPicker()
                 }

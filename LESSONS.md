@@ -39,10 +39,10 @@ Add a line in the commit that found it, or sharpen an old line instead of repeat
 - A menu `sublabel` needs macOS 14.4. Opaque icons must have no alpha channel (the App Store refuses them).
 
 ## Phone apps
-- Installing on an iPhone needs Xcode signed in to an Apple account; a free team uses `ios-device.ts --no-push`.
-- Xcode reads the App Group from the project file only. Android builds only in CI; AGP 9 compiles Kotlin.
-- iOS's `NSAllowsLocalNetworking` leaves out Tailscale's 100.x, and beside it `NSAllowsArbitraryLoads` is ignored.
-  When the app says no server answers, log the request's own error in a simulator copy first (it was -1022).
+- An iPhone needs Xcode signed in (a free team: `ios-device.ts --no-push`); Xcode reads the App Group from the project file only.
+- The app's WKWebView takes the keyboard off the window and calls it a zoom (1.07), kept afterwards without `maximum-scale=1`;
+  it slides its page unless its scroll offset is pinned. Android builds only in CI; AGP 9 compiles Kotlin.
+- iOS's `NSAllowsLocalNetworking` leaves out Tailscale's 100.x and voids `NSAllowsArbitraryLoads`; "no server answers": log a simulator copy's own error (-1022).
 
 ## Web UI
 - localhost is a secure context. Plain HTTP has no `crypto.randomUUID` and no `navigator.clipboard`.
@@ -63,7 +63,7 @@ Add a line in the commit that found it, or sharpen an old line instead of repeat
 - What a computer reports passes `sanitizeCapabilities` (a new field is dropped there) and is parsed on each read.
 
 ## Libraries (measured on Chrome 158 and Bun 1.4.5, Dec 2026)
-- Playwright answers dialogs nobody listens for, drops unsaved downloads, turns Chrome's sandbox off and hides scrollbars.
+- Playwright answers dialogs nobody listens for, drops unsaved downloads, turns the sandbox off, hides scrollbars (test a styled one: a trackpad Mac's take no width).
 - Only `Emulation.setUserAgentOverride` with `userAgentMetadata`, per page and frame, hides "Headless"; workers begun before
   the `--user-agent` flag still say it. Chrome's page-size emulation makes `screen.avail*` the whole screen (read as headless):
   `viewport: null`, a fitted window (headless frame: Mac, Linux 0 × 87, Windows 16 × 95) and `--screen-info` (CreepJS checks).

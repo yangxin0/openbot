@@ -33,7 +33,8 @@ const PAGES: Record<string, string> = {
   "/wide": `<!doctype html><title>Wide</title><body style="margin:0"><div style="min-width:1400px;height:80px;background:#ddd"></div></body>`,
   // Quarters of the first screenful and of the one a thousand pixels down, and a button near
   // the first one's bottom right corner. It writes down where the pointer goes.
-  "/grid": `<!doctype html><title>Grid</title><body style="margin:0;height:3000px;background:#fff">
+  // Its scrollbars are styled, so Chrome draws them whatever the system's style (none with a trackpad on a Mac).
+  "/grid": `<!doctype html><title>Grid</title><style>::-webkit-scrollbar{width:15px;height:15px}::-webkit-scrollbar-thumb{background:#888}</style><body style="margin:0;height:3000px;background:#fff">
     ${block(0, 0, "#f00")}${block(720, 450, "#00f")}${block(0, 1000, "#0f0")}${block(720, 1450, "#ff0")}
     <button style="position:absolute;left:1300px;top:820px;width:120px;height:60px" onclick="document.title = 'clicked'">Go</button>
     <script>
@@ -102,7 +103,7 @@ describe.skipIf(!cap)("a bot's page and the picture of it", () => {
     expect(shot.at(660, 420)).toEqual(BLUE);
     expect(shot.at(1140, 780)).toEqual(BLUE);
     expect(shot.at(1200, 100)).toEqual(WHITE);
-    // Chrome's own scrollbars, 15 of the page's points, as with a window: along the right edge, and along the
+    // The page's scrollbars, 15 of its points (Playwright hid them all): along the right edge, and along the
     // bottom too, since the quarters fill 1440 points and the scrollbar takes 15 of them.
     expect(shot.at(1275, 420)).not.toEqual(BLUE);
     expect(shot.at(1000, 795)).not.toEqual(BLUE);

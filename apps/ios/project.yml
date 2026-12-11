@@ -53,6 +53,24 @@ targets:
         TARGETED_DEVICE_FAMILY: "1,2"
     dependencies:
       - target: OpenBotShare
+    scheme:
+      testTargets:
+        - OpenBotUITests
+  # The phone layout in the real WebView, with the keyboard: `xcodebuild test` in a Simulator, with the test runner's
+  # environment naming a server (TEST_RUNNER_OPENBOT_TEST_SERVER, an account alex / password123) and a folder for
+  # its pictures (TEST_RUNNER_OPENBOT_SHOTS); without a server it is skipped.
+  OpenBotUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - UITests
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.openbot.ios.uitests
+        TEST_TARGET_NAME: OpenBot
+        GENERATE_INFOPLIST_FILE: YES
+    dependencies:
+      - target: OpenBot
   OpenBotShare:
     type: app-extension
     platform: iOS
