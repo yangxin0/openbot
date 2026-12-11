@@ -64,7 +64,9 @@ describe.skipIf(!chrome)("in a browser", () => {
       await page.getByRole("link", { name: "You: settings" }).waitFor();
       const list = (await page.locator(".phone-list").boundingBox())!;
       expect([list.x, list.width]).toEqual([0, 390]);
+      // You, then your account's section (General), where the app is installed.
       await page.getByRole("link", { name: "You: settings" }).click();
+      await page.locator(".phone-you .account-line").click();
       await page.getByText("Install OpenBot").first().waitFor();
 
       // Offline: the page still opens from the service worker's copy.

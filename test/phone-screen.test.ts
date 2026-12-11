@@ -8,7 +8,7 @@ import { type Browser, type BrowserContext, chromium, type Page } from "playwrig
 import { detectBrowser, realEnv } from "../src/computer/capabilities.ts";
 import { webRoutes } from "../src/server/web.ts";
 import { fitToViewport } from "../src/web/viewport.ts";
-import { type FakeComputer, fakeComputer } from "./fixtures/fake-computer.ts";
+import { type FakeComputer, fakeComputer, waitFor } from "./fixtures/fake-computer.ts";
 
 describe("what the keyboard leaves", () => {
   /** A visual viewport and a window as a phone reports them; `set` changes them as the keyboard does. */
@@ -123,6 +123,24 @@ describe.skipIf(!chrome)("the page on a phone", () => {
 
   test("the ground behind the page is the theme's: dark in dark mode", async () => {
     expect(await page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor)).toBe("rgb(14, 14, 14)");
+  });
+
+  test("the status bar takes the page's colour; the system's light or dark changes it, and changes no theme chosen in the app", async () => {
+    const color = () => page.locator('meta[name="theme-color"]').getAttribute("content");
+    expect(await color()).toBe("#121212");
+    await page.emulateMedia({ colorScheme: "light" });
+    await waitFor(async () => (await color()) === "#ffffff");
+    // Dark chosen in the app: the system turning light leaves it, and the status bar, dark.
+    await page.evaluate(() => document.documentElement.setAttribute("data-theme", "dark"));
+    // One change at a time: the page hears each.
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.waitForTimeout(200);
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe("dark");
+    expect(await color()).toBe("#121212");
+    await page.evaluate(() => document.documentElement.removeAttribute("data-theme"));
+    await page.emulateMedia({ colorScheme: "dark" });
   });
 
   test("with less of the screen left (a keyboard), the composer stays in it and nothing is wider than the screen", async () => {

@@ -1,8 +1,10 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import type { BotDTO, PushDeviceDTO, SessionDTO, UserDTO } from "../../shared/api.ts";
 import { iconSvg, trayGlyphSvg } from "../../shared/brand.ts";
+import { ALONE } from "../alone.ts";
 import { api, errorText } from "../api.ts";
-import { Icon } from "../icons.tsx";
+import { Icon, type IconName } from "../icons.tsx";
+import { usePhone } from "../phone.ts";
 import { botGlyphSvg, stillPictureSvg } from "../pictures.tsx";
 import { disconnectLive, forgetDevice, setPictureSizes, setState, toast, useStore } from "../store.ts";
 import { iconBot, iconChoices } from "../tray-bots.ts";
@@ -19,12 +21,105 @@ const SECTIONS = [
   { id: "server", label: "This server", icon: "server" },
 ] as const;
 
+/** The themes there are, with their names. */
+const THEMES = [
+  ["system", "Follow system"],
+  ["light", "Light"],
+  ["dark", "Dark"],
+] as const;
+
+/** Signs this device out; the chat history it saved goes too. */
+async function signOut() {
+  await api.del("/api/session").catch(() => {});
+  disconnectLive();
+  await forgetDevice();
+  setState({ user: null });
+  location.hash = "#/";
+}
+
+/**
+ * You, on a phone (the canvas's Phone page, after Grok Bot's): your account, then rows for Settings' sections, the
+ * theme, templates and this server; in the phone apps their lock and another server; and signing out.
+ */
+function You() {
+  const user = useStore((s) => s.user);
+  const computers = useStore((s) => s.computers);
+  const theme = THEMES.find(([value]) => value === (localStorage.getItem("openbot.theme") ?? "system"))?.[1] ?? "";
+  const [lock, setLock] = useState(!!phone?.requireBiometrics);
+  const unlock = phone?.platform === "ios" ? "Face ID" : "your fingerprint or face";
+  const row = (icon: IconName, label: string, href: string, value?: string) => (
+    <a className="row-line" href={href}>
+      <Icon name={icon} />
+      <span className="row-line-label">{label}</span>
+      {value ? <span className="row-line-value">{value}</span> : null}
+      <Icon name="chevron" size={16} />
+    </a>
+  );
+  return (
+    <>
+      <div className="row-card">
+        <a className="row-line account-line" href="#/settings/general">
+          <UserMark name={user?.username ?? ""} size={52} />
+          <span className="row-line-label">
+            <strong>{user?.username}</strong>
+            <span className="row-hint">{user?.isAdmin ? "Admin · change password" : "Change password"}</span>
+          </span>
+          <Icon name="chevron" size={16} />
+        </a>
+      </div>
+      <div className="row-card">
+        {row("monitor", "Computers", "#/settings/computers", computers.length ? String(computers.length) : undefined)}
+        {row("vault", "Vault", "#/settings/vault")}
+        {row("bell", "Notifications", "#/settings/notifications")}
+        {row("devices", "Devices", "#/settings/devices")}
+      </div>
+      <h3 className="row-card-label">App</h3>
+      <div className="row-card">
+        {row("sparkles", "Theme", "#/settings/general", theme)}
+        {row("layers", "Templates", "#/templates")}
+        {row("server", "This server", "#/settings/server")}
+        {phone?.setRequireBiometrics ? (
+          <label className="row-line">
+            <Icon name="shield" />
+            <span className="row-line-label">Lock with {unlock}</span>
+            <input
+              type="checkbox"
+              checked={lock}
+              onChange={(e) => {
+                setLock(e.target.checked);
+                phone?.setRequireBiometrics?.(e.target.checked);
+              }}
+            />
+          </label>
+        ) : null}
+        {phone?.chooseServer ? (
+          <button type="button" className="row-line" onClick={() => phone?.chooseServer?.()}>
+            <Icon name="refresh" />
+            <span className="row-line-label">Choose another server</span>
+            <Icon name="chevron" size={16} />
+          </button>
+        ) : null}
+      </div>
+      <div className="row-card">
+        <button type="button" className="row-line sign-out" onClick={signOut}>
+          Sign out
+        </button>
+      </div>
+    </>
+  );
+}
+
 /** Light, dark or the system's choice; kept on this device. */
 export function applyTheme(theme = localStorage.getItem("openbot.theme") ?? "system") {
   if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
   else delete document.documentElement.dataset.theme;
-  // A phone colours its status bar with it: the page's own colour, in the theme shown.
-  const dark = theme === "dark" || (theme !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
+  showThemeColor();
+}
+
+/** A phone colours its status bar with it: the page's own colour, in the theme shown. It changes nothing else. */
+export function showThemeColor() {
+  const chosen = document.documentElement.dataset.theme;
+  const dark = chosen ? chosen === "dark" : window.matchMedia("(prefers-color-scheme: dark)").matches;
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#121212" : "#ffffff");
 }
 
@@ -33,20 +128,54 @@ export function applyTheme(theme = localStorage.getItem("openbot.theme") ?? "sys
  * left and each section's settings in cards. `section` comes from the route
  * (#/settings/computers; #/computers opens the computers).
  */
-export function Settings({ section: route = "general", onClose }: { section?: string; onClose: () => void }) {
+export function Settings({ section: route, onClose }: { section?: string; onClose: () => void }) {
   /** "computers/<id>" opens that computer. */
-  const [section, detail] = route.split("/");
+  const [section, detail] = (route ?? "general").split("/");
   const user = useStore((s) => s.user);
   const ref = useRef<HTMLDialogElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const shown = SECTIONS.filter((s) => !("admin" in s) || user?.isAdmin);
   const current = shown.find((s) => s.id === section) ?? shown[0];
+  // A phone shows you first (from your initial on your bots), then a section on its own (the canvas's Phone page).
+  const narrow = usePhone() && !ALONE;
   useEffect(() => {
     const d = ref.current;
     if (d && !d.open) d.showModal();
     // Start in the content, not on the first section link.
     content.current?.focus();
   }, []);
+
+  if (narrow)
+    return (
+      <dialog
+        ref={ref}
+        className="settings-dialog phone-you"
+        aria-label={route ? current.label : "You"}
+        onClose={(e) => e.target === ref.current && onClose()}
+      >
+        <div className="phone-page-top">
+          {route ? (
+            <a className="float-btn" href="#/settings" aria-label="Back to you">
+              <Icon name="back" />
+            </a>
+          ) : (
+            <button type="button" className="float-btn" aria-label="Close settings" onClick={onClose}>
+              <Icon name="close" />
+            </button>
+          )}
+          {route ? <h2>{current.label}</h2> : null}
+        </div>
+        <div ref={content} className="phone-page-body" tabIndex={-1}>
+          {!route ? <You /> : null}
+          {route && current.id === "general" ? <General /> : null}
+          {route && current.id === "computers" ? <ComputersPanel key={detail} open={detail} /> : null}
+          {route && current.id === "notifications" ? <Notifications /> : null}
+          {route && current.id === "devices" ? <Devices /> : null}
+          {route && current.id === "vault" ? <VaultPage /> : null}
+          {route && current.id === "server" ? <ThisServer /> : null}
+        </div>
+      </dialog>
+    );
 
   return (
     // biome-ignore lint/a11y/useKeyWithClickEvents: Escape closes the dialog natively
@@ -112,15 +241,6 @@ function General() {
     }
   };
 
-  const signOut = async () => {
-    await api.del("/api/session").catch(() => {});
-    disconnectLive();
-    // The chat history this device saved goes too.
-    await forgetDevice();
-    setState({ user: null });
-    location.hash = "#/";
-  };
-
   return (
     <>
       <h3 className="card-head">Account</h3>
@@ -181,9 +301,11 @@ function General() {
               applyTheme(e.target.value);
             }}
           >
-            <option value="system">Follow system</option>
-            <option value="light">Light</option>
-            <option value="dark">Dark</option>
+            {THEMES.map(([value, name]) => (
+              <option key={value} value={value}>
+                {name}
+              </option>
+            ))}
           </select>
         </label>
         <div className="card-row">

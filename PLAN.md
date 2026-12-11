@@ -1085,7 +1085,7 @@ web port, and one UDP and one TCP port for the relay.
     A field is not aimed into (the caret went mid-text). On the real page the click lands on the
     button, where the bot's click by position signed in.
 
-159. [ ] The phone apps after Grok Bot's structure (the developer: "build it!" for the canvas's Phone page,
+159. [x] The phone apps after Grok Bot's structure (the developer: "build it!" for the canvas's Phone page,
     11 Dec): iPhone and Android show the web app's phone layout, so one layout serves both. One screen at
     a time, controls floating over the content, no drawer; every control of the phone layout keeps a place.
 159a. [x] The phone's screen and keyboard: the page fills what the keyboard leaves and never slides; the
@@ -1113,7 +1113,11 @@ web port, and one UDP and one TCP port for the relay.
     on the page itself, with a way back; model and permissions open the bot's settings, channels their
     tab (#/bots/<id>/settings/channels). ⋯ holds pin, mark as read or unread, hide, copy its ID, save
     as a template, clear chat and delete. A wide window keeps the details panel.
-159e. [ ] You on a phone, from your initial: Settings' sections as rows, the phone lock and another server.
+159e. [x] You on a phone, from your initial: Settings' sections as rows, the phone lock and another server.
+    Your account (its section changes the password), Computers, Vault, Notifications and Devices; the
+    theme, templates and this server; in the phone apps their lock and another server; signing out.
+    A row opens its section on its own, with a way back to you; in the Windows app it begins under the
+    row of the window's buttons. A wide window keeps Settings' dialog.
 
 ## Not planned yet
 

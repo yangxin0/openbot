@@ -210,7 +210,8 @@ describe.skipIf(!chrome)("the Windows window without a title bar", () => {
     }
     for (const width of [1040, 600]) {
       const page = await open("settings/general", { width });
-      await page.getByLabel("Close settings").waitFor();
+      // A phone's section (a narrow window) has a way back to you instead.
+      await page.getByLabel(/^(Close settings|Back to you)$/).waitFor();
       expect(await underButtons(page)).toEqual([]);
       expect((await page.locator(".settings-dialog").boundingBox())!.y).toBeGreaterThanOrEqual(BUTTONS.height);
       await page.context().close();

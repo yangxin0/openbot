@@ -16,7 +16,7 @@ import { Chat } from "./views/Chat.tsx";
 import { Login } from "./views/Login.tsx";
 import { NewBot } from "./views/NewBot.tsx";
 import { ServerConsole } from "./views/ServerConsole.tsx";
-import { applyTheme, Settings } from "./views/Settings.tsx";
+import { applyTheme, Settings, showThemeColor } from "./views/Settings.tsx";
 import { Share } from "./views/Share.tsx";
 import { Sidebar } from "./views/Sidebar.tsx";
 import { SharedTemplate, Templates } from "./views/Templates.tsx";
@@ -56,8 +56,8 @@ function installable() {
 }
 installable();
 applyTheme();
-// The system's light or dark changes the status bar's colour too, when the theme follows it.
-window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => applyTheme());
+// The system's light or dark changes the status bar's colour too, when the theme follows it (and only that).
+window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", showThemeColor);
 fitToViewport();
 
 /**

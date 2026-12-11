@@ -4829,6 +4829,64 @@ button.file-card:hover:not(:disabled) {
     font-size: 15px;
   }
 
+  /* You, and a section of Settings, on a phone: the whole screen (the canvas's Phone page). */
+  .settings-dialog.phone-you {
+    display: block;
+    width: 100vw;
+    height: 100%;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    overflow-y: auto;
+  }
+
+  /* In the Windows app it begins under the row of the window's buttons, which stays free to move the window. */
+  .titlebar-win .settings-dialog.phone-you {
+    margin-top: var(--win-row);
+    height: calc(100% - var(--win-row));
+  }
+
+  /* A section that is a page of its own elsewhere (the vault) has its name in the top here, as in Settings. */
+  .phone-you .page {
+    padding: 0;
+    max-width: none;
+  }
+
+  .phone-you .page-head h1 {
+    display: none;
+  }
+
+  .account-line {
+    min-height: 84px;
+  }
+
+  .account-line .row-line-label {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .account-line strong {
+    font-size: 17px;
+    font-weight: 600;
+  }
+
+  .row-line .row-hint {
+    font-size: 14px;
+    color: var(--ink-2);
+  }
+
+  .row-line input[type="checkbox"] {
+    width: 20px;
+    height: 20px;
+  }
+
+  .row-line.sign-out {
+    justify-content: center;
+    color: var(--red);
+  }
+
   .row-card-label {
     margin: 8px 4px 0;
     font-size: 14px;

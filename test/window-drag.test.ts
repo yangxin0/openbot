@@ -122,7 +122,8 @@ describe.skipIf(!chrome)("the Mac window without a title bar", () => {
       await page.evaluate(() => {
         location.hash = "#/settings/vault";
       });
-      await page.getByLabel("Close settings").waitFor();
+      // A phone's section (a narrow window) has a way back to you instead.
+      await page.getByLabel(/^(Close settings|Back to you)$/).waitFor();
       await expectAllClickable();
       await page.getByRole("button", { name: "Add to the vault" }).click();
       await page.locator("dialog.modal").waitFor();
@@ -228,7 +229,8 @@ describe.skipIf(!chrome)("the Windows window without a title bar", () => {
       await page.evaluate(() => {
         location.hash = "#/settings/vault";
       });
-      await page.getByLabel("Close settings").waitFor();
+      // A phone's section (a narrow window) has a way back to you instead.
+      await page.getByLabel(/^(Close settings|Back to you)$/).waitFor();
       await expectAllClickable();
 
       await open(width);
