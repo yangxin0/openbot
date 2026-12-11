@@ -6,7 +6,14 @@ import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { homedir, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import type { DesktopNote } from "../shared/desktop.ts";
-import type { AgentStep, ApprovalGroup, ComputerToolName, ToolCallContext, ToolResultContent } from "../shared/protocol.ts";
+import {
+  type AgentStep,
+  type ApprovalGroup,
+  type ComputerToolName,
+  PICTURE_UPLOAD_MAX_BYTES,
+  type ToolCallContext,
+  type ToolResultContent,
+} from "../shared/protocol.ts";
 import type { AcpManager } from "./acp.ts";
 import type { BrowserManager } from "./browser.ts";
 import type { CuaDriver } from "./cua.ts";
@@ -44,7 +51,8 @@ export interface ToolOutcome {
 }
 
 const MAX_OUTPUT_CHARS = 30_000;
-const MAX_IMAGE_BYTES = 4_500_000;
+/** A picture goes to the server by one upload (PLAN 158). */
+const MAX_IMAGE_BYTES = PICTURE_UPLOAD_MAX_BYTES;
 const IMAGE_TYPES: Record<string, "image/png" | "image/jpeg" | "image/gif" | "image/webp"> = {
   ".png": "image/png",
   ".jpg": "image/jpeg",

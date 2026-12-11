@@ -102,7 +102,7 @@ export async function fakeComputer(opts: StartOptions = {}): Promise<FakeCompute
       ws = new WebSocket(`${app.url.replace("http", "ws")}/api/computer/ws`, {
         headers: { authorization: `Bearer ${enrolled.token}` },
       } as any);
-      ws.onmessage = (ev) => {
+      ws.onmessage = async (ev) => {
         const m = JSON.parse(String(ev.data));
         f.got.push(m);
         f.heard?.(m);
@@ -110,7 +110,15 @@ export async function fakeComputer(opts: StartOptions = {}): Promise<FakeCompute
         const r = f.onCall(m);
         if (!r) return;
         const content: object[] = [{ type: "text", text: r.text }];
-        if (r.picture) content.push({ type: "image", mediaType: "image/png", data: r.picture });
+        // A picture goes by its own upload, as an agent sends one; the result names it.
+        if (r.picture) {
+          const res = await fetch(`${app.url}/api/computer/pictures`, {
+            method: "POST",
+            headers: { authorization: `Bearer ${enrolled.token}`, "content-type": "image/png" },
+            body: Buffer.from(r.picture, "base64"),
+          });
+          content.push({ type: "image", mediaType: "image/png", picture: (await res.json()).id });
+        }
         f.send({ t: "tool.result", id: m.id, isError: r.isError ?? false, content, meta: r.meta });
       };
       await new Promise((r) => {

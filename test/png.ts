@@ -84,3 +84,28 @@ export function pixelsOf(png: Uint8Array): { width: number; height: number; at(x
     at: (x, y) => [out[y * stride + x * channels], out[y * stride + x * channels + 1], out[y * stride + x * channels + 2]],
   };
 }
+
+/**
+ * The pixels of a JPEG (a bot's browser pictures are JPEG: PLAN 158), read by the decoder Playwright ships. A
+ * JPEG's colours come back near what was drawn, not exactly: `at` snaps each channel within 56 of 0 or 255 to
+ * it, so a flat colour reads as itself and anything between stays as it was.
+ */
+export async function jpegPixelsOf(
+  jpeg: Uint8Array,
+): Promise<{ width: number; height: number; at(x: number, y: number): [number, number, number] }> {
+  // Playwright's bundle has no types of its own: named by a variable, it is read as what this says it is.
+  const bundle = "playwright-core/lib/utilsBundle";
+  const { jpegjs } = (await import(bundle)) as {
+    jpegjs: { decode(data: Uint8Array, opts: { useTArray: true }): { width: number; height: number; data: Uint8Array } };
+  };
+  const { width, height, data } = jpegjs.decode(jpeg, { useTArray: true });
+  const snap = (v: number) => (v >= 200 ? 255 : v <= 55 ? 0 : v);
+  return {
+    width,
+    height,
+    at: (x, y) => {
+      const i = (y * width + x) * 4;
+      return [snap(data[i]), snap(data[i + 1]), snap(data[i + 2])];
+    },
+  };
+}

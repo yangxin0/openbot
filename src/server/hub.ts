@@ -17,7 +17,9 @@ import {
   type ComputerToolName,
   type ComputerToServer,
   HEARTBEAT_TIMEOUT_SECONDS,
+  type PictureType,
   parseJson,
+  type SentResultContent,
   type ServerToComputer,
   SUPPORTED_PROTOCOLS,
   type ToolCallContext,
@@ -49,6 +51,20 @@ interface Connection {
   ready: boolean;
 }
 
+/** A picture a computer sent by its own upload, waiting for the result that names it. */
+interface KeptPicture {
+  computerId: string;
+  mediaType: PictureType;
+  bytes: Uint8Array;
+  at: number;
+}
+
+/** How long a picture waits for the result that names it. */
+const PICTURE_KEEP_MS = 10 * 60_000;
+/** What the pictures of one computer may weigh while they wait. */
+const PICTURES_MAX_BYTES = 32 * 1024 * 1024;
+const NO_PICTURE = "(A picture from the computer did not arrive.)";
+
 interface PendingCall {
   computerId: string;
   tool: ComputerToolName;
@@ -67,6 +83,7 @@ export class Hub {
   tabs: Tabs | null = null;
   ways: Ways | null = null;
   private pending = new Map<string, PendingCall>();
+  private pictures = new Map<string, KeptPicture>();
   private sweeper: ReturnType<typeof setInterval>;
 
   constructor(
@@ -119,6 +136,8 @@ export class Hub {
         );
       }
     }
+    // What it sent for those results is not wanted any more.
+    for (const [id, p] of this.pictures) if (p.computerId === computerId) this.pictures.delete(id);
     this.views?.computerGone(computerId);
     this.tabs?.computerGone(computerId);
     this.ways?.computerGone(computerId);
@@ -163,6 +182,9 @@ export class Hub {
         return;
       }
       case "tool.result": {
+        // Its pictures are taken even when nobody waits for it any more (it ran out of time, it was stopped):
+        // left, they would count against what the computer may send for ten minutes.
+        const content = (Array.isArray(msg.content) ? msg.content : []).map((c) => this.received(ws.data.computerId, c));
         const p = this.pending.get(msg.id);
         if (!p || p.computerId !== ws.data.computerId) return;
         const meta =
@@ -174,7 +196,7 @@ export class Hub {
                 browser: cleanBrowserMeta((msg.meta as { browser?: unknown }).browser),
               }
             : undefined;
-        this.finish(msg.id, { isError: Boolean(msg.isError), content: Array.isArray(msg.content) ? msg.content : [], meta });
+        this.finish(msg.id, { isError: Boolean(msg.isError), content, meta });
         return;
       }
       case "browser.tabs":
@@ -229,6 +251,40 @@ export class Hub {
     this.conns.delete(computerId);
     this.gone(computerId, conn.lastHeard);
     this.events.computer(userId, computerId);
+  }
+
+  /**
+   * Keeps a picture a computer sent by its own upload (`POST /api/computer/pictures`), for the result that will
+   * name it: inside the computer's socket a big one held its heartbeats (PLAN 158). Null when that computer's
+   * waiting pictures would weigh too much.
+   */
+  keepPicture(computerId: string, mediaType: PictureType, bytes: Uint8Array): string | null {
+    let waiting = 0;
+    for (const p of this.pictures.values()) if (p.computerId === computerId) waiting += p.bytes.length;
+    if (waiting + bytes.length > PICTURES_MAX_BYTES) return null;
+    const id = newId("pic", 16);
+    this.pictures.set(id, { computerId, mediaType, bytes, at: Date.now() });
+    return id;
+  }
+
+  /** A kept picture, for its own computer only and only once. */
+  takePicture(computerId: string, id: string): { mediaType: PictureType; data: string } | null {
+    const p = this.pictures.get(id);
+    if (!p || p.computerId !== computerId) return null;
+    this.pictures.delete(id);
+    return { mediaType: p.mediaType, data: Buffer.from(p.bytes).toString("base64") };
+  }
+
+  /** Forgets the pictures no result named in time. */
+  forgetPictures(now = Date.now()) {
+    for (const [id, p] of this.pictures) if (p.at < now - PICTURE_KEEP_MS) this.pictures.delete(id);
+  }
+
+  /** A part of a result as the computer sent it: each picture is the one it uploaded, nothing else. */
+  private received(computerId: string, c: SentResultContent): ToolResultContent {
+    if (c?.type !== "image") return c;
+    const kept = typeof (c as { picture?: unknown }).picture === "string" ? this.takePicture(computerId, c.picture) : null;
+    return kept ? { type: "image", ...kept } : { type: "text", text: NO_PICTURE };
   }
 
   /** Sends a message to a connected computer; false when it is offline. */
@@ -332,6 +388,7 @@ export class Hub {
 
   /** Drops connections that have gone quiet, so their state shows as offline. */
   private sweep() {
+    this.forgetPictures();
     const limit = Date.now() - HEARTBEAT_TIMEOUT_SECONDS * 1000;
     for (const conn of this.conns.values()) {
       if (conn.lastHeard < limit) conn.ws.close(4003, "heartbeat timeout");

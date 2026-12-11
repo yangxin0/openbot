@@ -236,7 +236,7 @@ describe("computers and bots", () => {
       browser: null,
       desktop: null,
     };
-    ws.send(JSON.stringify({ t: "hello", protocol: 2, info, capabilities: caps }));
+    ws.send(JSON.stringify({ t: "hello", protocol: PROTOCOL_VERSION, info, capabilities: caps }));
     const server = await waitFor(async () => {
       const list = (await api("GET", "/api/computers")).body;
       const c = list.find((x: any) => x.id === computerIds[1]);
@@ -262,33 +262,27 @@ describe("computers and bots", () => {
     await waitFor(async () => (await api("POST", checks, {})).status === 409 || undefined);
   });
 
-  test("an old computer agent (protocol 1) still connects", async () => {
+  test("an agent that speaks an older protocol is told to update: its pictures would come inside its socket", async () => {
     const ws = new WebSocket(`${app.url.replace("http", "ws")}/api/computer/ws`, {
       headers: { authorization: `Bearer ${tokens[1]}` },
     } as any);
-    const got: any[] = [];
-    ws.onmessage = (e) => got.push(JSON.parse(String(e.data)));
+    const closed = new Promise<number>((r) => (ws.onclose = (e) => r(e.code)));
     await new Promise((r) => (ws.onopen = r));
-    ws.send(
-      JSON.stringify({
-        t: "hello",
-        protocol: 1,
-        info: {
-          hostname: "old",
-          platform: "linux",
-          arch: "x64",
-          release: "5",
-          username: "u",
-          homedir: "/",
-          shell: "sh",
-          agentVersion: "0.1.0",
-        },
-      }),
-    );
-    await waitFor(async () => got.find((m) => m.t === "welcome"));
+    const info = {
+      hostname: "old",
+      platform: "linux",
+      arch: "x64",
+      release: "5",
+      username: "u",
+      homedir: "/",
+      shell: "sh",
+      agentVersion: "0.1.0",
+    };
+    ws.send(JSON.stringify({ t: "hello", protocol: 2, info, capabilities: { tools: ["shell"], acp: [], browser: null, desktop: null } }));
+    // The agent reads 4002 as "update the OpenBot computer agent" and stops trying.
+    expect(await closed).toBe(4002);
     const c = (await api("GET", "/api/computers")).body.find((x: any) => x.id === computerIds[1]);
-    expect(c.capabilities.tools).toContain("screenshot");
-    ws.close();
+    expect(c.online).toBe(false);
   });
 
   test("an unknown computer token is refused", async () => {

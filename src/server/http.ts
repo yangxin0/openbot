@@ -28,12 +28,21 @@ import type {
 } from "../shared/api.ts";
 import { fileBlocks, fileText, MAX_FILE_BYTES, MAX_FILES, textBytes } from "../shared/message-files.ts";
 import { imageBlocks } from "../shared/message-pictures.ts";
-import { PICTURE_COLORS, PICTURE_MAX_BYTES, PICTURE_STYLES, PICTURE_TYPES, pictureTypeOf, shapeFits } from "../shared/pictures.ts";
+import {
+  PICTURE_COLORS,
+  PICTURE_MAX_BYTES,
+  PICTURE_STYLES,
+  PICTURE_TYPES,
+  pictureTypeOf,
+  resultPictureTypeOf,
+  shapeFits,
+} from "../shared/pictures.ts";
 import { PARTS } from "../shared/protocol.ts";
 import { PROXY_HOST, PROXY_KINDS } from "../shared/proxy.ts";
 import { VERSION } from "../shared/version.ts";
 import type { App } from "./app.ts";
 import {
+  bearerToken,
   checkPassword,
   clearedSessionCookie,
   hashPassword,
@@ -450,6 +459,33 @@ route(
     return created({ computerId: computer.id, name: computer.name, token }, `/api/computers/${computer.id}`);
   },
   { auth: false },
+);
+
+/**
+ * A picture a computer sends for the tool result it is about to send, by its own request: inside the
+ * computer's socket a big one held the heartbeats behind it, and the server dropped the computer (PLAN
+ * 158). The result names it by the id given here.
+ */
+route(
+  "POST",
+  "/api/computer/pictures",
+  async (ctx) => {
+    const token = bearerToken(ctx.req);
+    const computer = token ? ctx.app.store.computerByToken(token) : null;
+    if (!computer) return fail(401, "Unknown computer token.");
+    // Read the whole body before answering: refusing mid-upload leaves some clients waiting.
+    const bytes = new Uint8Array(await ctx.req.arrayBuffer());
+    const type = (ctx.req.headers.get("content-type") ?? "").split(";")[0].trim();
+    const actual = resultPictureTypeOf(bytes);
+    if (!actual || actual !== type) return fail(415, "Send a PNG, JPEG, GIF or WebP picture.");
+    // Only a result on its connection can name it.
+    if (!ctx.app.hub.isOnline(computer.id)) return fail(409, "This computer is not connected.");
+    const id = ctx.app.hub.keepPicture(computer.id, actual, bytes);
+    if (!id) return fail(413, "Too many pictures wait for their results.");
+    // Only the result that names it can take it: there is nothing to fetch.
+    return json({ id }, 201);
+  },
+  { auth: false, raw: true },
 );
 
 route("GET", "/api/computers/:id", (ctx) => {

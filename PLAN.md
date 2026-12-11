@@ -1057,6 +1057,22 @@ web port, and one UDP and one TCP port for the relay.
     allows it, instead of taking the whole screen. Done with 155: every target of Cua Driver's
     tools is a window, its input goes in the background, its policy allows nothing else, and the
     tool that took the whole screen is gone.
+158. [x] A picture from a computer never holds its connection. Found on the mini (11 Dec): a bot's
+    screenshot of a login page with a photo behind it was a 1.1 MB PNG, its link to the server
+    carried 36 KB a second, and the picture went inside the agent's one socket: the heartbeats
+    waited behind it, the server heard nothing for 45 s and dropped the computer mid-task. Each
+    picture now goes by its own upload (`POST /api/computer/pictures`, direct as the socket goes),
+    the result names it, and the server gives it to that computer's result only, once; protocol 3,
+    older agents are told to update. On a slow link (`test/slow-link.ts`, 16 KB/s) a heartbeat sent
+    while a 100 KB picture travels was heard after 5.1 s, now 70 ms. A browser's pictures are JPEG
+    (quality 80): a photo page 1084 KB as PNG, 105 KB; dense text 206 KB, 242 KB. Desktop pictures
+    stay PNG: a JPEG from Cua Driver has no capture id, which a click by position needs.
+158a. [ ] A computer that lost its connection a moment ago is said to be coming back: the bot was told
+    "start the OpenBot computer agent" one second after the drop, passed it on and stopped, while
+    the agent was connecting again by itself.
+158b. [ ] A click by ref aims at the element's own words when its box is much larger than they are:
+    on a sign-in page the ref "Log in" named a 413 x 109 wrapper whose middle is above the button
+    (the click listener is on an inner element), and three clicks did nothing, saying nothing.
 
 ## Not planned yet
 

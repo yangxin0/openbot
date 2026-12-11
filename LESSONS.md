@@ -6,7 +6,7 @@ Add a line in the commit that found it, or sharpen an old line instead of repeat
 ## Project
 - References in `~/build`: `openbot-nc` (OpenBot-NC; chat design in `openbot`), `OpenUU`, `OpenMausBot`.
 - CI runs only for main and pull requests. The Dockerfile and deploy notes copy file lists: add new imports there.
-- The developer's link may be relayed (570 ms, 8 KB/s). Heavy things get their own address, fetched two at a time.
+- The link may be relayed (570 ms, 8 KB/s): heavy things get their own address (two at a time), a computer's pictures their own upload.
 - Render canvas boards with the artifact's `artifact-type/dc-runtime.js`, served as `support.js` beside `.dc.html`.
 - Boards measure boxes without padding; the app uses `border-box`. Reference screenshots from a Mac are 2×: halve them.
 - Measure a built box itself against the board, not its holder: `button { min-height: 40px }` outgrew a 26 px button.
@@ -57,7 +57,7 @@ Add a line in the commit that found it, or sharpen an old line instead of repeat
 - pi's session: give prompt and tools in `context_with_system` (else its own and `<cwd>`); test on a fake provider.
 - pi's session keeps a user message as one text plus real pictures (others become text); marks go in the meta.
 - pi's session reports `entry_appended` only for custom entries (read `getEntries()`); it compacts by reported usage.
-- Bun's fetch `proxy` option is skipped under `NO_PROXY`. Use `fetch({ unix })` to `proxy.ts`.
+- Bun's fetch takes `HTTP_PROXY` from the env (`proxy: false`: direct; WebSocket never); `proxy` is skipped under `NO_PROXY`: `fetch({ unix })` to `proxy.ts`.
 - Thinking blocks are bound to the exact prefix. Facts that change each turn go into the new user message.
 - Hide every one of the owner's vault values in every result, not only the values of the current call.
 - What a computer reports passes `sanitizeCapabilities` (a new field is dropped there) and is parsed on each read.

@@ -2,6 +2,7 @@
 // calls, and reconnect with backoff.
 
 import { mapNote } from "../shared/desktop.ts";
+import { resultPictureTypeOf } from "../shared/pictures.ts";
 import {
   type ComputerCapabilities,
   type ComputerInfo,
@@ -9,10 +10,13 @@ import {
   HEARTBEAT_INTERVAL_SECONDS,
   HEARTBEAT_TIMEOUT_SECONDS,
   mapBrowserState,
+  PICTURE_UPLOAD_MAX_BYTES,
   PROTOCOL_VERSION,
   parseJson,
+  type SentResultContent,
   type ServerToComputer,
   type StreamOfferMessage,
+  type ToolResultContent,
 } from "../shared/protocol.ts";
 import { Redactor } from "../shared/redact.ts";
 import { relayIce } from "../shared/relay-ice.ts";
@@ -276,16 +280,60 @@ export class Connection {
           acp: this.acp,
           browser: this.browser,
           cua: this.cua,
-        }).then((result) => {
-          this.running.delete(msg.id);
+        }).then(async (result) => {
           const rest = redactor.flush();
           if (rest) this.send({ t: "tool.output", id: msg.id, chunk: rest });
           const clean = redactResult(redactor, result);
-          this.send({ t: "tool.result", id: msg.id, isError: clean.isError, content: clean.content, meta: clean.meta });
+          // Still running while its pictures go: a cancel, or the end of the connection, ends their uploads too.
+          const content = await this.sendPictures(clean.content, abort.signal);
+          this.running.delete(msg.id);
+          this.send({ t: "tool.result", id: msg.id, isError: clean.isError, content, meta: clean.meta });
         });
         return;
       }
     }
+  }
+
+  /**
+   * Sends each picture of a result by its own upload, and the result names it: inside this socket a big
+   * one held the heartbeats behind it, and the server dropped the computer (PLAN 158: a 1.1 MB screenshot
+   * on a link of 36 KB a second). Direct, as the socket goes (Bun's fetch would take a proxy from the
+   * environment, its WebSocket does not).
+   */
+  private async sendPictures(content: ToolResultContent[], signal: AbortSignal): Promise<SentResultContent[]> {
+    const out: SentResultContent[] = [];
+    for (const c of content) {
+      if (c.type !== "image") {
+        out.push(c);
+        continue;
+      }
+      const bytes = Buffer.from(c.data, "base64");
+      // Its bytes say what it is: a JPEG named .png is a JPEG.
+      const type = resultPictureTypeOf(bytes);
+      if (!type || bytes.length > PICTURE_UPLOAD_MAX_BYTES) {
+        const why = type ? `${bytes.length} bytes, more than one upload takes` : "it is not a PNG, JPEG, GIF or WebP picture";
+        out.push({ type: "text", text: `(A picture could not be sent to the server: ${why}.)` });
+        continue;
+      }
+      try {
+        const res = await fetch(`${this.config.server}/api/computer/pictures`, {
+          method: "POST",
+          headers: { authorization: `Bearer ${this.config.token}`, "content-type": type },
+          body: bytes,
+          signal,
+          proxy: false as never,
+        });
+        const answer = (await res.json().catch(() => null)) as { id?: unknown; error?: unknown } | null;
+        if (!res.ok || typeof answer?.id !== "string") {
+          throw new Error(typeof answer?.error === "string" ? answer.error : `the server answered ${res.status}`);
+        }
+        out.push({ type: "image", mediaType: type, picture: answer.id });
+      } catch (err) {
+        const why = err instanceof Error ? err.message.replace(/\.$/, "") : String(err);
+        out.push({ type: "text", text: `(A picture could not be sent to the server: ${why}.)` });
+      }
+    }
+    return out;
   }
 
   /** Asks the server to show an approval card for a running tool call; denies if the call ends first. */

@@ -103,8 +103,10 @@ describe.skipIf(!cap)("browser", () => {
 
   test("screenshot and zoom return images", async () => {
     const shot = await browser.exec("bot1", "screenshot", {});
-    const img = shot.content.find((c) => c.type === "image") as { data: string };
-    expect(Buffer.from(img.data, "base64").subarray(1, 4).toString()).toBe("PNG");
+    const img = shot.content.find((c) => c.type === "image") as { data: string; mediaType: string };
+    // JPEG: a page with a photo behind it was a 1.1 MB PNG, 31 s on a computer's link (PLAN 158).
+    expect(img.mediaType).toBe("image/jpeg");
+    expect([...Buffer.from(img.data, "base64").subarray(0, 3)]).toEqual([0xff, 0xd8, 0xff]);
     const zoom = await browser.exec("bot1", "zoom", { region: [0, 0, 320, 200] });
     expect(zoom.content[0].type).toBe("image");
   }, 30_000);

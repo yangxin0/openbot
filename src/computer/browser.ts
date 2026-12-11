@@ -45,6 +45,8 @@ export const VIEWPORT = { width: 1440, height: 900 };
  * makes it smaller itself, and then points beside what it means.
  */
 export const PICTURE = { width: 1280, height: 800 };
+/** The JPEG quality of a bot's pictures: small text stays readable. */
+const PICTURE_QUALITY = 80;
 
 /**
  * The screen a bot's pages see: a common size, less the bar its system keeps (the menu bar on a Mac, the
@@ -1301,14 +1303,14 @@ export class BrowserManager {
       case "screenshot": {
         const page = this.page(s, a.tab_id);
         const data = await this.picture(s, page);
-        return { text: `Screenshot of ${s.ids.get(page)}`, image: { type: "image", mediaType: "image/png", data } };
+        return { text: `Screenshot of ${s.ids.get(page)}`, image: { type: "image", mediaType: "image/jpeg", data } };
       }
       case "zoom": {
         const page = this.page(s, a.tab_id);
         // A part of what the bot was shown, in the picture's positions.
         const [x0, y0, x1, y1] = (a.region ?? []).map(onPage);
         const data = await this.picture(s, page, { x: x0, y: y0, width: Math.max(1, x1 - x0), height: Math.max(1, y1 - y0) });
-        return { image: { type: "image", mediaType: "image/png", data }, tabs: "none" };
+        return { image: { type: "image", mediaType: "image/jpeg", data }, tabs: "none" };
       }
       case "left_click":
       case "right_click":
@@ -1559,10 +1561,11 @@ export class BrowserManager {
   }
 
   /**
-   * What a page shows right now, or a part of that (in the page's own pixels), as a PNG no
+   * What a page shows right now, or a part of that (in the page's own pixels), as a JPEG no
    * larger than a bot's picture. Chrome makes it the right size itself. Its clip counts from
    * the top of the document, so where the page is scrolled to is asked first: without that, a
-   * part of a scrolled page came out blank.
+   * part of a scrolled page came out blank. JPEG: a page with a photo behind it was a 1.1 MB PNG
+   * (0.2 MB so), 31 s on a computer's link (PLAN 158).
    */
   private async picture(s: Session, page: Page, part?: { x: number; y: number; width: number; height: number }): Promise<string> {
     const cdp = await s.context.newCDPSession(page);
@@ -1574,7 +1577,8 @@ export class BrowserManager {
       // The whole page comes out as the picture; a part of it up to four times as large.
       const scale = Math.min(part ? 4 : 1, PICTURE.width / region.width, PICTURE.height / region.height);
       const shot = (await cdp.send("Page.captureScreenshot", {
-        format: "png",
+        format: "jpeg",
+        quality: PICTURE_QUALITY,
         clip: { x: view.pageX + region.x, y: view.pageY + region.y, width: region.width, height: region.height, scale },
       })) as { data: string };
       return shot.data;

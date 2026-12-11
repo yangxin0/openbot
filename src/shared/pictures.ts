@@ -2,6 +2,8 @@
 // character), or a picture its owner uploaded. Shared by the server (which
 // checks what the web app sends) and the web app (which draws them).
 
+import type { PictureType } from "./protocol.ts";
+
 /** Soft shapes: one flat outline with two white eyes, its body slowly morphing. */
 export const SOFT_SHAPES = [
   "circle",
@@ -91,4 +93,9 @@ export function pictureTypeOf(bytes: Uint8Array): (typeof PICTURE_TYPES)[number]
   if (at(0, 0xff, 0xd8, 0xff)) return "image/jpeg";
   if (at(0, 0x52, 0x49, 0x46, 0x46) && at(8, 0x57, 0x45, 0x42, 0x50)) return "image/webp";
   return null;
+}
+
+/** What a tool result's picture really is, by its first bytes (a GIF too): its name can say otherwise. */
+export function resultPictureTypeOf(bytes: Uint8Array): PictureType | null {
+  return pictureTypeOf(bytes) ?? (bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x38 ? "image/gif" : null);
 }

@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BrowserManager, PICTURE, VIEWPORT } from "../src/computer/browser.ts";
 import { detectBrowser, realEnv } from "../src/computer/capabilities.ts";
-import { pixelsOf } from "./png.ts";
+import { jpegPixelsOf } from "./png.ts";
 
 const cap = detectBrowser(null, realEnv());
 let server: ReturnType<typeof Bun.serve>;
@@ -60,9 +60,11 @@ afterAll(async () => {
 
 const picture = async (member: "screenshot" | "zoom", input: object = {}) => {
   const r = await browser.exec("bot", member, input);
-  const image = r.content.find((c) => c.type === "image") as { data: string } | undefined;
+  const image = r.content.find((c) => c.type === "image") as { data: string; mediaType: string } | undefined;
   if (!image) throw new Error(JSON.stringify(r.content).slice(0, 300));
-  return pixelsOf(Buffer.from(image.data, "base64"));
+  // JPEG: a page with a photo behind it was a 1.1 MB PNG, 31 s on a computer's link (PLAN 158).
+  expect(image.mediaType).toBe("image/jpeg");
+  return jpegPixelsOf(Buffer.from(image.data, "base64"));
 };
 const page = () => {
   const p = browser.pageOf("bot");

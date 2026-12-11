@@ -8,9 +8,12 @@
 import type { BrowserWhy } from "./browser-steps.ts";
 import type { DesktopNote, DesktopToolSpec } from "./desktop.ts";
 
-/** Version 2 adds capabilities to the hello. The server also accepts version 1. */
-export const PROTOCOL_VERSION = 2;
-export const SUPPORTED_PROTOCOLS = [1, 2];
+/**
+ * Version 3: a picture in a tool result goes by its own upload (`POST /api/computer/pictures`) and the
+ * result names it; inside the socket it held the heartbeats behind it. Older agents are told to update.
+ */
+export const PROTOCOL_VERSION = 3;
+export const SUPPORTED_PROTOCOLS = [3];
 
 /** Seconds between heartbeats the computer sends while idle. */
 export const HEARTBEAT_INTERVAL_SECONDS = 15;
@@ -226,9 +229,13 @@ export interface PageDialog {
 
 export type ToolResultContent =
   /** `page`: the page after a browser script, which a chat's step shows apart (marked on the server). */
-  | { type: "text"; text: string; page?: true }
-  | { type: "image"; mediaType: "image/png" | "image/jpeg" | "image/gif" | "image/webp"; data: string }
-  | BrowserStateBlock;
+  { type: "text"; text: string; page?: true } | { type: "image"; mediaType: PictureType; data: string } | BrowserStateBlock;
+
+/** The pictures a tool result can hold. */
+export const RESULT_PICTURE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"] as const;
+/** The most one picture's upload may carry: the server takes no larger request (`maxRequestBodySize`). */
+export const PICTURE_UPLOAD_MAX_BYTES = 4 * 1024 * 1024;
+export type PictureType = (typeof RESULT_PICTURE_TYPES)[number];
 
 // ---------- computer -> server ----------
 
@@ -257,11 +264,14 @@ export interface ToolOutputMessage {
   chunk: string;
 }
 
+/** A tool result's parts as the computer sends them: each picture by the id its upload got. */
+export type SentResultContent = Exclude<ToolResultContent, { type: "image" }> | { type: "image"; mediaType: PictureType; picture: string };
+
 export interface ToolResultMessage {
   t: "tool.result";
   id: string;
   isError: boolean;
-  content: ToolResultContent[];
+  content: SentResultContent[];
   /** Browser tools report the active tab, so the server knows the site for approvals; desktop tools what they were about. */
   meta?: { url?: string; title?: string; desktop?: DesktopNote; browser?: BrowserMeta };
 }
