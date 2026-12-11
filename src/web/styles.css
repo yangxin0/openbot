@@ -4434,8 +4434,7 @@ button.file-card:hover:not(:disabled) {
 
 /* ---------- phones ---------- */
 
-.phone-bar,
-.drawer-backdrop {
+.phone-bar {
   display: none;
 }
 
@@ -4445,13 +4444,14 @@ button.file-card:hover:not(:disabled) {
     grid-template-columns: 1fr;
   }
 
-  /* Like Grok Bot's phone app: no bar, a round menu button next to the bot's name. */
+  /* Like Grok Bot's phone app, one screen at a time: your bots first, then a chat or a page with a
+     round button back to them (the canvas's Phone page). */
   .phone-bar {
     display: block;
     position: fixed;
     z-index: 6;
-    top: calc(16px + env(safe-area-inset-top));
-    left: 12px;
+    top: calc(10px + env(safe-area-inset-top));
+    left: 16px;
   }
 
   .chat-head,
@@ -4460,16 +4460,7 @@ button.file-card:hover:not(:disabled) {
   }
 
   .chat-head {
-    padding-left: 58px;
-  }
-
-  .phone-bar {
-    top: calc(12px + env(safe-area-inset-top));
-  }
-
-  /* The drawer has no rail. */
-  .sidebar-top .collapse-btn {
-    display: none;
+    padding-left: 70px;
   }
 
   /* The macOS desktop app's traffic lights sit at the top left. */
@@ -4478,45 +4469,118 @@ button.file-card:hover:not(:disabled) {
   }
 
   .titlebar-mac .chat-head {
-    padding-left: 130px;
+    padding-left: 138px;
   }
 
   .page {
     padding-top: 64px;
   }
 
-  /* The sidebar slides in from the left. */
-  .sidebar {
-    position: fixed;
-    inset: 0 auto 0 0;
-    width: min(300px, 86vw);
-    max-height: none;
-    z-index: 20;
-    background: var(--canvas);
-    border-bottom: 0;
-    border-right: 1px solid var(--line);
-    padding-top: calc(14px + env(safe-area-inset-top));
-    transform: translateX(-105%);
-    transition: transform 0.2s ease;
-  }
-
-  .app.drawer-open .sidebar {
-    transform: none;
-    box-shadow: 10px 0 30px rgb(15 20 30 / 0.25);
-  }
-
-  .drawer-backdrop {
-    display: block;
-    position: fixed;
-    inset: 0;
-    z-index: 15;
-    border: 0;
-    border-radius: 0;
-    background: rgb(15 20 30 / 0.35);
-  }
-
   .main {
     border-left: 0;
+  }
+
+  /* Your bots: the whole screen; you and + float at the top, Search at the bottom, the list scrolls under them. */
+  .sidebar.phone-list {
+    position: relative;
+    /* Never wider than the phone: a long preview does not widen it. */
+    min-width: 0;
+    height: 100%;
+    border: 0;
+    background: var(--surface);
+  }
+
+  .phone-list .nav-lists {
+    gap: 10px;
+    padding: calc(66px + env(safe-area-inset-top)) 12px calc(88px + env(safe-area-inset-bottom));
+  }
+
+  .phone-list .nav-head {
+    font-size: 14px;
+    padding: 8px 4px 2px;
+  }
+
+  .phone-list .nav-row {
+    min-height: 76px;
+    gap: 14px;
+    padding: 8px 4px;
+  }
+
+  .phone-list .nav-name {
+    font-size: 16px;
+    font-weight: 600;
+  }
+
+  .phone-list .nav-preview {
+    font-size: 14px;
+  }
+
+  /* A finger held on a bot opens its menu, not the phone's own preview of the link. */
+  .phone-list :is(.nav-row, .nav-head) {
+    -webkit-touch-callout: none;
+  }
+
+  .phone-top {
+    position: absolute;
+    z-index: 2;
+    top: calc(10px + env(safe-area-inset-top));
+    left: 16px;
+    right: 16px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  .titlebar-mac .phone-top {
+    left: 84px;
+  }
+
+  .float-btn {
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    border: 1px solid var(--line);
+    background: color-mix(in srgb, var(--raised) 88%, transparent);
+    -webkit-backdrop-filter: blur(14px);
+    backdrop-filter: blur(14px);
+    display: inline-grid;
+    place-items: center;
+    padding: 0;
+    color: var(--ink);
+  }
+
+  a.float-btn:hover {
+    text-decoration: none;
+  }
+
+  .phone-search {
+    position: absolute;
+    z-index: 2;
+    left: 16px;
+    right: 16px;
+    bottom: calc(12px + env(safe-area-inset-bottom));
+    height: 52px;
+    border-radius: 26px;
+    border: 1px solid var(--line);
+    background: color-mix(in srgb, var(--raised) 88%, transparent);
+    -webkit-backdrop-filter: blur(14px);
+    backdrop-filter: blur(14px);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 18px;
+    color: var(--ink-2);
+  }
+
+  .phone-search input {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    border: 0;
+    padding: 0;
+    background: transparent;
+    color: var(--ink);
+    box-shadow: none;
   }
 
   /* Details cover the screen. */
@@ -4560,12 +4624,6 @@ button.file-card:hover:not(:disabled) {
 
   .field-row {
     grid-template-columns: 1fr;
-  }
-}
-
-@media (max-width: 680px) and (prefers-reduced-motion: reduce) {
-  .sidebar {
-    transition: none;
   }
 }
 
@@ -6453,13 +6511,13 @@ button.file-card:hover:not(:disabled) {
   height: min(740px, calc(100dvh - 2 * var(--win-row)));
 }
 
-.titlebar-hidden :is(.sidebar-top, .chat-head, .page-head, .console-nav, .sidebar.rail, .console-head) {
+.titlebar-hidden :is(.sidebar-top, .chat-head, .page-head, .console-nav, .sidebar.rail, .console-head, .phone-top) {
   -webkit-app-region: drag;
   user-select: none;
 }
 
 .titlebar-hidden
-  :is(.sidebar-top, .chat-head, .page-head, .console-nav, .sidebar.rail, .console-head)
+  :is(.sidebar-top, .chat-head, .page-head, .console-nav, .sidebar.rail, .console-head, .phone-top)
   :is(button, a, input, select, textarea, label, .menu, .chip, .menu-anchor) {
   -webkit-app-region: no-drag;
 }
@@ -6469,13 +6527,6 @@ button.file-card:hover:not(:disabled) {
    the row in the page. */
 .titlebar-hidden :is(dialog, .menu, .side-panel, .phone-bar) {
   -webkit-app-region: no-drag;
-}
-
-/* The drawer comes before the page, so the rows behind it stop moving the window instead. */
-@media (max-width: 680px) {
-  .titlebar-hidden .drawer-open .main :is(.chat-head, .page-head, .console-nav, .console-head) {
-    -webkit-app-region: none;
-  }
 }
 
 /* The live view covers the window: its top row leaves room for the traffic lights (they

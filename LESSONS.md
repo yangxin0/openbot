@@ -48,7 +48,7 @@ Add a line in the commit that found it, or sharpen an old line instead of repeat
 - localhost is a secure context. Plain HTTP has no `crypto.randomUUID` and no `navigator.clipboard`.
 - React passes `close` and `cancel` on to outer dialogs: check `e.target`. A `data:` link opens a blank page (`PictureView.tsx`).
 - Read the device store together with the writes still pending (`readCopy`). "Not known yet" is `null`.
-- An answer can be older than an event heard on its way. Outside macOS, a tap after a swipe is lost: `preventDefault` in `touchmove` (`passive: false`).
+- An answer can be older than an event heard on its way. Outside macOS, a tap after a swipe is lost: `preventDefault` in `touchmove` (`passive: false`); a hold's menu, in `touchend`.
 
 ## Agent loop and models
 - `ThreadHandler` hooks must not throw. To remove a feature, also grep its words, routes and class names.

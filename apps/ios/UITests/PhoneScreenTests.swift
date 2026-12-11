@@ -16,13 +16,19 @@ final class PhoneScreenTests: XCTestCase {
         let composer = web.textViews.firstMatch
         // Signed out at first: sign in.
         let user = web.textFields.firstMatch
-        if user.waitForExistence(timeout: 15), !composer.exists {
+        if user.waitForExistence(timeout: 15), !web.staticTexts["Writer"].exists {
             user.tap()
             user.typeText("alex")
             let password = web.secureTextFields.firstMatch
             password.tap()
             password.typeText("password123\n")
         }
+        // Your bots first (PLAN 159b), then a bot's chat.
+        let writer = web.staticTexts["Writer"].firstMatch
+        XCTAssertTrue(writer.waitForExistence(timeout: 20), "your bots")
+        sleep(2)
+        save("0-bots", shots)
+        writer.tap()
         XCTAssertTrue(composer.waitForExistence(timeout: 20), "the chat's composer")
         sleep(2)
         save("1-chat", shots)

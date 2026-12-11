@@ -6,6 +6,7 @@ import { ALONE, showInMain } from "./alone.ts";
 import { errorText } from "./api.ts";
 import "./desktop.ts";
 import { Icon } from "./icons.tsx";
+import { usePhone } from "./phone.ts";
 import { loadSession, needsYou, toast, useStore } from "./store.ts";
 import { pageTitle } from "./title.ts";
 import { fitToViewport } from "./viewport.ts";
@@ -86,19 +87,17 @@ function App() {
   const inSettings = route === "settings" || route.startsWith("settings/") || route === "computers";
   if (!inSettings) behind.current = route;
   const page = inSettings ? behind.current : route;
-  // On phones the sidebar is a drawer; it closes when you go somewhere.
-  const [drawer, setDrawer] = useState(false);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: close on every route change
-  useEffect(() => setDrawer(false), [route]);
+  // A phone shows one screen at a time: your bots first, a chat or a page instead of them (the canvas's Phone page).
+  const phone = usePhone();
 
   useEffect(() => {
     loadSession().catch((err) => toast(errorText(err)));
   }, []);
 
-  // With no route, open the first bot.
+  // With no route, open the first bot; a phone shows your bots then.
   useEffect(() => {
-    if (user && !route && bots.length && !ALONE) location.hash = `#/bots/${bots[0].id}`;
-  }, [user, route, bots]);
+    if (user && !route && bots.length && !ALONE && !phone) location.hash = `#/bots/${bots[0].id}`;
+  }, [user, route, bots, phone]);
 
   // A bot's window (the desktop app's "New window") stays with its bot: another page that is
   // asked for is shown by the main window, and the window closes when its bot is deleted.
@@ -175,28 +174,32 @@ function App() {
       </div>
     );
 
+  // On a phone, your bots are the first screen; anything else takes the whole screen, with a way back to them.
+  const home = phone && !page;
+  const classes = ["app", phone ? "phone" : collapsed ? "collapsed" : "", home ? "home" : ""];
   return (
-    <div className={["app", drawer ? "drawer-open" : "", collapsed ? "collapsed" : ""].filter(Boolean).join(" ")}>
-      <Sidebar
-        route={route}
-        collapsed={collapsed}
-        onToggle={() => {
-          localStorage.setItem("openbot.sidebar", collapsed ? "full" : "rail");
-          setCollapsed(!collapsed);
-        }}
-        onNewBot={() => {
-          setDrawer(false);
-          setNewBot(true);
-        }}
-      />
-      {drawer ? <button type="button" className="drawer-backdrop" aria-label="Close the menu" onClick={() => setDrawer(false)} /> : null}
-      <main className="main">{main}</main>
+    <div className={classes.filter(Boolean).join(" ")}>
+      {!phone || home ? (
+        <Sidebar
+          route={route}
+          phone={phone}
+          collapsed={collapsed && !phone}
+          onToggle={() => {
+            localStorage.setItem("openbot.sidebar", collapsed ? "full" : "rail");
+            setCollapsed(!collapsed);
+          }}
+          onNewBot={() => setNewBot(true)}
+        />
+      ) : null}
+      {home ? null : <main className="main">{main}</main>}
       {/* After the page: what comes later wins where a top row moves the Mac window. */}
-      <div className="phone-bar">
-        <button type="button" className="round-icon" aria-label="Open the menu" aria-expanded={drawer} onClick={() => setDrawer(true)}>
-          <Icon name="menu" />
-        </button>
-      </div>
+      {phone && !home ? (
+        <div className="phone-bar">
+          <a href="#/" className="float-btn" aria-label="Back to your bots">
+            <Icon name="back" />
+          </a>
+        </div>
+      ) : null}
       {newBot ? <NewBot onClose={() => setNewBot(false)} /> : null}
       {inSettings ? (
         <Settings

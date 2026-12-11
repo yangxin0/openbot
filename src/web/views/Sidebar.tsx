@@ -1,4 +1,4 @@
-import { type DragEvent, Fragment, type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type DragEvent, Fragment, type MouseEvent, type TouchEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ApprovalDTO, BotDTO, PreviewDTO, VaultRequestDTO } from "../../shared/api.ts";
 import { canOpenWindows, openBotWindow } from "../alone.ts";
 import { api, errorText } from "../api.ts";
@@ -57,11 +57,14 @@ type OpenMenu = { kind: "bot" | "section"; id: string; x: number; y: number } | 
  */
 export function Sidebar({
   route,
+  phone = false,
   collapsed,
   onToggle,
   onNewBot,
 }: {
   route: string;
+  /** A phone's first screen (the canvas's Phone page): you and + at the top, Search at the bottom. */
+  phone?: boolean;
   collapsed: boolean;
   onToggle: () => void;
   onNewBot: () => void;
@@ -84,6 +87,48 @@ export function Sidebar({
     e.preventDefault();
     e.stopPropagation();
     setMenu({ kind, id, x: e.clientX, y: e.clientY });
+  };
+  // A phone has no right-click: holding a finger on a bot or a section half a second, without moving, opens its menu.
+  const holding = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number } | null>(null);
+  const held = useRef(false);
+  const holdTo = (kind: "bot" | "section", id: string) => {
+    const cancel = () => {
+      if (holding.current) clearTimeout(holding.current.timer);
+      holding.current = null;
+    };
+    return {
+      onTouchStart: (e: TouchEvent) => {
+        const touch = e.touches[0];
+        cancel();
+        held.current = false;
+        if (!touch || e.touches.length > 1) return;
+        const { clientX: x, clientY: y } = touch;
+        const timer = setTimeout(() => {
+          holding.current = null;
+          held.current = true;
+          setMenu({ kind, id, x, y });
+        }, HOLD_MS);
+        holding.current = { timer, x, y };
+      },
+      onTouchMove: (e: TouchEvent) => {
+        const touch = e.touches[0];
+        const at = holding.current;
+        if (at && touch && Math.hypot(touch.clientX - at.x, touch.clientY - at.y) > 10) cancel();
+      },
+      // Lifting the finger after the menu opened is no tap: the menu stays, no chat opens.
+      onTouchEnd: (e: TouchEvent) => {
+        cancel();
+        if (held.current) e.preventDefault();
+      },
+      onTouchCancel: cancel,
+      // The tap that ends a hold opens nothing.
+      onClickCapture: (e: MouseEvent) => {
+        if (!held.current) return;
+        held.current = false;
+        e.preventDefault();
+        e.stopPropagation();
+      },
+    };
   };
 
   const vaultRequests = useStore((s) => s.vaultRequests);
@@ -301,6 +346,8 @@ export function Sidebar({
     renaming: renaming === b.id,
     onMenu: openMenu("bot", b.id),
     onRenamed: () => setRenaming(null),
+    hold: holdTo("bot", b.id),
+    size: phone ? 52 : 44,
   });
   const botRow = (b: BotDTO) => <BotRow key={b.id} bot={b} mood={mood(b)} unread={unreadOf(b)} active={activeBot(b.id)} {...rowMenu(b)} />;
   /** A group a dragged bot can be let go over: a section, or (null) the bots in no section. */
@@ -356,7 +403,7 @@ export function Sidebar({
       const s = g.section;
       return (
         <section key={s.id} {...drop(s.id)}>
-          <h2 className="nav-head" onContextMenu={openMenu("section", s.id)}>
+          <h2 className="nav-head" onContextMenu={openMenu("section", s.id)} {...holdTo("section", s.id)}>
             {naming === s.id ? (
               <NameField
                 className="nav-rename section"
@@ -403,6 +450,45 @@ export function Sidebar({
     );
   };
 
+  const lists = (
+    // A right-click on the empty part of the list (no bot, no heading) offers a new section.
+    // biome-ignore lint/a11y/noStaticElementInteractions: the same is in every bot's menu (Move to, New section)
+    <div
+      className="nav-lists"
+      onContextMenu={(e) => {
+        e.preventDefault();
+        if (!(e.target as Element).closest(".nav-row, .nav-head")) setMenu({ kind: "list", x: e.clientX, y: e.clientY });
+      }}
+      onDragEnd={() => setDropOn(null)}
+    >
+      {groups.map(group)}
+    </div>
+  );
+
+  // A phone's first screen, like Grok Bot's: you and + float at the top, Search at the bottom, the bots in between.
+  if (phone)
+    return (
+      <nav className="sidebar phone-list" aria-label="Bots">
+        {lists}
+        <div className="phone-top">
+          <a href="#/settings" className="float-btn you" aria-label="You: settings">
+            <UserMark name={user?.username ?? ""} size={36} />
+          </a>
+          <span className="menu-anchor">
+            <button type="button" className="float-btn" aria-label="New bot" onClick={() => setAdding(!adding)}>
+              <Icon name="plus" size={20} />
+            </button>
+            {adding ? addMenu : null}
+          </span>
+        </div>
+        <label className="phone-search">
+          <Icon name="search" size={18} />
+          <input value={query ?? ""} onChange={(e) => setQuery(e.target.value)} placeholder="Search" aria-label="Search bots" />
+        </label>
+        {floating}
+      </nav>
+    );
+
   return (
     <nav className="sidebar" aria-label="Bots">
       <div className="sidebar-top">
@@ -441,18 +527,7 @@ export function Sidebar({
         />
       ) : null}
 
-      {/* A right-click on the empty part of the list (no bot, no heading) offers a new section. */}
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: the same is in every bot's menu (Move to, New section) */}
-      <div
-        className="nav-lists"
-        onContextMenu={(e) => {
-          e.preventDefault();
-          if (!(e.target as Element).closest(".nav-row, .nav-head")) setMenu({ kind: "list", x: e.clientX, y: e.clientY });
-        }}
-        onDragEnd={() => setDropOn(null)}
-      >
-        {groups.map(group)}
-      </div>
+      {lists}
 
       <div className="sidebar-foot">
         <UserMark name={user?.username ?? ""} size={32} />
@@ -470,6 +545,9 @@ export function Sidebar({
     </nav>
   );
 }
+
+/** How long a finger rests on a bot or a section before its menu opens. */
+const HOLD_MS = 500;
 
 /** It has replies you have not read, or you marked it as unread. */
 const isUnread = (b: BotDTO) => b.markedUnread || unreadOf(b) !== null;
@@ -489,6 +567,8 @@ function BotRow({
   renaming,
   onMenu,
   onRenamed,
+  hold,
+  size,
 }: {
   bot: BotDTO;
   mood: Mood;
@@ -496,6 +576,10 @@ function BotRow({
   active: boolean;
   want?: string;
   chip?: string;
+  /** What a finger held on it does: its menu opens (a phone). */
+  hold: Record<string, (e: never) => void>;
+  /** Its picture's size. */
+  size: number;
   /** Its menu is open. */
   marked: boolean;
   /** Its name is being typed over. */
@@ -518,7 +602,7 @@ function BotRow({
     return (
       <li>
         <div className={row}>
-          <BotMark bot={b} size={44} mood={mood} decorative />
+          <BotMark bot={b} size={size} mood={mood} decorative />
           <span className="nav-text">
             <span className="nav-line">
               <NameField
@@ -550,6 +634,7 @@ function BotRow({
         href={`#/bots/${b.id}`}
         aria-current={active ? "page" : undefined}
         onContextMenu={onMenu}
+        {...hold}
         // A bot can be dragged onto a section of the list.
         draggable
         onDragStart={(e) => {
@@ -557,7 +642,7 @@ function BotRow({
           e.dataTransfer.effectAllowed = "move";
         }}
       >
-        <BotMark bot={b} size={44} mood={mood} decorative />
+        <BotMark bot={b} size={size} mood={mood} decorative />
         <span className="nav-text">
           <span className="nav-line">
             <span className="nav-name">{b.name}</span>

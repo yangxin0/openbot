@@ -159,12 +159,11 @@ describe.skipIf(!chrome)("the Mac window without a title bar", () => {
     }
   }, 60_000);
 
-  test("the drawer of a narrow window can be used, and the page moves the window again after it", async () => {
+  test("a narrow window shows your bots as one screen, as a phone does: every control can be clicked, and its top moves the window", async () => {
     await open(600);
-    await page.getByLabel("Open the menu").click();
-    await page.getByLabel("Search").waitFor();
+    await page.getByLabel("Back to your bots").click();
+    await page.getByLabel("Search bots").waitFor();
     await expectAllClickable();
-    await page.locator(".drawer-backdrop").click({ position: { x: 580, y: 400 } });
     expect((await blocked()).rows).toBeGreaterThan(0);
   }, 60_000);
 

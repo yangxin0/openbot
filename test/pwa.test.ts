@@ -46,7 +46,7 @@ describe("installable web app", () => {
 });
 
 describe.skipIf(!chrome)("in a browser", () => {
-  test("phones get a drawer; the app opens offline from the kept shell", async () => {
+  test("phones get your bots as their first screen; the app opens offline from the kept shell", async () => {
     const browser = await chromium.launch({ executablePath: chrome!.executable, headless: true });
     try {
       const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
@@ -57,19 +57,14 @@ describe.skipIf(!chrome)("in a browser", () => {
       expect(await page.locator('link[rel="manifest"]').getAttribute("href")).toBe("/manifest.webmanifest");
       await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
 
-      // Sign up, then the drawer.
+      // Sign up, then your bots: the phone's first screen, the whole width (the canvas's Phone page).
       await page.getByLabel("Username").fill("owner");
       await page.getByLabel("Password").fill("password123");
       await page.getByRole("button", { name: /Create account|Sign in/ }).click();
-      await page.getByRole("button", { name: "Open the menu" }).waitFor();
-      const sidebar = page.locator(".sidebar");
-      expect(await sidebar.evaluate((el) => el.getBoundingClientRect().right)).toBeLessThanOrEqual(0);
-      await page.getByRole("button", { name: "Open the menu" }).click();
-      await page.waitForTimeout(300);
-      expect(await sidebar.evaluate((el) => el.getBoundingClientRect().left)).toBe(0);
-      await page.getByRole("link", { name: "Settings" }).click();
-      await page.waitForTimeout(300);
-      expect(await sidebar.evaluate((el) => el.getBoundingClientRect().right)).toBeLessThanOrEqual(0);
+      await page.getByRole("link", { name: "You: settings" }).waitFor();
+      const list = (await page.locator(".phone-list").boundingBox())!;
+      expect([list.x, list.width]).toEqual([0, 390]);
+      await page.getByRole("link", { name: "You: settings" }).click();
       await page.getByText("Install OpenBot").first().waitFor();
 
       // Offline: the page still opens from the service worker's copy.
@@ -77,7 +72,7 @@ describe.skipIf(!chrome)("in a browser", () => {
       await ctx.setOffline(true);
       await page.reload();
       await page
-        .getByRole("button", { name: "Open the menu" })
+        .getByRole("link", { name: "You: settings" })
         .waitFor({ timeout: 5000 })
         .catch(async () => {
           // Signed-in data cannot load offline; the shell (or its boot screen) must still render.

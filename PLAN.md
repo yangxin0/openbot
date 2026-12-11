@@ -1098,8 +1098,11 @@ web port, and one UDP and one TCP port for the relay.
     stays at the top, the page may not be zoomed, fits itself to what the keyboard leaves
     (`viewport.ts`), knows the notch and the home bar (`viewport-fit=cover`), and has the theme's
     ground behind it; the status bar takes the theme's colour.
-159b. [ ] Your bots on a phone: a screen of its own instead of the drawer, you and + at the top, Search at
-    the bottom, a bot's menu by holding it.
+159b. [x] Your bots on a phone: a screen of its own instead of the drawer, you and + at the top, Search at
+    the bottom, a bot's menu by holding it. A chat or a page takes the whole screen with a round button
+    back; nothing opens a chat by itself on a phone. Holding a bot or a section half a second opens the
+    menu a right-click opens (lifting the finger is no tap then, or the menu closed at once). The drawer,
+    its button and its styles are gone. A wide window keeps the list beside the chat.
 159c. [ ] A chat on a phone: back, the bot and ⋯ (model, watch, threads) float over the messages; the
     composer floats at the bottom; Watch floats above it while the bot works.
 159d. [ ] A bot's page on a phone, from its name: computer, memory, conversations; model, permissions,
