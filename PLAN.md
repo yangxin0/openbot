@@ -1073,9 +1073,17 @@ web port, and one UDP and one TCP port for the relay.
     the network; not an agent that said goodbye) the bot is told the agent connects again by itself
     and to try once more; the words still begin as the chat knows them, for its offer of another
     computer. A call still fails at once: nothing waits for a computer.
-158b. [ ] A click by ref aims at the element's own words when its box is much larger than they are:
+158b. [x] A click by ref aims at the element's own words when its box is much larger than they are:
     on a sign-in page the ref "Log in" named a 413 x 109 wrapper whose middle is above the button
-    (the click listener is on an inner element), and three clicks did nothing, saying nothing.
+    (the click listener is on an inner element), and three clicks did nothing, saying nothing. A
+    click or hover on a ref now lands on that element at the middle of its words, when a part of it
+    much smaller than the element (less than half, more than 1 x 1) holds them as the page has
+    them, counting only what lies inside the element and from inside its border; Playwright finds
+    them in its own world. The element is still what is clicked, so its checks are the element's:
+    the first build clicked the part itself, and the second reader showed clickable parts that work
+    today failing as "covered" (an icon over the words, a layer, words that let clicks through).
+    A field is not aimed into (the caret went mid-text). On the real page the click lands on the
+    button, where the bot's click by position signed in.
 
 ## Not planned yet
 

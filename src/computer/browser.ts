@@ -16,7 +16,16 @@ import { randomUUID } from "node:crypto";
 import { readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import { chmod, mkdir, stat } from "node:fs/promises";
 import { basename, join } from "node:path";
-import { type BrowserContext, type CDPSession, chromium, type Dialog, type Download, type Frame, type Page } from "playwright-core";
+import {
+  type BrowserContext,
+  type CDPSession,
+  chromium,
+  type Dialog,
+  type Download,
+  type Frame,
+  type Locator,
+  type Page,
+} from "playwright-core";
 import { type BrowserWhy, cleanLabel } from "../shared/browser-steps.ts";
 import type {
   BrowserCapability,
@@ -63,6 +72,8 @@ const onPage = (v: unknown) => (num(v) * VIEWPORT.width) / PICTURE.width;
 const MAX_TEXT = 50_000;
 /** How long a click or a hover may wait for its element before it counts as out of reach (a fading cover is waited out). */
 const REACH_MS = 2500;
+/** Words longer than this are a whole part of a page, not a control's label: a click aims at the element's middle. */
+const MAX_AIM_WORDS = 80;
 const IDLE_MS = 30 * 60 * 1000;
 /** How long a browser may take to answer "are you there" before it counts as gone. */
 const ANSWER_MS = 3000;
@@ -1364,7 +1375,7 @@ export class BrowserManager {
         const t = a.target as Target | undefined;
         if (t?.type === "ref") {
           // Into a field as a person types: clicked first (what covers it is said), what it holds replaced unless kept.
-          await this.reach(page, t.ref, "click");
+          await this.reach(page, t.ref, "click", {}, false);
           if (!a.append) await page.keyboard.press("ControlOrMeta+A");
         }
         await page.keyboard.type(String(a.text ?? ""));
@@ -1599,15 +1610,18 @@ export class BrowserManager {
     ref: unknown,
     how: "click" | "hover",
     opts: { button?: "left" | "right" | "middle"; clickCount?: number; modifiers?: ReturnType<typeof parseModifiers> } = {},
+    /** At its own words (a click or a hover the bot asked for); not to give a field its caret. */
+    atWords = true,
   ) {
     const target = this.locate(page, ref);
     if ((await target.count()) === 0)
       throw new Unreachable("gone", `${String(ref)} is not on the page any more. Read the page again for fresh refs.`);
     try {
+      const position = atWords ? await this.wordsIn(target) : undefined;
       // The time is for reaching the element, never for the page a click starts: a click that happened is
       // never told as one that did not (the caller settles the page after it).
-      if (how === "click") await target.click({ ...opts, timeout: REACH_MS, noWaitAfter: true });
-      else await target.hover({ timeout: REACH_MS });
+      if (how === "click") await target.click({ ...opts, position, timeout: REACH_MS, noWaitAfter: true });
+      else await target.hover({ position, timeout: REACH_MS });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       // Only a time that ran out is a reach that failed; anything else (the page closed) is itself.
@@ -1615,6 +1629,50 @@ export class BrowserManager {
       const { why, text } = unreachable(String(ref), message);
       throw new Unreachable(why, text);
     }
+  }
+
+  /**
+   * Where in a ref's element a click or hover lands: its middle, unless a part much smaller than it holds its
+   * words, where a person clicks. On a sign-in page the ref "Log in" was a 413 x 109 holder whose middle is above
+   * the bar inside it, the only part that listens for clicks (PLAN 158b). The element is what is clicked, so
+   * Playwright's checks stay the element's: a part of it over its words (an icon, a layer, words that let
+   * clicks through) is still the element; and Playwright tests what the point hits. The words are found by
+   * Playwright in its own world, as the page has them (`innerText` says "LOG IN" for "Log in", which nothing
+   * matches), and only where they are inside the element (not words put far off for screen readers, nor the
+   * part cut off). Only the border is read from the page: a page that lies about it gets its own click
+   * refused. A field is not aimed into: its caret goes where the click is (typing went mid-text). Undefined:
+   * the middle.
+   */
+  private async wordsIn(target: Locator): Promise<{ x: number; y: number } | undefined> {
+    if (await target.isEditable({ timeout: REACH_MS }).catch(() => false)) return undefined;
+    const box = await target.boundingBox({ timeout: REACH_MS });
+    const words = box ? ((await target.textContent({ timeout: REACH_MS })) ?? "").replace(/\s+/g, " ").trim() : "";
+    if (!box || !words || words.length > MAX_AIM_WORDS) return undefined;
+    const area = (b: { width: number; height: number }) => b.width * b.height;
+    const holders = target.getByText(words, { exact: true });
+    let best: { x: number; y: number; width: number; height: number } | null = null;
+    for (let i = 0; i < Math.min(await holders.count(), 5); i++) {
+      // One that went away since it was counted is passed over.
+      const b = await holders
+        .nth(i)
+        .boundingBox({ timeout: REACH_MS })
+        .catch(() => null);
+      if (!b) continue;
+      const x = Math.max(b.x, box.x);
+      const y = Math.max(b.y, box.y);
+      const inside = {
+        x,
+        y,
+        width: Math.min(b.x + b.width, box.x + box.width) - x,
+        height: Math.min(b.y + b.height, box.y + box.height) - y,
+      };
+      // Not a 1 x 1 copy for screen readers.
+      if (inside.width > 1 && inside.height > 1 && (!best || area(inside) < area(best))) best = inside;
+    }
+    if (!best || area(best) >= area(box) / 2) return undefined;
+    // Playwright counts the point from inside the element's border.
+    const [left, top] = await target.evaluate((e) => [e.clientLeft, e.clientTop]);
+    return { x: best.x + best.width / 2 - box.x - left, y: best.y + best.height / 2 - box.y - top };
   }
 
   private locate(page: Page, ref: unknown) {
