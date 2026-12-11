@@ -1103,8 +1103,11 @@ web port, and one UDP and one TCP port for the relay.
     back; nothing opens a chat by itself on a phone. Holding a bot or a section half a second opens the
     menu a right-click opens (lifting the finger is no tap then, or the menu closed at once). The drawer,
     its button and its styles are gone. A wide window keeps the list beside the chat.
-159c. [ ] A chat on a phone: back, the bot and ⋯ (model, watch, threads) float over the messages; the
-    composer floats at the bottom; Watch floats above it while the bot works.
+159c. [x] A chat on a phone: back, the bot and ⋯ (model, watch, threads) float over the messages; the
+    composer floats at the bottom; Watch floats above it while the bot works. Back says how many other
+    chats wait unread; the bot opens its page; ⋯ holds the model and effort; what scrolls under the top
+    is blurred and fades out; several conversations keep their tabs, under the top. Opening a chat no
+    longer brings up the keyboard on a phone. A bot's own window keeps its row, with no way to the list.
 159d. [ ] A bot's page on a phone, from its name: computer, memory, conversations; model, permissions,
     routines, channels; Edit and ⋯ for the rest.
 159e. [ ] You on a phone, from your initial: Settings' sections as rows, the phone lock and another server.

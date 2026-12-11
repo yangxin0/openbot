@@ -72,10 +72,13 @@ async function open(width: number, height = 760) {
   await page.setViewportSize({ width, height });
   await page.goto("about:blank");
   await page.goto(`${app.url}/#/bots/${bot.id}`);
-  await page.locator(".nameplate").waitFor();
+  await page.locator(".composer textarea").waitFor();
   await page.evaluate((cls) => document.documentElement.classList.add("titlebar-hidden", cls), system);
   await page.addStyleTag({ content: "* { transition: none !important; animation: none !important; }" });
 }
+
+/** The bot's details: its name in a chat's top row, or the bot floating at a phone's top (a narrow window). */
+const openDetails = () => page.locator(".nameplate, .bot-pill").first().click();
 
 async function expectAllClickable() {
   const found = await blocked();
@@ -111,7 +114,7 @@ describe.skipIf(!chrome)("the Mac window without a title bar", () => {
       await expectAllClickable();
       expect((await blocked()).rows).toBeGreaterThan(0);
 
-      await page.locator(".nameplate").click();
+      await openDetails();
       await page.locator(".side-panel").waitFor();
       await expectAllClickable();
 
@@ -217,7 +220,7 @@ describe.skipIf(!chrome)("the Windows window without a title bar", () => {
       await expectAllClickable();
       expect((await blocked()).rows).toBeGreaterThan(0);
 
-      await page.locator(".nameplate").click();
+      await openDetails();
       await page.locator(".side-panel").waitFor();
       await expectAllClickable();
 

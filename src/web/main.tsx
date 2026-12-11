@@ -193,7 +193,8 @@ function App() {
       ) : null}
       {home ? null : <main className="main">{main}</main>}
       {/* After the page: what comes later wins where a top row moves the Mac window. */}
-      {phone && !home ? (
+      {/* A chat has its own way back (Chat.tsx). */}
+      {phone && !home && !botMatch ? (
         <div className="phone-bar">
           <a href="#/" className="float-btn" aria-label="Back to your bots">
             <Icon name="back" />

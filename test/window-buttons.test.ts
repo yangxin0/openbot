@@ -138,7 +138,7 @@ describe.skipIf(!chrome)("the Windows window without a title bar", () => {
       [520, "?window=bot"],
     ] as const) {
       const page = await open(`bots/${bot.id}`, { width, query });
-      await page.locator(".nameplate").waitFor();
+      await page.locator(".composer textarea").waitFor();
       expect(await underButtons(page)).toEqual([]);
       // The row's own last control ends where their room begins, or before.
       const last = await page

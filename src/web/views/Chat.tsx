@@ -6,11 +6,14 @@ import { saysComputerOff } from "../../shared/computer-off.ts";
 import type { DesktopNote } from "../../shared/desktop.ts";
 import { MAX_FILE_BYTES, textBytes } from "../../shared/message-files.ts";
 import { agentUsable, type Part } from "../../shared/protocol.ts";
+import { ALONE } from "../alone.ts";
 import { api, errorText } from "../api.ts";
 import { canWatch, firstPart } from "../computer-parts.ts";
 import { type DesktopIndex, desktopIndexOf, desktopWords, isDesktopName, type WordsMode } from "../desktop-words.ts";
 import { Icon, Turning } from "../icons.tsx";
 import { Markdown } from "../markdown.tsx";
+import { unreadOf } from "../moods.ts";
+import { PHONE_WIDTH, usePhone } from "../phone.ts";
 import type { Mood } from "../pictures.tsx";
 import {
   answerCard,
@@ -101,6 +104,10 @@ export function Chat({ botId, threadId = MAIN }: { botId: string; threadId?: str
     if (threadId === MAIN && known) unmarkOpened(botId);
   }, [botId, threadId, known]);
   const mood = useMood(bot);
+  // A phone shows the chat alone: back (with how many other chats wait unread), the bot, and ⋯ float over it.
+  // A bot's own window (the desktop app's) has no way to the list, however narrow.
+  const phone = usePhone() && !ALONE;
+  const unreadElsewhere = useStore((s) => s.bots.filter((b) => b.id !== botId && (b.markedUnread || unreadOf(b) !== null)).length);
 
   const approvals = useMemo(
     () => allApprovals.filter((a) => a.botId === botId && a.threadId === threadId),
@@ -124,50 +131,75 @@ export function Chat({ botId, threadId = MAIN }: { botId: string; threadId?: str
   return (
     <div className={panel ? "chat with-panel" : "chat"} style={accentStyle(bot.color)}>
       <section className="chat-main" aria-label={`Chat with ${bot.name}`}>
-        <header className="chat-head">
-          <button
-            type="button"
-            className="nameplate"
-            aria-expanded={panel}
-            title={panel ? "Hide details" : "Show details"}
-            onClick={() => showPanel(!panel)}
-          >
-            <BotMark bot={bot} size={26} mood={mood} decorative />
-            <h1>{bot.name}</h1>
-            {threadId !== MAIN && thread ? <span className="nameplate-thread">{thread.title}</span> : null}
-          </button>
-          {computer ? (
-            <span className="chip computer-chip" title={`${bot.name} works on this computer`}>
-              <span className="chip-text">{computer.name}</span>
-            </span>
-          ) : (
-            <button type="button" className="chip computer-chip none" onClick={() => showPanel(true)}>
-              No computer
-            </button>
-          )}
-          <span className="head-spacer" />
-          <ModelPill bot={bot} />
-          {watchable && (bot.state === "running" || watching) ? (
+        {phone ? (
+          // Like Grok Bot's phone app (the canvas's Phone page): back, the bot (its page) and ⋯ (the model) float over the chat.
+          <header className="chat-head phone-head">
+            <a
+              href="#/"
+              className="float-btn back"
+              aria-label={unreadElsewhere ? `Back to your bots, ${unreadElsewhere} unread` : "Back to your bots"}
+            >
+              <Icon name="back" />
+              {unreadElsewhere ? <span className="back-count">{unreadElsewhere}</span> : null}
+            </a>
             <button
               type="button"
-              className="pill"
-              onClick={() => watch(firstPart(computer, bot, runs ?? []))}
-              title={`See ${bot.name} work, live`}
+              className="bot-pill"
+              aria-label={`${bot.name}'s page`}
+              aria-expanded={panel}
+              onClick={() => showPanel(true)}
             >
-              <Icon name="eye" size={15} /> Watch
+              <BotMark bot={bot} size={44} mood={mood} decorative />
+              <span className="name-pill">{bot.name}</span>
             </button>
-          ) : null}
-          <button
-            type="button"
-            className={panel ? "icon-btn pressed" : "icon-btn"}
-            aria-label="Details"
-            aria-pressed={panel}
-            title="Details"
-            onClick={() => showPanel(!panel)}
-          >
-            <Icon name="sidebar-right" size={18} />
-          </button>
-        </header>
+            <ModelPill bot={bot} round />
+          </header>
+        ) : (
+          <header className="chat-head">
+            <button
+              type="button"
+              className="nameplate"
+              aria-expanded={panel}
+              title={panel ? "Hide details" : "Show details"}
+              onClick={() => showPanel(!panel)}
+            >
+              <BotMark bot={bot} size={26} mood={mood} decorative />
+              <h1>{bot.name}</h1>
+              {threadId !== MAIN && thread ? <span className="nameplate-thread">{thread.title}</span> : null}
+            </button>
+            {computer ? (
+              <span className="chip computer-chip" title={`${bot.name} works on this computer`}>
+                <span className="chip-text">{computer.name}</span>
+              </span>
+            ) : (
+              <button type="button" className="chip computer-chip none" onClick={() => showPanel(true)}>
+                No computer
+              </button>
+            )}
+            <span className="head-spacer" />
+            <ModelPill bot={bot} />
+            {watchable && (bot.state === "running" || watching) ? (
+              <button
+                type="button"
+                className="pill"
+                onClick={() => watch(firstPart(computer, bot, runs ?? []))}
+                title={`See ${bot.name} work, live`}
+              >
+                <Icon name="eye" size={15} /> Watch
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className={panel ? "icon-btn pressed" : "icon-btn"}
+              aria-label="Details"
+              aria-pressed={panel}
+              title="Details"
+              onClick={() => showPanel(!panel)}
+            >
+              <Icon name="sidebar-right" size={18} />
+            </button>
+          </header>
+        )}
 
         {watching ? (
           <LiveView bot={bot} computer={computer} start={watching} take={watching.take} onClose={() => setWatching(null)} />
@@ -191,6 +223,12 @@ export function Chat({ botId, threadId = MAIN }: { botId: string; threadId?: str
           onPictures={setPictures}
           onFile={setFile}
         />
+        {phone && watchable && (bot.state === "running" || watching) ? (
+          // On a phone Watch floats above the composer while the bot works.
+          <button type="button" className="pill watch-float" onClick={() => watch(firstPart(computer, bot, runs ?? []))}>
+            <Icon name="eye" size={15} /> Watch
+          </button>
+        ) : null}
         <SavedNote shown={!!messages?.length} />
         {threadId === MAIN ? <Composer bot={bot} onPictures={setPictures} /> : <ThreadNote title={thread?.title} />}
       </section>
@@ -230,7 +268,7 @@ export function modelWords(m: { id: string; name: string }): { name: string; not
  * the bot's model, the menu names the models, each with a few words, then the effort. With more than one provider,
  * each provider's models stand under its name.
  */
-function ModelPill({ bot }: { bot: BotDTO }) {
+function ModelPill({ bot, round = false }: { bot: BotDTO /** A phone's round ⋯ button instead of the pill. */; round?: boolean }) {
   const config = useStore((s) => s.config);
   const [open, setOpen] = useState<"models" | "effort" | null>(null);
   const models = config?.models ?? [];
@@ -241,10 +279,23 @@ function ModelPill({ bot }: { bot: BotDTO }) {
   const effort = EFFORTS.find(([v]) => v === bot.effort)?.[1] ?? bot.effort;
   return (
     <span className="menu-anchor">
-      <button type="button" className="pill" aria-haspopup="menu" aria-expanded={!!open} onClick={() => setOpen(open ? null : "models")}>
-        <span className="pill-label">{label}</span>
-        <Icon name="down" size={15} />
-      </button>
+      {round ? (
+        <button
+          type="button"
+          className="float-btn"
+          aria-label={`The model: ${label}`}
+          aria-haspopup="menu"
+          aria-expanded={!!open}
+          onClick={() => setOpen(open ? null : "models")}
+        >
+          <Icon name="more" />
+        </button>
+      ) : (
+        <button type="button" className="pill" aria-haspopup="menu" aria-expanded={!!open} onClick={() => setOpen(open ? null : "models")}>
+          <span className="pill-label">{label}</span>
+          <Icon name="down" size={15} />
+        </button>
+      )}
       {open === "models" ? (
         <Menu onClose={() => setOpen(null)} align="right">
           <div className="model-menu">
@@ -1840,7 +1891,8 @@ function Composer({ bot, onPictures }: { bot: BotDTO; onPictures: (p: Pictures) 
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: focus when switching bots
   useEffect(() => {
-    area.current?.focus();
+    // Not on a phone: its keyboard would cover half the chat as soon as it opened.
+    if (!window.matchMedia(PHONE_WIDTH).matches) area.current?.focus();
     return () => recognition.current?.stop();
   }, [bot.id]);
 

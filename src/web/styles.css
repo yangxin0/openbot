@@ -4459,17 +4459,9 @@ button.file-card:hover:not(:disabled) {
     padding-top: calc(10px + env(safe-area-inset-top));
   }
 
-  .chat-head {
-    padding-left: 70px;
-  }
-
   /* The macOS desktop app's traffic lights sit at the top left. */
   .titlebar-mac .phone-bar {
     left: 84px;
-  }
-
-  .titlebar-mac .chat-head {
-    padding-left: 138px;
   }
 
   .page {
@@ -4570,6 +4562,145 @@ button.file-card:hover:not(:disabled) {
     gap: 10px;
     padding: 0 18px;
     color: var(--ink-2);
+  }
+
+  /* A chat: back, the bot and ⋯ float over the messages, which scroll under them and fade out there. */
+  .chat-main {
+    position: relative;
+  }
+
+  .chat-head.phone-head {
+    position: absolute;
+    z-index: 3;
+    top: 0;
+    left: 0;
+    right: 0;
+    flex-wrap: nowrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    min-height: 0;
+    padding: calc(10px + env(safe-area-inset-top)) 16px 28px;
+    border-bottom: 0;
+    /* What scrolls under it is blurred and fades out, as under Grok Bot's; only its last 28 px fade. */
+    background: linear-gradient(to bottom, var(--surface) 0%, color-mix(in srgb, var(--surface) 80%, transparent) 100%);
+    -webkit-backdrop-filter: blur(12px);
+    backdrop-filter: blur(12px);
+    -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent 100%);
+    mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent 100%);
+    pointer-events: none;
+  }
+
+  .phone-head > * {
+    pointer-events: auto;
+  }
+
+  .titlebar-mac .chat-head.phone-head {
+    padding-left: 84px;
+  }
+
+  /* The Windows app's own buttons sit at the top right. */
+  .titlebar-win .chat-head.phone-head {
+    padding-right: calc(16px + var(--win-buttons));
+  }
+
+  .titlebar-win .phone-top {
+    right: calc(16px + var(--win-buttons));
+  }
+
+  .phone-head .back {
+    width: auto;
+    min-width: 44px;
+    padding: 0 10px;
+    border-radius: 22px;
+    display: inline-flex;
+    gap: 4px;
+  }
+
+  .back-count {
+    min-width: 20px;
+    height: 20px;
+    padding: 0 6px;
+    border-radius: 10px;
+    background: var(--ink);
+    color: var(--surface);
+    font-size: 12px;
+    font-weight: 600;
+    display: inline-grid;
+    place-items: center;
+  }
+
+  .bot-pill {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--ink);
+  }
+
+  .name-pill {
+    margin-top: -4px;
+    max-width: 180px;
+    height: 30px;
+    padding: 0 14px;
+    border-radius: 15px;
+    border: 1px solid var(--line);
+    background: color-mix(in srgb, var(--raised) 88%, transparent);
+    -webkit-backdrop-filter: blur(14px);
+    backdrop-filter: blur(14px);
+    display: inline-flex;
+    align-items: center;
+    font-size: 15px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .app.phone .transcript-inner {
+    padding-top: calc(112px + env(safe-area-inset-top));
+  }
+
+  /* Several conversations: their tabs float under the top, and the chat begins below them. */
+  .app.phone .thread-tabs {
+    position: absolute;
+    z-index: 3;
+    left: 0;
+    right: 0;
+    top: calc(98px + env(safe-area-inset-top));
+    border-bottom: 0;
+  }
+
+  .app.phone .chat-main:has(.thread-tabs) .transcript-inner {
+    padding-top: calc(156px + env(safe-area-inset-top));
+  }
+
+  .watch-float {
+    align-self: center;
+    margin: -44px 0 8px;
+    position: relative;
+    z-index: 2;
+    background: color-mix(in srgb, var(--raised) 88%, transparent);
+    -webkit-backdrop-filter: blur(14px);
+    backdrop-filter: blur(14px);
+  }
+
+  /* The messages fade out above the composer. */
+  .app.phone .composer {
+    position: relative;
+  }
+
+  .app.phone .composer::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 100%;
+    height: 28px;
+    background: linear-gradient(to top, var(--surface), transparent);
+    pointer-events: none;
   }
 
   .phone-search input {
