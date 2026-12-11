@@ -1108,8 +1108,11 @@ web port, and one UDP and one TCP port for the relay.
     chats wait unread; the bot opens its page; ⋯ holds the model and effort; what scrolls under the top
     is blurred and fades out; several conversations keep their tabs, under the top. Opening a chat no
     longer brings up the keyboard on a phone. A bot's own window keeps its row, with no way to the list.
-159d. [ ] A bot's page on a phone, from its name: computer, memory, conversations; model, permissions,
-    routines, channels; Edit and ⋯ for the rest.
+159d. [x] A bot's page on a phone, from its name: computer, memory, conversations; model, permissions,
+    routines, channels; Edit and ⋯ for the rest. Its computer, memory, conversations and routines open
+    on the page itself, with a way back; model and permissions open the bot's settings, channels their
+    tab (#/bots/<id>/settings/channels). ⋯ holds pin, mark as read or unread, hide, copy its ID, save
+    as a template, clear chat and delete. A wide window keeps the details panel.
 159e. [ ] You on a phone, from your initial: Settings' sections as rows, the phone lock and another server.
 
 ## Not planned yet

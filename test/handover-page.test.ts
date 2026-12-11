@@ -202,8 +202,9 @@ describe.skipIf(!chrome)("in control of a page", () => {
     await ctx.addCookies([{ name: cookie.split("=")[0], value: cookie.split("=")[1], url: app.url }]);
     const phone = await ctx.newPage();
     await phone.goto(`${app.url}/#/bots/${bot.id}`);
-    // A phone's chat: the bot floating at its top opens its page.
+    // A phone's chat: the bot floating at its top opens its page, its computer opens there, with Watch.
     await phone.locator(".bot-pill").click();
+    await phone.getByRole("button", { name: /Computer/ }).click();
     const before = starts().length;
     await phone.locator(".side-panel button", { hasText: "Watch" }).click();
     await waitFor(() => starts()[before]);

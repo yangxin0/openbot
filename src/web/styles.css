@@ -4721,6 +4721,121 @@ button.file-card:hover:not(:disabled) {
     padding-bottom: env(safe-area-inset-bottom);
   }
 
+  /* A bot's page (the canvas's Phone page): close and ⋯ at the top, its picture, name and Edit, then rows in cards. */
+  .chat.with-panel .side-panel.phone-page {
+    padding: 0;
+    border-left: 0;
+    background: var(--surface);
+    box-shadow: none;
+  }
+
+  .phone-page-top {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: calc(10px + env(safe-area-inset-top)) 16px 10px;
+    background: var(--surface);
+  }
+
+  .titlebar-mac .phone-page-top {
+    padding-left: 84px;
+  }
+
+  .titlebar-win .phone-page-top {
+    padding-right: calc(16px + var(--win-buttons));
+  }
+
+  .phone-page-top h2 {
+    flex: 1;
+    margin: 0;
+    font-size: 17px;
+    font-weight: 600;
+  }
+
+  .phone-page-body {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 4px 16px calc(24px + env(safe-area-inset-bottom));
+  }
+
+  .page-hero {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    padding-bottom: 14px;
+  }
+
+  .page-hero h2 {
+    margin: 0;
+    font-size: 28px;
+    font-weight: 600;
+    letter-spacing: -0.6px;
+  }
+
+  .row-card {
+    border-radius: var(--radius-l);
+    border: 1px solid var(--line);
+    background: var(--raised);
+    overflow: hidden;
+  }
+
+  .row-line {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    width: 100%;
+    min-height: 52px;
+    padding: 0 16px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: var(--ink);
+    font-size: 16px;
+    font-weight: 400;
+    text-align: left;
+  }
+
+  a.row-line:hover {
+    text-decoration: none;
+  }
+
+  .row-line + .row-line::before {
+    content: "";
+    position: absolute;
+    left: 50px;
+    right: 0;
+    top: 0;
+    height: 1px;
+    background: var(--line);
+  }
+
+  .row-line > svg {
+    color: var(--ink-2);
+  }
+
+  .row-line-label {
+    flex: 1;
+  }
+
+  .row-line-value {
+    color: var(--ink-2);
+    font-size: 15px;
+  }
+
+  .row-card-label {
+    margin: 8px 4px 0;
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--ink-2);
+  }
+
   .app.collapsed {
     grid-template-columns: 1fr;
   }

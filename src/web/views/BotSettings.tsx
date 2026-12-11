@@ -95,11 +95,17 @@ async function resetPicture(bot: BotDTO) {
  * A bot's settings, opened from the gear in its details: like Grok Bot, a page
  * with a banner in the bot's color, its picture and name, and tabs.
  */
-export function BotPage({ botId }: { botId: string }) {
+export function BotPage({
+  botId,
+  tab: first = "general",
+}: {
+  botId: string /** Its Channels tab: #/bots/<id>/settings/channels. */;
+  tab?: "general" | "channels";
+}) {
   const bot = useStore((s) => s.bots.find((b) => b.id === botId));
   const config = useStore((s) => s.config);
   const computers = useStore((s) => s.computers);
-  const [tab, setTab] = useState<"general" | "channels">("general");
+  const [tab, setTab] = useState<"general" | "channels">(first);
   const [name, setName] = useState(bot?.name ?? "");
   const [instructions, setInstructions] = useState(bot?.instructions ?? "");
   const [workspace, setWorkspace] = useState(bot?.workspace ?? "");

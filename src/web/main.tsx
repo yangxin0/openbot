@@ -152,8 +152,8 @@ function App() {
 
   let main: React.ReactNode;
   const botMatch = /^bots\/([\w-]+)(?:\/threads\/([^/]+))?$/.exec(page);
-  const botSettings = /^bots\/([\w-]+)\/settings$/.exec(page);
-  if (botSettings) main = <BotPage key={botSettings[1]} botId={botSettings[1]} />;
+  const botSettings = /^bots\/([\w-]+)\/settings(?:\/(channels))?$/.exec(page);
+  if (botSettings) main = <BotPage key={page} botId={botSettings[1]} tab={botSettings[2] === "channels" ? "channels" : "general"} />;
   else if (botMatch) {
     const threadId = botMatch[2] ? decodeURIComponent(botMatch[2]) : "main";
     main = <Chat key={`${botMatch[1]}|${threadId}`} botId={botMatch[1]} threadId={threadId} />;
