@@ -1043,9 +1043,16 @@ web port, and one UDP and one TCP port for the relay.
     from a whole snapshot. Measured on the relayed link (`test/slow-link.ts`): three actions shown as
     they happened for 3.3 KB in 2.4 s, each change of a step about 270 bytes. The old one-action
     tools (`browser` with an action, `browser_dialog`) are gone.
-156c. [ ] On Linux a bot's Chrome has a window on OpenBot's own screen, where nobody works: input
-    the page takes as a person's, and fewer signs of automation. On a Mac or Windows desktop it
-    stays headless (no screen of OpenBot's own there). The live view is the same either way.
+156c. [x] A bot's Chrome stays headless on every system and no longer gives itself away to pages.
+    Planned as a window on OpenBot's own Linux screen; tried first with OpenBot's own browser code:
+    the window scored the same on CreepJS as headless with scrollbars, its open lists were missing
+    from the live view, and desktop bots could have reached it. Measured instead, check by check,
+    on a Mac, Windows and Linux, three signs only headless gave: workers said "HeadlessChrome" on a
+    browser's first start (it now starts again once it has learned who it is), no scrollbars (Chrome
+    draws them), and a screen exactly the page's size with nothing taken from it (Chrome's own
+    screen of 1920 x 1080 less a menu bar, taskbar or top bar; the page stays 1440 x 900 in a window
+    fitted to it, popups too). CreepJS "like headless": Mac 44 to 31 %, Windows 38 to 25 %, Linux
+    50 to 38 %; what is left a real Chrome there shows as well.
 157. [x] One window at a time: a bot works in one app's window, in the background where the system
     allows it, instead of taking the whole screen. Done with 155: every target of Cua Driver's
     tools is a window, its input goes in the background, its policy allows nothing else, and the

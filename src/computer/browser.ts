@@ -46,6 +46,16 @@ export const VIEWPORT = { width: 1440, height: 900 };
  */
 export const PICTURE = { width: 1280, height: 800 };
 
+/**
+ * The screen a bot's pages see: a common size, less the bar its system keeps (the menu bar on a Mac, the
+ * taskbar on Windows, the top bar on Linux), as a real computer's. Chrome's own headless screen, never a faked
+ * one: Chrome's page-size emulation makes the screen the page's size with nothing taken from it, which pages
+ * read as headless (CreepJS, measured on a Mac, Windows and Linux).
+ */
+const SCREEN_INFO = `{0,0 1920x1080 ${
+  process.platform === "darwin" ? "workAreaTop=25" : process.platform === "win32" ? "workAreaBottom=48" : "workAreaTop=32"
+}}`;
+
 /** A length in the picture a bot is shown, as a length on its page. */
 const onPage = (v: unknown) => (num(v) * VIEWPORT.width) / PICTURE.width;
 const MAX_TEXT = 50_000;
@@ -255,6 +265,8 @@ export class BrowserManager {
   private sweeper: ReturnType<typeof setInterval>;
   /** Told when the tabs of a bot's browser change (null: the browser is not open). */
   onTabs: ((botId: string, tabs: BrowserTab[] | null) => void) | null = null;
+  /** The size of a window whose page is 1440 × 900, as the last one fitted had it: browsers start with it (fitWindow). */
+  private frame = { ...VIEWPORT };
 
   /** headless: false opens a visible window for each bot (computer config `browser.headless`). */
   constructor(
@@ -749,32 +761,44 @@ export class BrowserManager {
     const p = (async () => {
       const headless = this.opts.headless ?? true;
       const profile = join(this.home, "browser", botId.replace(/[^\w-]/g, "_"));
+      const launch = (identity: Identity | null) =>
+        chromium.launchPersistentContext(profile, {
+          executablePath: this.cap!.executable,
+          headless,
+          // No page size faked: a window the page's size plus the browser's own frame (fitWindow).
+          viewport: null,
+          // Playwright hides scrollbars in headless; a page measures that. Chrome draws them, as with a window.
+          ignoreDefaultArgs: ["--hide-scrollbars"],
+          // Playwright turns Chrome's sandbox off unless asked: pages from anywhere would
+          // run in an unsandboxed renderer.
+          chromiumSandbox: SANDBOX,
+          args: [
+            "--no-first-run",
+            "--no-default-browser-check",
+            // Without this Chrome tells every page that a program drives it (navigator.webdriver).
+            "--disable-blink-features=AutomationControlled",
+            // The user agent everywhere at once: pages, frames, workers and service workers.
+            ...(identity ? [`--user-agent=${identity.userAgent}`] : []),
+            `--screen-info=${SCREEN_INFO}`,
+            `--window-size=${this.frame.width},${this.frame.height}`,
+            // Video this browser sends (its own pages, for whoever watches the bot: browser-video.ts)
+            // says that it is to be shown as it arrives. Without it the viewer's browser holds every
+            // picture back to smooth them: measured, 130 ms from a click to the changed picture
+            // instead of 33.
+            `--force-fieldtrials=${SHOW_AT_ONCE}`,
+            ...(this.opts.loopback ? ["--allow-loopback-in-peer-connection"] : []),
+          ],
+        });
       const known = headless ? this.savedIdentity() : null;
-      const context = await chromium.launchPersistentContext(profile, {
-        executablePath: this.cap!.executable,
-        headless,
-        viewport: VIEWPORT,
-        deviceScaleFactor: 1,
-        // Playwright turns Chrome's sandbox off unless asked: pages from anywhere would
-        // run in an unsandboxed renderer.
-        chromiumSandbox: SANDBOX,
-        args: [
-          "--no-first-run",
-          "--no-default-browser-check",
-          // Without this Chrome tells every page that a program drives it (navigator.webdriver).
-          "--disable-blink-features=AutomationControlled",
-          // The user agent everywhere at once: pages, frames, workers and service workers.
-          ...(known ? [`--user-agent=${known.userAgent}`] : []),
-          // Video this browser sends (its own pages, for whoever watches the bot: browser-video.ts)
-          // says that it is to be shown as it arrives. Without it the viewer's browser holds every
-          // picture back to smooth them: measured, 130 ms from a click to the changed picture
-          // instead of 33.
-          `--force-fieldtrials=${SHOW_AT_ONCE}`,
-          ...(this.opts.loopback ? ["--allow-loopback-in-peer-connection"] : []),
-        ],
-      });
+      let context = await launch(known);
       // Learned (in a tab of this very browser) before the bot's tabs are counted.
       const identity = headless ? await this.identityOf(context, known).catch(() => null) : null;
+      if (identity && identity !== known) {
+        // Learned just now: workers this browser began meanwhile said "Headless". Started again, all of it
+        // says the identity from the start. Once for a browser, and once after each update.
+        await context.close();
+        context = await launch(identity);
+      }
       const s: Session = {
         botId,
         context,
@@ -1004,7 +1028,7 @@ export class BrowserManager {
     page.on("download", (download) => void this.downloaded(s, page, download));
     s.ready.set(
       page,
-      this.prepare(s, page).catch(() => {}),
+      this.prepare(s, page, opened).catch(() => {}),
     );
     page.on("filechooser", (chooser) => {
       if (s.uploading) return;
@@ -1060,13 +1084,43 @@ export class BrowserManager {
   }
 
   /** A tab's own DevTools session, kept for as long as the tab: passkey prompts end, downloads are measured. */
-  private async prepare(s: Session, page: Page) {
+  private async prepare(s: Session, page: Page, opened: boolean) {
     const cdp = await s.context.newCDPSession(page);
     // With a window, Chrome can show its sheet.
     if (s.headless) await endPasskeyPrompts(cdp).catch(() => {});
     s.cdp.set(page, cdp);
-    s.targets.set(page, (await cdp.send("Target.getTargetInfo")).targetInfo.targetId);
+    const targetId = (await cdp.send("Target.getTargetInfo")).targetInfo.targetId;
+    s.targets.set(page, targetId);
+    // Fitted when it opens, and again whenever its page changes size (a site resizes the popup it opened).
+    let fitting = Promise.resolve();
+    const fit = (learn = false) => (fitting = fitting.then(() => this.fitWindow(cdp, targetId, learn)).catch(() => {}));
+    cdp.on("Page.frameResized", () => void fit());
+    await fit(!opened);
     await this.watchSizes(s, page, cdp);
+  }
+
+  /**
+   * Sizes a tab's window so that its page is 1440 × 900 with the frame Chrome draws around it (headless
+   * draws one too, as large as on its system, smaller for a popup). Nothing fakes the page's size: Chrome's
+   * emulation would fake the screen as well. The page's size is read in a world of OpenBot's own, where no
+   * page script reaches.
+   */
+  private async fitWindow(cdp: CDPSession, targetId: string, learn: boolean) {
+    const { windowId, bounds } = await cdp.send("Browser.getWindowForTarget", { targetId });
+    // A tab's main frame has the tab's id.
+    const world = await cdp.send("Page.createIsolatedWorld", { frameId: targetId, worldName: "openbot-size" });
+    const { result } = await cdp.send("Runtime.evaluate", {
+      expression: "[innerWidth, innerHeight]",
+      contextId: world.executionContextId,
+      returnByValue: true,
+    });
+    const [width, height] = result.value as [number, number];
+    if (width === VIEWPORT.width && height === VIEWPORT.height) return;
+    if (bounds.windowState && bounds.windowState !== "normal") return;
+    const frame = { width: (bounds.width ?? 0) + VIEWPORT.width - width, height: (bounds.height ?? 0) + VIEWPORT.height - height };
+    await cdp.send("Browser.setWindowBounds", { windowId, bounds: frame });
+    // A first tab's window is what browsers start with; a popup's frame is smaller.
+    if (learn) this.frame = frame;
   }
 
   /**

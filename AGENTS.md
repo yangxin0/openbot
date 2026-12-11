@@ -74,8 +74,8 @@ Plan: PLAN.md. UI spec: the design canvas. Full detail and history behind both f
   site, and the computer checks the site right before acting.
 - Store only hashes of tokens; never log secrets. Vault values never reach a model. Channels only dial out,
   and anyone but the owner needs approval.
-- Each bot has one headless, sandboxed Chrome that looks like a real Chrome. The page is 1440 × 900; the
-  model's picture is 1280 × 800.
+- Each bot has one headless, sandboxed Chrome that looks like a real Chrome to pages, on every system. The
+  page is 1440 × 900; the model's picture is 1280 × 800.
 - A bot uses its browser by a short script (pi's sandbox, on the server) whose only power is the browser's actions: each
   is checked as one call was, on the element its card named, and the script stops at the first that cannot happen.
 - Bots use a desktop's apps through Cua Driver inside the agent (`cua.ts`), embedded, telemetry off: only

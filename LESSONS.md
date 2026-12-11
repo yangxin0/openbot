@@ -8,10 +8,9 @@ Add a line in the commit that found it, or sharpen an old line instead of repeat
 - CI runs only for main and pull requests. The Dockerfile and deploy notes copy file lists: add new imports there.
 - The developer's link may be relayed (570 ms, 8 KB/s). Heavy things get their own address, fetched two at a time.
 - Render canvas boards with the artifact's `artifact-type/dc-runtime.js`, served as `support.js` beside `.dc.html`.
-- Boards measure boxes without padding; the app uses `border-box`. Headless screenshots show no scrollbars.
+- Boards measure boxes without padding; the app uses `border-box`. Reference screenshots from a Mac are 2×: halve them.
 - Measure a built box itself against the board, not its holder: `button { min-height: 40px }` outgrew a 26 px button.
 - A changed colour is grepped by its old value in the styles and on every board (an old blue stayed a day).
-  Reference screenshots from a Mac are 2×: halve what you measure in them.
 
 ## Tests
 - `getByText` in a chat also finds your own bubble; streamed words show before the message. The mock model reads a message's last line only.
@@ -47,10 +46,9 @@ Add a line in the commit that found it, or sharpen an old line instead of repeat
 
 ## Web UI
 - localhost is a secure context. Plain HTTP has no `crypto.randomUUID` and no `navigator.clipboard`.
-- React passes `close` and `cancel` on to outer dialogs: check `e.target`.
+- React passes `close` and `cancel` on to outer dialogs: check `e.target`. A `data:` link opens a blank page (`PictureView.tsx`).
 - Read the device store together with the writes still pending (`readCopy`). "Not known yet" is `null`.
-- An answer can be older than an event heard on its way. A `data:` link opens a blank page (`PictureView.tsx`).
-  Outside macOS, a tap right after a swipe is swallowed: call `preventDefault` in a non-passive `touchmove`.
+- An answer can be older than an event heard on its way. Outside macOS, a tap after a swipe is lost: `preventDefault` in `touchmove` (`passive: false`).
 
 ## Agent loop and models
 - `ThreadHandler` hooks must not throw. To remove a feature, also grep its words, routes and class names.
@@ -65,16 +63,18 @@ Add a line in the commit that found it, or sharpen an old line instead of repeat
 - What a computer reports passes `sanitizeCapabilities` (a new field is dropped there) and is parsed on each read.
 
 ## Libraries (measured on Chrome 158 and Bun 1.4.5, Dec 2026)
-- Playwright answers dialogs nobody listens for, drops unsaved downloads, and turns Chrome's sandbox off by default.
-- Only `Emulation.setUserAgentOverride` with `userAgentMetadata`, per page and frame, hides "Headless".
+- Playwright answers dialogs nobody listens for, drops unsaved downloads, turns Chrome's sandbox off and hides scrollbars.
+- Only `Emulation.setUserAgentOverride` with `userAgentMetadata`, per page and frame, hides "Headless"; workers begun before
+  the `--user-agent` flag still say it. Chrome's page-size emulation makes `screen.avail*` the whole screen (read as headless):
+  `viewport: null`, a fitted window (headless frame: Mac, Linux 0 × 87, Windows 16 × 95) and `--screen-info` (CreepJS checks).
 - Screenshot clips count from the page's top (add `cssVisualViewport.pageX`/`pageY`). `everyNthFrame: 2` drops lone repaints;
   poll `Target.getTargets` for titles.
 - Playwright 1.65 `ariaSnapshot({ mode: "ai", boxes: true })`: each box in viewport px, a frame's in its own; no hidden ones.
   `trial: true` still sends a click (page listeners see it); a click's timeout counts the page it starts (`noWaitAfter`).
   `aria-ref=` finds only a frame's last snapshot: any `ariaSnapshot`, of one element too, replaces its refs.
 - Virtual authenticators for `internal`, `usb` and `cable` end every passkey request in about 10 ms.
-- WebRTC: `WebRTC-ForceSendPlayoutDelay` (130 to 33 ms) and `x-google-start-bitrate=2000` (2.5 to 0.5 s).
-- WebRTC: set the codec with `sender.setParameters`. Microphone permission (never opened) shows every address.
+- WebRTC: `WebRTC-ForceSendPlayoutDelay` (130 to 33 ms), `x-google-start-bitrate=2000` (2.5 to 0.5 s), the codec by
+  `sender.setParameters`. Microphone permission (never opened) shows every address.
 - `--auto-select-desktop-capture-source` matches the translated screen name: `--lang`; Mac `-AppleLanguages (en)`.
 - A new Xvfb needs its atoms interned first (BadAtom). Codecs: AV1 on a Mac, H.264 on Windows, VP8 on Linux.
 - Without GTK, Chrome ignores lent keys. Ubuntu 23.10+ refuses Chrome for Testing's sandbox to non-root users.

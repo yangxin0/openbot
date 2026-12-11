@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Page } from "playwright-core";
 import { BrowserManager, checkUrl, playwrightKey, renderSnapshot, unreachable } from "../src/computer/browser.ts";
 import { reportedUrl, safeName, uploadPaths } from "../src/computer/browser-files.ts";
 import { detectBrowser, realEnv } from "../src/computer/capabilities.ts";
@@ -242,6 +243,8 @@ describe.skipIf(!cap)("a bot's browser says it is Chrome, the same everywhere", 
     expect(first.page).not.toContain("Headless");
     expect(first.header).toBe(first.page);
     expect(first.webdriver).toBe(false);
+    // Already on the start that learned it: a worker begun before it was known said "HeadlessChrome".
+    expect([first.worker, first.serviceWorker]).toEqual([first.page, first.page]);
     // What it learned is kept for the next start (and the next bot).
     const saved = JSON.parse(readFileSync(join(home, "browser-identity.json"), "utf8"));
     expect(saved.userAgent).toBe(first.page);
@@ -260,6 +263,65 @@ describe.skipIf(!cap)("a bot's browser says it is Chrome, the same everywhere", 
     if (process.platform !== "linux") expect(later.platformVersion).not.toBe("");
     // Chrome's own values, not a script's imitation of them.
     expect(later.native).toBe(true);
+  }, 60_000);
+});
+
+// What else a page reads of the bot's headless Chrome that a real Chrome would not show (CreepJS's "like headless"
+// checks, measured on a Mac, Windows and Linux; the canvas's "A bot using its browser" board, "Looks like a real Chrome").
+describe.skipIf(!cap)("a bot's page reads what a real Chrome's would", () => {
+  let home: string;
+  let site: ReturnType<typeof Bun.serve>;
+  let manager: BrowserManager;
+  beforeAll(() => {
+    home = mkdtempSync(join(tmpdir(), "openbot-real-"));
+    site = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: () =>
+        new Response('<!doctype html><title>Tall</title><body style="margin:0;height:3000px">', {
+          headers: { "content-type": "text/html" },
+        }),
+    });
+    manager = new BrowserManager(cap, home);
+  });
+  afterAll(async () => {
+    await manager.closeAll();
+    site.stop(true);
+    rmSync(home, { recursive: true, force: true });
+  });
+  const sizes = (page: Page) =>
+    page.evaluate(() => ({
+      page: [innerWidth, innerHeight],
+      scrollbar: innerWidth - document.documentElement.clientWidth,
+      screen: [screen.width, screen.height],
+      taken: screen.height - screen.availHeight + (screen.width - screen.availWidth),
+      outer: outerWidth >= innerWidth && outerHeight > innerHeight,
+    }));
+
+  test("scrollbars drawn, a screen larger than the page with a bar taken from it, and every tab 1440 × 900", async () => {
+    const url = `http://127.0.0.1:${site.port}/`;
+    await manager.exec("real", "navigate", { url });
+    const first = await sizes(manager.activePage("real")!);
+    expect(first.page).toEqual([1440, 900]);
+    expect(first.scrollbar).toBeGreaterThan(0);
+    expect(first.screen).toEqual([1920, 1080]);
+    expect(first.taken).toBeGreaterThan(0);
+    expect(first.outer).toBe(true);
+    // A tab the bot opens and one the site opens, asking for a size of its own, are the same size.
+    await manager.exec("real", "new_tab", { url });
+    expect((await sizes(manager.activePage("real")!)).page).toEqual([1440, 900]);
+    const [opened] = await Promise.all([
+      manager.activePage("real")!.context().waitForEvent("page"),
+      manager.activePage("real")!.evaluate((u) => void window.open(u, "", "width=500,height=400"), url),
+    ]);
+    await opened.waitForLoadState();
+    // Its window is fitted once it is open.
+    for (let i = 0; i < 25 && (await sizes(opened)).page[1] !== 900; i++) await Bun.sleep(200);
+    expect((await sizes(opened)).page).toEqual([1440, 900]);
+    // A site that resizes its popup: the page stays the size the bot's pictures and clicks count in.
+    await opened.evaluate(() => resizeTo(500, 400));
+    await Bun.sleep(1000);
+    expect((await sizes(opened)).page).toEqual([1440, 900]);
   }, 60_000);
 });
 

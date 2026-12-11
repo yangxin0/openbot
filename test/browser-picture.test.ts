@@ -98,8 +98,12 @@ describe.skipIf(!cap)("a bot's page and the picture of it", () => {
     expect(shot.at(630, 390)).toEqual(RED);
     expect(shot.at(650, 395)).toEqual(WHITE);
     expect(shot.at(660, 420)).toEqual(BLUE);
-    expect(shot.at(1270, 790)).toEqual(BLUE);
+    expect(shot.at(1140, 780)).toEqual(BLUE);
     expect(shot.at(1200, 100)).toEqual(WHITE);
+    // Chrome's own scrollbars, 15 of the page's points, as with a window: along the right edge, and along the
+    // bottom too, since the quarters fill 1440 points and the scrollbar takes 15 of them.
+    expect(shot.at(1275, 420)).not.toEqual(BLUE);
+    expect(shot.at(1000, 795)).not.toEqual(BLUE);
   }, 60_000);
 
   test("a position the bot points at counts in that picture: a click lands on what it shows there", async () => {
@@ -159,7 +163,7 @@ describe.skipIf(!cap)("a bot's page and the picture of it", () => {
     for (const [x, y] of [
       [20, 20],
       [640, 400],
-      [1260, 780],
+      [1240, 760],
     ])
       expect(zoom.at(x, y)).toEqual(YELLOW);
     // A small part: four times as large at most, and of what is in view, not of the page's top.
