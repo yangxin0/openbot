@@ -193,8 +193,8 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
         else if (ws.data.kind === "viewer") views.message(ws as ServerWebSocket<ViewerSocketData>, message);
         else if (ws.data.kind === "browser") events.message(ws as ServerWebSocket<BrowserSocketData>, message);
       },
-      close(ws: ServerWebSocket<SocketData>) {
-        if (ws.data.kind === "computer") hub.close(ws as ServerWebSocket<ComputerSocketData>);
+      close(ws: ServerWebSocket<SocketData>, code: number) {
+        if (ws.data.kind === "computer") hub.close(ws as ServerWebSocket<ComputerSocketData>, code);
         else if (ws.data.kind === "viewer") views.close(ws as ServerWebSocket<ViewerSocketData>);
         else events.socketClosed(ws as ServerWebSocket<BrowserSocketData>);
       },

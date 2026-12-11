@@ -2,11 +2,12 @@
 // them: the agent has dropped everything it was doing (it does when its connection breaks),
 // and the server hears of the old socket's end only later, or never as "this one".
 
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { ServerWebSocket } from "bun";
 import { Store } from "../src/server/db.ts";
 import { Events } from "../src/server/events.ts";
 import { type ComputerSocketData, Hub } from "../src/server/hub.ts";
+import { saysComputerOff } from "../src/shared/computer-off.ts";
 import { PROTOCOL_VERSION } from "../src/shared/protocol.ts";
 
 let store: Store;
@@ -84,4 +85,39 @@ test("a computer that connects anew ends what its old connection was doing: its 
   hub.close(old.ws);
   expect(gone.length).toBe(3);
   expect(hub.isOnline(computerId)).toBe(true);
+});
+
+// A bot used its computer one second after the connection broke and was told the agent had to be started;
+// it passed that on and stopped, while the agent was connecting again by itself (PLAN 158a).
+describe("what a bot is told of a computer that is not connected", () => {
+  const callShell = () =>
+    hub.call({ computerId, tool: "shell", input: {}, context: { botId: "b", botName: "Bot", workspace: "~" }, timeoutSeconds: 60 });
+  const told = async () => ((await callShell()).content[0] as { text: string }).text;
+  const connectThenClose = (code?: number) => {
+    const s = socket();
+    hub.open(s.ws);
+    hub.message(s.ws, JSON.stringify(hello));
+    hub.close(s.ws, code);
+  };
+
+  test("its connection broke a moment ago: it comes back by itself, so the bot tries once more", async () => {
+    // 4003: the server heard no heartbeat; 1006: the network.
+    for (const code of [4003, 1006]) {
+      connectThenClose(code);
+      const text = await told();
+      expect(text).toMatch(/^The computer "laptop" is offline \(its connection broke [01] s ago\)\. /);
+      expect(text).toContain("Its OpenBot agent connects again by itself, usually within seconds: try once more shortly.");
+      expect(text).not.toContain("start the OpenBot computer agent");
+      // The chat still knows by these words that the bot needed its computer.
+      expect(saysComputerOff(text)).toBe(true);
+    }
+  });
+
+  test("its agent said goodbye, or it broke long ago: the user has to start it", async () => {
+    connectThenClose(1000);
+    expect(await told()).toContain("they need to start the OpenBot computer agent on it");
+    connectThenClose(1006);
+    (hub as unknown as { broke: Map<string, number> }).broke.set(computerId, Date.now() - 61_000);
+    expect(await told()).toContain("they need to start the OpenBot computer agent on it");
+  });
 });

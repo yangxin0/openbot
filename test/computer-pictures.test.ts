@@ -150,6 +150,21 @@ describe("a picture from a computer, on a slow link", () => {
     });
     expect(r.content).toEqual([{ type: "image", mediaType: "image/jpeg", data: base64(jpeg) }]);
   });
+
+  // PLAN 158a, through the real server: a broken connection is told as one that comes back.
+  test("a bot that uses the computer right after its connection broke is told it comes back by itself", async () => {
+    link.cut();
+    await waitFor("the server to see the computer gone", () => !app.hub.isOnline(computerId));
+    const r = await app.hub.call({
+      computerId,
+      tool: "shell",
+      input: {},
+      context: { botId: "b", botName: "Bot", workspace: dir },
+      timeoutSeconds: 30,
+    });
+    expect((r.content[0] as { text: string }).text).toContain("connects again by itself");
+    await waitFor("the agent to connect again", () => app.hub.isOnline(computerId), 10_000);
+  });
 });
 
 /** A small JPEG, made by the encoder Playwright ships. */

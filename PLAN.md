@@ -1067,9 +1067,12 @@ web port, and one UDP and one TCP port for the relay.
     while a 100 KB picture travels was heard after 5.1 s, now 70 ms. A browser's pictures are JPEG
     (quality 80): a photo page 1084 KB as PNG, 105 KB; dense text 206 KB, 242 KB. Desktop pictures
     stay PNG: a JPEG from Cua Driver has no capture id, which a click by position needs.
-158a. [ ] A computer that lost its connection a moment ago is said to be coming back: the bot was told
+158a. [x] A computer that lost its connection a moment ago is said to be coming back: the bot was told
     "start the OpenBot computer agent" one second after the drop, passed it on and stopped, while
-    the agent was connecting again by itself.
+    the agent was connecting again by itself. For a minute after a connection broke (no heartbeat,
+    the network; not an agent that said goodbye) the bot is told the agent connects again by itself
+    and to try once more; the words still begin as the chat knows them, for its offer of another
+    computer. A call still fails at once: nothing waits for a computer.
 158b. [ ] A click by ref aims at the element's own words when its box is much larger than they are:
     on a sign-in page the ref "Log in" named a 413 x 109 wrapper whose middle is above the button
     (the click listener is on an inner element), and three clicks did nothing, saying nothing.

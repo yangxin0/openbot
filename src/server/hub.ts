@@ -4,7 +4,7 @@
 
 import type { ServerWebSocket } from "bun";
 import { cleanLabel, isBrowserWhy } from "../shared/browser-steps.ts";
-import { computerOff } from "../shared/computer-off.ts";
+import { computerBroke, computerOff } from "../shared/computer-off.ts";
 import { cleanDesktopTools, cleanNote, type DesktopNote } from "../shared/desktop.ts";
 import {
   type AgentStatus,
@@ -64,6 +64,10 @@ const PICTURE_KEEP_MS = 10 * 60_000;
 /** What the pictures of one computer may weigh while they wait. */
 const PICTURES_MAX_BYTES = 32 * 1024 * 1024;
 const NO_PICTURE = "(A picture from the computer did not arrive.)";
+/** How long after its connection broke a computer is said to be coming back. */
+const COMING_BACK_MS = 60_000;
+/** The close code of an agent that says goodbye (it stops). */
+const GOODBYE = 1000;
 
 interface PendingCall {
   computerId: string;
@@ -84,6 +88,8 @@ export class Hub {
   ways: Ways | null = null;
   private pending = new Map<string, PendingCall>();
   private pictures = new Map<string, KeptPicture>();
+  /** When each computer's last connection broke, without its agent saying goodbye. */
+  private broke = new Map<string, number>();
   private sweeper: ReturnType<typeof setInterval>;
 
   constructor(
@@ -112,6 +118,7 @@ export class Hub {
 
   open(ws: ServerWebSocket<ComputerSocketData>) {
     const { computerId } = ws.data;
+    this.broke.delete(computerId);
     const old = this.conns.get(computerId);
     if (old) {
       // The agent dropped whatever it was doing when its connection broke, and this server may
@@ -244,11 +251,13 @@ export class Hub {
     }
   }
 
-  close(ws: ServerWebSocket<ComputerSocketData>) {
+  close(ws: ServerWebSocket<ComputerSocketData>, code?: number) {
     const { computerId, userId } = ws.data;
     const conn = this.conns.get(computerId);
     if (!conn || conn.ws !== ws) return; // an older, replaced socket: what it did ended when the newer one came
     this.conns.delete(computerId);
+    // Broken (no heartbeat, the network) rather than ended by its agent: the agent comes back by itself.
+    if (code !== undefined && code !== GOODBYE) this.broke.set(computerId, Date.now());
     this.gone(computerId, conn.lastHeard);
     this.events.computer(userId, computerId);
   }
@@ -318,8 +327,13 @@ export class Hub {
     const conn = this.conns.get(opts.computerId);
     if (!conn?.ready) {
       const row = this.store.computer(opts.computerId);
+      const name = row?.name ?? opts.computerId;
+      const broke = this.broke.get(opts.computerId);
+      if (broke !== undefined && Date.now() - broke < COMING_BACK_MS) {
+        return Promise.resolve(errorResult(computerBroke(name, Math.round((Date.now() - broke) / 1000))));
+      }
       const seen = row?.last_seen_at ? `last seen ${new Date(row.last_seen_at).toISOString()}` : "never connected";
-      return Promise.resolve(errorResult(computerOff(row?.name ?? opts.computerId, seen)));
+      return Promise.resolve(errorResult(computerOff(name, seen)));
     }
     if (opts.signal?.aborted) return Promise.resolve(errorResult("Cancelled by the user."));
 
