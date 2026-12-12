@@ -53,6 +53,11 @@ export default function Root() {
             <Stack.Screen name="bots/[id]" />
             {/* A bot's page and its parts, on a sheet of the system's over the chat (app/page). */}
             <Stack.Screen name="page" options={{ presentation: "modal" }} />
+            {/* A new bot, from + on your bots: a sheet with the system's top bar (Cancel and Create). */}
+            <Stack.Screen
+              name="new-bot"
+              options={{ presentation: "modal", headerShown: true, headerTitleStyle: chrome.headerTitleStyle }}
+            />
             <Stack.Screen
               name="name"
               options={{

@@ -1171,9 +1171,11 @@ web port, and one UDP and one TCP port for the relay.
     its channels (who may write, one-time codes, off and on, remove; adding one) and its computer (its parts
     in the web app's words, Change, Add a computer, its working folder). The words, channel steps and pairing
     commands come from src/client, so both apps say them.
-160e3. [ ] A new bot, from + on your bots.
-160f. [ ] You on the phone: your account, Settings' sections, another server, signing out, the lock; a
-    computer's Fix and Add on a bot's page open it there.
+160e3. [x] A new bot, from + on your bots: a sheet with a picture picked at random, the name, a blank bot
+    (its role) or one of the templates, and its model; Create opens its chat. Which computer it works on,
+    the template's note and what is sent come from src/client/new-bot.ts, as in the web app.
+160f. [ ] You on the phone: your account, Settings' sections (templates to browse among them), another
+    server, signing out, the lock; a computer's Fix and Add on a bot's page open it there.
 160g. [ ] Pictures and files full screen; a live view (Watch) and taking control, in a web view of the
     server's viewer page; on a bot's computer, Watch, Open, and a tab or an agent tapped open it.
 160h. [ ] Push with Allow and Deny on approvals, the share sheet, Shortcuts and a bot's shortcut, and

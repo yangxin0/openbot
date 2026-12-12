@@ -19,7 +19,8 @@ export interface MoreItem {
 
 /**
  * `icon`: an SF Symbol here, a glyph on Android (⌄ for the other ways, + to add). Its button is 44 points
- * square, in the muted text's colour (not the system's blue). With `text`, the button is those words instead.
+ * square, in the muted text's colour (not the system's blue). With `text`, the button is those words instead:
+ * a button's (semibold, in a pill its caller draws), or with `plain` a row's value (what is chosen now).
  */
 export function MoreMenu({
   label,
@@ -27,12 +28,14 @@ export function MoreMenu({
   disabled,
   icon = { ios: "chevron.down", android: "⌄" },
   text,
+  plain,
 }: {
   label: string;
   items: MoreItem[];
   disabled?: boolean;
   icon?: { ios: string; android: string };
   text?: string;
+  plain?: boolean;
 }) {
   const c = useColors();
   return (
@@ -43,9 +46,11 @@ export function MoreMenu({
         modifiers={[
           accessibilityLabel(label),
           off(!!disabled),
-          ...(text
-            ? [font({ family: FONT.semibold, size: 14 }), tint(c.text), padding({ horizontal: 12, vertical: 6 })]
-            : [tint(c.muted), frame({ width: 44, height: 44 })]),
+          ...(text && plain
+            ? [font({ family: FONT.regular, size: 15 }), tint(c.muted), padding({ vertical: 12 })]
+            : text
+              ? [font({ family: FONT.semibold, size: 14 }), tint(c.text), padding({ horizontal: 12, vertical: 6 })]
+              : [tint(c.muted), frame({ width: 44, height: 44 })]),
         ]}
       >
         {items.map((i) => (

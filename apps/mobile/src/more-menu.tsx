@@ -29,6 +29,8 @@ export function MoreMenu({
   disabled?: boolean;
   icon?: { ios: string; android: string };
   text?: string;
+  /** A row's value rather than a button (Compose's text button draws both alike). */
+  plain?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   // Compose's menu has no label of its own: the view around it says what it is to TalkBack.

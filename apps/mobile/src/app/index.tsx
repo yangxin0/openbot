@@ -1,9 +1,10 @@
 // Your bots (PLAN 160c, the canvas's Phone board, "Your bots"): those that need you, pinned, your sections,
 // the other bots, and the hidden ones folded at the end; each with its picture, its last message or what it
 // does now, and what waits for you. Shown at once from what the phone saved (the store's loadSession), then
-// the server's. The search field is the system's, at the bottom; holding a bot or a section opens its menu.
+// the server's. The search field is the system's, at the bottom; holding a bot or a section opens its menu;
+// + at the top makes a new bot (app/new-bot.tsx).
 
-import { Stack } from "expo-router";
+import { router, Stack } from "expo-router";
 import { useMemo, useState } from "react";
 import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 import { type BotGroup, groupBots, shortTime, wantText } from "../../../../src/client/bot-list.ts";
@@ -53,6 +54,9 @@ export default function Bots() {
     <>
       <Stack.Screen options={{ headerShown: true, title: "" }} />
       <Stack.SearchBar placeholder="Search" onChangeText={(e) => setQuery(e.nativeEvent.text)} onCancelButtonPress={() => setQuery("")} />
+      <Stack.Toolbar placement="right">
+        <Stack.Toolbar.Button icon="plus" accessibilityLabel="Create a bot" onPress={() => router.push("/new-bot")} />
+      </Stack.Toolbar>
       <Stack.Toolbar>
         <Stack.Toolbar.SearchBarSlot />
       </Stack.Toolbar>

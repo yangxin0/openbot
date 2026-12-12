@@ -1,17 +1,11 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { api, errorText } from "../../client/api.ts";
+import { defaultModelWords, FROM_TEMPLATE_NOTE, freshPicture, newBotBody, newBotComputer } from "../../client/new-bot.ts";
 import { haveBot, refreshTemplates, useStore } from "../../client/store.ts";
 import type { BotDTO, TemplateContent, TemplateDTO } from "../../shared/api.ts";
-import { PICTURE_COLORS, SOFT_SHAPES } from "../../shared/pictures.ts";
 import { type PictureChoice, PicturePicker } from "../pictures.tsx";
 import { useThisComputer } from "../this-computer.ts";
 import { Field, Modal } from "../ui.tsx";
-
-const pick = <T,>(list: readonly T[]): T => list[Math.floor(Math.random() * list.length)];
-
-/** What a bot made from a template starts with; shown wherever a template can be used. */
-export const FROM_TEMPLATE_NOTE =
-  "A bot made from a template starts with every permission on Ask, and its routines start paused. Read the instructions first: someone else may have written them.";
 
 /**
  * A new bot: blank, from one of your or the gallery's templates, or from a
@@ -31,18 +25,11 @@ export function NewBot({
   const config = useStore((s) => s.config);
   const templates = useStore((s) => s.templates);
   const here = useThisComputer();
-  // Like Grok Bot, a new bot asks nothing about computers. It works on the computer
-  // of the desktop app you use, else on one that is online; its settings can move it.
-  const computer =
-    computers.find((c) => c.online && here?.status === "connected" && c.name === here.detail) ??
-    computers.find((c) => c.online) ??
-    computers[0] ??
-    null;
+  // Like Grok Bot, a new bot asks nothing about computers; its settings can move it.
+  const computer = newBotComputer(computers, here?.status === "connected" ? here.detail : null);
   const [templateId, setTemplateId] = useState(given?.id ?? "");
   const [name, setName] = useState("");
-  // A new bot starts with a random soft shape and colour; the picker changes them.
-  const fresh = (): PictureChoice => ({ pictureStyle: "soft", shape: pick(SOFT_SHAPES), color: pick(PICTURE_COLORS.slice(1, -1)).hex });
-  const [picture, setPicture] = useState<PictureChoice>(fresh);
+  const [picture, setPicture] = useState<PictureChoice>(freshPicture);
   const [model, setModel] = useState("");
   const [instructions, setInstructions] = useState("");
   const [error, setError] = useState("");
@@ -58,14 +45,17 @@ export function NewBot({
     e.preventDefault();
     setBusy(true);
     try {
-      const common = { computerId: computer?.id ?? null, ...picture, ...(name.trim() ? { name } : {}), ...(model ? { model } : {}) };
       const bot = await api.post<BotDTO>(
         "/api/bots",
-        shared
-          ? { ...common, shareToken: shared.token }
-          : chosen
-            ? { ...common, templateId }
-            : { ...common, model: model || config?.defaultModel, instructions },
+        newBotBody({
+          computerId: computer?.id ?? null,
+          picture,
+          name,
+          model,
+          from: shared ? { shareToken: shared.token } : chosen ? { templateId } : null,
+          instructions,
+          defaultModel: config?.defaultModel,
+        }),
       );
       haveBot(bot);
       location.hash = `#/bots/${bot.id}`;
@@ -77,7 +67,6 @@ export function NewBot({
   };
 
   const models = config?.models ?? [];
-  const suggested = chosen?.model ? (models.find((m) => m.id === chosen.model)?.label ?? null) : null;
   return (
     <Modal title={chosen ? `New bot from ${chosen.name}` : "Create a new bot"} onClose={onClose}>
       <form className="new-bot" onSubmit={submit}>
@@ -85,7 +74,7 @@ export function NewBot({
           name={name || "New bot"}
           value={picture}
           onChange={(p) => setPicture((old) => ({ ...old, ...p }))}
-          onReset={() => setPicture(fresh())}
+          onReset={() => setPicture(freshPicture())}
         />
         <input
           className="name-input"
@@ -122,13 +111,7 @@ export function NewBot({
             ) : null}
             <Field label="Model">
               <select value={model} onChange={(e) => setModel(e.target.value)}>
-                <option value="">
-                  {suggested
-                    ? `The template's choice (${suggested})`
-                    : chosen?.model
-                      ? "The server's default (the template's model is not available here)"
-                      : "The server's default"}
-                </option>
+                <option value="">{defaultModelWords(chosen, models)}</option>
                 {models.map((m) => (
                   <option key={m.id} value={m.id}>
                     {m.label}

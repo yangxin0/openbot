@@ -186,6 +186,12 @@ const family = (await api("POST", `/api/bots/${builder.id}/channels`, { kind: "f
   id: string;
 };
 await api("POST", `/api/channels/${family.id}/senders`, { externalId: "u-sam", label: "@sam" });
+// The canvas's "A bot's page on a phone", A new bot (NewBotTests): a template to start from.
+await api("POST", "/api/templates", {
+  name: "Release notes",
+  description: "Writes the week's release notes.",
+  instructions: "You write the release notes.",
+});
 const keeper = await bot("Keeper");
 const [w, h] = [320, 200];
 const pixels = new Uint8Array(w * h * 3).map((_, i) => (i % 3 === 0 ? 60 + ((i / 3) % w) / 2 : i % 3 === 1 ? 90 : 160));
