@@ -1,0 +1,165 @@
+// What a chat shows on the phone (PLAN 160d, the canvas's Phone board, "A chat"): the items of the shared
+// transcript (src/client/transcript.ts) drawn natively, with the web app's words. Your messages in your
+// bot's colour, the bot's in grey; finished steps folded into one line that opens to each step.
+
+import { useState } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import { api, errorText } from "../../../../src/client/api.ts";
+import type { DesktopIndex } from "../../../../src/client/desktop-words.ts";
+import { toast, useStore } from "../../../../src/client/store.ts";
+import { toolTitle } from "../../../../src/client/tool-words.ts";
+import { bubbleColors, describeCron, type Item, type Step, stepsWords, timeLabel } from "../../../../src/client/transcript.ts";
+import type { BotDTO } from "../../../../src/shared/api.ts";
+import { FONT, useColors } from "../theme.ts";
+import { Markdown } from "./markdown.tsx";
+
+export interface ItemContext {
+  bot: BotDTO;
+  /** Tool results by the call they answer. */
+  results: Map<string, any>;
+  desktop: DesktopIndex;
+}
+
+export function ChatItem({ item, ctx }: { item: Item; ctx: ItemContext }) {
+  const c = useColors();
+  switch (item.kind) {
+    case "time":
+      return <Text style={[styles.time, { color: c.muted }]}>{timeLabel(item.at)}</Text>;
+    case "user":
+      return <YourText text={item.text} color={ctx.bot.color} />;
+    case "bot":
+      return (
+        <View style={[styles.bubble, styles.botBubble, { backgroundColor: c.raised }]}>
+          <Markdown text={item.text} color={c.text} />
+        </View>
+      );
+    case "steps":
+      return <Steps steps={item.steps} duration={item.end - item.start} ctx={ctx} />;
+    case "marker":
+      return (
+        <Text style={[styles.time, { color: c.muted }]}>
+          {[item.before, item.bot, item.after].filter(Boolean).join(" ")} · {timeLabel(item.at)}
+        </Text>
+      );
+    case "notice":
+      return <Text style={[styles.notice, { color: item.error ? c.danger : c.muted }]}>{item.text}</Text>;
+    case "divider":
+      return <Text style={[styles.time, { color: c.muted }]}>{item.text}</Text>;
+    case "routine":
+      return <RoutineCard bot={ctx.bot} name={item.name} cron={item.cron} nextRunAt={item.nextRunAt} />;
+    default:
+      return null;
+  }
+}
+
+/** A routine the bot made: its name, when it runs, and Pause or Resume (the web app's card). */
+function RoutineCard({ bot, name, cron, nextRunAt }: { bot: BotDTO; name: string; cron: string; nextRunAt: number | null }) {
+  const c = useColors();
+  const routine = useStore((s) => s.routines[bot.id]?.find((r) => r.name === name));
+  return (
+    <View style={[styles.card, { backgroundColor: c.raised }]} accessibilityLabel={`Routine ${name}`}>
+      <View style={styles.cardText}>
+        <Text style={[styles.cardName, { color: c.text }]}>{name}</Text>
+        <Text style={[styles.cardLine, { color: c.muted }]}>{describeCron(cron)}</Text>
+        {nextRunAt ? <Text style={[styles.cardLine, { color: c.muted }]}>Next: {timeLabel(nextRunAt)}</Text> : null}
+      </View>
+      {routine ? (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => void api.patch(`/api/routines/${routine.id}`, { enabled: !routine.enabled }).catch((err) => toast(errorText(err)))}
+          style={[styles.small, { borderColor: c.line }]}
+        >
+          <Text style={[styles.smallText, { color: c.text }]}>{routine.enabled ? "Pause" : "Resume"}</Text>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
+/** Your words, in your bot's colour (deepened until white text reads clearly). */
+export function YourText({ text, color, lighter }: { text: string; color: string; lighter?: boolean }) {
+  const own = bubbleColors(color);
+  return (
+    <View style={[styles.bubble, styles.yourBubble, { backgroundColor: own.background, opacity: lighter ? 0.6 : 1 }]}>
+      <Markdown text={text} color={own.color} />
+    </View>
+  );
+}
+
+/** Finished steps in one line ("4 steps in 26s"); a tap opens each step. */
+function Steps({ steps, duration, ctx }: { steps: Step[]; duration: number; ctx: ItemContext }) {
+  const c = useColors();
+  const [open, setOpen] = useState(false);
+  const words = stepsWords(steps, duration, ctx.results);
+  return (
+    <View style={styles.steps}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        onPress={() => setOpen(!open)}
+        style={({ pressed }) => [styles.fold, pressed && { opacity: 0.6 }]}
+      >
+        <Text style={[styles.foldText, { color: c.muted }]}>
+          {open ? "⌄" : "›"} {words.count}
+          {words.failed ? <Text style={{ color: c.danger }}>, {words.failed}</Text> : null}
+        </Text>
+      </Pressable>
+      {open ? steps.map((s) => <StepRow key={s.key} step={s} ctx={ctx} />) : null}
+    </View>
+  );
+}
+
+/** One step: a thought's first line, or what a tool did; a tap shows the thought, or what the tool said. */
+function StepRow({ step, ctx }: { step: Step; ctx: ItemContext }) {
+  const c = useColors();
+  const [open, setOpen] = useState(false);
+  const b = step.block;
+  const result = ctx.results.get(b.id);
+  const thought = step.kind === "thinking" ? String(b.thinking ?? b.summary ?? "") : "";
+  const title =
+    step.kind === "thinking"
+      ? thought.split("\n")[0]?.slice(0, 120) || "Thinking"
+      : toolTitle(b.name, result?.input ?? b.arguments, { index: ctx.desktop });
+  const output =
+    step.kind === "thinking"
+      ? ""
+      : ((result?.content ?? []) as any[])
+          .filter((part) => part.type === "text" && !part.tabs)
+          .map((part) => part.text)
+          .join("\n");
+  return (
+    <View style={styles.step}>
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)}>
+        <Text style={[styles.stepTitle, { color: result?.isError ? c.danger : c.text }]} numberOfLines={open ? undefined : 2}>
+          {title}
+        </Text>
+      </Pressable>
+      {open && thought ? <Markdown text={thought} color={c.muted} /> : null}
+      {open && output ? (
+        <Text style={[styles.output, { color: c.muted, backgroundColor: c.raised }]} numberOfLines={24}>
+          {output}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  time: { alignSelf: "center", fontFamily: FONT.regular, fontSize: 13, marginVertical: 2, textAlign: "center" },
+  notice: { fontFamily: FONT.regular, fontSize: 14 },
+  bubble: { paddingHorizontal: 16, paddingVertical: 12, borderRadius: 20, maxWidth: "88%" },
+  botBubble: { alignSelf: "flex-start" },
+  yourBubble: { alignSelf: "flex-end", maxWidth: "80%" },
+  steps: { alignSelf: "stretch", gap: 6 },
+  fold: { alignSelf: "flex-start", paddingVertical: 2 },
+  foldText: { fontFamily: FONT.regular, fontSize: 13 },
+  step: { gap: 6, paddingLeft: 14 },
+  stepTitle: { fontFamily: FONT.regular, fontSize: 14, lineHeight: 20 },
+  card: { flexDirection: "row", alignItems: "center", gap: 12, padding: 14, borderRadius: 16 },
+  cardText: { flex: 1, gap: 2 },
+  cardName: { fontFamily: FONT.semibold, fontSize: 15 },
+  cardLine: { fontFamily: FONT.regular, fontSize: 13.5 },
+  small: { height: 32, paddingHorizontal: 12, borderRadius: 16, borderWidth: 1, justifyContent: "center" },
+  smallText: { fontFamily: FONT.semibold, fontSize: 13.5 },
+  output: { fontFamily: FONT.regular, fontSize: 12.5, lineHeight: 18, padding: 10, borderRadius: 10, overflow: "hidden" },
+});

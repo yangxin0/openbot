@@ -45,6 +45,8 @@ setPlatform({
     window.addEventListener("online", fn);
     (navigator as Navigator & { connection?: EventTarget }).connection?.addEventListener("change", fn);
   },
+  // On plain HTTP too (crypto.randomUUID is not).
+  random: (count) => crypto.getRandomValues(new Uint8Array(count)),
   show: async (bytes, type) => URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type })),
   unshow(src) {
     if (src.startsWith("blob:")) URL.revokeObjectURL(src);

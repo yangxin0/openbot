@@ -41,10 +41,10 @@ Add a line in the commit that found it, or sharpen an old line instead of repeat
   it slides its page unless its scroll offset is pinned. Android builds only in CI; AGP 9 compiles Kotlin.
 - iOS's `NSAllowsLocalNetworking` leaves out Tailscale's 100.x and voids `NSAllowsArbitraryLoads`; "no server answers": log a simulator copy's own error (-1022).
 - `apps/mobile` (Expo 58): `bun install` before `bun expo install` (never `bunx`); read docs.expo.dev/versions/v58.0.0, not memory.
-- Expo's `fetch` throws `FetchError`, not a browser's `TypeError` (platform.ts maps it). An unsigned simulator build has no keychain: `CODE_SIGN_IDENTITY=-`.
+- Expo's `fetch` throws `FetchError`, not a `TypeError`; Hermes has no `crypto` (platform.ts gives both). Unsigned simulator builds have no keychain: `CODE_SIGN_IDENTITY=-`.
 - `scripts/app-icons.ts` re-renders every icon, and a newer Chrome moves tray pixels: commit only the icons you meant to change.
 - A native package added after `expo prebuild` is missing ("Cannot find native module"): prebuild again (`ui-tests/run.ts` does).
-- `Link.Menu` reads its children's types: make each `Link.MenuAction` directly, never inside a component of ours (the menu opened empty).
+- `Link.Menu` and `Stack.Toolbar` read their children's types: make items directly, never in a component of ours. A `Link`'s tap needs `asChild` + `Link.Trigger`.
 - XCUITest: a link's label hides the words inside it (a row's label is its whole line); after signing in, iOS's "Save Password?" covers the app.
 
 ## Web UI

@@ -323,6 +323,15 @@ export async function keepBot(
   }
 }
 
+/** Changes a bot (its model, effort, permissions…); what goes wrong is said. */
+export async function patchBot(bot: BotDTO, patch: Record<string, unknown>) {
+  try {
+    await api.patch(`/api/bots/${bot.id}`, patch);
+  } catch (err) {
+    toast(errorText(err));
+  }
+}
+
 /** A new section at the end of your list of bots; null when the server said no (which is said). */
 export async function createSection(name: string): Promise<SectionDTO | null> {
   try {
@@ -1229,7 +1238,7 @@ function apply(e: ServerEvent) {
 // Stop and the answers to a card go the same way ("Stop and Allow on their way"): taken at
 // once on this device, sent until they arrive, counted once.
 
-const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, "0")).join("");
+const newId = () => Array.from(platform().random(12), (b) => b.toString(16).padStart(2, "0")).join("");
 
 /** A "no" from the server, not a lost request or a server that is busy or down. */
 const refusal = (err: unknown): err is ApiError =>

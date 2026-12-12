@@ -1149,10 +1149,15 @@ web port, and one UDP and one TCP port for the relay.
     with the web app's items; Rename and New section ask on a small sheet. Pictures as SVG text, tool
     words and a row's helpers are shared with the web app (src/client). You and + come with their
     screens (160f, 160e).
-160d. [ ] A chat on the phone: messages from the copy, earlier ones on scrolling up, streaming, markdown,
-    tool cards and approvals, pictures and files by their links; the composer rides on the keyboard;
-    sends carry ids and are retried; back, the bot and ⋯ at the top. Installed on the iPhone beside
-    today's app to compare.
+160d. [x] A chat on the phone: messages from the copy, earlier ones on scrolling up, streaming, markdown,
+    the steps folded; the composer rides on the keyboard; sends carry ids and are retried, and only a
+    "no" asks anything of you; back (the system's badge says how many other chats wait unread), the bot
+    and ⋯ (the model and its effort) at the top, what scrolls under it blurred. The markdown parser, the
+    transcript's words, your messages on their way, the models' words and patchBot are shared with the
+    web app; folded steps now count failed ones again (pi's isError). Installed on an iPhone by
+    apps/mobile/scripts/iphone.ts, beside today's app to compare.
+160d2. [ ] In a chat on the phone: the cards that wait for you (approvals, vault requests, handing over),
+    pictures and files by their links, + to add files, and dictation.
 160e. [ ] A bot's page and its parts, a new bot, a bot's settings.
 160f. [ ] You on the phone: your account, Settings' sections, another server, signing out, the lock.
 160g. [ ] Pictures and files full screen; a live view (Watch) and taking control, in a web view of the

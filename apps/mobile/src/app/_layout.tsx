@@ -8,6 +8,7 @@ import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
 import { useColorScheme } from "react-native";
+import { KeyboardProvider } from "react-native-keyboard-controller";
 import { getState, loadSession, useStore } from "../../../../src/client/store.ts";
 import { dropSession, useServers } from "../servers.ts";
 import { FONT, useColors } from "../theme.ts";
@@ -40,37 +41,42 @@ export default function Root() {
   // The system's theme for its own chrome (glass buttons flicker and screens flash white without it).
   const theme = scheme === "light" ? DefaultTheme : DarkTheme;
   return (
-    <ThemeProvider value={{ ...theme, colors: { ...theme.colors, background: c.main, card: c.main, text: c.text, border: c.line } }}>
-      <StatusBar style={scheme === "light" ? "dark" : "light"} />
-      <Stack
-        screenOptions={{
-          headerShown: false,
-          contentStyle: { backgroundColor: c.main },
-          headerTransparent: true,
-          headerShadowVisible: false,
-          headerBackButtonDisplayMode: "minimal",
-          headerTintColor: c.text,
-          headerTitleStyle: { fontFamily: FONT.semibold, fontSize: 15, color: c.text },
-        }}
-      >
-        <Stack.Protected guard={signedIn}>
-          <Stack.Screen name="index" />
-          <Stack.Screen
-            name="name"
-            options={{
-              headerShown: true,
-              presentation: "formSheet",
-              sheetAllowedDetents: [0.4],
-              sheetGrabberVisible: true,
-              headerTransparent: false,
-            }}
-          />
-        </Stack.Protected>
-        <Stack.Protected guard={!signedIn}>
-          <Stack.Screen name="server" />
-          <Stack.Screen name="sign-in" options={{ headerShown: true }} />
-        </Stack.Protected>
-      </Stack>
-    </ThemeProvider>
+    <KeyboardProvider>
+      <ThemeProvider value={{ ...theme, colors: { ...theme.colors, background: c.main, card: c.main, text: c.text, border: c.line } }}>
+        <StatusBar style={scheme === "light" ? "dark" : "light"} />
+        <Stack
+          screenOptions={{
+            headerShown: false,
+            contentStyle: { backgroundColor: c.main },
+            headerTransparent: true,
+            // What scrolls under the top is blurred (the Phone board), the system's own material.
+            headerBlurEffect: scheme === "light" ? "systemChromeMaterialLight" : "systemChromeMaterialDark",
+            headerShadowVisible: false,
+            headerBackButtonDisplayMode: "minimal",
+            headerTintColor: c.text,
+            headerTitleStyle: { fontFamily: FONT.semibold, fontSize: 15, color: c.text },
+          }}
+        >
+          <Stack.Protected guard={signedIn}>
+            <Stack.Screen name="index" />
+            <Stack.Screen name="bots/[id]" />
+            <Stack.Screen
+              name="name"
+              options={{
+                headerShown: true,
+                presentation: "formSheet",
+                sheetAllowedDetents: [0.4],
+                sheetGrabberVisible: true,
+                headerTransparent: false,
+              }}
+            />
+          </Stack.Protected>
+          <Stack.Protected guard={!signedIn}>
+            <Stack.Screen name="server" />
+            <Stack.Screen name="sign-in" options={{ headerShown: true }} />
+          </Stack.Protected>
+        </Stack>
+      </ThemeProvider>
+    </KeyboardProvider>
   );
 }

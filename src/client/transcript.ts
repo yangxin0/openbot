@@ -190,3 +190,51 @@ export function shows(m: MessageDTO): boolean {
     )
   );
 }
+
+/** "Today 9:55 PM", "Yesterday 9:55 PM", "Mon 9:55 PM", "Nov 30, 9:55 PM". */
+export function timeLabel(ms: number): string {
+  const d = new Date(ms);
+  const time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((day(new Date()) - day(d)) / 86_400_000);
+  if (days === 0) return `Today ${time}`;
+  if (days === 1) return `Yesterday ${time}`;
+  if (days < 7) return `${d.toLocaleDateString([], { weekday: "short" })} ${time}`;
+  const sameYear = d.getFullYear() === new Date().getFullYear();
+  return `${d.toLocaleDateString([], { month: "short", day: "numeric", ...(sameYear ? {} : { year: "numeric" }) })}, ${time}`;
+}
+
+/** A duration in a few words: "26s", "3 min", "2 h". */
+export const seconds = (ms: number) => {
+  const s = Math.max(1, Math.round(ms / 1000));
+  return s < 60 ? `${s}s` : s < 3600 ? `${Math.round(s / 60)} min` : `${Math.round(s / 3600)} h`;
+};
+
+/** Finished steps folded into one line: "4 steps in 26s", and how many of them failed (their results say so). */
+export function stepsWords(steps: Step[], duration: number, results: Map<string, any>): { count: string; failed: string } {
+  const failed = steps.filter((s) => results.get(s.block.id)?.isError).length;
+  return {
+    count: `${steps.length} ${steps.length === 1 ? "step" : "steps"}${duration > 0 ? ` in ${seconds(duration)}` : ""}`,
+    failed: failed ? (failed === steps.length && failed === 1 ? "it failed" : `${failed} failed`) : "",
+  };
+}
+
+/** "Every day at 8:00", "Fridays at 9:00", "Every 15 minutes"; other schedules as written. */
+export function describeCron(cron: string): string {
+  const f = cron.trim().split(/\s+/);
+  if (f.length !== 5) return cron;
+  const [min, hour, dom, mon, dow] = f;
+  const step = (v: string) => /^\*\/(\d+)$/.exec(v)?.[1];
+  if (step(min) && hour === "*" && dom === "*" && mon === "*" && dow === "*") return `Every ${step(min)} minutes`;
+  if (min === "0" && step(hour) && dom === "*" && mon === "*" && dow === "*") return `Every ${step(hour)} hours`;
+  if (min === "0" && hour === "*" && dom === "*" && mon === "*" && dow === "*") return "Every hour";
+  if (/^\d+$/.test(min) && /^\d+$/.test(hour) && dom === "*" && mon === "*") {
+    const time = `${hour}:${min.padStart(2, "0")}`;
+    if (dow === "*") return `Every day at ${time}`;
+    if (dow === "1-5") return `Weekdays at ${time}`;
+    if (dow === "0,6" || dow === "6,0") return `Weekends at ${time}`;
+    const days = ["Sundays", "Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays", "Sundays"];
+    if (/^[0-7]$/.test(dow)) return `${days[Number(dow)]} at ${time}`;
+  }
+  return cron;
+}

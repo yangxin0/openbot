@@ -1,23 +1,16 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { api, errorText } from "../../client/api.ts";
-import { loadMemories, loadRoutines, toast, useStore } from "../../client/store.ts";
+import { EFFORTS } from "../../client/models.ts";
+import { loadMemories, loadRoutines, patchBot, toast, useStore } from "../../client/store.ts";
+import { describeCron } from "../../client/transcript.ts";
 import type { BotDTO, Effort, Permission, RoutineDTO } from "../../shared/api.ts";
 import { defaultColor } from "../../shared/pictures.ts";
 import { Icon } from "../icons.tsx";
 import { PicturePicker } from "../pictures.tsx";
 import { accentStyle, BotMark, copy, Field, Menu, Modal, timeAgo } from "../ui.tsx";
 import { BotChannels } from "./Channels.tsx";
-import { EFFORTS } from "./Chat.tsx";
 import { PairDialog } from "./Computers.tsx";
 import { SaveAsTemplate } from "./Templates.tsx";
-
-export async function patchBot(bot: BotDTO, patch: Record<string, unknown>) {
-  try {
-    await api.patch(`/api/bots/${bot.id}`, patch);
-  } catch (err) {
-    toast(errorText(err));
-  }
-}
 
 /** Clears a bot's chat with you, after asking. */
 export async function clearChat(bot: BotDTO) {
@@ -424,26 +417,6 @@ export function RoutineList({ bot }: { bot: BotDTO }) {
       {editing ? <NewRoutine bot={bot} onClose={() => setEditing(false)} /> : null}
     </div>
   );
-}
-
-/** "Every day at 8:00", "Fridays at 9:00", "Every 15 minutes"; other schedules as written. */
-export function describeCron(cron: string): string {
-  const f = cron.trim().split(/\s+/);
-  if (f.length !== 5) return cron;
-  const [min, hour, dom, mon, dow] = f;
-  const step = (v: string) => /^\*\/(\d+)$/.exec(v)?.[1];
-  if (step(min) && hour === "*" && dom === "*" && mon === "*" && dow === "*") return `Every ${step(min)} minutes`;
-  if (min === "0" && step(hour) && dom === "*" && mon === "*" && dow === "*") return `Every ${step(hour)} hours`;
-  if (min === "0" && hour === "*" && dom === "*" && mon === "*" && dow === "*") return "Every hour";
-  if (/^\d+$/.test(min) && /^\d+$/.test(hour) && dom === "*" && mon === "*") {
-    const time = `${hour}:${min.padStart(2, "0")}`;
-    if (dow === "*") return `Every day at ${time}`;
-    if (dow === "1-5") return `Weekdays at ${time}`;
-    if (dow === "0,6" || dow === "6,0") return `Weekends at ${time}`;
-    const days = ["Sundays", "Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays", "Sundays"];
-    if (/^[0-7]$/.test(dow)) return `${days[Number(dow)]} at ${time}`;
-  }
-  return cron;
 }
 
 function RoutineRow({ routine: r }: { routine: RoutineDTO }) {

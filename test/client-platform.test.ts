@@ -1,9 +1,12 @@
 // One client for the web app and the phone app (PLAN 160a): src/client runs outside a browser when it is
 // given a platform, as the phone app gives it. Here: no page, no cookie jar and no IndexedDB; the session
 // travels in the headers of each request and of the live connection, the copy is kept in memory, and a
-// WebSocket that takes its headers third, as React Native's does.
+// WebSocket takes its headers third, as React Native's does. The client's own code uses no global that only a
+// browser has (React Native's Hermes has no crypto, no window).
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { CopyStore, CopyWrite, PictureStore, SavedPicture } from "../src/client/history.ts";
 import { chatKeys, KEEP } from "../src/client/history.ts";
 import { setPlatform } from "../src/client/platform.ts";
@@ -84,6 +87,7 @@ describe("the client outside a browser", () => {
       looked: () => true,
       onBack: () => {},
       onNetwork: () => {},
+      random: (count) => crypto.getRandomValues(new Uint8Array(count)),
       show: async (bytes, type) => `data:${type};base64,${Buffer.from(bytes).toString("base64")}`,
       unshow: () => {},
     });
@@ -117,4 +121,18 @@ describe("the client outside a browser", () => {
     await waitFor(async () => [...kept.messages.keys()].some((k) => k.startsWith(`${user}|bot|${writer.id}|${store.MAIN}|`)));
     expect(kept.lists.has("have")).toBe(true);
   }, 60_000);
+});
+
+test("the client's own code uses no global that only a browser has: each app gives those (platform.ts)", () => {
+  const dir = join(import.meta.dir, "../src/client");
+  const browserOnly = /\b(window|document|localStorage|sessionStorage|navigator|location|indexedDB|crypto)\s*\./;
+  const found: string[] = [];
+  for (const file of readdirSync(dir))
+    readFileSync(join(dir, file), "utf8")
+      .split("\n")
+      .forEach((line, n) => {
+        const code = line.replace(/\/\/.*$/, "").replace(/^\s*\*.*$/, "");
+        if (browserOnly.test(code)) found.push(`${file}:${n + 1}: ${line.trim()}`);
+      });
+  expect(found).toEqual([]);
 });

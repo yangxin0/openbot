@@ -30,6 +30,8 @@ export interface Platform {
   onBack(fn: () => void): void;
   /** Calls `fn` when the network is back or changed (the way to each computer may be another). */
   onNetwork(fn: () => void): void;
+  /** As many random bytes (ids of messages you send); a browser's crypto, the phone's own. */
+  random(count: number): Uint8Array;
   /** Something an image can show for these bytes (a picture or a file of a message), and letting it go. */
   show(bytes: Uint8Array, type: string): Promise<string>;
   unshow(src: string): void;

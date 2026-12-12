@@ -1,6 +1,7 @@
 import { type CSSProperties, Fragment, type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, errorText } from "../../client/api.ts";
 import { type DesktopIndex, desktopIndexOf, isDesktopName } from "../../client/desktop-words.ts";
+import { EFFORTS, modelWords } from "../../client/models.ts";
 import type { Mood } from "../../client/moods.ts";
 import { unreadOf } from "../../client/moods.ts";
 import {
@@ -15,6 +16,7 @@ import {
   MAIN,
   markRead,
   type Outgoing,
+  patchBot,
   pictureOf,
   removeSend,
   retrySend,
@@ -30,7 +32,18 @@ import {
   wasOnItsWay,
 } from "../../client/store.ts";
 import { isScript, isUpload, NO_DESKTOP, toolTitle, uploadNames } from "../../client/tool-words.ts";
-import { bubbleColors, type Item, itemsOf, type Step, shows } from "../../client/transcript.ts";
+import {
+  bubbleColors,
+  describeCron,
+  type Item,
+  itemsOf,
+  type Step,
+  seconds,
+  shows,
+  stepsWords,
+  timeLabel,
+} from "../../client/transcript.ts";
+import { SENDING_AFTER, waitingWith, yourRows } from "../../client/yours.ts";
 import type { ApprovalDTO, BotDTO, ComputerDTO, Decision, InboxDTO, MessageDTO, ThreadDTO, VaultRequestDTO } from "../../shared/api.ts";
 import type { BrowserNote, BrowserStep } from "../../shared/browser-steps.ts";
 import { actionsOf, asked, browserWords, failedWords } from "../../shared/browser-words.ts";
@@ -44,7 +57,6 @@ import { Markdown } from "../markdown.tsx";
 import { PHONE_WIDTH, usePhone } from "../phone.ts";
 import { accentStyle, BotMark, Field, localId, Menu, Working } from "../ui.tsx";
 import { BotPanel } from "./BotPanel.tsx";
-import { describeCron, patchBot } from "./BotSettings.tsx";
 import { ChatPictureView } from "./ChatPicture.tsx";
 import type { Watch } from "./ComputerCard.tsx";
 import { FileCardText, FileView, type OpenFile } from "./FileView.tsx";
@@ -235,32 +247,6 @@ export function Chat({ botId, threadId = MAIN }: { botId: string; threadId?: str
       {panel ? <BotPanel bot={bot} onClose={() => showPanel(false)} onWatch={watch} /> : null}
     </div>
   );
-}
-
-export const EFFORTS: [string, string][] = [
-  ["low", "Low"],
-  ["medium", "Medium"],
-  ["high", "High"],
-  ["xhigh", "Extra high"],
-  ["max", "Max"],
-];
-
-/** A model's own name (Anthropic's without "Claude"), and a few words on what it is good for. */
-export function modelWords(m: { id: string; name: string }): { name: string; note: string | null } {
-  const name = m.name.replace(/^Claude /, "");
-  const id = m.id.toLowerCase();
-  const note = id.includes("opus")
-    ? "Most capable"
-    : id.includes("sonnet")
-      ? "Fast and capable"
-      : id.includes("haiku")
-        ? "Fastest"
-        : id.includes("fable")
-          ? "Quick and light"
-          : /deepseek-(v4-pro|reasoner)|text-only/.test(id)
-            ? "No images"
-            : null;
-  return { name, note };
 }
 
 /**
@@ -455,29 +441,11 @@ function ThreadNote({ title }: { title?: string }) {
 
 // ---------- transcript ----------
 
-/** "Today 9:55 PM", "Yesterday 9:55 PM", "Mon 9:55 PM", "Nov 30, 9:55 PM". */
-export function timeLabel(ms: number): string {
-  const d = new Date(ms);
-  const time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
-  const days = Math.round((day(new Date()) - day(d)) / 86_400_000);
-  if (days === 0) return `Today ${time}`;
-  if (days === 1) return `Yesterday ${time}`;
-  if (days < 7) return `${d.toLocaleDateString([], { weekday: "short" })} ${time}`;
-  const sameYear = d.getFullYear() === new Date().getFullYear();
-  return `${d.toLocaleDateString([], { month: "short", day: "numeric", ...(sameYear ? {} : { year: "numeric" }) })}, ${time}`;
-}
-
 /** The day in a saved file's name: "2026-12-03". */
 function fileDay(ms: number): string {
   const d = new Date(ms);
   return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((x) => String(x).padStart(2, "0")).join("-");
 }
-
-const seconds = (ms: number) => {
-  const s = Math.max(1, Math.round(ms / 1000));
-  return s < 60 ? `${s}s` : s < 3600 ? `${Math.round(s / 60)} min` : `${Math.round(s / 3600)} h`;
-};
 
 function Transcript(props: {
   bot: BotDTO;
@@ -785,17 +753,14 @@ interface StepContext {
 /** Finished steps fold into one line: "4 steps in 26s". */
 function StepsFold({ steps, duration, ctx, open: start }: { steps: Step[]; duration: number; ctx: StepContext; open?: boolean }) {
   const [open, setOpen] = useState(!!start);
-  const failed = steps.filter((s) => ctx.results.get(s.block.id)?.is_error).length;
+  const words = stepsWords(steps, duration, ctx.results);
   return (
     <div className="steps-fold">
       <button type="button" className="steps-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
         <Icon name={open ? "down" : "chevron"} size={15} />
         <span>
-          {steps.length} {steps.length === 1 ? "step" : "steps"}
-          {duration > 0 ? ` in ${seconds(duration)}` : ""}
-          {failed ? (
-            <span className="steps-failed">, {failed === steps.length && failed === 1 ? "it failed" : `${failed} failed`}</span>
-          ) : null}
+          {words.count}
+          {words.failed ? <span className="steps-failed">, {words.failed}</span> : null}
         </span>
       </button>
       {open ? <StepList steps={steps} ctx={ctx} /> : null}
@@ -1117,9 +1082,6 @@ function LiveRow({
   );
 }
 
-/** A message on its way says "Sending…" once it has been on its way this long. */
-const SENDING_AFTER = 3000;
-
 /**
  * Your messages the bot has not read, at the end of the chat (the canvas's "A message on its
  * way" board): those that wait for it on the server, then those on their way there. One on
@@ -1145,17 +1107,8 @@ function Yours({
     const t = setTimeout(() => tick((n) => n + 1), Math.max(50, SENDING_AFTER - (Date.now() - Math.min(...soon.map((o) => o.at)))));
     return () => clearTimeout(t);
   });
-  const own = new Map(outgoing.map((o) => [o.id, o]));
-  const waitingThere = new Set(inbox.map((i) => i.meta?.clientId));
-  const notThere = outgoing.filter((o) => !waitingThere.has(o.id));
-  const refusedAt = notThere.findIndex((o) => o.refused !== undefined);
   const unqueue = (item: InboxDTO) => api.del(`/api/bots/${bot.id}/inbox/${item.id}`).catch((err) => toast(errorText(err)));
-  // One list, each message under its own id: it keeps its place on screen from "on its way"
-  // to "waits for the bot", without coming in again.
-  const rows = [
-    ...inbox.map((item) => ({ item, mine: own.get(String(item.meta?.clientId)), held: false })),
-    ...notThere.map((mine, i) => ({ item: undefined, mine, held: !mine.sent && refusedAt >= 0 && i > refusedAt })),
-  ];
+  const rows = yourRows(inbox, outgoing);
   return (
     <>
       {rows.map(({ item, mine, held }) => (
@@ -1688,12 +1641,6 @@ export function ApprovalBar({ approval }: { approval: ApprovalDTO }) {
 // ---------- composer ----------
 
 /** What a waiting message without words came with: "a picture", "2 files", "a picture and a file". */
-function waitingWith(item: InboxDTO): string {
-  const some = (n: number, one: string, many: string) => (n === 1 ? one : `${n} ${many}`);
-  return [item.pictures ? some(item.pictures, "a picture", "pictures") : "", item.files ? some(item.files, "a file", "files") : ""]
-    .filter(Boolean)
-    .join(" and ");
-}
 
 /** A pill that grows with the text; Stop while the bot works. */
 /** Something added to a message: a picture (made at most 1568 px on the long side) or a text file. */

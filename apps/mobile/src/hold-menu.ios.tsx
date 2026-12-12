@@ -4,6 +4,7 @@
 import { Link } from "expo-router";
 import type { SFSymbol } from "expo-symbols";
 import type { ReactNode } from "react";
+import { Pressable } from "react-native";
 import type { HoldItem } from "./hold-items.ts";
 
 /** The menu's own elements, made directly: Link.Menu reads its children's types, and finds nothing inside a component of ours. */
@@ -19,16 +20,19 @@ function item(i: HoldItem) {
   );
 }
 
-/** Holding it opens the menu; a tap follows `href`. Without one it is a heading, which a tap leaves as it is. */
+/**
+ * Holding it opens the menu; a tap follows `href`. Without one it is a heading, which a tap leaves as it is.
+ * The link hands its press to the row itself (asChild through Link.Trigger): views inside the link's own
+ * text never got the tap.
+ */
 export function HoldMenu({ href, label, items, children }: { href?: string; label: string; items: HoldItem[]; children: ReactNode }) {
   return (
-    <Link
-      href={(href ?? "/") as never}
-      accessibilityLabel={label}
-      accessibilityRole={href ? "link" : "header"}
-      onPress={href ? undefined : (e) => e.preventDefault()}
-    >
-      <Link.Trigger>{children}</Link.Trigger>
+    <Link href={(href ?? "/") as never} asChild onPress={href ? undefined : (e) => e.preventDefault()}>
+      <Link.Trigger>
+        <Pressable accessibilityLabel={label} accessibilityRole={href ? "link" : "header"}>
+          {children}
+        </Pressable>
+      </Link.Trigger>
       <Link.Menu>{items.map(item)}</Link.Menu>
     </Link>
   );

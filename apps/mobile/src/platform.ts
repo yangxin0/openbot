@@ -4,6 +4,7 @@
 // first, so the client has it before any of its code runs.
 
 import { fetch as expoFetch } from "expo/fetch";
+import { getRandomBytes } from "expo-crypto";
 import { File, Paths } from "expo-file-system";
 import * as Network from "expo-network";
 import Storage from "expo-sqlite/kv-store";
@@ -62,6 +63,7 @@ setPlatform({
   onNetwork(fn) {
     Network.addNetworkStateListener(() => fn());
   },
+  random: (count) => getRandomBytes(count),
   async show(bytes, type) {
     const file = new File(Paths.cache, `shown-${Date.now()}-${shown++}.${EXTENSIONS[type] ?? "bin"}`);
     file.write(bytes);

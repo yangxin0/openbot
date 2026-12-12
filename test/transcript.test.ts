@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { bubbleColors, itemsOf } from "../src/client/transcript.ts";
+import { bubbleColors, itemsOf, stepsWords } from "../src/client/transcript.ts";
 import type { MessageDTO } from "../src/shared/api.ts";
 
 let id = 0;
@@ -93,5 +93,18 @@ describe("the transcript", () => {
     expect(violet.color).toBe("#fff");
     expect(violet.background).not.toBe("#8b5cf6");
     expect(bubbleColors("#3d3d3d")).toEqual({ background: "#3d3d3d", color: "#fff" });
+  });
+});
+
+describe("folded steps", () => {
+  const step = (key: string) => ({ key, kind: "tool" as const, block: { id: key, name: "shell" }, at: T0 });
+  test("say how many there were, how long they took, and how many failed: a result says so with pi's isError", () => {
+    const results = new Map<string, any>([
+      ["a", { role: "toolResult", toolCallId: "a", isError: false }],
+      ["b", { role: "toolResult", toolCallId: "b", isError: true }],
+    ]);
+    expect(stepsWords([step("a"), step("b")], 26_000, results)).toEqual({ count: "2 steps in 26s", failed: "1 failed" });
+    expect(stepsWords([step("b")], 0, results)).toEqual({ count: "1 step", failed: "it failed" });
+    expect(stepsWords([step("a")], 3_600_000, results)).toEqual({ count: "1 step in 1 h", failed: "" });
   });
 });

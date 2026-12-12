@@ -98,6 +98,14 @@ await tell(writer.id, "/say The opening now starts with watching a bot work.");
 await api("PATCH", `/api/bots/${writer.id}`, { unread: false });
 await tell(planner.id, "/say Your week is planned: three focus blocks.");
 await tell(ops.id, "/vault-request deploy-key secret to restart the api service");
+// A long chat, more than a page (150): earlier lines come as you scroll up.
+const { botMessage, storeChat } = await import(join(REPO, "test/fixtures/messages.ts"));
+const notes = await bot("Notes");
+storeChat(
+  app.store,
+  notes.id,
+  Array.from({ length: 200 }, (_, n) => botMessage(`line ${n + 1}.`)),
+);
 
 const control = Bun.serve({
   hostname: "127.0.0.1",
