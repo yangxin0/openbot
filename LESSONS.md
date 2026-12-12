@@ -41,11 +41,11 @@ Add a line in the commit that found it, or sharpen an old line instead of repeat
   Android builds only in CI; AGP 9 compiles Kotlin. React Native's iPhone `Switch` sets `alignSelf: flex-start` on itself: centre it in its row.
 - iOS's `NSAllowsLocalNetworking` leaves out Tailscale's 100.x and voids `NSAllowsArbitraryLoads`; "no server answers": log a simulator copy's own error (-1022).
 - `apps/mobile` (Expo 58): `bun install` before `bun expo install` (never `bunx`); read docs.expo.dev/versions/v58.0.0, not memory. A native package added after `expo prebuild` is missing ("Cannot find native module"): prebuild again (`ui-tests/run.ts` does).
+  A blocked `Stack.Protected` screen falls back to the first unguarded route by file name: give each group `redirectTo`.
 - Expo's `fetch` throws `FetchError`, not a `TypeError`; Hermes has no `crypto` (platform.ts gives both). Unsigned simulator builds have no keychain: `CODE_SIGN_IDENTITY=-`.
 - `scripts/app-icons.ts` re-renders every icon (a newer Chrome moves tray pixels): commit only the icons you meant to change.
 - `Link.Menu` and `Stack.Toolbar` read their children's types: make items directly, never in a component of ours. A `Link`'s tap needs `asChild` + `Link.Trigger`. A sheet covers the root's views (its layout draws its own toast).
-- XCUITest: a link's label hides the words in it (a row's is its whole line); "Save Password?" covers the app after signing in;
-  `run.ts` takes the plain iPhone, as Xcode's list order changes (a foldable iPhone Duo came first and lost typed keys).
+- XCUITest: a link's label hides the words in it (a row's is its whole line); "Save Password?" covers the app after signing in; `run.ts` takes the plain iPhone (a foldable iPhone Duo came first and lost typed keys).
 
 ## Web UI
 - localhost is a secure context. Plain HTTP has no `crypto.randomUUID` and no `navigator.clipboard`.

@@ -1,7 +1,7 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { api, errorText } from "../../client/api.ts";
 import { botGlyphSvg, stillPictureSvg } from "../../client/picture-svg.ts";
-import { disconnectLive, forgetDevice, setPictureSizes, setState, toast, useStore } from "../../client/store.ts";
+import { setPictureSizes, setState, signOut as signOutOfServer, toast, useStore } from "../../client/store.ts";
 import { timeAgo } from "../../client/transcript.ts";
 import type { BotDTO, PushDeviceDTO, SessionDTO, UserDTO } from "../../shared/api.ts";
 import { iconSvg, trayGlyphSvg } from "../../shared/brand.ts";
@@ -31,10 +31,7 @@ const THEMES = [
 
 /** Signs this device out; the chat history it saved goes too. */
 async function signOut() {
-  await api.del("/api/session").catch(() => {});
-  disconnectLive();
-  await forgetDevice();
-  setState({ user: null });
+  await signOutOfServer();
   location.hash = "#/";
 }
 

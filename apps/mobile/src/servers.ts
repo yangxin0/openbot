@@ -85,3 +85,9 @@ export async function dropSession(origin: string) {
   await SecureStore.deleteItemAsync(sessionKey(origin), keychain);
   changed();
 }
+
+/** Leaves the server the app shows: your servers show, each keeping its session and its copy. */
+export function leaveCurrent() {
+  Storage.removeItemSync(CURRENT);
+  changed();
+}

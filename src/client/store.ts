@@ -385,6 +385,12 @@ function setReadAt(botId: string, at: number) {
 export async function forgetDevice() {
   // What was found about the ways to this account's computers goes too.
   platform().ways?.forget();
+  forgetMemory();
+  await history.clear();
+}
+
+/** What this device holds in memory of an account's chats; its copy is history's. */
+function forgetMemory() {
   setState({
     messages: {},
     hasMore: {},
@@ -408,7 +414,42 @@ export async function forgetDevice() {
   // After emptying the lists: that change asks for a write, which is dropped here.
   dropWrites();
   forgetPictures();
-  await history.clear();
+}
+
+/** Signs this device out: the server forgets its session, and the device what it saved. */
+export async function signOut() {
+  await api.del("/api/session").catch(() => {});
+  disconnectLive();
+  await forgetDevice();
+  setState({ user: null });
+}
+
+/**
+ * Leaves this server for another (the phone app keeps several, each with its own copy): what waits to be
+ * saved goes into this server's copy first, then the live connection ends and what is in memory goes. The
+ * copy stays, for when the server is opened again; the next is loaded as at the app's start.
+ */
+export function leaveServer() {
+  if (writing) {
+    clearTimeout(writing);
+    writeCopy();
+  }
+  disconnectLive();
+  platform().ways?.forget();
+  forgetMemory();
+  seenSession = [];
+  setState({
+    user: undefined,
+    config: null,
+    threads: {},
+    memories: {},
+    routines: {},
+    templates: [],
+    channels: {},
+    streaming: {},
+    toolOutput: {},
+    toolProgress: {},
+  });
 }
 
 /**

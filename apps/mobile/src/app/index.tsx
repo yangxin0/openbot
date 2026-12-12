@@ -2,7 +2,7 @@
 // the other bots, and the hidden ones folded at the end; each with its picture, its last message or what it
 // does now, and what waits for you. Shown at once from what the phone saved (the store's loadSession), then
 // the server's. The search field is the system's, at the bottom; holding a bot or a section opens its menu;
-// + at the top makes a new bot (app/new-bot.tsx).
+// your initial at the top opens You (app/you), + makes a new bot (app/new-bot.tsx).
 
 import { router, Stack } from "expo-router";
 import { useMemo, useState } from "react";
@@ -25,6 +25,7 @@ type Line =
 
 export default function Bots() {
   const c = useColors();
+  const user = useStore((s) => s.user);
   const bots = useStore((s) => s.bots);
   const sections = useStore((s) => s.sections);
   const approvals = useStore((s) => s.approvals);
@@ -54,6 +55,11 @@ export default function Bots() {
     <>
       <Stack.Screen options={{ headerShown: true, title: "" }} />
       <Stack.SearchBar placeholder="Search" onChangeText={(e) => setQuery(e.nativeEvent.text)} onCancelButtonPress={() => setQuery("")} />
+      <Stack.Toolbar placement="left">
+        <Stack.Toolbar.Button accessibilityLabel="You" onPress={() => router.push("/you")}>
+          {(user?.username ?? "").charAt(0).toUpperCase()}
+        </Stack.Toolbar.Button>
+      </Stack.Toolbar>
       <Stack.Toolbar placement="right">
         <Stack.Toolbar.Button icon="plus" accessibilityLabel="Create a bot" onPress={() => router.push("/new-bot")} />
       </Stack.Toolbar>

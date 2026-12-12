@@ -52,6 +52,12 @@
           "cameraPermission": "OpenBot sends the photos you take to your bot.",
           "microphonePermission": false
         }
+      ],
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "OpenBot can ask for Face ID before showing your bots."
+        }
       ]
     ],
     "experiments": {

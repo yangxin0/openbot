@@ -1174,8 +1174,11 @@ web port, and one UDP and one TCP port for the relay.
 160e3. [x] A new bot, from + on your bots: a sheet with a picture picked at random, the name, a blank bot
     (its role) or one of the templates, and its model; Create opens its chat. Which computer it works on,
     the template's note and what is sent come from src/client/new-bot.ts, as in the web app.
-160f. [ ] You on the phone: your account, Settings' sections (templates to browse among them), another
-    server, signing out, the lock; a computer's Fix and Add on a bot's page open it there.
+160f. [x] You on the phone (the canvas's "You on a phone"), from your initial on your bots: your account
+    (change password), the theme, devices, this server, the lock, another server and signing out.
+160f2. [ ] Your computers in You: the list, a computer's details (its parts on or off, rename, remove), adding
+    one; a computer's Fix and Add on a bot's page open it there.
+160f3. [ ] The vault, notifications and templates (to browse, use and share) in You.
 160g. [ ] Pictures and files full screen; a live view (Watch) and taking control, in a web view of the
     server's viewer page; on a bot's computer, Watch, Open, and a tab or an agent tapped open it.
 160h. [ ] Push with Allow and Deny on approvals, the share sheet, Shortcuts and a bot's shortcut, and

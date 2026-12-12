@@ -3,19 +3,23 @@
 // it slides in, and a swipe from the edge goes back.
 
 import { Inter_400Regular, Inter_500Medium, Inter_600SemiBold, useFonts } from "@expo-google-fonts/inter";
-import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from "expo-router";
+import { DarkTheme, DefaultTheme, Stack, ThemeProvider, useRootNavigationState } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
 import { useColorScheme } from "react-native";
 import { KeyboardProvider } from "react-native-keyboard-controller";
-import { getState, loadSession, useStore } from "../../../../src/client/store.ts";
+import { getState, loadSession, setState, useStore } from "../../../../src/client/store.ts";
+import { applySavedTheme } from "../appearance.ts";
 import { useChrome } from "../chrome.ts";
+import { useLock } from "../lock.ts";
 import { dropSession, useServers } from "../servers.ts";
 import { useColors } from "../theme.ts";
 import { Toast } from "../toast.tsx";
 
 void SplashScreen.preventAutoHideAsync();
+// The theme chosen on this phone, before anything is drawn.
+applySavedTheme();
 
 export default function Root() {
   const [fonts] = useFonts({ Inter_400Regular, Inter_500Medium, Inter_600SemiBold });
@@ -25,15 +29,20 @@ export default function Root() {
   const scheme = useColorScheme();
   const chrome = useChrome();
   const signedIn = !!current?.signedIn;
+  useLock(!!useRootNavigationState()?.key && !!fonts);
 
   // Signed in: what the phone saved shows at once, then the server's (the store's loadSession).
   useEffect(() => {
     if (signedIn && getState().user === undefined) void loadSession().catch(() => {});
   }, [signedIn]);
 
-  // The server no longer knows this session (signed out elsewhere, or expired): sign in again.
+  // The server no longer knows this session (signed out here or elsewhere, or expired): sign in again. Nobody is
+  // known then (undefined, not null): signing in loads the session, and the new one is not dropped as this was.
   useEffect(() => {
-    if (signedIn && user === null && current) void dropSession(current.origin);
+    if (signedIn && user === null && current) {
+      setState({ user: undefined });
+      void dropSession(current.origin);
+    }
   }, [signedIn, user, current]);
 
   useEffect(() => {
@@ -48,11 +57,15 @@ export default function Root() {
       <ThemeProvider value={{ ...theme, colors: { ...theme.colors, background: c.main, card: c.main, text: c.text, border: c.line } }}>
         <StatusBar style={scheme === "light" ? "dark" : "light"} />
         <Stack screenOptions={{ ...chrome, headerShown: false, headerTitleStyle: { ...chrome.headerTitleStyle, fontSize: 15 } }}>
-          <Stack.Protected guard={signedIn}>
+          {/* Where a screen not allowed now goes, said here: Expo Router's own choice is the first other route by
+              file name (that was the lock, so the app opened locked). */}
+          <Stack.Protected guard={signedIn} redirectTo={{ name: "server" }}>
             <Stack.Screen name="index" />
             <Stack.Screen name="bots/[id]" />
             {/* A bot's page and its parts, on a sheet of the system's over the chat (app/page). */}
             <Stack.Screen name="page" options={{ presentation: "modal" }} />
+            {/* You, from your initial on your bots: a sheet with a stack of its own (app/you). */}
+            <Stack.Screen name="you" options={{ presentation: "modal" }} />
             {/* A new bot, from + on your bots: a sheet with the system's top bar (Cancel and Create). */}
             <Stack.Screen
               name="new-bot"
@@ -69,10 +82,12 @@ export default function Root() {
               }}
             />
           </Stack.Protected>
-          <Stack.Protected guard={!signedIn}>
+          <Stack.Protected guard={!signedIn} redirectTo={{ name: "index" }}>
             <Stack.Screen name="server" />
             <Stack.Screen name="sign-in" options={{ headerShown: true }} />
           </Stack.Protected>
+          {/* The lock, over everything until it is unlocked (app/locked.tsx). */}
+          <Stack.Screen name="locked" options={{ presentation: "fullScreenModal", gestureEnabled: false, animation: "fade" }} />
         </Stack>
         <Toast />
       </ThemeProvider>

@@ -214,9 +214,20 @@ const control = Bun.serve({
     }
     // A bot made on the server (by another device): /bots/<name>.
     else if (what.startsWith("/bots/") && app) await bot(decodeURIComponent(what.slice(6)));
+    // Face ID on the simulator (YouTests): a face enrolled or none, and a face that matches.
+    else if (what === "/face-id/enrolled" || what === "/face-id/none") faceId(what.endsWith("enrolled") ? "1" : "0");
+    else if (what === "/face-id/match") simNotify(["-p", "com.apple.BiometricKit_Sim.pearl.match"]);
     return new Response("ok");
   },
 });
+
+/** Tells the simulator's system something (notifyutil), as its Features menu does. */
+const simNotify = (args: string[]) => spawnSync("xcrun", ["simctl", "spawn", udid, "notifyutil", ...args], { encoding: "utf8" });
+const ENROLLED = "com.apple.BiometricKit.enrollmentChanged";
+function faceId(state: string) {
+  simNotify(["-s", ENROLLED, state]);
+  simNotify(["-p", ENROLLED]);
+}
 
 /** Runs one test class (or one test, "Class/test") by xcodebuild; its result, as many run and as many failed. */
 async function testClass(name: string): Promise<{ result: string; ran: number; failed: number }> {
@@ -268,6 +279,7 @@ async function testClass(name: string): Promise<{ result: string; ran: number; f
 
 const udid = device();
 let appearance = "";
+let faceIdBefore: string | null = null;
 try {
   // --- The app, built for the simulator (its JavaScript inside), installed fresh.
   const built = join(MOBILE, "ios/build/Build/Products/Release-iphonesimulator/OpenBot.app");
@@ -300,6 +312,8 @@ try {
   spawnSync("xcrun", ["simctl", "boot", udid]);
   run("xcrun", ["simctl", "bootstatus", udid, "-b"], MOBILE, 5 * 60_000);
   appearance = spawnSync("xcrun", ["simctl", "ui", udid, "appearance"], { encoding: "utf8" }).stdout.trim() || "light";
+  // Face ID as it was, to give back at the end ("<name> <state>").
+  faceIdBefore = simNotify(["-g", ENROLLED]).stdout.trim().split(/\s+/).pop() ?? "0";
   spawnSync("xcrun", ["simctl", "ui", udid, "appearance", value("--appearance") ?? "dark"]);
 
   // --- The tests: each class on the app installed fresh (signed out, nothing saved).
@@ -326,6 +340,7 @@ try {
   spawnSync("xcrun", ["simctl", "terminate", udid, BUNDLE_ID]);
   // The simulator as it was.
   if (appearance) spawnSync("xcrun", ["simctl", "ui", udid, "appearance", appearance]);
+  if (faceIdBefore !== null) faceId(faceIdBefore);
   control.stop(true);
   await app?.stop();
   rmSync(data, { recursive: true, force: true });

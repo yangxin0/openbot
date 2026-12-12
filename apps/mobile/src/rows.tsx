@@ -65,6 +65,9 @@ export function Line({ last }: { last?: boolean }) {
 export function Row({
   icon,
   iconColor,
+  lead,
+  big,
+  center,
   label,
   sub,
   subColor,
@@ -79,6 +82,12 @@ export function Row({
   icon?: SymbolName;
   /** The icon's colour, when not muted (a computer that is online). */
   iconColor?: string;
+  /** In the icon's place: a picture (your initial). */
+  lead?: ReactNode;
+  /** A row about someone: taller, the name larger (your account). */
+  big?: boolean;
+  /** Words alone in the middle (Sign out). */
+  center?: boolean;
   label: string;
   sub?: string;
   subColor?: string;
@@ -98,9 +107,12 @@ export function Row({
   const inner = (
     <>
       <View style={styles.lead} accessible={apart} accessibilityLabel={apart ? label11y : undefined}>
+        {lead}
         {icon ? <SymbolView name={icon as never} size={20} tintColor={iconColor ?? c.muted} style={styles.icon} /> : null}
         <View style={styles.words}>
-          <Text style={[styles.rowText, { color: danger ? c.danger : c.text }]}>{label}</Text>
+          <Text style={[styles.rowText, { color: danger ? c.danger : c.text }, big && styles.bigText, center && styles.centerText]}>
+            {label}
+          </Text>
           {sub ? <Text style={[styles.sub, { color: subColor ?? c.muted }]}>{sub}</Text> : null}
         </View>
         {value ? (
@@ -120,12 +132,12 @@ export function Row({
           accessibilityRole="button"
           accessibilityLabel={label11y}
           onPress={onPress}
-          style={({ pressed }) => [styles.row, sub && styles.tall, pressed && { backgroundColor: c.line }]}
+          style={({ pressed }) => [styles.row, sub && styles.tall, big && styles.big, pressed && { backgroundColor: c.line }]}
         >
           {inner}
         </Pressable>
       ) : (
-        <View accessible={!end} accessibilityLabel={end ? undefined : label11y} style={[styles.row, sub && styles.tall]}>
+        <View accessible={!end} accessibilityLabel={end ? undefined : label11y} style={[styles.row, sub && styles.tall, big && styles.big]}>
           {inner}
         </View>
       )}
@@ -181,6 +193,16 @@ export function PageField({ style, ref, ...props }: TextInputProps & { ref?: Ref
   );
 }
 
+/** Your initial in a circle (You, your account). */
+export function Initial({ name, size }: { name: string; size: number }) {
+  const c = useColors();
+  return (
+    <View style={[styles.initial, { width: size, height: size, borderRadius: size / 2, backgroundColor: c.raised }]}>
+      <Text style={[styles.initialText, { color: c.text, fontSize: Math.round(size * 0.38) }]}>{name.charAt(0).toUpperCase()}</Text>
+    </View>
+  );
+}
+
 export const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 const styles = StyleSheet.create({
@@ -191,6 +213,9 @@ const styles = StyleSheet.create({
   row: { minHeight: 50, flexDirection: "row", alignItems: "center", gap: 14, paddingHorizontal: 16 },
   lead: { flex: 1, flexDirection: "row", alignItems: "center", gap: 14 },
   tall: { minHeight: 62, paddingVertical: 8 },
+  big: { minHeight: 84 },
+  bigText: { fontFamily: FONT.semibold, fontSize: 17 },
+  centerText: { textAlign: "center" },
   icon: { width: 22, height: 22 },
   words: { flex: 1, gap: 2 },
   rowText: { fontFamily: FONT.regular, fontSize: 16 },
@@ -201,6 +226,8 @@ const styles = StyleSheet.create({
   check: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 13 },
   box: { width: 22, height: 22, borderRadius: 11, borderWidth: 1.5, alignItems: "center", justifyContent: "center" },
   checkText: { flex: 1, fontFamily: FONT.regular, fontSize: 15.5, lineHeight: 21 },
+  initial: { alignItems: "center", justifyContent: "center" },
+  initialText: { fontFamily: FONT.semibold },
   field: { minHeight: 48, borderRadius: 14, borderWidth: 1, paddingHorizontal: 16, fontFamily: FONT.regular, fontSize: 16 },
   fieldTall: { minHeight: 96, paddingTop: 12, paddingBottom: 12, textAlignVertical: "top" },
 });
