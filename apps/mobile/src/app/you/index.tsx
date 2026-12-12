@@ -1,6 +1,6 @@
 // You (the canvas's "You on a phone"): your account, then Settings' sections and the app's own (the theme,
 // this server, the lock, another server), and Sign out at the end, as the web app's You on a phone lists them.
-// Templates come in 160f4, notifications with push in 160h.
+// Notifications come with push in 160h.
 
 import { router, Stack, useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
@@ -89,6 +89,7 @@ export default function You() {
             chevron
             onPress={() => open("theme")}
           />
+          <Row icon={{ ios: "square.3.layers.3d", android: "layers" }} label="Templates" chevron onPress={() => open("templates")} />
           <Row icon={{ ios: "server.rack", android: "dns" }} label="This server" chevron onPress={() => open("server")} />
           <Row
             icon={{ ios: "lock", android: "lock" }}

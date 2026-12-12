@@ -88,6 +88,17 @@ enum Phone {
         waitFor(composer, 1, "\(name)'s chat")
     }
 
+    /// Opens You from your initial: a tap while your bots settle can be lost, as on a bot's row, so it is tried
+    /// again until your account shows.
+    static func openYou(_ app: XCUIApplication) {
+        let account = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "alex, ")).firstMatch
+        for _ in 0 ..< 3 {
+            if app.buttons["You"].exists { app.buttons["You"].tap() }
+            if account.waitForExistence(timeout: 5) { return }
+        }
+        waitFor(account, 1, "You")
+    }
+
     static func save(_ name: String) {
         let png = XCUIScreen.main.screenshot().pngRepresentation
         try? png.write(to: URL(fileURLWithPath: shots).appendingPathComponent("\(name).png"))

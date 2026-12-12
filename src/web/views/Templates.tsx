@@ -2,13 +2,11 @@ import { type ChangeEvent, type FormEvent, useEffect, useRef, useState } from "r
 import { api, errorText } from "../../client/api.ts";
 import { FROM_TEMPLATE_NOTE } from "../../client/new-bot.ts";
 import { refreshTemplates, toast, useStore } from "../../client/store.ts";
-import { timeAgo } from "../../client/transcript.ts";
+import { NO_TEMPLATES, SHARE_NOTE, TEMPLATES_ABOUT, templateCounts, templateRoutineWhen } from "../../client/templates.ts";
 import type { BotDTO, MemoryDTO, RoutineDTO, TemplateContent, TemplateDTO, TemplateShareDTO } from "../../shared/api.ts";
 import { copy, Field, Modal } from "../ui.tsx";
 import { Login } from "./Login.tsx";
 import { NewBot } from "./NewBot.tsx";
-
-const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 export function Templates() {
   const templates = useStore((s) => s.templates);
@@ -42,7 +40,7 @@ export function Templates() {
       <header className="page-head">
         <div>
           <h1>Templates</h1>
-          <p className="muted">Bot blueprints: instructions, chosen memories and routines. Never a conversation, a computer or a secret.</p>
+          <p className="muted">{TEMPLATES_ABOUT}</p>
         </div>
         <div className="row-buttons">
           <button type="button" onClick={() => file.current?.click()}>
@@ -59,7 +57,7 @@ export function Templates() {
         <h2>Yours</h2>
         {mine.length === 0 ? (
           <div className="empty-block">
-            <p>No templates yet. Open a bot's settings and choose “Save as template”, write one here, or import a file.</p>
+            <p>{NO_TEMPLATES}</p>
           </div>
         ) : (
           <ul className="template-list">
@@ -128,10 +126,7 @@ function TemplateRow({
           {t.mine ? t.inGallery ? <span className="cap">In the gallery</span> : null : <span className="muted">by {t.author}</span>}
         </div>
         {t.description ? <p className="template-description">{t.description}</p> : null}
-        <p className="muted template-counts">
-          {count(t.memories.length, "memory", "memories")}, {count(t.routines.length, "routine", "routines")}
-          {t.model ? `, suggests ${t.model}` : ""}. Updated {timeAgo(t.updatedAt)}.
-        </p>
+        <p className="muted template-counts">{templateCounts(t)}</p>
       </div>
       <div className="row-buttons template-actions">
         <button type="button" className="primary small" onClick={onUse}>
@@ -204,8 +199,7 @@ export function TemplatePreview({ content: c }: { content: TemplateContent }) {
         <ul className="template-items">
           {c.routines.map((r, i) => (
             <li key={i}>
-              <strong>{r.name}</strong> — {r.kind === "schedule" ? `cron "${r.cron}" ${r.timezone}` : "webhook (a new URL is made)"}:{" "}
-              {r.prompt}
+              <strong>{r.name}</strong> — {templateRoutineWhen(r)}: {r.prompt}
             </li>
           ))}
         </ul>
@@ -329,10 +323,7 @@ function ShareTemplate({ template, onClose }: { template: TemplateDTO; onClose: 
   return (
     <Modal title={`Share ${template.name}`} onClose={onClose}>
       <div className="stack">
-        <p className="muted">
-          Anyone with a link can read this template, including its instructions, memories and routines. Adding it needs an account on this
-          server. To share with another server, download the file instead.
-        </p>
+        <p className="muted">{SHARE_NOTE}</p>
         {shares?.length ? (
           <ul className="share-list">
             {shares.map((s) => (

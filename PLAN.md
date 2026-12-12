@@ -1180,7 +1180,8 @@ web port, and one UDP and one TCP port for the relay.
     one; a computer's Fix and Add on a bot's page open it there. A command to run on it shows with Copy.
 160f3. [x] The vault in You: its logins, secrets and notes, adding and editing one (which bots may use it, and
     whether each use asks you), its placeholder to copy, its use log, deleting it.
-160f4. [ ] Templates in You: yours and the gallery's, a new bot from one, and sharing one.
+160f4. [x] Templates in You: yours and the gallery's, a new bot from one, and sharing one (making and importing
+    one stay in the web app; Save as template on a bot's page makes one).
 160g. [ ] Pictures and files full screen; a live view (Watch) and taking control, in a web view of the
     server's viewer page; on a bot's computer, Watch, Open, and a tab or an agent tapped open it.
 160h. [ ] Push with Allow and Deny on approvals (and Notifications in You: this phone on or off, what it is

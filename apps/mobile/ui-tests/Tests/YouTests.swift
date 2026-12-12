@@ -14,11 +14,6 @@ final class YouTests: XCTestCase {
         app.navigationBars.buttons.element(boundBy: 0).tap()
     }
 
-    private func openYou(_ app: XCUIApplication) {
-        app.buttons["You"].tap()
-        Phone.waitFor(starts(app, "alex, "), 10, "You")
-    }
-
     func testYouAndItsParts() throws {
         try Phone.needServer()
         let app = Phone.app()
@@ -27,7 +22,7 @@ final class YouTests: XCTestCase {
         Phone.waitFor(Phone.row(app, "Writer"), 20, "your bots")
 
         // You: your account, the devices, and the app's own rows.
-        openYou(app)
+        Phone.openYou(app)
         for row in ["Devices, ", "Theme, Follow system", "This server", "Choose another server", "Sign out"] {
             XCTAssertTrue(starts(app, row).exists, row)
         }
@@ -104,7 +99,7 @@ final class YouTests: XCTestCase {
         }
         XCTAssertTrue(locked.waitForNonExistence(timeout: 10), "unlocked by the face")
         Phone.waitFor(Phone.row(app, "Writer"), 10, "your bots after unlocking")
-        openYou(app)
+        Phone.openYou(app)
         app.switches["Lock with Face ID"].tap()
         Phone.control("face-id/none")
 
@@ -116,7 +111,7 @@ final class YouTests: XCTestCase {
         Phone.waitFor(Phone.row(app, "Writer"), 20, "your bots on this server again")
 
         // Sign out, then sign in again: your bots, not a session dropped as it came.
-        openYou(app)
+        Phone.openYou(app)
         starts(app, "Sign out").tap()
         Phone.waitFor(Phone.any(app, "Your servers"), 10, "your servers after signing out")
         starts(app, "127.0.0.1").tap()

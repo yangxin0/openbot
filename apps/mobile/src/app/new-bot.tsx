@@ -1,9 +1,10 @@
 // A new bot, from + on your bots (the canvas's "A bot's page on a phone", A new bot): the web app's Create a bot
-// on a sheet. A picture picked at random (the picker changes it), the name, then where it starts from (a blank
-// bot or one of the templates, the system's menu) and its model; a blank bot asks for its role on a field of
-// its own. Create opens its chat. Like the web app, it asks nothing about computers.
+// on a sheet; from a template in You, with that template chosen. A picture picked at random (the picker
+// changes it), the name, then where it starts from (a blank bot or one of the templates, the system's menu)
+// and its model; a blank bot asks for its role on a field of its own. Create opens its chat. Like the web
+// app, it asks nothing about computers.
 
-import { router, Stack } from "expo-router";
+import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { api, errorText } from "../../../../src/client/api.ts";
@@ -21,7 +22,9 @@ export default function NewBot() {
   const config = useStore((s) => s.config);
   const templates = useStore((s) => s.templates);
   const computer = newBotComputer(computers);
-  const [templateId, setTemplateId] = useState("");
+  // From a template's Create a bot (in You), that template is chosen.
+  const { template } = useLocalSearchParams<{ template?: string }>();
+  const [templateId, setTemplateId] = useState(template ?? "");
   const [name, setName] = useState("");
   const [picture, setPicture] = useState<PictureChoice>(freshPicture);
   const [model, setModel] = useState("");
@@ -53,7 +56,8 @@ export default function NewBot() {
         }),
       );
       haveBot(bot);
-      router.dismiss();
+      // Every sheet goes (this one, and You when it came from there); then its chat opens over your bots.
+      router.dismissTo("/");
       router.push({ pathname: "/bots/[id]", params: { id: bot.id } });
     } catch (err) {
       setError(errorText(err));

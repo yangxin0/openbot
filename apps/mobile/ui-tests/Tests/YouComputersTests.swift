@@ -27,7 +27,7 @@ final class YouComputersTests: XCTestCase {
         Phone.waitFor(Phone.row(app, "Writer"), 20, "your bots")
 
         // The list: mac-mini, online, its system and who uses it.
-        app.buttons["You"].tap()
+        Phone.openYou(app)
         Phone.waitFor(starts(app, "Computers, 1"), 10, "Computers in You")
         starts(app, "Computers, ").tap()
         Phone.waitFor(starts(app, "mac-mini, Online, Linux, used by Builder"), 10, "mac-mini in the list")

@@ -19,7 +19,7 @@ final class VaultTests: XCTestCase {
         app.launch()
         Phone.signIn(app)
         Phone.waitFor(Phone.row(app, "Writer"), 20, "your bots")
-        app.buttons["You"].tap()
+        Phone.openYou(app)
         Phone.waitFor(starts(app, "Vault, "), 10, "Vault in You")
         starts(app, "Vault, ").tap()
         Phone.waitFor(starts(app, "Add to the vault"), 10, "the vault")
