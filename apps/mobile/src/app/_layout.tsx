@@ -3,7 +3,7 @@
 // it slides in, and a swipe from the edge goes back.
 
 import { Inter_400Regular, Inter_500Medium, Inter_600SemiBold, useFonts } from "@expo-google-fonts/inter";
-import { Stack } from "expo-router";
+import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
@@ -37,8 +37,10 @@ export default function Root() {
   }, [fonts]);
   if (!fonts) return null;
 
+  // The system's theme for its own chrome (glass buttons flicker and screens flash white without it).
+  const theme = scheme === "light" ? DefaultTheme : DarkTheme;
   return (
-    <>
+    <ThemeProvider value={{ ...theme, colors: { ...theme.colors, background: c.main, card: c.main, text: c.text, border: c.line } }}>
       <StatusBar style={scheme === "light" ? "dark" : "light"} />
       <Stack
         screenOptions={{
@@ -53,12 +55,22 @@ export default function Root() {
       >
         <Stack.Protected guard={signedIn}>
           <Stack.Screen name="index" />
+          <Stack.Screen
+            name="name"
+            options={{
+              headerShown: true,
+              presentation: "formSheet",
+              sheetAllowedDetents: [0.4],
+              sheetGrabberVisible: true,
+              headerTransparent: false,
+            }}
+          />
         </Stack.Protected>
         <Stack.Protected guard={!signedIn}>
           <Stack.Screen name="server" />
           <Stack.Screen name="sign-in" options={{ headerShown: true }} />
         </Stack.Protected>
       </Stack>
-    </>
+    </ThemeProvider>
   );
 }

@@ -38,29 +38,31 @@ final class SignInTests: XCTestCase {
         Phone.waitFor(app.staticTexts["Wrong username or password."], 15, "Wrong username or password")
         password.clearText()
         password.typeText("password123\n")
+        let notNow = app.buttons["Not Now"]
+        if notNow.waitForExistence(timeout: 4) { notNow.tap() }
 
         // Your bots.
-        Phone.waitFor(app.staticTexts["Writer"], 20, "your bots")
-        XCTAssertTrue(app.staticTexts["Planner"].exists)
+        Phone.waitFor(Phone.row(app, "Writer"), 20, "your bots")
+        XCTAssertTrue(Phone.row(app, "Planner").exists)
         Phone.save("signin-3-bots")
 
         // Opened again: straight to your bots, the session kept in the keychain.
         app.terminate()
         app.launch()
-        Phone.waitFor(app.staticTexts["Writer"], 20, "your bots, without signing in")
+        Phone.waitFor(Phone.row(app, "Writer"), 20, "your bots, without signing in")
 
         // Opened again while the server cannot be reached: your bots from what the phone saved.
         app.terminate()
         Phone.control("stop")
         app.launch()
-        Phone.waitFor(app.staticTexts["Writer"], 20, "your bots, from the phone's copy")
+        Phone.waitFor(Phone.row(app, "Writer"), 20, "your bots, from the phone's copy")
         XCTAssertFalse(app.textFields["Server address"].exists, "still signed in while the server is away")
         Phone.save("signin-4-offline")
 
         // The server is back: the app finds it by itself and follows it live again.
         Phone.control("start")
         Phone.control("bots/Researcher")
-        Phone.waitFor(app.staticTexts["Researcher"], 40, "a bot made while the phone looked, once the server is back")
+        Phone.waitFor(Phone.row(app, "Researcher"), 40, "a bot made while the phone looked, once the server is back")
     }
 }
 

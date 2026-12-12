@@ -3,9 +3,9 @@
 
 import { describe, expect, test } from "bun:test";
 import type { MoodFacts } from "../src/client/moods.ts";
+import { botGlyphSvg, stillPictureSvg } from "../src/client/picture-svg.ts";
 import type { ApprovalDTO, BotDTO } from "../src/shared/api.ts";
 import { PICTURE_COLORS } from "../src/shared/pictures.ts";
-import { botGlyphSvg, stillPictureSvg } from "../src/web/pictures.tsx";
 import { iconBot, iconChoices, trayBots } from "../src/web/tray-bots.ts";
 
 const NOW = Date.UTC(2026, 11, 3, 12);

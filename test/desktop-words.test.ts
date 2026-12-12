@@ -3,8 +3,8 @@
 // app by its own name, from what the bot read before.
 
 import { describe, expect, test } from "bun:test";
+import { desktopIndexOf, desktopWords } from "../src/client/desktop-words.ts";
 import type { DesktopNote } from "../src/shared/desktop.ts";
-import { desktopIndexOf, desktopWords } from "../src/web/desktop-words.ts";
 
 const read: DesktopNote = {
   app: "TextEdit",

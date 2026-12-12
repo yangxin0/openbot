@@ -1,4 +1,4 @@
-// Writes src/web/picture-shapes.ts: the outlines of the soft bot pictures.
+// Writes src/client/picture-shapes.ts: the outlines of the soft bot pictures.
 // Each shape is a radial function r(t). A second outline with a phase-shifted
 // wobble has the same number of points, so SVG can morph between the two.
 // Run: bun scripts/picture-shapes.ts
@@ -87,5 +87,5 @@ for (const [name, { r, rot = 0 }] of Object.entries(SHAPES)) {
   out += `  ${name}: {\n    a: "${path(a, dx, dy, s)}",\n    b: "${path(b, dx, dy, s)}",\n    fx: ${fx},\n    fy: ${fy},\n  },\n`;
 }
 out += "};\n";
-await Bun.write(new URL("../src/web/picture-shapes.ts", import.meta.url), out);
-console.log("wrote src/web/picture-shapes.ts");
+await Bun.write(new URL("../src/client/picture-shapes.ts", import.meta.url), out);
+console.log("wrote src/client/picture-shapes.ts");

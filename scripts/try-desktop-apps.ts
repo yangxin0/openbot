@@ -14,10 +14,10 @@
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { desktopIndexOf, desktopWords } from "../src/client/desktop-words.ts";
 import { type App, startApp } from "../src/server/app.ts";
 import { loadConfig } from "../src/server/config.ts";
 import type { ApprovalDTO, BotDTO, ComputerDTO, MessageDTO } from "../src/shared/api.ts";
-import { desktopIndexOf, desktopWords } from "../src/web/desktop-words.ts";
 import { scriptedModel, type Turn } from "../test/fixtures/scripted-model.ts";
 
 // Each system's calculator: how it is opened, and its buttons for 7 × 6 = (by name, or by an id that is the

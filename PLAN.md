@@ -1141,8 +1141,14 @@ web port, and one UDP and one TCP port for the relay.
     it and comes back live by itself. Its type-check, Bun tests and UI tests in the iPhone Simulator
     (`apps/mobile/ui-tests`: a seeded server the tests can stop and start) run as its CI jobs do; CI
     also builds the iOS app and an Android APK. Installing it on an iPhone comes with 160d.
-160c. [ ] Your bots on the phone: shown at once from the copy, then the server's; sections, pinned, unread,
-    search at the bottom; you and + at the top; holding a bot opens the system's menu.
+160c. [x] Your bots on the phone: shown at once from the copy, then the server's; sections, pinned, unread,
+    search at the bottom; holding a bot opens the system's menu. As the Phone board: needs you (what each
+    asks), pinned, your sections, the other bots, the hidden ones folded; each row its picture, name and
+    time, its line or what it does now, what waits and what is unread, read whole by VoiceOver. The
+    system's search field (at the bottom on iOS 26+); holding a bot or a section opens the system's menu
+    with the web app's items; Rename and New section ask on a small sheet. Pictures as SVG text, tool
+    words and a row's helpers are shared with the web app (src/client). You and + come with their
+    screens (160f, 160e).
 160d. [ ] A chat on the phone: messages from the copy, earlier ones on scrolling up, streaming, markdown,
     tool cards and approvals, pictures and files by their links; the composer rides on the keyboard;
     sends carry ids and are retried; back, the bot and ⋯ at the top. Installed on the iPhone beside

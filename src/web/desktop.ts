@@ -5,14 +5,14 @@
 // your bots work on this computer. Older desktop apps read the separate lists of
 // who needs you and who works.
 
+import { wantText } from "../client/bot-list.ts";
+import { botGlyphSvg, stillPictureSvg } from "../client/picture-svg.ts";
 import { chatInView, getState, MAIN, moodFacts, needsYou, type State, subscribe, tkey } from "../client/store.ts";
+import { doingLabel } from "../client/tool-words.ts";
 import type { BotDTO } from "../shared/api.ts";
 import { TRAY_GLYPHS, type TrayGlyph } from "../shared/brand.ts";
 import { ALONE } from "./alone.ts";
-import { botGlyphSvg, stillPictureSvg } from "./pictures.tsx";
 import { iconBot, trayBots } from "./tray-bots.ts";
-import { doingLabel } from "./views/Chat.tsx";
-import { wantText } from "./views/Sidebar.tsx";
 
 interface TrayBot {
   id: string;

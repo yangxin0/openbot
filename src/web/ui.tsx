@@ -1,10 +1,11 @@
 import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Mood } from "../client/moods.ts";
+import type { PictureSource } from "../client/picture-svg.ts";
 import type { ComputerDTO } from "../shared/api.ts";
 import { BRAND, CREW, DROP, eyeRects, FACE } from "../shared/brand.ts";
 import { onColor } from "../shared/pictures.ts";
-import { BotPicture, type PictureSource } from "./pictures.tsx";
+import { BotPicture } from "./pictures.tsx";
 
 /** Three hopping dots: a bot is working (still with reduced motion). */
 export function Working({ label = "Working" }: { label?: string }) {

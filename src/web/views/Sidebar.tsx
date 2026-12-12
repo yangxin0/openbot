@@ -1,47 +1,15 @@
 import { type DragEvent, Fragment, type MouseEvent, type TouchEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, errorText } from "../../client/api.ts";
-import { type BotGroup, groupBots, railBots } from "../../client/bot-list.ts";
+import { type BotGroup, chipText, groupBots, railBots, shortTime, wantText } from "../../client/bot-list.ts";
 import type { Mood } from "../../client/moods.ts";
 import { moodOf, unreadOf } from "../../client/moods.ts";
 import { changeSection, createSection, deleteSection, keepBot, MAIN, tkey, toast, useStore } from "../../client/store.ts";
-import type { ApprovalDTO, BotDTO, PreviewDTO, VaultRequestDTO } from "../../shared/api.ts";
+import { doingLabel } from "../../client/tool-words.ts";
+import type { BotDTO, PreviewDTO } from "../../shared/api.ts";
 import { canOpenWindows, openBotWindow } from "../alone.ts";
 import { Icon } from "../icons.tsx";
 import { BotMark, ContextMenu, copy, Menu, SubMenu, UserMark, Working } from "../ui.tsx";
 import { clearChat, deleteBot } from "./BotSettings.tsx";
-import { doingLabel } from "./Chat.tsx";
-
-/** A time for a list: the clock today, the weekday this week, else the date. */
-export function shortTime(at: number): string {
-  const d = new Date(at);
-  const now = new Date();
-  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  if (now.getTime() - at < 6 * 24 * 3600 * 1000) return d.toLocaleDateString([], { weekday: "short" });
-  return d.toLocaleDateString([], { month: "short", day: "numeric" });
-}
-
-/** What a bot that needs you wants, in a few words. */
-export function wantText(a: ApprovalDTO | undefined, r: VaultRequestDTO | undefined): string {
-  if (r) return `Asks for ${r.name}`;
-  if (!a) return "Needs you";
-  if (a.title) return a.title;
-  const input = a.input as Record<string, unknown>;
-  if (a.group === "shell" && typeof input.command === "string") return `Wants to run ${input.command}`;
-  if (a.group === "write" && typeof input.path === "string") return `Wants to change ${input.path}`;
-  const upload = input.action === "file_upload" || (input.step as { do?: string } | undefined)?.do === "upload";
-  if (a.group === "browser" && upload) return a.site ? `Wants to upload to ${a.site}` : "Wants to upload a file";
-  if (a.group === "browser") return a.site ? `Wants to act on ${a.site}` : "Wants to use the browser";
-  if (a.group === "desktop") return "Wants to use the desktop";
-  if (a.group === "vault") return "Wants to use a vault item";
-  if (a.group === "others") return "Someone else asked it to act";
-  return "Needs you";
-}
-
-/** The chip beside a bot that needs you: what there is for you to do. */
-function chipText(a: ApprovalDTO | undefined, r: VaultRequestDTO | undefined): string {
-  if (r) return "Answer";
-  return a?.group === "handoff" ? "Your turn" : "Approve";
-}
 
 /** What travels with a bot that is dragged onto a section. */
 const BOT_DRAG = "application/x-openbot-bot";

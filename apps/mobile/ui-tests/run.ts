@@ -8,7 +8,7 @@
 // to --shots. Every wait has its own end; the server and the simulator's app are stopped in `finally`.
 
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -61,7 +61,8 @@ config.port = port;
 
 let cookie = "";
 /** Asks the test server as alex. */
-const api = async (method: string, path: string, body?: unknown) => {
+const api = async (method: string, path: string, body?: unknown): Promise<{ status: number; body: any }> => {
+  if (!app) return { status: 0, body: null };
   const res = await fetch(app.url + path, {
     method,
     headers: { "content-type": "application/json", cookie },
@@ -69,11 +70,34 @@ const api = async (method: string, path: string, body?: unknown) => {
   });
   const set = res.headers.get("set-cookie");
   if (set) cookie = set.split(";")[0] ?? "";
-  return res.status;
+  const text = await res.text();
+  return { status: res.status, body: text ? JSON.parse(text) : null };
 };
+const bot = async (name: string) => (await api("POST", "/api/bots", { name })).body as { id: string };
+/** A message to a bot, and its answer: done, or waiting for you. */
+async function tell(id: string, text: string) {
+  await api("POST", `/api/bots/${id}/inbox`, { text });
+  for (let i = 0; i < 100; i++) {
+    const state = (await api("GET", `/api/bots/${id}`)).body?.state;
+    if (state === "idle" || state === "waiting") return;
+    await Bun.sleep(100);
+  }
+}
+
+// The canvas's "Your bots": one that needs you, one in a section of yours, one with a reply you have not
+// read, and one hidden.
 await api("POST", "/api/users", { username: "alex", password: "password123" });
-await api("POST", "/api/bots", { name: "Writer" });
-await api("POST", "/api/bots", { name: "Planner" });
+const writer = await bot("Writer");
+const planner = await bot("Planner");
+const ops = await bot("Ops");
+const mailbox = await bot("Mailbox");
+const work = (await api("POST", "/api/sections", { name: "Work" })).body as { id: string };
+await api("PATCH", `/api/bots/${writer.id}`, { sectionId: work.id });
+await api("PATCH", `/api/bots/${mailbox.id}`, { hidden: true });
+await tell(writer.id, "/say The opening now starts with watching a bot work.");
+await api("PATCH", `/api/bots/${writer.id}`, { unread: false });
+await tell(planner.id, "/say Your week is planned: three focus blocks.");
+await tell(ops.id, "/vault-request deploy-key secret to restart the api service");
 
 const control = Bun.serve({
   hostname: "127.0.0.1",
@@ -85,10 +109,58 @@ const control = Bun.serve({
       app = null;
     } else if (what === "/start" && !app) app = await startApp(config);
     // A bot made on the server (by another device): /bots/<name>.
-    else if (what.startsWith("/bots/") && app) await api("POST", "/api/bots", { name: decodeURIComponent(what.slice(6)) });
+    else if (what.startsWith("/bots/") && app) await bot(decodeURIComponent(what.slice(6)));
     return new Response("ok");
   },
 });
+
+/** Runs one test class (or one test, "Class/test") by xcodebuild; its result, as many run and as many failed. */
+async function testClass(name: string): Promise<{ result: string; ran: number; failed: number }> {
+  const test = spawn(
+    "xcodebuild",
+    ["test", "-project", "OpenBotUITests.xcodeproj", "-scheme", "OpenBotUITests", "-destination", `id=${udid}`]
+      .concat(["-derivedDataPath", "build", "CODE_SIGNING_ALLOWED=NO"])
+      .concat([`-only-testing:OpenBotUITests/${name}`]),
+    {
+      cwd: HERE,
+      env: {
+        ...process.env,
+        TEST_RUNNER_OPENBOT_TEST_SERVER: `http://127.0.0.1:${port}`,
+        TEST_RUNNER_OPENBOT_CONTROL: `http://127.0.0.1:${control.port}`,
+        TEST_RUNNER_OPENBOT_SHOTS: shots,
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
+  let log = "";
+  const keep = (chunk: Buffer) => {
+    const text = chunk.toString();
+    log += text;
+    for (const line of text.split("\n")) if (/error:|Test Case .* (passed|failed)/.test(line)) console.log(line);
+  };
+  test.stdout.on("data", keep);
+  test.stderr.on("data", keep);
+  // xcodebuild can stay after its tests have ended: the summary line ends the wait, as does 20 minutes.
+  const result = await new Promise<string>((resolve) => {
+    const timer = setTimeout(() => resolve("timed out"), 20 * 60_000);
+    const look = setInterval(() => {
+      const done = /\*\* TEST (SUCCEEDED|FAILED) \*\*/.exec(log);
+      if (done) {
+        clearInterval(look);
+        clearTimeout(timer);
+        resolve(done[1] ?? "");
+      }
+    }, 500);
+    test.on("exit", () => {
+      clearInterval(look);
+      clearTimeout(timer);
+      resolve(/\*\* TEST (SUCCEEDED|FAILED) \*\*/.exec(log)?.[1] ?? "exited without a result");
+    });
+  });
+  test.kill();
+  const counted = /Executed (\d+) tests?, with (\d+) failures?/.exec(log);
+  return { result, ran: Number(counted?.[1] ?? 0), failed: Number(counted?.[2] ?? 0) };
+}
 
 const udid = device();
 let appearance = "";
@@ -96,7 +168,12 @@ try {
   // --- The app, built for the simulator (its JavaScript inside), installed fresh.
   const built = join(MOBILE, "ios/build/Build/Products/Release-iphonesimulator/OpenBot.app");
   if (!args.includes("--skip-build") || !existsSync(built)) {
-    if (!existsSync(join(MOBILE, "ios"))) {
+    // Made again when the app's packages or settings changed since (a native module added later is
+    // otherwise missing from the build: "Cannot find native module").
+    const made = join(MOBILE, "ios/Podfile.lock");
+    const changed =
+      !existsSync(made) || ["package.json", "app.json"].some((f) => statSync(join(MOBILE, f)).mtimeMs > statSync(made).mtimeMs);
+    if (changed) {
       if (run("bun", ["expo", "prebuild", "--platform", "ios"], MOBILE, 15 * 60_000) !== 0) throw new Error("prebuild failed");
     }
     const status = run(
@@ -120,58 +197,27 @@ try {
   run("xcrun", ["simctl", "bootstatus", udid, "-b"], MOBILE, 5 * 60_000);
   appearance = spawnSync("xcrun", ["simctl", "ui", udid, "appearance"], { encoding: "utf8" }).stdout.trim() || "light";
   spawnSync("xcrun", ["simctl", "ui", udid, "appearance", value("--appearance") ?? "dark"]);
-  spawnSync("xcrun", ["simctl", "uninstall", udid, BUNDLE_ID]);
-  if (run("xcrun", ["simctl", "install", udid, built], MOBILE, 5 * 60_000) !== 0) throw new Error("the app did not install");
 
-  // --- The tests.
+  // --- The tests: each class on the app installed fresh (signed out, nothing saved).
   if (run("xcodegen", ["generate", "--quiet"], HERE, 2 * 60_000) !== 0) throw new Error("xcodegen failed");
   const only = value("--only");
-  const test = spawn(
-    "xcodebuild",
-    ["test", "-project", "OpenBotUITests.xcodeproj", "-scheme", "OpenBotUITests", "-destination", `id=${udid}`]
-      .concat(["-derivedDataPath", "build", "CODE_SIGNING_ALLOWED=NO"])
-      .concat(only ? [`-only-testing:OpenBotUITests/${only}`] : []),
-    {
-      cwd: HERE,
-      env: {
-        ...process.env,
-        TEST_RUNNER_OPENBOT_TEST_SERVER: `http://127.0.0.1:${port}`,
-        TEST_RUNNER_OPENBOT_CONTROL: `http://127.0.0.1:${control.port}`,
-        TEST_RUNNER_OPENBOT_SHOTS: shots,
-      },
-      stdio: ["ignore", "pipe", "pipe"],
-    },
-  );
-  let log = "";
-  const keep = (chunk: Buffer) => {
-    const text = chunk.toString();
-    log += text;
-    for (const line of text.split("\n"))
-      if (/error:|Test Case .* (passed|failed)|Executed \d+ test|TEST (SUCCEEDED|FAILED)/.test(line)) console.log(line);
-  };
-  test.stdout.on("data", keep);
-  test.stderr.on("data", keep);
-  // xcodebuild can stay after its tests have ended: the summary line ends the wait, as does 20 minutes.
-  const result = await new Promise<string>((resolve) => {
-    const timer = setTimeout(() => resolve("timed out"), 20 * 60_000);
-    const look = setInterval(() => {
-      const done = /\*\* TEST (SUCCEEDED|FAILED) \*\*/.exec(log);
-      if (done) {
-        clearInterval(look);
-        clearTimeout(timer);
-        resolve(done[1] ?? "");
-      }
-    }, 500);
-    test.on("exit", () => {
-      clearInterval(look);
-      clearTimeout(timer);
-      resolve(/\*\* TEST (SUCCEEDED|FAILED) \*\*/.exec(log)?.[1] ?? "exited without a result");
-    });
-  });
-  test.kill();
-  const counted = /Executed (\d+) tests?, with (\d+) failures?/.exec(log);
-  console.log(`\nUI tests: ${result}${counted ? ` (${counted[1]} run, ${counted[2]} failed)` : ""}. Pictures: ${shots}`);
-  process.exitCode = result === "SUCCEEDED" ? 0 : 1;
+  const classes = only
+    ? [only]
+    : readdirSync(join(HERE, "Tests"))
+        .flatMap((f) => [...readFileSync(join(HERE, "Tests", f), "utf8").matchAll(/final class (\w+): XCTestCase/g)].map((m) => m[1] ?? ""))
+        .sort();
+  let ran = 0;
+  let failed = 0;
+  for (const name of classes) {
+    spawnSync("xcrun", ["simctl", "uninstall", udid, BUNDLE_ID]);
+    if (run("xcrun", ["simctl", "install", udid, built], MOBILE, 5 * 60_000) !== 0) throw new Error("the app did not install");
+    const result = await testClass(name);
+    console.log(`${name}: ${result.result} (${result.ran} run, ${result.failed} failed)`);
+    ran += result.ran;
+    failed += result.failed + (result.result === "SUCCEEDED" ? 0 : result.failed ? 0 : 1);
+  }
+  console.log(`\nUI tests: ${failed ? "FAILED" : "SUCCEEDED"} (${ran} run, ${failed} failed). Pictures: ${shots}`);
+  process.exitCode = failed ? 1 : 0;
 } finally {
   spawnSync("xcrun", ["simctl", "terminate", udid, BUNDLE_ID]);
   // The simulator as it was.

@@ -1,5 +1,6 @@
 import { type CSSProperties, Fragment, type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, errorText } from "../../client/api.ts";
+import { type DesktopIndex, desktopIndexOf, isDesktopName } from "../../client/desktop-words.ts";
 import type { Mood } from "../../client/moods.ts";
 import { unreadOf } from "../../client/moods.ts";
 import {
@@ -28,17 +29,16 @@ import {
   useStore,
   wasOnItsWay,
 } from "../../client/store.ts";
+import { isScript, isUpload, NO_DESKTOP, toolTitle, uploadNames } from "../../client/tool-words.ts";
 import { bubbleColors, type Item, itemsOf, type Step, shows } from "../../client/transcript.ts";
 import type { ApprovalDTO, BotDTO, ComputerDTO, Decision, InboxDTO, MessageDTO, ThreadDTO, VaultRequestDTO } from "../../shared/api.ts";
 import type { BrowserNote, BrowserStep } from "../../shared/browser-steps.ts";
 import { actionsOf, asked, browserWords, failedWords } from "../../shared/browser-words.ts";
 import { saysComputerOff } from "../../shared/computer-off.ts";
-import type { DesktopNote } from "../../shared/desktop.ts";
 import { MAX_FILE_BYTES, textBytes } from "../../shared/message-files.ts";
 import { agentUsable, type Part } from "../../shared/protocol.ts";
 import { ALONE } from "../alone.ts";
 import { canWatch, firstPart } from "../computer-parts.ts";
-import { type DesktopIndex, desktopIndexOf, desktopWords, isDesktopName, type WordsMode } from "../desktop-words.ts";
 import { Icon, Turning } from "../icons.tsx";
 import { Markdown } from "../markdown.tsx";
 import { PHONE_WIDTH, usePhone } from "../phone.ts";
@@ -915,9 +915,6 @@ function StepRow({ step, ctx }: { step: Step; ctx: StepContext }) {
   );
 }
 
-/** A call of the browser tool with a script (old calls named one action). */
-const isScript = (name: string, input: any) => name === "browser" && typeof input?.script === "string";
-
 /**
  * A browser script (the canvas's "A bot using its browser" board): what it is for and where, its actions by
  * name under it (the one running now, one that could not happen and why), and when it opens the script and
@@ -1248,24 +1245,7 @@ function YourMessage({
   );
 }
 
-/** No desktop results to name things from. */
-const NO_DESKTOP = desktopIndexOf([]);
-
 /** A centred line for what happened between messages: calls to other bots, routine runs. */
-/** What a working bot does now, from its loaded chat: its running step, else writing, thinking or working. */
-export function doingLabel(messages: MessageDTO[] | undefined, streaming: Streaming | undefined): string {
-  const last = messages?.at(-1);
-  if (last?.role === "assistant") {
-    const tool = [...last.content].reverse().find((c) => c?.type === "toolCall");
-    if (tool) {
-      const index = desktopIndexOf((messages ?? []).filter((m) => m.role === "toolResult"));
-      return toolTitle(tool.name, tool.arguments, { index, mode: "now" });
-    }
-  }
-  if (streaming?.text) return "Writing";
-  if (streaming?.thinking) return "Thinking";
-  return "Working";
-}
 
 function Marker({ item }: { item: Extract<Item, { kind: "marker" }> }) {
   const other = useStore((s) => s.bots.find((b) => b.name === item.bot));
@@ -1385,78 +1365,6 @@ function ownColors(color: string): CSSProperties {
   return { "--own-bg": c.background, "--own-fg": c.color } as CSSProperties;
 }
 
-// ---------- titles ----------
-
-function browserTitle(action: string, input: any): string {
-  if (action === "file_upload")
-    return `Uploaded ${uploadNames(input)
-      .map((p) => p.split("/").pop())
-      .join(", ")}`;
-  const target = input?.target?.type === "ref" ? input.target.ref : input?.target ? `(${input.target.x}, ${input.target.y})` : "";
-  const detail =
-    input?.url ?? input?.text ?? input?.query ?? (input?.value !== undefined ? `${target} = ${JSON.stringify(input.value)}` : target) ?? "";
-  return `Browser: ${action.replace(/_/g, " ")}${detail ? ` ${detail}` : ""}`;
-}
-
-/** Where the names of a desktop step come from, and which of its forms is wanted. */
-interface DesktopWordsFrom {
-  index?: DesktopIndex;
-  note?: DesktopNote;
-  mode?: WordsMode;
-}
-
-export function toolTitle(name: string, input: any, desktop: DesktopWordsFrom = {}): string {
-  if (isScript(name, input)) {
-    // A card about one of its actions asks with that action; otherwise the script is what it is for.
-    if (input.step) return browserWords(input.step as BrowserStep, desktop.mode ?? "done");
-    return String((desktop.mode === "now" ? input.doing : input.done) ?? "Used the browser");
-  }
-  if (name === "browser") return browserTitle(String(input?.action ?? ""), input);
-  if (isDesktopName(name)) return desktopWords(name, input, desktop.note, desktop.index ?? NO_DESKTOP, desktop.mode ?? "done");
-  switch (name) {
-    case "shell":
-      return `${input?.command ?? ""}`;
-    case "read_file":
-      return `Read ${input?.path ?? ""}`;
-    case "write_file":
-      return `Wrote ${input?.path ?? ""}`;
-    case "edit_file":
-      return `Edited ${input?.path ?? ""}`;
-    case "list_files":
-      return `Listed ${input?.path ?? "the working folder"}`;
-    case "screenshot":
-      return "Took a screenshot";
-    case "memory_save":
-      return `Remembered: ${input?.text ?? ""}`;
-    case "memory_forget":
-      return `Forgot memory ${input?.id ?? ""}`;
-    case "routine_create":
-      return `Made the routine “${input?.name ?? ""}”`;
-    case "routine_list":
-      return "Listed routines";
-    case "routine_delete":
-      return `Deleted routine ${input?.id ?? ""}`;
-    case "list_bots":
-      return "Listed the other bots";
-    case "code_agent":
-      return `${input?.agent ?? "Coding agent"}: ${input?.prompt ?? ""}`;
-    case "ask_bot":
-      return `Asked ${input?.bot ?? "a bot"}: ${input?.message ?? ""}`;
-    case "vault_list":
-      return "Listed vault items";
-    case "vault_request":
-      return `Asked for “${input?.name ?? ""}”`;
-    case "restart_browser":
-      return "Restarted its browser";
-    case "browser_dialog":
-      return `Answered the page: ${input?.accept ? (input?.text ? `“${input.text}”` : "OK") : "Cancel"}`;
-    case "hand_over":
-      return `Handed over: ${input?.what ?? ""}`;
-    default:
-      return name;
-  }
-}
-
 // ---------- cards that wait for you ----------
 
 /** An approval or a secret the bot needs, as a card in the chat. */
@@ -1468,11 +1376,6 @@ function PendingCard({ step, ctx }: { step: Step; ctx: StepContext }) {
   if (approval) return <ApprovalCard approval={approval} block={step.block} computer={ctx.computer} bot={ctx.bot} desktop={ctx.desktop} />;
   return null;
 }
-
-/** A browser call that gives a site files. */
-const isUpload = (block: any, input: any) =>
-  block?.name === "file_upload" || input?.action === "file_upload" || input?.step?.do === "upload";
-const uploadNames = (input: any): string[] => (Array.isArray(input?.paths) ? input.paths.map(String) : []);
 
 /** What an approval asks, in words: a title, a line under it and the code it would run. */
 function approvalWords(a: ApprovalDTO, block: any, bot: BotDTO, computer: ComputerDTO | null, desktop: DesktopIndex) {

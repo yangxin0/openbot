@@ -43,6 +43,9 @@ Add a line in the commit that found it, or sharpen an old line instead of repeat
 - `apps/mobile` (Expo 58): `bun install` before `bun expo install` (never `bunx`); read docs.expo.dev/versions/v58.0.0, not memory.
 - Expo's `fetch` throws `FetchError`, not a browser's `TypeError` (platform.ts maps it). An unsigned simulator build has no keychain: `CODE_SIGN_IDENTITY=-`.
 - `scripts/app-icons.ts` re-renders every icon, and a newer Chrome moves tray pixels: commit only the icons you meant to change.
+- A native package added after `expo prebuild` is missing ("Cannot find native module"): prebuild again (`ui-tests/run.ts` does).
+- `Link.Menu` reads its children's types: make each `Link.MenuAction` directly, never inside a component of ours (the menu opened empty).
+- XCUITest: a link's label hides the words inside it (a row's label is its whole line); after signing in, iOS's "Save Password?" covers the app.
 
 ## Web UI
 - localhost is a secure context. Plain HTTP has no `crypto.randomUUID` and no `navigator.clipboard`.
@@ -73,16 +76,13 @@ Add a line in the commit that found it, or sharpen an old line instead of repeat
   `trial: true` still sends a click (page listeners see it); a click's timeout counts the page it starts (`noWaitAfter`).
   `aria-ref=` finds only a frame's last snapshot: any `ariaSnapshot`, of one element too, replaces its refs.
 - Virtual authenticators for `internal`, `usb` and `cable` end every passkey request in about 10 ms.
-- WebRTC: `WebRTC-ForceSendPlayoutDelay` (130 to 33 ms), `x-google-start-bitrate=2000` (2.5 to 0.5 s), the codec by
-  `sender.setParameters`. Microphone permission (never opened) shows every address.
+- WebRTC: `WebRTC-ForceSendPlayoutDelay` (130 to 33 ms), `x-google-start-bitrate=2000` (2.5 to 0.5 s), codec by `sender.setParameters`; mic permission shows every address.
 - `--auto-select-desktop-capture-source` matches the translated screen name: `--lang`; Mac `-AppleLanguages (en)`.
 - A new Xvfb needs its atoms interned first (BadAtom). Codecs: AV1 on a Mac, H.264 on Windows, VP8 on Linux.
 - Without GTK, Chrome ignores lent keys. Ubuntu 23.10+ refuses Chrome for Testing's sandbox to non-root users.
-- A wheel notch is 40 points on a Mac, 100 on Windows, 120 on Linux. Send one notch per event, 20 ms apart.
-- The Mac input helper must keep running (a program that exits loses its events). Give the wheel its location.
+- A wheel notch: 40 points on a Mac, 100 on Windows, 120 on Linux; one per event, 20 ms apart, with its location. The Mac input helper must keep running.
 - Windows: call `SetProcessDPIAware` (else 1536 × 960 at 125 %). X11: a lent key per missing character, pressed 25 ms later.
-- macOS logs why a capture ended: `/usr/bin/log show --predicate 'process == "replayd"'`.
-- The Mac's hardware H.264 takes at most 8,704 macroblocks at 60 fps, with a height that is a multiple of 4.
+- macOS logs why a capture ended (`/usr/bin/log show --predicate 'process == "replayd"'`; zsh's `log` is another); its H.264: ≤ 8,704 macroblocks at 60 fps, height a multiple of 4.
 - imapflow 2.x: `disableAutoIdle`, `idle({ whenFree: true })`. pi 1.8.0: `identity.attribution: null` (else it credits OpenRouter).
 - pi-codemode 1.8: an abort from a global ends the script at once (its `catch` never runs); `start()`'s `onIdle` says when the VM waits.
 - Cua Driver 0.73 sends telemetry unless told (`cuaEnv`); its daemon outlives a killed parent without `--parent-liveness-stdio`;

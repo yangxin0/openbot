@@ -10,6 +10,11 @@ const DARK = {
   muted: "#a3a3a3",
   danger: "#ff8a80",
   focus: "#7aa7ff",
+  /** A bot that needs you. */
+  amber: "#f2a93b",
+  amberBg: "rgba(242,169,59,0.15)",
+  /** Replies you have not read. */
+  unread: "#2f6fe4",
 };
 
 const LIGHT: typeof DARK = {
@@ -20,6 +25,9 @@ const LIGHT: typeof DARK = {
   muted: "#626262",
   danger: "#c62828",
   focus: "#7aa7ff",
+  amber: "#8a5300",
+  amberBg: "#fcefd6",
+  unread: "#1f63d8",
 };
 
 export type Colors = typeof DARK;

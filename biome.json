@@ -65,7 +65,10 @@
       "linter": {
         "rules": {
           "correctness": {
-            "noReactNativeRawText": { "level": "error", "options": { "skip": ["Note", "Wrong"] } }
+            "noReactNativeRawText": {
+              "level": "error",
+              "options": { "skip": ["Note", "Wrong", "Stack.Toolbar.Button", "Stack.Toolbar.MenuAction", "ComposeText"] }
+            }
           }
         }
       }
