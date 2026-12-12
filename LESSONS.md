@@ -8,13 +8,13 @@ Add a line in the commit that found it, or sharpen an old line instead of repeat
 - CI runs only for main and pull requests. The Dockerfile and deploy notes copy file lists: add new imports there.
 - The link may be relayed (570 ms, 8 KB/s): heavy things get their own address (two at a time), a computer's pictures their own upload.
 - Render boards with `artifact-type/dc-runtime.js` as `support.js` beside `.dc.html`; they measure boxes without padding (app: `border-box`). Mac screenshots are 2×.
+  A board's text `{{…}}` is the runtime's own, even as entities: split the braces with spans.
 - Measure a built box itself against the board, not its holder: `button { min-height: 40px }` outgrew a 26 px button.
 - A changed colour is grepped by its old value in the styles and on every board (an old blue stayed a day).
 
 ## Tests
 - `getByText` in a chat also finds your own bubble; streamed words show before the message. The mock model reads a message's last line only.
-- `setOffline` is not offline: use `link.down()` of `test/slow-link.ts`. `boundingBox` measures hidden elements.
-- A button under growing text needs `force`. A `reader.read()` loop that misses `done` spins: no timer fires again.
+- `setOffline` is not offline: use `link.down()` of `test/slow-link.ts`. `boundingBox` measures hidden elements. A button under growing text needs `force`. A `reader.read()` loop that misses `done` spins: no timer fires again.
 - A pseudo-element's computed size is there without `content`: check `content`. `requestVideoFrameCallback` counts paints: use `framesDecoded`.
 - `startApp` serves pages only with `{ routes: await webRoutes() }`; hooks have the 5 s limit. Xvfb resets when its last client leaves (CI: `-noreset`): say "no screen".
 - Read a window's place only after it stops moving, the pointer in a known place first. `rsync` needs `-c`; zsh does not word-split `$vars`; use `grep -a`.
@@ -45,7 +45,7 @@ Add a line in the commit that found it, or sharpen an old line instead of repeat
 - Expo's `fetch` throws `FetchError`, not a `TypeError`; Hermes has no `crypto` (platform.ts gives both). Unsigned simulator builds have no keychain: `CODE_SIGN_IDENTITY=-`.
 - `scripts/app-icons.ts` re-renders every icon (a newer Chrome moves tray pixels): commit only the icons you meant to change.
 - `Link.Menu` and `Stack.Toolbar` read their children's types: make items directly, never in a component of ours. A `Link`'s tap needs `asChild` + `Link.Trigger`. A sheet covers the root's views (its layout draws its own toast).
-- XCUITest: a link's label hides the words in it (a row's is its whole line); "Save Password?" covers the app after signing in; `run.ts` takes the plain iPhone (a foldable iPhone Duo came first and lost typed keys).
+- XCUITest: a link's label hides the words in it (a row's is its whole line); "Save Password?" covers the app after signing in or any form that closes with text in a secure field (`clearSecrets`); `run.ts` takes the plain iPhone (a foldable iPhone Duo came first and lost typed keys) and the English keyboard for the run (one that composes words cut what was typed).
 
 ## Web UI
 - localhost is a secure context. Plain HTTP has no `crypto.randomUUID` and no `navigator.clipboard`.

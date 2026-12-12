@@ -1,13 +1,13 @@
 // You (the canvas's "You on a phone"): your account, then Settings' sections and the app's own (the theme,
 // this server, the lock, another server), and Sign out at the end, as the web app's You on a phone lists them.
-// The vault, notifications and templates come in 160f3.
+// Templates come in 160f4, notifications with push in 160h.
 
 import { router, Stack, useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
 import { StyleSheet, Switch } from "react-native";
 import { api } from "../../../../../src/client/api.ts";
 import { leaveServer, signOut, useStore } from "../../../../../src/client/store.ts";
-import type { SessionDTO } from "../../../../../src/shared/api.ts";
+import type { SessionDTO, VaultItemDTO } from "../../../../../src/shared/api.ts";
 import { savedTheme, THEMES } from "../../appearance.ts";
 import { lockOn, setLock, UNLOCK_WITH } from "../../lock.ts";
 import { Card, Initial, Label, Page, Row } from "../../rows.tsx";
@@ -20,14 +20,19 @@ export default function You() {
   const computers = useStore((s) => s.computers);
   const [theme, setTheme] = useState(savedTheme);
   const [devices, setDevices] = useState<number | null>(null);
+  const [vault, setVault] = useState<number | null>(null);
   const [lock, setLockShown] = useState(lockOn);
-  // Back from one of its screens: the theme and the devices as they are now.
+  // Back from one of its screens: the theme, the vault and the devices as they are now.
   useFocusEffect(
     useCallback(() => {
       setTheme(savedTheme());
       api
         .get<SessionDTO[]>("/api/sessions")
         .then((list) => setDevices(list.length))
+        .catch(() => {});
+      api
+        .get<VaultItemDTO[]>("/api/vault")
+        .then((list) => setVault(list.length))
         .catch(() => {});
     }, []),
   );
@@ -58,6 +63,13 @@ export default function You() {
             value={computers.length ? String(computers.length) : ""}
             chevron
             onPress={() => open("computers")}
+          />
+          <Row
+            icon={{ ios: "key", android: "key" }}
+            label="Vault"
+            value={vault === null ? "" : String(vault)}
+            chevron
+            onPress={() => open("vault")}
           />
           <Row
             icon={{ ios: "laptopcomputer.and.iphone", android: "devices" }}

@@ -3,7 +3,7 @@
 // Email's address, password and servers); Cancel and Add at the top.
 
 import { router, Stack, useLocalSearchParams } from "expo-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { api, errorText } from "../../../../../../src/client/api.ts";
 import { CHANNEL_GUIDE, channelBody, KIND_LABEL } from "../../../../../../src/client/channels.ts";
@@ -13,6 +13,7 @@ import { Hint, Label, Page, PageField } from "../../../rows.tsx";
 import { Segmented } from "../../../segmented";
 import { FONT, useColors } from "../../../theme.ts";
 import { Wrong } from "../../../ui.tsx";
+import { clearSecrets, type Field } from "../../../vault-form.tsx";
 
 const SECURITY = [
   { value: "tls", title: "TLS" },
@@ -37,6 +38,7 @@ export default function AddChannel() {
   const [fields, setFields] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const secrets = useRef(new Set<Field>());
   useEffect(() => {
     api
       .get<{ kind: ChannelKind; label: string }[]>("/api/channel-kinds")
@@ -54,6 +56,7 @@ export default function AddChannel() {
     try {
       await api.post(`/api/bots/${id}/channels`, channelBody(kind, name, fields, bot.name));
       await loadChannels(id);
+      clearSecrets(...secrets.current);
       router.back();
     } catch (err) {
       setError(errorText(err));
@@ -61,7 +64,16 @@ export default function AddChannel() {
     }
   }
 
-  const secret = { secureTextEntry: true, autoCapitalize: "none", autoCorrect: false, textContentType: "none" } as const;
+  // A service's token or a mailbox's password: emptied before the sheet goes (clearSecrets).
+  const secret = {
+    secureTextEntry: true,
+    autoCapitalize: "none",
+    autoCorrect: false,
+    textContentType: "none",
+    ref: (f: Field | null) => {
+      if (f) secrets.current.add(f);
+    },
+  } as const;
   const plain = { autoCapitalize: "none", autoCorrect: false, spellCheck: false } as const;
   const server = (side: "imap" | "smtp", port: string) => (
     <>

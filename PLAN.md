@@ -1178,11 +1178,13 @@ web port, and one UDP and one TCP port for the relay.
     (change password), the theme, devices, this server, the lock, another server and signing out.
 160f2. [x] Your computers in You: the list, a computer's details (its parts on or off, rename, remove), adding
     one; a computer's Fix and Add on a bot's page open it there. A command to run on it shows with Copy.
-160f3. [ ] The vault, notifications and templates (to browse, use and share) in You.
+160f3. [x] The vault in You: its logins, secrets and notes, adding and editing one (which bots may use it, and
+    whether each use asks you), its placeholder to copy, its use log, deleting it.
+160f4. [ ] Templates in You: yours and the gallery's, a new bot from one, and sharing one.
 160g. [ ] Pictures and files full screen; a live view (Watch) and taking control, in a web view of the
     server's viewer page; on a bot's computer, Watch, Open, and a tab or an agent tapped open it.
-160h. [ ] Push with Allow and Deny on approvals, the share sheet, Shortcuts and a bot's shortcut, and
-    dictation in the composer.
+160h. [ ] Push with Allow and Deny on approvals (and Notifications in You: this phone on or off, what it is
+    told), the share sheet, Shortcuts and a bot's shortcut, and dictation in the composer.
 160i. [ ] The web-view shells go: apps/ios and apps/android, their CI jobs and notes; the README, AGENTS.md
     and LESSONS.md say how the phone app is built.
 

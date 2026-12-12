@@ -2,12 +2,9 @@ import { type FormEvent, useEffect, useState } from "react";
 import { api, errorText } from "../../client/api.ts";
 import { toast, useStore } from "../../client/store.ts";
 import { timeAgo } from "../../client/transcript.ts";
+import { loginWords, SECRET_LABEL, VAULT_KIND_LABEL, VAULT_OUTCOME, VAULT_POLICIES, vaultFields } from "../../client/vault.ts";
 import type { VaultItemDTO, VaultKind, VaultUseDTO } from "../../shared/api.ts";
 import { BotMark, copy, Field, Modal } from "../ui.tsx";
-
-const KIND_LABEL: Record<VaultKind, string> = { login: "Login", secret: "Secret", note: "Note" };
-const SECRET_LABEL: Record<VaultKind, string> = { login: "Password", secret: "Value", note: "Note" };
-const SECRET_FIELD = { login: "password", secret: "value", note: "text" } as const;
 
 export function VaultPage() {
   const [items, setItems] = useState<VaultItemDTO[] | null>(null);
@@ -91,15 +88,10 @@ function VaultRow({
       <div className="vault-main">
         <div className="template-title">
           <strong className="mono">{item.name}</strong>
-          <span className="cap">{KIND_LABEL[item.kind]}</span>
+          <span className="cap">{VAULT_KIND_LABEL[item.kind]}</span>
           {item.policy === "allow" ? <span className="cap warn">Used without asking</span> : null}
         </div>
-        {item.kind === "login" ? (
-          <p className="muted vault-meta">
-            {item.username ?? "no username"}
-            {item.url ? ` at ${item.url}` : ""}
-          </p>
-        ) : null}
+        {item.kind === "login" ? <p className="muted vault-meta">{loginWords(item)}</p> : null}
         <p className="vault-placeholder">
           <code>{item.placeholder}</code>
           <button type="button" className="link" onClick={() => copy(item.placeholder)}>
@@ -151,9 +143,7 @@ function VaultEditor({ item, onClose, onSaved }: { item: VaultItemDTO | null; on
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
-    const fields: Record<string, unknown> = { name, policy, botIds };
-    if (kind === "login") Object.assign(fields, { url: url.trim() || null, username: username.trim() || null });
-    if (secret) fields[SECRET_FIELD[kind]] = secret;
+    const fields = vaultFields(kind, { name, url, username, secret, policy, botIds });
     try {
       if (item) await api.patch(`/api/vault/${item.id}`, fields);
       else await api.post("/api/vault", { ...fields, kind });
@@ -227,8 +217,11 @@ function VaultEditor({ item, onClose, onSaved }: { item: VaultItemDTO | null; on
         </fieldset>
         <Field label="Each use">
           <select value={policy} onChange={(e) => setPolicy(e.target.value as "ask" | "allow")}>
-            <option value="ask">Ask me every time (recommended)</option>
-            <option value="allow">Allow those bots without asking</option>
+            {VAULT_POLICIES.map((p) => (
+              <option key={p.value} value={p.value}>
+                {p.title}
+              </option>
+            ))}
           </select>
         </Field>
         {error ? <p className="error-text">{error}</p> : null}
@@ -253,7 +246,6 @@ function VaultUses({ item, onClose }: { item: VaultItemDTO; onClose: () => void 
       .then(setUses)
       .catch((err) => toast(errorText(err)));
   }, [item.id]);
-  const OUTCOME = { allowed: "used (allowed without asking)", approved: "used after your approval", denied: "denied" } as const;
   return (
     <Modal title={`Use log: ${item.name}`} onClose={onClose}>
       {uses === null ? null : uses.length === 0 ? (
@@ -262,7 +254,7 @@ function VaultUses({ item, onClose }: { item: VaultItemDTO; onClose: () => void 
         <ul className="vault-uses">
           {uses.map((u) => (
             <li key={u.id}>
-              <strong>{u.botName}</strong> {OUTCOME[u.outcome]} in <span className="mono">{u.tool}</span>
+              <strong>{u.botName}</strong> {VAULT_OUTCOME[u.outcome]} in <span className="mono">{u.tool}</span>
               <span className="muted"> {timeAgo(u.createdAt)}</span>
             </li>
           ))}

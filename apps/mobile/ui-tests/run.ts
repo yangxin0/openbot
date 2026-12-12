@@ -229,6 +229,26 @@ function faceId(state: string) {
   simNotify(["-p", ENROLLED]);
 }
 
+/** The simulator's keyboards ("defaults read" prints a list in brackets, one quoted entry a line). */
+function simKeyboards(): string[] {
+  const out = spawnSync("xcrun", ["simctl", "spawn", udid, "defaults", "read", "-g", "AppleKeyboards"], { encoding: "utf8" });
+  if (out.status !== 0) return [];
+  return out.stdout
+    .split("\n")
+    .map((l) =>
+      l
+        .trim()
+        .replace(/,$/, "")
+        .replace(/^"(.*)"$/, "$1"),
+    )
+    .filter((l) => l && l !== "(" && l !== ")");
+}
+const ENGLISH = "en_US@sw=QWERTY;hw=Automatic";
+function setKeyboards(list: string[]) {
+  const args = list.length ? ["write", "-g", "AppleKeyboards", "-array", ...list] : ["delete", "-g", "AppleKeyboards"];
+  spawnSync("xcrun", ["simctl", "spawn", udid, "defaults", ...args]);
+}
+
 /** Runs one test class (or one test, "Class/test") by xcodebuild; its result, as many run and as many failed. */
 async function testClass(name: string): Promise<{ result: string; ran: number; failed: number }> {
   const test = spawn(
@@ -280,6 +300,7 @@ async function testClass(name: string): Promise<{ result: string; ran: number; f
 const udid = device();
 let appearance = "";
 let faceIdBefore: string | null = null;
+let keyboardsBefore: string[] | null = null;
 try {
   // --- The app, built for the simulator (its JavaScript inside), installed fresh.
   const built = join(MOBILE, "ios/build/Build/Products/Release-iphonesimulator/OpenBot.app");
@@ -314,6 +335,17 @@ try {
   appearance = spawnSync("xcrun", ["simctl", "ui", udid, "appearance"], { encoding: "utf8" }).stdout.trim() || "light";
   // Face ID as it was, to give back at the end ("<name> <state>").
   faceIdBefore = simNotify(["-g", ENROLLED]).stdout.trim().split(/\s+/).pop() ?? "0";
+  // The English keyboard for the run, given back at the end: a keyboard that composes words (one for Chinese,
+  // say) changed what the tests typed ("Use British spelling." arrived as "Use"). The simulator starts again
+  // to take it.
+  const keyboards = simKeyboards();
+  if (keyboards.join() !== ENGLISH) {
+    keyboardsBefore = keyboards;
+    setKeyboards([ENGLISH]);
+    spawnSync("xcrun", ["simctl", "shutdown", udid]);
+    spawnSync("xcrun", ["simctl", "boot", udid]);
+    run("xcrun", ["simctl", "bootstatus", udid, "-b"], MOBILE, 5 * 60_000);
+  }
   spawnSync("xcrun", ["simctl", "ui", udid, "appearance", value("--appearance") ?? "dark"]);
 
   // --- The tests: each class on the app installed fresh (signed out, nothing saved).
@@ -341,6 +373,7 @@ try {
   // The simulator as it was.
   if (appearance) spawnSync("xcrun", ["simctl", "ui", udid, "appearance", appearance]);
   if (faceIdBefore !== null) faceId(faceIdBefore);
+  if (keyboardsBefore !== null) setKeyboards(keyboardsBefore);
   control.stop(true);
   await app?.stop();
   rmSync(data, { recursive: true, force: true });

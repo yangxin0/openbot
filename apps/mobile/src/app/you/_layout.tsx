@@ -11,7 +11,7 @@ export default function YouLayout() {
   return (
     <>
       <Stack screenOptions={{ ...chrome, headerShown: true }}>
-        {["add-computer", "command"].map((form) => (
+        {["add-computer", "command", "vault-new"].map((form) => (
           <Stack.Screen key={form} name={form} options={{ presentation: "modal" }} />
         ))}
       </Stack>
