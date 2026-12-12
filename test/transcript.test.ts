@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { bubbleColors, itemsOf, routineWhen, stepsWords, userWords } from "../src/client/transcript.ts";
+import { bubbleColors, fileDay, itemsOf, routineWhen, stepsWords, userWords } from "../src/client/transcript.ts";
 import type { MessageDTO } from "../src/shared/api.ts";
 
 let id = 0;
@@ -133,4 +133,8 @@ describe("a routine's time", () => {
     expect(routineWhen({ kind: "schedule", cron: "5 4 1 * *", timezone: "UTC" })).toBe("5 4 1 * * (UTC)");
     expect(routineWhen({ kind: "webhook", cron: null, timezone: null })).toBe("When its URL is called");
   });
+});
+
+test("a day in a saved file's name", () => {
+  expect(fileDay(new Date(2026, 11, 2, 23, 59).getTime())).toBe("2026-12-02");
 });

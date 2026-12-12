@@ -225,6 +225,12 @@ export function timeAgo(ms: number | null): string {
   return new Date(ms).toLocaleDateString();
 }
 
+/** A day in a saved file's name: 2026-12-12. */
+export function fileDay(ms: number): string {
+  const d = new Date(ms);
+  return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((x) => String(x).padStart(2, "0")).join("-");
+}
+
 export function timeLabel(ms: number): string {
   const d = new Date(ms);
   const time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });

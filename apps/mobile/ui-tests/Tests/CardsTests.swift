@@ -23,7 +23,7 @@ final class CardsTests: XCTestCase {
 
         // Your picture, fetched by its link; then a secret, saved to the vault.
         Phone.open(app, "Keeper")
-        let picture = app.images["Picture"].firstMatch
+        let picture = Phone.any(app, "Picture")
         Phone.waitFor(picture, 15, "your picture")
         XCTAssertGreaterThan(picture.frame.width, 100, "the picture at its size")
         Phone.waitFor(Phone.any(app, "Keeper asks for deploy-key"), 10, "the vault request")

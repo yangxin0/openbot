@@ -134,18 +134,28 @@ const { HEARTBEAT_INTERVAL_SECONDS, PROTOCOL_VERSION } = await import(join(REPO,
 const { encodePng } = await import(join(REPO, "src/shared/png.ts"));
 const pair = (await api("POST", "/api/pairing-codes", {})).body as { code: string };
 const enrolled = (await api("POST", "/api/computers", { code: pair.code, name: "mac-mini" })).body as { computerId: string; token: string };
+/** The stand-in's socket now; an older one that closes does not come back. */
+let computerSocket: WebSocket | null = null;
 function connectComputer() {
   if (!app) return;
   const ws = new WebSocket(`${app.url.replace("http", "ws")}/api/computer/ws`, {
     headers: { authorization: `Bearer ${enrolled.token}` },
   } as never);
+  computerSocket = ws;
   ws.onmessage = (ev) => {
     const m = JSON.parse(String(ev.data));
     if (m.t === "tool.call")
       ws.send(JSON.stringify({ t: "tool.result", id: m.id, isError: false, content: [{ type: "text", text: "done" }] }));
   };
   const ping = setInterval(() => ws.send(JSON.stringify({ t: "ping" })), HEARTBEAT_INTERVAL_SECONDS * 1000);
-  ws.onclose = () => clearInterval(ping);
+  // Like an agent, it connects again when its socket closes: building the app blocks this process (and the
+  // server in it) for minutes, after which the server lets the silent computer go.
+  ws.onclose = () => {
+    clearInterval(ping);
+    setTimeout(() => {
+      if (app && computerSocket === ws) connectComputer();
+    }, 1000);
+  };
   ws.onopen = () =>
     ws.send(
       JSON.stringify({
@@ -198,6 +208,12 @@ const pixels = new Uint8Array(w * h * 3).map((_, i) => (i % 3 === 0 ? 60 + ((i /
 await tell(keeper.id, "/say Got your picture.", [
   { mediaType: "image/png", data: Buffer.from(encodePng(pixels, w, h, 3)).toString("base64") },
 ]);
+// A file you sent Keeper (ViewTests), before it asks for a secret.
+await api("POST", `/api/bots/${keeper.id}/inbox`, {
+  text: "/say Got your notes.",
+  files: [{ name: "notes.md", text: "# Release notes\n\nShip on Friday." }],
+});
+for (let i = 0; i < 100 && (await api("GET", `/api/bots/${keeper.id}`)).body?.state !== "idle"; i++) await Bun.sleep(100);
 await tell(keeper.id, "/vault-request deploy-key secret to deploy the new build");
 
 const control = Bun.serve({

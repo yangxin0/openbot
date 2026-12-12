@@ -36,6 +36,7 @@ import { approvalWords, GROUP_LABEL, isScript, isUpload, NO_DESKTOP, toolTitle }
 import {
   bubbleColors,
   describeCron,
+  fileDay,
   type Item,
   itemsOf,
   type Step,
@@ -441,11 +442,6 @@ function ThreadNote({ title }: { title?: string }) {
 // ---------- transcript ----------
 
 /** The day in a saved file's name: "2026-12-03". */
-function fileDay(ms: number): string {
-  const d = new Date(ms);
-  return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((x) => String(x).padStart(2, "0")).join("-");
-}
-
 function Transcript(props: {
   bot: BotDTO;
   mood: Mood;

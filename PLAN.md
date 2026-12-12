@@ -1182,8 +1182,11 @@ web port, and one UDP and one TCP port for the relay.
     whether each use asks you), its placeholder to copy, its use log, deleting it.
 160f4. [x] Templates in You: yours and the gallery's, a new bot from one, and sharing one (making and importing
     one stay in the web app; Save as template on a bot's page makes one).
-160g. [ ] Pictures and files full screen; a live view (Watch) and taking control, in a web view of the
-    server's viewer page; on a bot's computer, Watch, Open, and a tab or an agent tapped open it.
+160g. [x] Pictures and files full screen: a message's pictures to swipe through and zoom, a file's text, and
+    the system's share sheet for either (save, Files, another app).
+160g2. [ ] A live view (Watch) and taking control, in a web view of the server's viewer page (a route that shows
+    the live view alone); on a bot's computer, Watch, Open, and a tab or an agent tapped open it. It sees and
+    drives a person's screen: a second reader before it is installed.
 160h. [ ] Push with Allow and Deny on approvals (and Notifications in You: this phone on or off, what it is
     told), the share sheet, Shortcuts and a bot's shortcut, and dictation in the composer.
 160i. [ ] The web-view shells go: apps/ios and apps/android, their CI jobs and notes; the README, AGENTS.md

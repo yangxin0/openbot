@@ -11,13 +11,18 @@ import { FONT, useColors } from "../theme.ts";
 /** At most this wide, keeping its shape. */
 const WIDTH = 220;
 
-export function MessagePicture({ picture }: { picture: ChatPicture }) {
+/** A picture of a message; once here, a tap opens it full screen (`onOpen`, PLAN 160g). */
+export function MessagePicture({ picture, onOpen }: { picture: ChatPicture; onOpen?: () => void }) {
   const c = useColors();
   const state = usePicture(picture, true);
   const ratio = picture.width && picture.height ? picture.height / picture.width : 0.68;
   const box = { width: WIDTH, height: Math.round(Math.min(WIDTH * ratio, WIDTH * 1.6)) };
   if (state.status === "here")
-    return <Image source={{ uri: state.src }} style={[styles.picture, box]} contentFit="cover" accessibilityLabel="Picture" />;
+    return (
+      <Pressable accessibilityRole="imagebutton" accessibilityLabel="Picture" disabled={!onOpen} onPress={onOpen}>
+        <Image source={{ uri: state.src }} style={[styles.picture, box]} contentFit="cover" />
+      </Pressable>
+    );
   return (
     <View style={[styles.picture, box, styles.waiting, { backgroundColor: c.raised }]} accessibilityLabel="Picture">
       {state.status === "failed" ? (
@@ -31,13 +36,19 @@ export function MessagePicture({ picture }: { picture: ChatPicture }) {
   );
 }
 
-/** A file of a message: its kind, name and size (it opens to be read with PLAN 160g). */
-export function FileCard({ file }: { file: Pick<LinkedFile, "name" | "bytes"> }) {
+/** A file of a message: its kind, name and size; a tap opens its text (`onOpen`, PLAN 160g). */
+export function FileCard({ file, onOpen }: { file: Pick<LinkedFile, "name" | "bytes">; onOpen?: () => void }) {
   const c = useColors();
   const kind = (file.name.split(".").pop() ?? "").slice(0, 4).toUpperCase() || "FILE";
   const size = file.bytes >= 1_000_000 ? `${(file.bytes / 1_000_000).toFixed(1)} MB` : `${Math.max(1, Math.round(file.bytes / 1000))} KB`;
   return (
-    <View style={[styles.file, { backgroundColor: c.raised }]} accessibilityLabel={`${file.name}, ${size}`}>
+    <Pressable
+      accessibilityRole="button"
+      disabled={!onOpen}
+      onPress={onOpen}
+      style={({ pressed }) => [styles.file, { backgroundColor: c.raised, opacity: pressed ? 0.7 : 1 }]}
+      accessibilityLabel={`${file.name}, ${size}`}
+    >
       <View style={[styles.kind, { backgroundColor: c.main }]}>
         <Text style={[styles.kindText, { color: c.muted }]}>{kind}</Text>
       </View>
@@ -47,7 +58,7 @@ export function FileCard({ file }: { file: Pick<LinkedFile, "name" | "bytes"> })
         </Text>
         <Text style={[styles.note, { color: c.muted }]}>{size}</Text>
       </View>
-    </View>
+    </Pressable>
   );
 }
 

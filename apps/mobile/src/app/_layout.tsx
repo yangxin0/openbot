@@ -8,6 +8,7 @@ import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
 import { useColorScheme } from "react-native";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { getState, loadSession, setState, useStore } from "../../../../src/client/store.ts";
 import { applySavedTheme } from "../appearance.ts";
@@ -53,44 +54,49 @@ export default function Root() {
   // The system's theme for its own chrome (glass buttons flicker and screens flash white without it).
   const theme = scheme === "light" ? DefaultTheme : DarkTheme;
   return (
-    <KeyboardProvider>
-      <ThemeProvider value={{ ...theme, colors: { ...theme.colors, background: c.main, card: c.main, text: c.text, border: c.line } }}>
-        <StatusBar style={scheme === "light" ? "dark" : "light"} />
-        <Stack screenOptions={{ ...chrome, headerShown: false, headerTitleStyle: { ...chrome.headerTitleStyle, fontSize: 15 } }}>
-          {/* Where a screen not allowed now goes, said here: Expo Router's own choice is the first other route by
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <KeyboardProvider>
+        <ThemeProvider value={{ ...theme, colors: { ...theme.colors, background: c.main, card: c.main, text: c.text, border: c.line } }}>
+          <StatusBar style={scheme === "light" ? "dark" : "light"} />
+          <Stack screenOptions={{ ...chrome, headerShown: false, headerTitleStyle: { ...chrome.headerTitleStyle, fontSize: 15 } }}>
+            {/* Where a screen not allowed now goes, said here: Expo Router's own choice is the first other route by
               file name (that was the lock, so the app opened locked). */}
-          <Stack.Protected guard={signedIn} redirectTo={{ name: "server" }}>
-            <Stack.Screen name="index" />
-            <Stack.Screen name="bots/[id]" />
-            {/* A bot's page and its parts, on a sheet of the system's over the chat (app/page). */}
-            <Stack.Screen name="page" options={{ presentation: "modal" }} />
-            {/* You, from your initial on your bots: a sheet with a stack of its own (app/you). */}
-            <Stack.Screen name="you" options={{ presentation: "modal" }} />
-            {/* A new bot, from + on your bots: a sheet with the system's top bar (Cancel and Create). */}
-            <Stack.Screen
-              name="new-bot"
-              options={{ presentation: "modal", headerShown: true, headerTitleStyle: chrome.headerTitleStyle }}
-            />
-            <Stack.Screen
-              name="name"
-              options={{
-                headerShown: true,
-                presentation: "formSheet",
-                sheetAllowedDetents: [0.4],
-                sheetGrabberVisible: true,
-                headerTransparent: false,
-              }}
-            />
-          </Stack.Protected>
-          <Stack.Protected guard={!signedIn} redirectTo={{ name: "index" }}>
-            <Stack.Screen name="server" />
-            <Stack.Screen name="sign-in" options={{ headerShown: true }} />
-          </Stack.Protected>
-          {/* The lock, over everything until it is unlocked (app/locked.tsx). */}
-          <Stack.Screen name="locked" options={{ presentation: "fullScreenModal", gestureEnabled: false, animation: "fade" }} />
-        </Stack>
-        <Toast />
-      </ThemeProvider>
-    </KeyboardProvider>
+            <Stack.Protected guard={signedIn} redirectTo={{ name: "server" }}>
+              <Stack.Screen name="index" />
+              <Stack.Screen name="bots/[id]" />
+              {/* A bot's page and its parts, on a sheet of the system's over the chat (app/page). */}
+              <Stack.Screen name="page" options={{ presentation: "modal" }} />
+              {/* A picture over everything, and a file's text on a sheet, from a chat (app/picture.tsx, app/file.tsx). */}
+              <Stack.Screen name="picture" options={{ presentation: "fullScreenModal", animation: "fade", headerShown: false }} />
+              <Stack.Screen name="file" options={{ presentation: "modal", headerShown: true, headerTitleStyle: chrome.headerTitleStyle }} />
+              {/* You, from your initial on your bots: a sheet with a stack of its own (app/you). */}
+              <Stack.Screen name="you" options={{ presentation: "modal" }} />
+              {/* A new bot, from + on your bots: a sheet with the system's top bar (Cancel and Create). */}
+              <Stack.Screen
+                name="new-bot"
+                options={{ presentation: "modal", headerShown: true, headerTitleStyle: chrome.headerTitleStyle }}
+              />
+              <Stack.Screen
+                name="name"
+                options={{
+                  headerShown: true,
+                  presentation: "formSheet",
+                  sheetAllowedDetents: [0.4],
+                  sheetGrabberVisible: true,
+                  headerTransparent: false,
+                }}
+              />
+            </Stack.Protected>
+            <Stack.Protected guard={!signedIn} redirectTo={{ name: "index" }}>
+              <Stack.Screen name="server" />
+              <Stack.Screen name="sign-in" options={{ headerShown: true }} />
+            </Stack.Protected>
+            {/* The lock, over everything until it is unlocked (app/locked.tsx). */}
+            <Stack.Screen name="locked" options={{ presentation: "fullScreenModal", gestureEnabled: false, animation: "fade" }} />
+          </Stack>
+          <Toast />
+        </ThemeProvider>
+      </KeyboardProvider>
+    </GestureHandlerRootView>
   );
 }

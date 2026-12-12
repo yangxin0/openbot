@@ -6,11 +6,21 @@ import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { api, errorText } from "../../../../src/client/api.ts";
 import type { DesktopIndex } from "../../../../src/client/desktop-words.ts";
-import { pictureOf, toast, useStore } from "../../../../src/client/store.ts";
+import { fileOf, pictureOf, toast, useStore } from "../../../../src/client/store.ts";
 import { toolTitle } from "../../../../src/client/tool-words.ts";
-import { bubbleColors, describeCron, type Item, type Step, stepsWords, timeLabel, userWords } from "../../../../src/client/transcript.ts";
+import {
+  bubbleColors,
+  describeCron,
+  fileDay,
+  type Item,
+  type Step,
+  stepsWords,
+  timeLabel,
+  userWords,
+} from "../../../../src/client/transcript.ts";
 import type { ApprovalDTO, BotDTO, ComputerDTO, VaultRequestDTO } from "../../../../src/shared/api.ts";
 import { FONT, useColors } from "../theme.ts";
+import { showFile, showPictures } from "../viewing.ts";
 import { ApprovalCard, HandoverCard, VaultRequestCard } from "./cards.tsx";
 import { Markdown } from "./markdown.tsx";
 import { FileCard, MessagePicture } from "./pictures.tsx";
@@ -37,11 +47,28 @@ export function ChatItem({ item, ctx }: { item: Item; ctx: ItemContext }) {
     case "user":
       return (
         <View style={styles.yours}>
-          {item.pictures?.map((link) => (
-            <MessagePicture key={link.url} picture={pictureOf(ctx.bot.id, ctx.threadId, link)} />
+          {item.pictures?.map((link, n, links) => (
+            <MessagePicture
+              key={link.url}
+              picture={pictureOf(ctx.bot.id, ctx.threadId, link)}
+              onOpen={() =>
+                showPictures({
+                  pictures: links.map((l) => pictureOf(ctx.bot.id, ctx.threadId, l)),
+                  first: n,
+                  caption: `You sent this, ${timeLabel(item.at)}`,
+                  file: `picture-${fileDay(item.at)}`,
+                })
+              }
+            />
           ))}
           {item.files?.map((file) => (
-            <FileCard key={file.url} file={file} />
+            <FileCard
+              key={file.url}
+              file={file}
+              onOpen={() =>
+                showFile({ file: fileOf(ctx.bot.id, ctx.threadId, file), name: file.name, caption: `You sent this, ${timeLabel(item.at)}` })
+              }
+            />
           ))}
           {item.text ? <YourText text={item.text} color={ctx.bot.color} /> : null}
         </View>
@@ -175,7 +202,20 @@ function StepRow({ step, ctx }: { step: Step; ctx: ItemContext }) {
       {open
         ? ((result?.content ?? []) as any[])
             .filter((part) => part.type === "image" && part.source?.type === "url")
-            .map((part) => <MessagePicture key={part.source.url} picture={pictureOf(ctx.bot.id, ctx.threadId, part.source)} />)
+            .map((part, n, parts) => (
+              <MessagePicture
+                key={part.source.url}
+                picture={pictureOf(ctx.bot.id, ctx.threadId, part.source)}
+                onOpen={() =>
+                  showPictures({
+                    pictures: parts.map((p) => pictureOf(ctx.bot.id, ctx.threadId, p.source)),
+                    first: n,
+                    caption: `${ctx.bot.name}: ${title}`,
+                    file: `screenshot-${fileDay(step.at)}`,
+                  })
+                }
+              />
+            ))
         : null}
       {open && output ? (
         <Text style={[styles.output, { color: c.muted, backgroundColor: c.raised }]} numberOfLines={24}>

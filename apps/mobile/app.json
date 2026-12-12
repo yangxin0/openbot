@@ -58,7 +58,8 @@
         {
           "faceIDPermission": "OpenBot can ask for Face ID before showing your bots."
         }
-      ]
+      ],
+      "expo-sharing"
     ],
     "experiments": {
       "typedRoutes": true

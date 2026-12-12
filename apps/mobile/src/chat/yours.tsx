@@ -6,10 +6,12 @@ import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { api, errorText } from "../../../../src/client/api.ts";
 import { editSend, removeSend, retrySend, toast } from "../../../../src/client/store.ts";
+import { fileDay } from "../../../../src/client/transcript.ts";
 import { SENDING_AFTER, waitingWith, type YourRow } from "../../../../src/client/yours.ts";
 import type { BotDTO } from "../../../../src/shared/api.ts";
 import { textBytes } from "../../../../src/shared/message-files.ts";
 import { FONT, useColors } from "../theme.ts";
+import { showFile, showPictures } from "../viewing.ts";
 import { YourText } from "./items.tsx";
 import { FileCard, MessagePicture } from "./pictures.tsx";
 
@@ -27,6 +29,13 @@ function Under({ text, wrong, actions }: { text: string; wrong?: boolean; action
   );
 }
 
+/** A picture you are sending, from its bytes: it is already here. */
+const notSent = (image: { mediaType: string; data: string }) => ({
+  url: `data:${image.mediaType};base64,${image.data}`,
+  mediaType: image.mediaType,
+  bytes: Math.round(image.data.length * 0.75),
+});
+
 export function Yours({ bot, row: { item, mine, held } }: { bot: BotDTO; row: YourRow }) {
   const [, tick] = useState(0);
   const onTheWay = !!mine && !mine.sent && mine.refused === undefined;
@@ -41,18 +50,21 @@ export function Yours({ bot, row: { item, mine, held } }: { bot: BotDTO; row: Yo
   const unqueue = () => item && void api.del(`/api/bots/${bot.id}/inbox/${item.id}`).catch((err) => toast(errorText(err)));
   return (
     <View style={styles.yours}>
-      {mine?.images?.map((image, n) => (
+      {mine?.images?.map((image, n, images) => (
         <MessagePicture
           key={String(n)}
-          picture={{
-            url: `data:${image.mediaType};base64,${image.data}`,
-            mediaType: image.mediaType,
-            bytes: Math.round(image.data.length * 0.75),
-          }}
+          picture={notSent(image)}
+          onOpen={() =>
+            showPictures({ pictures: images.map(notSent), first: n, caption: "Not sent yet", file: `picture-${fileDay(Date.now())}` })
+          }
         />
       ))}
       {mine?.files?.map((file) => (
-        <FileCard key={file.name} file={{ name: file.name, bytes: textBytes(file.text) }} />
+        <FileCard
+          key={file.name}
+          file={{ name: file.name, bytes: textBytes(file.text) }}
+          onOpen={() => showFile({ file: { text: file.text }, name: file.name, caption: "Not sent yet" })}
+        />
       ))}
       {mine ? (
         mine.text ? (
