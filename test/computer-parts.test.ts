@@ -225,3 +225,34 @@ describe("adding a computer", () => {
     ]);
   });
 });
+
+describe("a computer in Settings", () => {
+  test("its line: online or when last seen, its system, and who uses it", () => {
+    const mac = computer({}, { name: "studio", platform: "darwin", online: true });
+    expect(p.computerSummary(mac, [bot, { id: "b2", name: "Ops" } as BotDTO])).toBe("Online, macOS, used by Writer and Ops");
+    const gone = computer({}, { platform: "linux", online: false, lastSeen: null });
+    expect(p.computerSummary(gone, [])).toBe("Not connected yet, Linux, no bots");
+    expect(p.osLabel({ platform: "win32", arch: "x64" })).toBe("Windows x64");
+    expect(p.needsWords(1)).toBe("1 thing needs you");
+    expect(p.needsWords(2)).toBe("2 things need you");
+  });
+
+  test("its browser by name, and each agent's words", () => {
+    expect(p.browserName({ engine: "chrome", version: "158", own: false } as never)).toBe("Google Chrome 158");
+    expect(p.browserName({ engine: "chromium", version: "", own: true } as never)).toBe("Chrome for Testing");
+    expect(p.agentHint(agent("claude", "ready"))).toBe("Claude Agent SDK. Signed in on this computer");
+    expect(p.agentHint({ ...agent("codex", "failed"), detail: "node is missing" })).toBe("node is missing");
+    expect(p.agentHint(agent("codex", "sign-in"))).toBe("Not signed in");
+  });
+
+  test("what is run there says the computer and the agent", () => {
+    const box = computer({}, { name: "box" });
+    expect(p.COMMANDS.signIn(box, agent("codex", "sign-in"))).toEqual({
+      title: "Sign in to Codex",
+      text: "Run this on box. It opens the sign-in page there.",
+      command: "openbot-computer agents sign-in codex",
+    });
+    expect(p.COMMANDS.screen(box, ["xvfb", "xdotool"]).text).toContain("(xvfb and xdotool)");
+    expect(p.COMMANDS.libraries(box).command).toBe("openbot-computer install-packages");
+  });
+});

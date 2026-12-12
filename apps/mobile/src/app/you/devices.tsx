@@ -3,16 +3,14 @@
 
 import { Stack } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
-import { Alert, Pressable, StyleSheet, Text } from "react-native";
+import { Alert } from "react-native";
 import { api, errorText } from "../../../../../src/client/api.ts";
 import { toast } from "../../../../../src/client/store.ts";
 import { timeAgo } from "../../../../../src/client/transcript.ts";
 import type { SessionDTO } from "../../../../../src/shared/api.ts";
-import { Card, Hint, Page, Row } from "../../rows.tsx";
-import { FONT, useColors } from "../../theme.ts";
+import { Card, Hint, Page, Pill, Row } from "../../rows.tsx";
 
 export default function Devices() {
-  const c = useColors();
   const [sessions, setSessions] = useState<SessionDTO[] | null>(null);
   const load = useCallback(
     () =>
@@ -44,14 +42,7 @@ export default function Devices() {
                 last={i === list.length - 1}
                 end={
                   s.thisDevice ? undefined : (
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={`Sign out ${s.label}`}
-                      onPress={() => act(api.del(`/api/sessions/${s.id}`))}
-                      style={({ pressed }) => [styles.pill, { borderColor: c.line, opacity: pressed ? 0.6 : 1 }]}
-                    >
-                      <Text style={[styles.pillText, { color: c.text }]}>Sign out</Text>
-                    </Pressable>
+                    <Pill label="Sign out" a11y={`Sign out ${s.label}`} onPress={() => act(api.del(`/api/sessions/${s.id}`))} />
                   )
                 }
               />
@@ -78,8 +69,3 @@ export default function Devices() {
     </>
   );
 }
-
-const styles = StyleSheet.create({
-  pill: { height: 32, paddingHorizontal: 12, borderRadius: 16, borderWidth: 1, justifyContent: "center" },
-  pillText: { fontFamily: FONT.semibold, fontSize: 14 },
-});

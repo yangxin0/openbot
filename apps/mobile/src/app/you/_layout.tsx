@@ -10,7 +10,11 @@ export default function YouLayout() {
   const chrome = useChrome();
   return (
     <>
-      <Stack screenOptions={{ ...chrome, headerShown: true }} />
+      <Stack screenOptions={{ ...chrome, headerShown: true }}>
+        {["add-computer", "command"].map((form) => (
+          <Stack.Screen key={form} name={form} options={{ presentation: "modal" }} />
+        ))}
+      </Stack>
       <Toast />
     </>
   );

@@ -1,6 +1,6 @@
 // You (the canvas's "You on a phone"): your account, then Settings' sections and the app's own (the theme,
 // this server, the lock, another server), and Sign out at the end, as the web app's You on a phone lists them.
-// Computers and the vault come in 160f2, notifications and templates in 160f3.
+// The vault, notifications and templates come in 160f3.
 
 import { router, Stack, useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
@@ -17,6 +17,7 @@ import { useColors } from "../../theme.ts";
 export default function You() {
   const c = useColors();
   const user = useStore((s) => s.user);
+  const computers = useStore((s) => s.computers);
   const [theme, setTheme] = useState(savedTheme);
   const [devices, setDevices] = useState<number | null>(null);
   const [lock, setLockShown] = useState(lockOn);
@@ -51,6 +52,13 @@ export default function You() {
           />
         </Card>
         <Card>
+          <Row
+            icon={{ ios: "desktopcomputer", android: "computer" }}
+            label="Computers"
+            value={computers.length ? String(computers.length) : ""}
+            chevron
+            onPress={() => open("computers")}
+          />
           <Row
             icon={{ ios: "laptopcomputer.and.iphone", android: "devices" }}
             label="Devices"

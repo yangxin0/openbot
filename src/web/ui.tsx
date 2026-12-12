@@ -2,7 +2,6 @@ import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useRef,
 import { createPortal } from "react-dom";
 import type { Mood } from "../client/moods.ts";
 import type { PictureSource } from "../client/picture-svg.ts";
-import type { ComputerDTO } from "../shared/api.ts";
 import { BRAND, CREW, DROP, eyeRects, FACE } from "../shared/brand.ts";
 import { onColor } from "../shared/pictures.ts";
 import { BotPicture } from "./pictures.tsx";
@@ -20,11 +19,6 @@ export function Working({ label = "Working" }: { label?: string }) {
 
 export function Led({ on, title }: { on: boolean; title?: string }) {
   return <span className={on ? "led on" : "led"} role="img" aria-label={title ?? (on ? "online" : "offline")} title={title} />;
-}
-
-export function osLabel(c: Pick<ComputerDTO, "platform" | "arch">): string {
-  const os = c.platform === "darwin" ? "macOS" : c.platform === "win32" ? "Windows" : c.platform === "linux" ? "Linux" : (c.platform ?? "");
-  return [os, c.arch].filter(Boolean).join(" ");
 }
 
 export function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {

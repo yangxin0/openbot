@@ -193,6 +193,23 @@ export function PageField({ style, ref, ...props }: TextInputProps & { ref?: Ref
   );
 }
 
+/** A small button with an outline, at a row's end (Sign out, Install, Fix). */
+export function Pill({ label, a11y, disabled, onPress }: { label: string; a11y?: string; disabled?: boolean; onPress: () => void }) {
+  const c = useColors();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={a11y ?? label}
+      accessibilityState={{ disabled: !!disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => [styles.pill, { borderColor: c.line, opacity: disabled ? 0.4 : pressed ? 0.6 : 1 }]}
+    >
+      <Text style={[styles.pillText, { color: c.text }]}>{label}</Text>
+    </Pressable>
+  );
+}
+
 /** Your initial in a circle (You, your account). */
 export function Initial({ name, size }: { name: string; size: number }) {
   const c = useColors();
@@ -227,6 +244,8 @@ const styles = StyleSheet.create({
   box: { width: 22, height: 22, borderRadius: 11, borderWidth: 1.5, alignItems: "center", justifyContent: "center" },
   checkText: { flex: 1, fontFamily: FONT.regular, fontSize: 15.5, lineHeight: 21 },
   initial: { alignItems: "center", justifyContent: "center" },
+  pill: { height: 32, paddingHorizontal: 12, borderRadius: 16, borderWidth: 1, justifyContent: "center" },
+  pillText: { fontFamily: FONT.semibold, fontSize: 14 },
   initialText: { fontFamily: FONT.semibold },
   field: { minHeight: 48, borderRadius: 14, borderWidth: 1, paddingHorizontal: 16, fontFamily: FONT.regular, fontSize: 16 },
   fieldTall: { minHeight: 96, paddingTop: 12, paddingBottom: 12, textAlignVertical: "top" },

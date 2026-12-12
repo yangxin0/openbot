@@ -1,7 +1,7 @@
 // A bot's computer (the canvas's "A bot's page on a phone", Computer), as the web app's card shows it: online or
 // when it was last seen, Change (the system's menu: your computers, none, or Add a computer), and its desktop,
-// browser and agents in the same words. Then its working folder. Watching a part comes with the live view
-// (PLAN 160g); fixing or adding one, with the computer in You (160f).
+// browser and agents in the same words, with Fix and Add, which open the computer's details. Then its working
+// folder. Watching a part comes with the live view (PLAN 160g).
 
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
@@ -20,7 +20,7 @@ import { loadAgentRuns, loadTabs, patchBot, useStore } from "../../../../../../s
 import { timeAgo } from "../../../../../../src/client/transcript.ts";
 import type { AgentRunDTO, BotDTO, ComputerDTO } from "../../../../../../src/shared/api.ts";
 import { MoreMenu } from "../../../more-menu";
-import { Card, Hint, Label, Line, Page, PageField, Row } from "../../../rows.tsx";
+import { Card, Hint, Label, Line, Page, PageField, Pill, Row } from "../../../rows.tsx";
 import { FONT, MONO, useColors } from "../../../theme.ts";
 
 const NO_RUNS: AgentRunDTO[] = [];
@@ -97,14 +97,29 @@ function Parts({ bot, computer: pc }: { bot: BotDTO; computer: ComputerDTO }) {
   const handed = approvals.some((a) => a.group === "handoff" && a.botId === bot.id && a.input.screen !== "desktop");
   const list = tabs && !browser.action && !browser.need && !pc.off.includes("browser") ? tabs : null;
   const need = (on?: boolean) => (on ? c.amber : undefined);
+  // Fix and Add open the computer's details (as in You), where the command to run there is.
+  const details = (action: "fix" | "add", part: string) => (
+    <Pill
+      label={action === "fix" ? "Fix" : "Add"}
+      a11y={`${action === "fix" ? "Fix" : "Add"}: ${part}`}
+      onPress={() => router.push({ pathname: "/page/[id]/computer-details" as never, params: { id: bot.id, cid: pc.id } })}
+    />
+  );
   return (
     <>
-      <Row icon={{ ios: "cursorarrow", android: "mouse" }} label="Desktop" sub={desktop.text} subColor={need(desktop.need)} />
+      <Row
+        icon={{ ios: "cursorarrow", android: "mouse" }}
+        label="Desktop"
+        sub={desktop.text}
+        subColor={need(desktop.need)}
+        end={desktop.action === "fix" || desktop.action === "add" ? details(desktop.action, "Desktop") : undefined}
+      />
       <Row
         icon={{ ios: "globe", android: "language" }}
         label="Browser"
         sub={browser.text || " "}
         subColor={need(browser.need)}
+        end={browser.action === "fix" ? details("fix", "Browser") : undefined}
         last={!!list?.length}
       />
       {list?.length ? (
@@ -135,7 +150,14 @@ function Parts({ bot, computer: pc }: { bot: BotDTO; computer: ComputerDTO }) {
           <Line />
         </>
       ) : null}
-      <Row icon={{ ios: "terminal", android: "terminal" }} label="Agents" sub={agents.text} subColor={need(agentsNeed)} last />
+      <Row
+        icon={{ ios: "terminal", android: "terminal" }}
+        label="Agents"
+        sub={agents.text}
+        subColor={need(agentsNeed)}
+        end={agents.action === "add" ? details("add", "Agents") : undefined}
+        last
+      />
     </>
   );
 }

@@ -1,29 +1,12 @@
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { api, errorText } from "../../client/api.ts";
-import { needsCount } from "../../client/computer-parts.ts";
+import { AGENT_STANDS, agentHint, browserName, COMMANDS, computerSummary, needsCount, needsWords } from "../../client/computer-parts.ts";
 import { loadTabs, toast, useStore } from "../../client/store.ts";
-import { timeAgo } from "../../client/transcript.ts";
 import type { BotDTO, ComputerDTO } from "../../shared/api.ts";
 import type { AcpAgentInfo, Part } from "../../shared/protocol.ts";
 import { Icon } from "../icons.tsx";
 import { bridge, useThisComputer } from "../this-computer.ts";
-import { copy, Field, Modal, osLabel } from "../ui.tsx";
-
-const BROWSERS = { chrome: "Google Chrome", msedge: "Microsoft Edge", chromium: "Chromium" };
-
-/** "used by Writer and Ops" */
-function usedBy(bots: BotDTO[]): string {
-  if (bots.length === 0) return "no bots";
-  const names = bots.map((b) => b.name);
-  return `used by ${names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0]}`;
-}
-
-function summaryOf(c: ComputerDTO, bots: BotDTO[]): string {
-  const os = c.platform ? osLabel({ platform: c.platform, arch: null }) : "";
-  return [c.online ? "Online" : c.lastSeen ? `Offline, last seen ${timeAgo(c.lastSeen)}` : "Not connected yet", os, usedBy(bots)]
-    .filter(Boolean)
-    .join(", ");
-}
+import { copy, Field, Modal } from "../ui.tsx";
 
 /** One of several computers, on one line; it opens in place. */
 export function ComputerLine({ computer: c, bots, onOpen }: { computer: ComputerDTO; bots: BotDTO[]; onOpen: () => void }) {
@@ -36,9 +19,9 @@ export function ComputerLine({ computer: c, bots, onOpen }: { computer: Computer
         </span>
         <span className="row-text">
           {c.name}
-          <span className="row-hint">{summaryOf(c, bots)}</span>
+          <span className="row-hint">{computerSummary(c, bots)}</span>
         </span>
-        {needs ? <span className="part-note">{needs === 1 ? "1 thing needs you" : `${needs} things need you`}</span> : null}
+        {needs ? <span className="part-note">{needsWords(needs)}</span> : null}
         <span className="part-chevron">
           <Icon name="chevron" size={16} />
         </span>
@@ -107,7 +90,7 @@ export function ComputerDetails({
         ) : (
           <span className="row-text">
             <strong>{c.name}</strong>
-            <span className="row-hint">{summaryOf(c, bots)}</span>
+            <span className="row-hint">{computerSummary(c, bots)}</span>
           </span>
         )}
         <button type="button" className="pill" onClick={() => setNaming(true)}>
@@ -275,9 +258,7 @@ function DesktopPart({ computer: c, here }: { computer: ComputerDTO; here: boole
       )}
       {adding ? (
         <CommandDialog
-          title={`A screen for ${c.name}`}
-          text={`Run this on ${c.name}. It installs what is missing from the system's packages (${adding.join(" and ")}) and asks for your password there. OpenBot then starts a screen of its own.`}
-          command="openbot-computer install-packages"
+          {...COMMANDS.screen(c, adding)}
           onClose={() => {
             setAdding(null);
             lookAgain(c);
@@ -311,7 +292,7 @@ function BrowserPart({ computer: c, bots }: { computer: ComputerDTO; bots: BotDT
     <PartCard computer={c} part="browser" icon="globe" name="Browser" about="Each bot has a Chrome of its own, without a window">
       {b ? (
         // The browser OpenBot brought is named as what it is.
-        <PartLine dot="" name={[b.own ? "Chrome for Testing" : BROWSERS[b.engine], b.version].filter(Boolean).join(" ")}>
+        <PartLine dot="" name={browserName(b)}>
           {open ? <span className="part-note part-who">{open}</span> : null}
         </PartLine>
       ) : own?.state === "getting" ? (
@@ -348,9 +329,7 @@ function BrowserPart({ computer: c, bots }: { computer: ComputerDTO; bots: BotDT
       )}
       {installing ? (
         <CommandDialog
-          title="Libraries for Chrome"
-          text={`Run this on ${c.name}. It installs the libraries and fonts Chrome needs from the system's packages and asks for your password there. The browser is then found by itself.`}
-          command="openbot-computer install-packages"
+          {...COMMANDS.libraries(c)}
           onClose={() => {
             setInstalling(false);
             lookAgain(c);
@@ -361,16 +340,6 @@ function BrowserPart({ computer: c, bots }: { computer: ComputerDTO; bots: BotDT
   );
 }
 
-const STANDS: Record<AcpAgentInfo["status"], { dot: string; hint: string; note?: string }> = {
-  ready: { dot: "", hint: "Signed in on this computer", note: "Ready" },
-  "sign-in": { dot: "need", hint: "Not signed in" },
-  failed: { dot: "need", hint: "Does not start" },
-  checking: { dot: "off", hint: "Started to see how it stands", note: "Checking" },
-  unchecked: { dot: "off", hint: "Not checked" },
-  new: { dot: "off", hint: "Not used yet: it downloads when first used" },
-  missing: { dot: "off", hint: "Not installed" },
-};
-
 function AgentsPart({ computer: c, here }: { computer: ComputerDTO; here: boolean }) {
   const [busy, setBusy] = useState("");
   const [adding, setAdding] = useState(false);
@@ -380,19 +349,11 @@ function AgentsPart({ computer: c, here }: { computer: ComputerDTO; here: boolea
   const check = (id: string) => void api.post(`/api/computers/${c.id}/checks`, { agent: id }).catch((err) => toast(errorText(err)));
   const signIn = (a: AcpAgentInfo) => {
     if (local) return void local({ action: "sign-in", id: a.id }).then((r) => r.error && toast(r.error));
-    setCommand({
-      title: `Sign in to ${a.name}`,
-      text: `Run this on ${c.name}. It opens the sign-in page there.`,
-      command: `openbot-computer agents sign-in ${a.id}`,
-    });
+    setCommand(COMMANDS.signIn(c, a));
   };
   const install = async (a: AcpAgentInfo) => {
     if (!local) {
-      return setCommand({
-        title: `Install ${a.name}`,
-        text: `Run this on ${c.name}. It needs Node.js there.`,
-        command: `openbot-computer agents install ${a.id}`,
-      });
+      return setCommand(COMMANDS.install(c, a));
     }
     setBusy(a.id);
     const r = await local({ action: "install", id: a.id }).catch((err) => ({ error: errorText(err) }));
@@ -401,26 +362,15 @@ function AgentsPart({ computer: c, here }: { computer: ComputerDTO; here: boolea
   };
   const add = () => {
     if (local) return setAdding(true);
-    setCommand({
-      title: "Add an agent",
-      text: `Run this on ${c.name}, with its name and the command that starts it. It runs as you: add only programs you trust.`,
-      command: 'openbot-computer agents add Goose "goose acp"',
-    });
+    setCommand(COMMANDS.addAgent(c));
   };
 
   return (
     <PartCard computer={c} part="agents" icon="agent" name="Agents" about="Coding agents on this computer that bots may give work to">
       {c.capabilities.acp.map((a) => {
-        const s = STANDS[a.status];
-        const hint = a.status === "failed" && a.detail ? a.detail : s.hint;
+        const s = AGENT_STANDS[a.status];
         return (
-          <PartLine
-            key={a.id}
-            dot={s.dot}
-            name={a.name}
-            hint={a.id === "claude" && a.status !== "failed" ? `Claude Agent SDK. ${hint}` : hint}
-            need={a.status === "failed"}
-          >
+          <PartLine key={a.id} dot={s.dot} name={a.name} hint={agentHint(a)} need={a.status === "failed"}>
             {s.note ? <span className="part-note">{s.note}</span> : null}
             {a.status === "sign-in" ? (
               <button type="button" className="pill" onClick={() => signIn(a)}>

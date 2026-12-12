@@ -3,6 +3,7 @@
 
 import type { AgentRunDTO, ApprovalDTO, BotDTO, ComputerDTO } from "../shared/api.ts";
 import { type AcpAgentInfo, agentUsable, type BrowserTab, type Part } from "../shared/protocol.ts";
+import { timeAgo } from "./transcript.ts";
 
 export interface PartState {
   text: string;
@@ -140,6 +141,88 @@ export function pairCommands(server: string, code: string, installer: boolean): 
     { label: "From a clone of the OpenBot repository", text: `bun src/computer/main.ts join ${server} ${code}` },
   ];
 }
+
+// ---------- a computer in Settings ----------
+
+export function osLabel(c: Pick<ComputerDTO, "platform" | "arch">): string {
+  const os = c.platform === "darwin" ? "macOS" : c.platform === "win32" ? "Windows" : c.platform === "linux" ? "Linux" : (c.platform ?? "");
+  return [os, c.arch].filter(Boolean).join(" ");
+}
+
+/** "used by Writer and Ops" */
+function usedBy(bots: BotDTO[]): string {
+  if (bots.length === 0) return "no bots";
+  const names = bots.map((b) => b.name);
+  return `used by ${names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0]}`;
+}
+
+/** "Online, macOS, used by Writer and Ops": a computer on one line. */
+export function computerSummary(c: ComputerDTO, bots: BotDTO[]): string {
+  const os = c.platform ? osLabel({ platform: c.platform, arch: null }) : "";
+  return [c.online ? "Online" : c.lastSeen ? `Offline, last seen ${timeAgo(c.lastSeen)}` : "Not connected yet", os, usedBy(bots)]
+    .filter(Boolean)
+    .join(", ");
+}
+
+export const needsWords = (n: number) => (n === 1 ? "1 thing needs you" : `${n} things need you`);
+
+const BROWSERS = { chrome: "Google Chrome", msedge: "Microsoft Edge", chromium: "Chromium" };
+
+/** The browser bots use there, as what it is: "Google Chrome 158", or the one OpenBot brought. */
+export const browserName = (b: NonNullable<ComputerDTO["capabilities"]["browser"]>) =>
+  [b.own ? "Chrome for Testing" : BROWSERS[b.engine], b.version].filter(Boolean).join(" ");
+
+/** How an agent stands on its computer: its dot, the words under it, and what is said at its end. */
+export const AGENT_STANDS: Record<AcpAgentInfo["status"], { dot: "" | "need" | "off"; hint: string; note?: string }> = {
+  ready: { dot: "", hint: "Signed in on this computer", note: "Ready" },
+  "sign-in": { dot: "need", hint: "Not signed in" },
+  failed: { dot: "need", hint: "Does not start" },
+  checking: { dot: "off", hint: "Started to see how it stands", note: "Checking" },
+  unchecked: { dot: "off", hint: "Not checked" },
+  new: { dot: "off", hint: "Not used yet: it downloads when first used" },
+  missing: { dot: "off", hint: "Not installed" },
+};
+
+/** An agent's words under its name. */
+export function agentHint(a: AcpAgentInfo): string {
+  const hint = a.status === "failed" && a.detail ? a.detail : AGENT_STANDS[a.status].hint;
+  return a.id === "claude" && a.status !== "failed" ? `Claude Agent SDK. ${hint}` : hint;
+}
+
+/** What to run on a computer, seen from another device: a program is never added from far away. */
+export interface ComputerCommand {
+  title: string;
+  text: string;
+  command: string;
+}
+
+export const COMMANDS = {
+  signIn: (c: ComputerDTO, a: AcpAgentInfo): ComputerCommand => ({
+    title: `Sign in to ${a.name}`,
+    text: `Run this on ${c.name}. It opens the sign-in page there.`,
+    command: `openbot-computer agents sign-in ${a.id}`,
+  }),
+  install: (c: ComputerDTO, a: AcpAgentInfo): ComputerCommand => ({
+    title: `Install ${a.name}`,
+    text: `Run this on ${c.name}. It needs Node.js there.`,
+    command: `openbot-computer agents install ${a.id}`,
+  }),
+  addAgent: (c: ComputerDTO): ComputerCommand => ({
+    title: "Add an agent",
+    text: `Run this on ${c.name}, with its name and the command that starts it. It runs as you: add only programs you trust.`,
+    command: 'openbot-computer agents add Goose "goose acp"',
+  }),
+  screen: (c: ComputerDTO, lacks: string[]): ComputerCommand => ({
+    title: `A screen for ${c.name}`,
+    text: `Run this on ${c.name}. It installs what is missing from the system's packages (${lacks.join(" and ")}) and asks for your password there. OpenBot then starts a screen of its own.`,
+    command: "openbot-computer install-packages",
+  }),
+  libraries: (c: ComputerDTO): ComputerCommand => ({
+    title: "Libraries for Chrome",
+    text: `Run this on ${c.name}. It installs the libraries and fonts Chrome needs from the system's packages and asks for your password there. The browser is then found by itself.`,
+    command: "openbot-computer install-packages",
+  }),
+};
 
 // ---------- tabs ----------
 
