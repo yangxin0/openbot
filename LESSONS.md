@@ -36,7 +36,7 @@ Add a line in the commit that found it, or sharpen an old line instead of repeat
 - A menu `sublabel` needs macOS 14.4. Opaque icons must have no alpha channel (the App Store refuses them).
 
 ## Phone apps
-- An iPhone needs Xcode signed in (a free team: `ios-device.ts --no-push`); Xcode reads the App Group from the project file only.
+- iPhone installs need Xcode signed in (free team: `--no-push`); App Groups come from the project file; app ids are global (`iphone.ts` adds the team).
 - The app's WKWebView takes the keyboard off the window and calls it a zoom (1.07), kept afterwards without `maximum-scale=1`;
   it slides its page unless its scroll offset is pinned. Android builds only in CI; AGP 9 compiles Kotlin.
 - iOS's `NSAllowsLocalNetworking` leaves out Tailscale's 100.x and voids `NSAllowsArbitraryLoads`; "no server answers": log a simulator copy's own error (-1022).
