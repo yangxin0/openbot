@@ -44,7 +44,15 @@
           }
         }
       ],
-      "expo-image"
+      "expo-image",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "OpenBot sends the photos you pick to your bot.",
+          "cameraPermission": "OpenBot sends the photos you take to your bot.",
+          "microphonePermission": false
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true

@@ -6,18 +6,25 @@ import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { api, errorText } from "../../../../src/client/api.ts";
 import type { DesktopIndex } from "../../../../src/client/desktop-words.ts";
-import { toast, useStore } from "../../../../src/client/store.ts";
+import { MAIN, pictureOf, toast, useStore } from "../../../../src/client/store.ts";
 import { toolTitle } from "../../../../src/client/tool-words.ts";
 import { bubbleColors, describeCron, type Item, type Step, stepsWords, timeLabel } from "../../../../src/client/transcript.ts";
-import type { BotDTO } from "../../../../src/shared/api.ts";
+import type { ApprovalDTO, BotDTO, ComputerDTO, VaultRequestDTO } from "../../../../src/shared/api.ts";
 import { FONT, useColors } from "../theme.ts";
+import { ApprovalCard, HandoverCard, VaultRequestCard } from "./cards.tsx";
 import { Markdown } from "./markdown.tsx";
+import { FileCard, MessagePicture } from "./pictures.tsx";
 
 export interface ItemContext {
   bot: BotDTO;
   /** Tool results by the call they answer. */
   results: Map<string, any>;
   desktop: DesktopIndex;
+  /** The cards that wait for you: approvals by the call they are for, and the bot's vault requests. */
+  approvalFor: Map<string, ApprovalDTO>;
+  vaultRequests: VaultRequestDTO[];
+  computer: ComputerDTO | null;
+  takeOver?: (approval: ApprovalDTO) => void;
 }
 
 export function ChatItem({ item, ctx }: { item: Item; ctx: ItemContext }) {
@@ -26,7 +33,17 @@ export function ChatItem({ item, ctx }: { item: Item; ctx: ItemContext }) {
     case "time":
       return <Text style={[styles.time, { color: c.muted }]}>{timeLabel(item.at)}</Text>;
     case "user":
-      return <YourText text={item.text} color={ctx.bot.color} />;
+      return (
+        <View style={styles.yours}>
+          {item.pictures?.map((link) => (
+            <MessagePicture key={link.url} picture={pictureOf(ctx.bot.id, MAIN, link)} />
+          ))}
+          {item.files?.map((file) => (
+            <FileCard key={file.url} file={file} />
+          ))}
+          {item.text ? <YourText text={item.text} color={ctx.bot.color} /> : null}
+        </View>
+      );
     case "bot":
       return (
         <View style={[styles.bubble, styles.botBubble, { backgroundColor: c.raised }]}>
@@ -105,8 +122,21 @@ function Steps({ steps, duration, ctx }: { steps: Step[]; duration: number; ctx:
         </Text>
       </Pressable>
       {open ? steps.map((s) => <StepRow key={s.key} step={s} ctx={ctx} />) : null}
+      {steps.map((s) => (
+        <Waiting key={`w-${s.key}`} step={s} ctx={ctx} />
+      ))}
     </View>
   );
+}
+
+/** A step that waits for you shows its card under the steps (as in the web app). */
+function Waiting({ step, ctx }: { step: Step; ctx: ItemContext }) {
+  const request = ctx.vaultRequests.find((r) => r.toolUseId === step.block.id);
+  if (request) return <VaultRequestCard request={request} />;
+  const approval = ctx.approvalFor.get(step.block.id);
+  if (approval?.group === "handoff") return <HandoverCard approval={approval} bot={ctx.bot} onTakeOver={ctx.takeOver} />;
+  if (approval) return <ApprovalCard approval={approval} block={step.block} bot={ctx.bot} computer={ctx.computer} desktop={ctx.desktop} />;
+  return null;
 }
 
 /** One step: a thought's first line, or what a tool did; a tap shows the thought, or what the tool said. */
@@ -135,6 +165,11 @@ function StepRow({ step, ctx }: { step: Step; ctx: ItemContext }) {
         </Text>
       </Pressable>
       {open && thought ? <Markdown text={thought} color={c.muted} /> : null}
+      {open
+        ? ((result?.content ?? []) as any[])
+            .filter((part) => part.type === "image" && part.source?.type === "url")
+            .map((part) => <MessagePicture key={part.source.url} picture={pictureOf(ctx.bot.id, MAIN, part.source)} />)
+        : null}
       {open && output ? (
         <Text style={[styles.output, { color: c.muted, backgroundColor: c.raised }]} numberOfLines={24}>
           {output}
@@ -151,6 +186,7 @@ const styles = StyleSheet.create({
   botBubble: { alignSelf: "flex-start" },
   yourBubble: { alignSelf: "flex-end", maxWidth: "80%" },
   steps: { alignSelf: "stretch", gap: 6 },
+  yours: { alignItems: "flex-end", gap: 6 },
   fold: { alignSelf: "flex-start", paddingVertical: 2 },
   foldText: { fontFamily: FONT.regular, fontSize: 13 },
   step: { gap: 6, paddingLeft: 14 },

@@ -13,11 +13,11 @@ final class ChatTests: XCTestCase {
         app.launch()
         Phone.signIn(app)
 
-        let writer = Phone.row(app, "Writer")
-        Phone.waitFor(writer, 20, "Writer in your bots")
-        writer.tap()
+        Phone.open(app, "Writer")
         Phone.waitFor(Phone.any(app, "The opening now starts with watching a bot work."), 15, "Writer's chat")
-        Phone.waitFor(Phone.any(app, "Back to your bots, 2 unread"), 5, "back, with the two chats that wait unread")
+        // Back says how many other chats wait unread (Planner, Notes, and any the other tests left).
+        let back = app.buttons.matching(NSPredicate(format: "label MATCHES %@", "Back to your bots, [0-9]+ unread")).firstMatch
+        Phone.waitFor(back, 5, "back, with the chats that wait unread")
         sleep(1)
         Phone.save("chat-0-chat")
         Phone.dump(app, "chat-0-chat")
@@ -46,10 +46,8 @@ final class ChatTests: XCTestCase {
         Phone.save("chat-2-answer")
 
         // A long chat: the newest lines first, earlier ones as you scroll up.
-        app.buttons["Back to your bots, 2 unread"].tap()
-        let notes = Phone.row(app, "Notes")
-        Phone.waitFor(notes, 10, "Notes in your bots")
-        notes.tap()
+        back.tap()
+        Phone.open(app, "Notes")
         Phone.waitFor(Phone.any(app, "line 200."), 15, "the newest line")
         XCTAssertFalse(Phone.any(app, "line 1.").exists, "the first line is not loaded yet")
         for _ in 0 ..< 60 where !Phone.any(app, "line 1.").exists {

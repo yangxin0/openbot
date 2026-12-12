@@ -75,6 +75,19 @@ enum Phone {
         try? app.debugDescription.write(to: URL(fileURLWithPath: shots).appendingPathComponent("\(name).txt"), atomically: true, encoding: .utf8)
     }
 
+    /// Opens a bot's chat from your bots: a tap while the list settles (the copy, then the server's) can be lost,
+    /// so it is tried again until the chat's composer shows.
+    static func open(_ app: XCUIApplication, _ name: String) {
+        let row = row(app, name)
+        waitFor(row, 20, "\(name) in your bots")
+        let composer = app.textViews.matching(NSPredicate(format: "label BEGINSWITH %@", "Message \(name)")).firstMatch
+        for _ in 0 ..< 3 {
+            if row.exists { row.tap() }
+            if composer.waitForExistence(timeout: 5) { return }
+        }
+        waitFor(composer, 1, "\(name)'s chat")
+    }
+
     static func save(_ name: String) {
         let png = XCUIScreen.main.screenshot().pngRepresentation
         try? png.write(to: URL(fileURLWithPath: shots).appendingPathComponent("\(name).png"))

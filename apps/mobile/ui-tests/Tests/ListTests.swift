@@ -47,7 +47,8 @@ final class ListTests: XCTestCase {
         app.buttons["Pin"].tap()
         Phone.waitFor(Phone.any(app, "Pinned"), 10, "Pinned")
 
-        // Rename asks on a sheet.
+        // Rename asks on a sheet (the list scrolled up first: the search field floats over its foot).
+        app.swipeUp()
         Phone.row(app, "Mailbox").press(forDuration: 1.2)
         Phone.waitFor(app.buttons["Rename…"], 5, "Rename")
         app.buttons["Rename…"].tap()

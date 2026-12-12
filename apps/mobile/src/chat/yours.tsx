@@ -8,8 +8,10 @@ import { api, errorText } from "../../../../src/client/api.ts";
 import { editSend, removeSend, retrySend, toast } from "../../../../src/client/store.ts";
 import { SENDING_AFTER, waitingWith, type YourRow } from "../../../../src/client/yours.ts";
 import type { BotDTO } from "../../../../src/shared/api.ts";
+import { textBytes } from "../../../../src/shared/message-files.ts";
 import { FONT, useColors } from "../theme.ts";
 import { YourText } from "./items.tsx";
+import { FileCard, MessagePicture } from "./pictures.tsx";
 
 function Under({ text, wrong, actions }: { text: string; wrong?: boolean; actions?: [string, () => void][] }) {
   const c = useColors();
@@ -39,8 +41,23 @@ export function Yours({ bot, row: { item, mine, held } }: { bot: BotDTO; row: Yo
   const unqueue = () => item && void api.del(`/api/bots/${bot.id}/inbox/${item.id}`).catch((err) => toast(errorText(err)));
   return (
     <View style={styles.yours}>
+      {mine?.images?.map((image, n) => (
+        <MessagePicture
+          key={String(n)}
+          picture={{
+            url: `data:${image.mediaType};base64,${image.data}`,
+            mediaType: image.mediaType,
+            bytes: Math.round(image.data.length * 0.75),
+          }}
+        />
+      ))}
+      {mine?.files?.map((file) => (
+        <FileCard key={file.name} file={{ name: file.name, bytes: textBytes(file.text) }} />
+      ))}
       {mine ? (
-        <YourText text={mine.text} color={bot.color} lighter={!item && !mine.sent} />
+        mine.text ? (
+          <YourText text={mine.text} color={bot.color} lighter={!item && !mine.sent} />
+        ) : null
       ) : item ? (
         <YourText text={item.text || waitingWith(item)} color={bot.color} />
       ) : null}

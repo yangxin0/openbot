@@ -31,7 +31,7 @@ import {
   useStore,
   wasOnItsWay,
 } from "../../client/store.ts";
-import { isScript, isUpload, NO_DESKTOP, toolTitle, uploadNames } from "../../client/tool-words.ts";
+import { approvalWords, GROUP_LABEL, isScript, isUpload, NO_DESKTOP, toolTitle } from "../../client/tool-words.ts";
 import {
   bubbleColors,
   describeCron,
@@ -48,7 +48,7 @@ import type { ApprovalDTO, BotDTO, ComputerDTO, Decision, InboxDTO, MessageDTO, 
 import type { BrowserNote, BrowserStep } from "../../shared/browser-steps.ts";
 import { actionsOf, asked, browserWords, failedWords } from "../../shared/browser-words.ts";
 import { saysComputerOff } from "../../shared/computer-off.ts";
-import { MAX_FILE_BYTES, textBytes } from "../../shared/message-files.ts";
+import { isTextFile, MAX_FILE_BYTES, MAX_PICTURES, textBytes } from "../../shared/message-files.ts";
 import { agentUsable, type Part } from "../../shared/protocol.ts";
 import { ALONE } from "../alone.ts";
 import { canWatch, firstPart } from "../computer-parts.ts";
@@ -1330,71 +1330,6 @@ function PendingCard({ step, ctx }: { step: Step; ctx: StepContext }) {
   return null;
 }
 
-/** What an approval asks, in words: a title, a line under it and the code it would run. */
-function approvalWords(a: ApprovalDTO, block: any, bot: BotDTO, computer: ComputerDTO | null, desktop: DesktopIndex) {
-  // A card about one action of a browser script holds that action (and the script); else it is about the call.
-  const input = (a.input?.step ? a.input : (block?.arguments ?? a.input)) as Record<string, any>;
-  const purpose = typeof input.purpose === "string" && input.purpose.trim() ? input.purpose.trim() : null;
-  const on = computer?.name ?? "its computer";
-  if (a.title)
-    return {
-      title: a.title,
-      sub: `${bot.name} asks through ${toolTitle(a.tool, input, { index: desktop, mode: "ask" })}`,
-      code: null as string | null,
-      where: null as string | null,
-    };
-  switch (a.group) {
-    case "shell":
-      return a.tool === "screenshot"
-        ? { title: "Take a screenshot", sub: `Of ${computer?.name ?? "its computer"}`, code: null, where: null }
-        : {
-            title: "Run a command",
-            sub: purpose,
-            code: String(input.command ?? toolTitle(a.tool, input)),
-            where: `${on}  ${input.cwd ?? bot.workspace}`,
-          };
-    case "write":
-      return {
-        title: a.tool === "edit_file" ? "Change a file" : "Write a file",
-        sub: purpose,
-        code: String(input.path ?? ""),
-        where: on,
-      };
-    case "browser":
-      if (isUpload(block, input)) {
-        const files: string[] = input.step ? (input.step.files ?? []) : uploadNames(input);
-        return {
-          title: `Upload ${files.length === 1 ? "a file" : "files"}${a.site ? ` to ${a.site}` : ""}`,
-          sub: "From the bot's uploads folder, the only place it may upload from",
-          code: files.join("\n"),
-          where: null,
-        };
-      }
-      return {
-        title: a.site ? `Use the browser on ${a.site}` : "Use the browser",
-        sub: "Clicking or typing on a page",
-        code: toolTitle(a.tool, input, { mode: "ask" }),
-        where: null,
-      };
-    case "desktop":
-      return {
-        title: "Use the desktop",
-        sub: `Apps on ${computer?.name ?? "its computer"}, for this task`,
-        code: a.tool === "desktop" ? String(input.purpose ?? "") || null : toolTitle(a.tool, input, { index: desktop, mode: "ask" }),
-        where: null,
-      };
-    case "vault":
-      return { title: "Use a vault item", sub: "The value is filled in after you allow it", code: toolTitle(a.tool, input), where: null };
-    default:
-      return {
-        title: "Act for someone else",
-        sub: "Someone other than you asked it to do this",
-        code: toolTitle(a.tool, input, { index: desktop, mode: "ask" }),
-        where: null,
-      };
-  }
-}
-
 export function ApprovalCard({
   approval,
   block,
@@ -1561,16 +1496,6 @@ export function VaultRequestCard({ request: r }: { request: VaultRequestDTO }) {
   );
 }
 
-const GROUP_LABEL: Record<ApprovalDTO["group"], string> = {
-  shell: "commands and screenshots",
-  write: "file changes",
-  browser: "browser actions",
-  desktop: "apps on the desktop",
-  vault: "vault use",
-  others: "directions from others in this chat",
-  handoff: "steps handed to you",
-};
-
 /** Deny, Always allow, and Allow (with a menu: for this task, or always on this site). */
 export function ApprovalBar({ approval }: { approval: ApprovalDTO }) {
   const [more, setMore] = useState(false);
@@ -1654,8 +1579,6 @@ interface Attachment {
 }
 
 const MAX_IMAGE_SIDE = 1568;
-const TEXT_FILE =
-  /\.(txt|md|csv|tsv|json|jsonl|log|ya?ml|toml|xml|html?|css|js|mjs|ts|tsx|jsx|py|rb|go|rs|java|kt|swift|c|h|cpp|sh|sql|ini|env\.example)$/i;
 
 async function attachmentOf(file: File): Promise<Attachment> {
   const id = localId();
@@ -1684,7 +1607,7 @@ async function attachmentOf(file: File): Promise<Attachment> {
     }
     return { id, name: file.name || "Picture", image: { mediaType, data: url.slice(url.indexOf(",") + 1), url } };
   }
-  if (file.type.startsWith("text/") || file.type === "application/json" || TEXT_FILE.test(file.name)) {
+  if (isTextFile(file.name, file.type)) {
     if (file.size > MAX_FILE_BYTES) throw new Error(`${file.name} is too big to add (200 KB at most).`);
     return { id, name: file.name, text: await file.text(), bytes: file.size };
   }
@@ -1805,7 +1728,7 @@ function Composer({ bot, onPictures }: { bot: BotDTO; onPictures: (p: Pictures) 
   async function add(list: FileList | File[]) {
     let pictures = files.filter((f) => f.image).length;
     for (const file of Array.from(list)) {
-      if (file.type.startsWith("image/") && pictures >= 4) {
+      if (file.type.startsWith("image/") && pictures >= MAX_PICTURES) {
         toast("Four pictures at most in one message.");
         continue;
       }

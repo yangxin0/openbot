@@ -1,7 +1,7 @@
 // What a bot's tool calls are called in words (PLAN 160c): a chat's steps and cards, and what a working bot
 // does now in your list of bots. The same words in the web app and the phone app.
 
-import type { MessageDTO } from "../shared/api.ts";
+import type { ApprovalDTO, BotDTO, ComputerDTO, MessageDTO } from "../shared/api.ts";
 import type { BrowserStep } from "../shared/browser-steps.ts";
 import { browserWords } from "../shared/browser-words.ts";
 import type { DesktopNote } from "../shared/desktop.ts";
@@ -102,4 +102,80 @@ export function doingLabel(messages: MessageDTO[] | undefined, streaming: Stream
   if (streaming?.text) return "Writing";
   if (streaming?.thinking) return "Thinking";
   return "Working";
+}
+
+/** What each kind of step is, for "Always allow …" (an approval's group). */
+export const GROUP_LABEL: Record<ApprovalDTO["group"], string> = {
+  shell: "commands and screenshots",
+  write: "file changes",
+  browser: "browser actions",
+  desktop: "apps on the desktop",
+  vault: "vault use",
+  others: "directions from others in this chat",
+  handoff: "steps handed to you",
+};
+
+/** What an approval asks, in words: a title, a line under it and the code it would run. */
+export function approvalWords(a: ApprovalDTO, block: any, bot: BotDTO, computer: ComputerDTO | null, desktop: DesktopIndex) {
+  // A card about one action of a browser script holds that action (and the script); else it is about the call.
+  const input = (a.input?.step ? a.input : (block?.arguments ?? a.input)) as Record<string, any>;
+  const purpose = typeof input.purpose === "string" && input.purpose.trim() ? input.purpose.trim() : null;
+  const on = computer?.name ?? "its computer";
+  if (a.title)
+    return {
+      title: a.title,
+      sub: `${bot.name} asks through ${toolTitle(a.tool, input, { index: desktop, mode: "ask" })}`,
+      code: null as string | null,
+      where: null as string | null,
+    };
+  switch (a.group) {
+    case "shell":
+      return a.tool === "screenshot"
+        ? { title: "Take a screenshot", sub: `Of ${computer?.name ?? "its computer"}`, code: null, where: null }
+        : {
+            title: "Run a command",
+            sub: purpose,
+            code: String(input.command ?? toolTitle(a.tool, input)),
+            where: `${on}  ${input.cwd ?? bot.workspace}`,
+          };
+    case "write":
+      return {
+        title: a.tool === "edit_file" ? "Change a file" : "Write a file",
+        sub: purpose,
+        code: String(input.path ?? ""),
+        where: on,
+      };
+    case "browser":
+      if (isUpload(block, input)) {
+        const files: string[] = input.step ? (input.step.files ?? []) : uploadNames(input);
+        return {
+          title: `Upload ${files.length === 1 ? "a file" : "files"}${a.site ? ` to ${a.site}` : ""}`,
+          sub: "From the bot's uploads folder, the only place it may upload from",
+          code: files.join("\n"),
+          where: null,
+        };
+      }
+      return {
+        title: a.site ? `Use the browser on ${a.site}` : "Use the browser",
+        sub: "Clicking or typing on a page",
+        code: toolTitle(a.tool, input, { mode: "ask" }),
+        where: null,
+      };
+    case "desktop":
+      return {
+        title: "Use the desktop",
+        sub: `Apps on ${computer?.name ?? "its computer"}, for this task`,
+        code: a.tool === "desktop" ? String(input.purpose ?? "") || null : toolTitle(a.tool, input, { index: desktop, mode: "ask" }),
+        where: null,
+      };
+    case "vault":
+      return { title: "Use a vault item", sub: "The value is filled in after you allow it", code: toolTitle(a.tool, input), where: null };
+    default:
+      return {
+        title: "Act for someone else",
+        sub: "Someone other than you asked it to do this",
+        code: toolTitle(a.tool, input, { index: desktop, mode: "ask" }),
+        where: null,
+      };
+  }
 }

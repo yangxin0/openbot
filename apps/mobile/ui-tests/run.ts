@@ -74,12 +74,12 @@ const api = async (method: string, path: string, body?: unknown): Promise<{ stat
   return { status: res.status, body: text ? JSON.parse(text) : null };
 };
 const bot = async (name: string) => (await api("POST", "/api/bots", { name })).body as { id: string };
-/** A message to a bot, and its answer: done, or waiting for you. */
-async function tell(id: string, text: string) {
-  await api("POST", `/api/bots/${id}/inbox`, { text });
+/** A message to a bot (with pictures, when given), and its answer: done, or waiting for you. */
+async function tell(id: string, text: string, images?: { mediaType: string; data: string }[]) {
+  await api("POST", `/api/bots/${id}/inbox`, { text, ...(images ? { images } : {}) });
   for (let i = 0; i < 100; i++) {
     const state = (await api("GET", `/api/bots/${id}`)).body?.state;
-    if (state === "idle" || state === "waiting") return;
+    if (state === "idle" || state === "waiting_approval") return;
     await Bun.sleep(100);
   }
 }
@@ -107,6 +107,53 @@ storeChat(
   Array.from({ length: 200 }, (_, n) => botMessage(`line ${n + 1}.`)),
 );
 
+// The canvas's "Cards in a phone chat": a computer that answers each command with "done", a bot on it whose
+// command waits for your approval (Builder), and one that has your picture and asks for a secret (Keeper).
+const { PROTOCOL_VERSION } = await import(join(REPO, "src/shared/protocol.ts"));
+const { encodePng } = await import(join(REPO, "src/shared/png.ts"));
+const pair = (await api("POST", "/api/pairing-codes", {})).body as { code: string };
+const enrolled = (await api("POST", "/api/computers", { code: pair.code, name: "mac-mini" })).body as { computerId: string; token: string };
+function connectComputer() {
+  if (!app) return;
+  const ws = new WebSocket(`${app.url.replace("http", "ws")}/api/computer/ws`, {
+    headers: { authorization: `Bearer ${enrolled.token}` },
+  } as never);
+  ws.onmessage = (ev) => {
+    const m = JSON.parse(String(ev.data));
+    if (m.t === "tool.call")
+      ws.send(JSON.stringify({ t: "tool.result", id: m.id, isError: false, content: [{ type: "text", text: "done" }] }));
+  };
+  ws.onopen = () =>
+    ws.send(
+      JSON.stringify({
+        t: "hello",
+        protocol: PROTOCOL_VERSION,
+        info: {
+          hostname: "box",
+          platform: "linux",
+          arch: "x64",
+          release: "6",
+          username: "u",
+          homedir: "/home/u",
+          shell: "/bin/sh",
+          agentVersion: "t",
+        },
+        capabilities: { tools: ["shell"] },
+      }),
+    );
+}
+connectComputer();
+for (let i = 0; i < 100 && !(await api("GET", "/api/computers")).body?.[0]?.online; i++) await Bun.sleep(100);
+const builder = (await api("POST", "/api/bots", { name: "Builder", computerId: enrolled.computerId })).body as { id: string };
+await tell(builder.id, "/sh sudo systemctl restart api");
+const keeper = await bot("Keeper");
+const [w, h] = [320, 200];
+const pixels = new Uint8Array(w * h * 3).map((_, i) => (i % 3 === 0 ? 60 + ((i / 3) % w) / 2 : i % 3 === 1 ? 90 : 160));
+await tell(keeper.id, "/say Got your picture.", [
+  { mediaType: "image/png", data: Buffer.from(encodePng(pixels, w, h, 3)).toString("base64") },
+]);
+await tell(keeper.id, "/vault-request deploy-key secret to deploy the new build");
+
 const control = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
@@ -115,7 +162,10 @@ const control = Bun.serve({
     if (what === "/stop" && app) {
       await app.stop();
       app = null;
-    } else if (what === "/start" && !app) app = await startApp(config);
+    } else if (what === "/start" && !app) {
+      app = await startApp(config);
+      connectComputer();
+    }
     // A bot made on the server (by another device): /bots/<name>.
     else if (what.startsWith("/bots/") && app) await bot(decodeURIComponent(what.slice(6)));
     return new Response("ok");

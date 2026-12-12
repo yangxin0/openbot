@@ -1156,13 +1156,18 @@ web port, and one UDP and one TCP port for the relay.
     transcript's words, your messages on their way, the models' words and patchBot are shared with the
     web app; folded steps now count failed ones again (pi's isError). Installed on an iPhone by
     apps/mobile/scripts/iphone.ts, beside today's app to compare.
-160d2. [ ] In a chat on the phone: the cards that wait for you (approvals, vault requests, handing over),
-    pictures and files by their links, + to add files, and dictation.
+160d2. [x] In a chat on the phone (the canvas's "Cards in a phone chat"): the cards that wait for you
+    under their steps, with the web app's words (approvalWords, now shared): an approval (Deny, Always
+    allow, Allow, the other ways in the system's menu), a secret for the vault, a step handed over (Take
+    over waits for 160g). Pictures and files by their links, fetched as they come into view and kept;
+    + opens the system's menu (Photos, Camera, Files) with the web app's rules, now shared. What goes
+    wrong shows as the web app's toast.
 160e. [ ] A bot's page and its parts, a new bot, a bot's settings.
 160f. [ ] You on the phone: your account, Settings' sections, another server, signing out, the lock.
 160g. [ ] Pictures and files full screen; a live view (Watch) and taking control, in a web view of the
     server's viewer page.
-160h. [ ] Push with Allow and Deny on approvals, the share sheet, Shortcuts and a bot's shortcut.
+160h. [ ] Push with Allow and Deny on approvals, the share sheet, Shortcuts and a bot's shortcut, and
+    dictation in the composer.
 160i. [ ] The web-view shells go: apps/ios and apps/android, their CI jobs and notes; the README, AGENTS.md
     and LESSONS.md say how the phone app is built.
 

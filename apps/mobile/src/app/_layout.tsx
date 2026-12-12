@@ -12,6 +12,7 @@ import { KeyboardProvider } from "react-native-keyboard-controller";
 import { getState, loadSession, useStore } from "../../../../src/client/store.ts";
 import { dropSession, useServers } from "../servers.ts";
 import { FONT, useColors } from "../theme.ts";
+import { Toast } from "../toast.tsx";
 
 void SplashScreen.preventAutoHideAsync();
 
@@ -76,6 +77,7 @@ export default function Root() {
             <Stack.Screen name="sign-in" options={{ headerShown: true }} />
           </Stack.Protected>
         </Stack>
+        <Toast />
       </ThemeProvider>
     </KeyboardProvider>
   );

@@ -93,7 +93,23 @@ export default function ChatScreen() {
     for (const m of messages ?? []) if (m.role === "toolResult" && m.toolCallId) map.set(m.toolCallId, m);
     return map;
   }, [messages]);
-  const ctx: ItemContext | null = useMemo(() => (bot ? { bot, results, desktop: desktopIndexOf(results.values()) } : null), [bot, results]);
+  const allApprovals = useStore((s) => s.approvals);
+  const allRequests = useStore((s) => s.vaultRequests);
+  const computer = useStore((s) => s.computers.find((x) => x.id === bot?.computerId) ?? null);
+  const ctx: ItemContext | null = useMemo(
+    () =>
+      bot
+        ? {
+            bot,
+            results,
+            desktop: desktopIndexOf(results.values()),
+            approvalFor: new Map(allApprovals.filter((a) => a.botId === bot.id && a.threadId === MAIN).map((a) => [a.toolUseId, a])),
+            vaultRequests: allRequests.filter((r) => r.botId === bot.id),
+            computer,
+          }
+        : null,
+    [bot, results, allApprovals, allRequests, computer],
+  );
   const running = bot?.state === "running" && bot.activeThread === MAIN;
   const doing = running ? doingLabel(messages, streaming) : "";
   const rows = useMemo(() => {

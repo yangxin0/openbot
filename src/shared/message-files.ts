@@ -32,6 +32,14 @@ export interface LinkedFile extends FileLink {
   name: string;
 }
 
+/** A text file a message can take: by its type, or its name when it has none. */
+const TEXT_FILE =
+  /\.(txt|md|csv|tsv|json|jsonl|log|ya?ml|toml|xml|html?|css|js|mjs|ts|tsx|jsx|py|rb|go|rs|java|kt|swift|c|h|cpp|sh|sql|ini|env\.example)$/i;
+export const isTextFile = (name: string, type: string) => type.startsWith("text/") || type === "application/json" || TEXT_FILE.test(name);
+
+/** The most pictures one message takes. */
+export const MAX_PICTURES = 4;
+
 /** How many bytes a text is as a file (UTF-8). */
 export const textBytes = (text: string) => new TextEncoder().encode(text).length;
 
