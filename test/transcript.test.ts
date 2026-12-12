@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { bubbleColors, itemsOf, stepsWords } from "../src/client/transcript.ts";
+import { bubbleColors, itemsOf, stepsWords, userWords } from "../src/client/transcript.ts";
 import type { MessageDTO } from "../src/shared/api.ts";
 
 let id = 0;
@@ -106,5 +106,23 @@ describe("folded steps", () => {
     expect(stepsWords([step("a"), step("b")], 26_000, results)).toEqual({ count: "2 steps in 26s", failed: "1 failed" });
     expect(stepsWords([step("b")], 0, results)).toEqual({ count: "1 step", failed: "it failed" });
     expect(stepsWords([step("a")], 3_600_000, results)).toEqual({ count: "1 step in 1 h", failed: "" });
+  });
+});
+
+describe("your messages' words", () => {
+  test("the server's notes become labels, and another bot's request is shown apart", () => {
+    expect(userWords("Hello")).toEqual({ label: null, body: "Hello", elsewhere: false });
+    expect(userWords("[The user sent this while you were working]\nAlso the footer")).toEqual({
+      label: "Sent while it was working",
+      body: "Also the footer",
+      elsewhere: false,
+    });
+    expect(userWords("[Request from Planner]\nDraft a short post")).toEqual({
+      label: "Request from Planner",
+      body: "Draft a short post",
+      elsewhere: true,
+    });
+    // Only at the start, and only the server's exact words.
+    expect(userWords("See [Request from Planner]\nabove").label).toBeNull();
   });
 });

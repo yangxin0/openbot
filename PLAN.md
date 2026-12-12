@@ -1162,7 +1162,14 @@ web port, and one UDP and one TCP port for the relay.
     over waits for 160g). Pictures and files by their links, fetched as they come into view and kept;
     + opens the system's menu (Photos, Camera, Files) with the web app's rules, now shared. What goes
     wrong shows as the web app's toast.
-160e. [ ] A bot's page and its parts, a new bot, a bot's settings.
+160e. [x] A bot's page on a sheet, from the bot at the top of a chat (the canvas's "A bot's page on a
+    phone"): ⋯ (pin, mark unread, hide, copy its ID, save as template, clear, delete), Edit (name,
+    picture, role and instructions, saved together), its memory, its other conversations (read along),
+    its model and its permissions. Your messages' labels ("Sent while it was working", another bot's
+    request) come from one shared function, so the phone shows them as the web app does.
+160e2. [ ] On a bot's page: its routines (a new routine), its channels (adding one, linking accounts) and
+    its computer (change it, add one, its parts; Watch with 160g).
+160e3. [ ] A new bot, from + on your bots.
 160f. [ ] You on the phone: your account, Settings' sections, another server, signing out, the lock.
 160g. [ ] Pictures and files full screen; a live view (Watch) and taking control, in a web view of the
     server's viewer page.

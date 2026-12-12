@@ -10,8 +10,9 @@ import { useEffect } from "react";
 import { useColorScheme } from "react-native";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { getState, loadSession, useStore } from "../../../../src/client/store.ts";
+import { useChrome } from "../chrome.ts";
 import { dropSession, useServers } from "../servers.ts";
-import { FONT, useColors } from "../theme.ts";
+import { useColors } from "../theme.ts";
 import { Toast } from "../toast.tsx";
 
 void SplashScreen.preventAutoHideAsync();
@@ -22,6 +23,7 @@ export default function Root() {
   const user = useStore((s) => s.user);
   const c = useColors();
   const scheme = useColorScheme();
+  const chrome = useChrome();
   const signedIn = !!current?.signedIn;
 
   // Signed in: what the phone saved shows at once, then the server's (the store's loadSession).
@@ -45,22 +47,12 @@ export default function Root() {
     <KeyboardProvider>
       <ThemeProvider value={{ ...theme, colors: { ...theme.colors, background: c.main, card: c.main, text: c.text, border: c.line } }}>
         <StatusBar style={scheme === "light" ? "dark" : "light"} />
-        <Stack
-          screenOptions={{
-            headerShown: false,
-            contentStyle: { backgroundColor: c.main },
-            headerTransparent: true,
-            // What scrolls under the top is blurred (the Phone board), the system's own material.
-            headerBlurEffect: scheme === "light" ? "systemChromeMaterialLight" : "systemChromeMaterialDark",
-            headerShadowVisible: false,
-            headerBackButtonDisplayMode: "minimal",
-            headerTintColor: c.text,
-            headerTitleStyle: { fontFamily: FONT.semibold, fontSize: 15, color: c.text },
-          }}
-        >
+        <Stack screenOptions={{ ...chrome, headerShown: false, headerTitleStyle: { ...chrome.headerTitleStyle, fontSize: 15 } }}>
           <Stack.Protected guard={signedIn}>
             <Stack.Screen name="index" />
             <Stack.Screen name="bots/[id]" />
+            {/* A bot's page and its parts, on a sheet of the system's over the chat (app/page). */}
+            <Stack.Screen name="page" options={{ presentation: "modal" }} />
             <Stack.Screen
               name="name"
               options={{

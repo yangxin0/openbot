@@ -42,6 +42,7 @@ import {
   shows,
   stepsWords,
   timeLabel,
+  userWords,
 } from "../../client/transcript.ts";
 import { SENDING_AFTER, waitingWith, yourRows } from "../../client/yours.ts";
 import type { ApprovalDTO, BotDTO, ComputerDTO, Decision, InboxDTO, MessageDTO, ThreadDTO, VaultRequestDTO } from "../../shared/api.ts";
@@ -62,8 +63,6 @@ import type { Watch } from "./ComputerCard.tsx";
 import { FileCardText, FileView, type OpenFile } from "./FileView.tsx";
 import { LiveView } from "./LiveView.tsx";
 import { type Pictures, PictureView } from "./PictureView.tsx";
-
-const MIDRUN_PREFIX = "[The user sent this while you were working]\n";
 
 export const threadHref = (botId: string, threadId: string) =>
   threadId === MAIN ? `#/bots/${botId}` : `#/bots/${botId}/threads/${encodeURIComponent(threadId)}`;
@@ -1290,21 +1289,11 @@ function MoveOffer({ bot, computer, other }: { bot: BotDTO; computer: ComputerDT
 }
 
 function UserText({ text, color, settled }: { text: string; color: string; settled?: boolean }) {
-  let label: string | null = null;
-  let body = text;
-  if (body.startsWith(MIDRUN_PREFIX)) {
-    label = "Sent while it was working";
-    body = body.slice(MIDRUN_PREFIX.length);
-  }
-  const request = /^\[(Request from [^\]]+)\]\n/.exec(body);
-  if (request) {
-    label = request[1];
-    body = body.slice(request[0].length);
-  }
+  const { label, body, elsewhere } = userWords(text);
   return (
     <div
-      className={["bubble me", request ? "from-elsewhere" : "", settled ? "settled" : ""].filter(Boolean).join(" ")}
-      style={request ? undefined : bubbleColors(color)}
+      className={["bubble me", elsewhere ? "from-elsewhere" : "", settled ? "settled" : ""].filter(Boolean).join(" ")}
+      style={elsewhere ? undefined : bubbleColors(color)}
     >
       {label ? <p className="bubble-label">{label}</p> : null}
       <p className="plain">{body}</p>

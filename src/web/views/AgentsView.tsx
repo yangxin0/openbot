@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { api, errorText } from "../../client/api.ts";
 import { loadAgentRuns, useStore } from "../../client/store.ts";
+import { timeAgo } from "../../client/transcript.ts";
 import type { AgentRunDTO, BotDTO, ComputerDTO } from "../../shared/api.ts";
 import { agentUsable } from "../../shared/protocol.ts";
 import { askOf, runEnd, stepText } from "../computer-parts.ts";
 import { Icon } from "../icons.tsx";
-import { BotMark, timeAgo } from "../ui.tsx";
+import { BotMark } from "../ui.tsx";
 import { ApprovalBar } from "./Chat.tsx";
 
 const NO_RUNS: never[] = [];

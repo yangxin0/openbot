@@ -25,11 +25,24 @@ function item(i: HoldItem) {
  * The link hands its press to the row itself (asChild through Link.Trigger): views inside the link's own
  * text never got the tap.
  */
-export function HoldMenu({ href, label, items, children }: { href?: string; label: string; items: HoldItem[]; children: ReactNode }) {
+export function HoldMenu({
+  href,
+  label,
+  items,
+  children,
+  a11yRole,
+}: {
+  href?: string;
+  label: string;
+  items: HoldItem[];
+  children: ReactNode;
+  /** What it is without a link, for VoiceOver: a heading (a section), unless it says otherwise (a fact: "text"). */
+  a11yRole?: "header" | "text";
+}) {
   return (
     <Link href={(href ?? "/") as never} asChild onPress={href ? undefined : (e) => e.preventDefault()}>
       <Link.Trigger>
-        <Pressable accessibilityLabel={label} accessibilityRole={href ? "link" : "header"}>
+        <Pressable accessibilityLabel={label} accessibilityRole={href ? "link" : (a11yRole ?? "header")}>
           {children}
         </Pressable>
       </Link.Trigger>

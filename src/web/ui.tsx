@@ -27,15 +27,6 @@ export function osLabel(c: Pick<ComputerDTO, "platform" | "arch">): string {
   return [os, c.arch].filter(Boolean).join(" ");
 }
 
-export function timeAgo(ms: number | null): string {
-  if (!ms) return "never";
-  const s = Math.round((Date.now() - ms) / 1000);
-  if (s < 60) return "just now";
-  if (s < 3600) return `${Math.round(s / 60)} min ago`;
-  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
-  return new Date(ms).toLocaleDateString();
-}
-
 export function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {

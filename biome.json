@@ -67,7 +67,7 @@
           "correctness": {
             "noReactNativeRawText": {
               "level": "error",
-              "options": { "skip": ["Note", "Wrong", "Stack.Toolbar.Button", "Stack.Toolbar.MenuAction", "ComposeText"] }
+              "options": { "skip": ["Note", "Wrong", "Label", "Hint", "Stack.Toolbar.Button", "Stack.Toolbar.MenuAction", "ComposeText"] }
             }
           }
         }

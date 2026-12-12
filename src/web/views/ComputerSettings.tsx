@@ -1,12 +1,13 @@
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { api, errorText } from "../../client/api.ts";
 import { loadTabs, toast, useStore } from "../../client/store.ts";
+import { timeAgo } from "../../client/transcript.ts";
 import type { BotDTO, ComputerDTO } from "../../shared/api.ts";
 import type { AcpAgentInfo, Part } from "../../shared/protocol.ts";
 import { needsCount } from "../computer-parts.ts";
 import { Icon } from "../icons.tsx";
 import { bridge, useThisComputer } from "../this-computer.ts";
-import { copy, Field, Modal, osLabel, timeAgo } from "../ui.tsx";
+import { copy, Field, Modal, osLabel } from "../ui.tsx";
 
 const BROWSERS = { chrome: "Google Chrome", msedge: "Microsoft Edge", chromium: "Chromium" };
 

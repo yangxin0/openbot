@@ -1,6 +1,7 @@
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { api, errorText } from "../../client/api.ts";
 import { toast, useStore } from "../../client/store.ts";
+import { timeAgo } from "../../client/transcript.ts";
 import type {
   AdminComputerDTO,
   AdminDataDTO,
@@ -13,7 +14,7 @@ import type {
   ServerOverviewDTO,
 } from "../../shared/api.ts";
 import { Icon } from "../icons.tsx";
-import { AppMark, BotMark, copy, Menu, Modal, timeAgo, UserMark } from "../ui.tsx";
+import { AppMark, BotMark, copy, Menu, Modal, UserMark } from "../ui.tsx";
 import { AddProvider } from "./AddProvider.tsx";
 import { ProviderProxy, type ProxyDraft, ProxyWarning, proxyToSave } from "./ProviderProxy.tsx";
 

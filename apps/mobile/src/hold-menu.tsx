@@ -11,12 +11,25 @@ type Action = Extract<HoldItem, { onPress: () => void }>;
 const flat = (items: HoldItem[], under = ""): Action[] =>
   items.flatMap((i) => ("items" in i ? flat(i.items, `${i.title}: `) : [{ ...i, title: `${under}${i.title}${i.on ? " ✓" : ""}` }]));
 
-export function HoldMenu({ href, label, items, children }: { href?: string; label: string; items: HoldItem[]; children: ReactNode }) {
+export function HoldMenu({
+  href,
+  label,
+  items,
+  children,
+  a11yRole,
+}: {
+  href?: string;
+  label: string;
+  items: HoldItem[];
+  children: ReactNode;
+  /** What it is without a link, for VoiceOver: a heading (a section), unless it says otherwise (a fact: "text"). */
+  a11yRole?: "header" | "text";
+}) {
   const [open, setOpen] = useState(false);
   return (
     <View>
       <Pressable
-        accessibilityRole={href ? "link" : "header"}
+        accessibilityRole={href ? "link" : (a11yRole ?? "header")}
         accessibilityLabel={label}
         onPress={href ? () => router.push(href as never) : undefined}
         onLongPress={() => setOpen(true)}

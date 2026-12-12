@@ -1,0 +1,198 @@
+// The parts of a bot's page and its screens (PLAN 160e, the canvas's "A bot's page on a phone"): cards of
+// rows, a label over a card, a note under it, a field, and a tick to choose things with.
+
+import { SymbolView } from "expo-symbols";
+import type { ComponentRef, ReactNode, Ref } from "react";
+import { Pressable, StyleSheet, Text, TextInput, type TextInputProps, View } from "react-native";
+import { KeyboardAwareScrollView, type KeyboardAwareScrollViewProps } from "react-native-keyboard-controller";
+import { FONT, useColors } from "./theme.ts";
+
+/** An SF Symbol on iOS, a Material Symbol on Android. */
+export type SymbolName = { ios: string; android: string };
+
+/**
+ * A screen of cards that scrolls under the system's top bar. The field being typed in stays above the keyboard
+ * (keyboard-controller's scroll view: the system's own keyboard insets kept a sheet's page moving).
+ */
+export function Page({ children, ...props }: KeyboardAwareScrollViewProps & { children: ReactNode }) {
+  const c = useColors();
+  return (
+    <KeyboardAwareScrollView
+      style={{ flex: 1, backgroundColor: c.main }}
+      contentInsetAdjustmentBehavior="automatic"
+      bottomOffset={24}
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="interactive"
+      contentContainerStyle={styles.page}
+      {...props}
+    >
+      {children}
+    </KeyboardAwareScrollView>
+  );
+}
+
+export function Card({ children }: { children: ReactNode }) {
+  const c = useColors();
+  return <View style={[styles.card, { backgroundColor: c.card, borderColor: c.cardEdge }]}>{children}</View>;
+}
+
+/** The words over a card. */
+export function Label({ children }: { children: string }) {
+  const c = useColors();
+  return (
+    <Text style={[styles.label, { color: c.muted }]} accessibilityRole="header">
+      {children}
+    </Text>
+  );
+}
+
+/** A note under a card. */
+export function Hint({ children, center }: { children: ReactNode; center?: boolean }) {
+  const c = useColors();
+  return <Text style={[styles.hint, { color: c.muted }, center && { textAlign: "center" }]}>{children}</Text>;
+}
+
+/** The line between two rows of a card, from the row's words to its end. */
+function Line({ last }: { last?: boolean }) {
+  const c = useColors();
+  return last ? null : <View style={[styles.line, { backgroundColor: c.line }]} />;
+}
+
+/**
+ * A row of a card: an icon, what it is (with a second line, when given), a short value, then what is at its
+ * end (a chevron when it opens something). VoiceOver reads it as one line.
+ */
+export function Row({
+  icon,
+  label,
+  sub,
+  subColor,
+  value,
+  end,
+  chevron,
+  last,
+  onPress,
+  danger,
+  a11y,
+}: {
+  icon?: SymbolName;
+  label: string;
+  sub?: string;
+  subColor?: string;
+  value?: string;
+  end?: ReactNode;
+  chevron?: boolean;
+  last?: boolean;
+  onPress?: () => void;
+  danger?: boolean;
+  /** What VoiceOver says, when not the words shown. */
+  a11y?: string;
+}) {
+  const c = useColors();
+  const inner = (
+    <>
+      {icon ? <SymbolView name={icon as never} size={20} tintColor={c.muted} style={styles.icon} /> : null}
+      <View style={styles.words}>
+        <Text style={[styles.rowText, { color: danger ? c.danger : c.text }]}>{label}</Text>
+        {sub ? <Text style={[styles.sub, { color: subColor ?? c.muted }]}>{sub}</Text> : null}
+      </View>
+      {value ? (
+        <Text style={[styles.value, { color: c.muted }]} numberOfLines={1}>
+          {value}
+        </Text>
+      ) : null}
+      {end}
+      {chevron ? <SymbolView name={{ ios: "chevron.right", android: "chevron_right" } as never} size={14} tintColor={c.muted} /> : null}
+    </>
+  );
+  const label11y = a11y ?? [label, sub, value].filter(Boolean).join(", ");
+  return (
+    <View>
+      {onPress ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={label11y}
+          onPress={onPress}
+          style={({ pressed }) => [styles.row, sub && styles.tall, pressed && { backgroundColor: c.line }]}
+        >
+          {inner}
+        </Pressable>
+      ) : (
+        <View accessible={!end} accessibilityLabel={end ? undefined : label11y} style={[styles.row, sub && styles.tall]}>
+          {inner}
+        </View>
+      )}
+      <Line last={last} />
+    </View>
+  );
+}
+
+/** A row of words that may run over several lines (a fact the bot remembers). */
+export function TextRow({ text, last, held }: { text: string; last?: boolean; held?: boolean }) {
+  const c = useColors();
+  return (
+    <View style={held ? { backgroundColor: c.line } : undefined}>
+      <Text style={[styles.textRow, { color: c.text }]}>{text}</Text>
+      <Line last={last} />
+    </View>
+  );
+}
+
+/** A tick in a circle: one of several things chosen (what goes with a template). */
+export function CheckRow({ text, on, onPress, last }: { text: string; on: boolean; onPress: () => void; last?: boolean }) {
+  const c = useColors();
+  return (
+    <View>
+      <Pressable
+        accessibilityRole="checkbox"
+        accessibilityState={{ checked: on }}
+        accessibilityLabel={text}
+        onPress={onPress}
+        style={({ pressed }) => [styles.check, pressed && { backgroundColor: c.line }]}
+      >
+        <View style={[styles.box, { borderColor: on ? c.text : c.muted, backgroundColor: on ? c.text : "transparent" }]}>
+          {on ? <SymbolView name={{ ios: "checkmark", android: "check" } as never} size={12} weight="bold" tintColor={c.main} /> : null}
+        </View>
+        <Text style={[styles.checkText, { color: c.text }]}>{text}</Text>
+      </Pressable>
+      <Line last={last} />
+    </View>
+  );
+}
+
+/** A field on its own (its name is the label over it). */
+export function PageField({ style, ref, ...props }: TextInputProps & { ref?: Ref<ComponentRef<typeof TextInput>> }) {
+  const c = useColors();
+  return (
+    <TextInput
+      ref={ref}
+      placeholderTextColor={c.muted}
+      selectionColor={c.focus}
+      style={[styles.field, { borderColor: c.line, backgroundColor: c.raised, color: c.text }, props.multiline && styles.fieldTall, style]}
+      {...props}
+    />
+  );
+}
+
+export const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+const styles = StyleSheet.create({
+  page: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 40, gap: 10 },
+  card: { borderRadius: 16, borderWidth: 1, overflow: "hidden" },
+  label: { fontFamily: FONT.regular, fontSize: 14, paddingHorizontal: 4, paddingTop: 6 },
+  hint: { fontFamily: FONT.regular, fontSize: 13, lineHeight: 19.5, paddingHorizontal: 4 },
+  row: { minHeight: 50, flexDirection: "row", alignItems: "center", gap: 14, paddingHorizontal: 16 },
+  tall: { minHeight: 62, paddingVertical: 8 },
+  icon: { width: 22, height: 22 },
+  words: { flex: 1, gap: 2 },
+  rowText: { fontFamily: FONT.regular, fontSize: 16 },
+  sub: { fontFamily: FONT.regular, fontSize: 13.5 },
+  value: { fontFamily: FONT.regular, fontSize: 15, maxWidth: 170 },
+  line: { height: StyleSheet.hairlineWidth, marginLeft: 16 },
+  textRow: { fontFamily: FONT.regular, fontSize: 15.5, lineHeight: 21.5, paddingHorizontal: 16, paddingVertical: 13 },
+  check: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 13 },
+  box: { width: 22, height: 22, borderRadius: 11, borderWidth: 1.5, alignItems: "center", justifyContent: "center" },
+  checkText: { flex: 1, fontFamily: FONT.regular, fontSize: 15.5, lineHeight: 21 },
+  field: { minHeight: 48, borderRadius: 14, borderWidth: 1, paddingHorizontal: 16, fontFamily: FONT.regular, fontSize: 16 },
+  fieldTall: { minHeight: 96, paddingTop: 12, paddingBottom: 12, textAlignVertical: "top" },
+});

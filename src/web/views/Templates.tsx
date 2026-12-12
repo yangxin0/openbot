@@ -1,8 +1,9 @@
 import { type ChangeEvent, type FormEvent, useEffect, useRef, useState } from "react";
 import { api, errorText } from "../../client/api.ts";
 import { refreshTemplates, toast, useStore } from "../../client/store.ts";
+import { timeAgo } from "../../client/transcript.ts";
 import type { BotDTO, MemoryDTO, RoutineDTO, TemplateContent, TemplateDTO, TemplateShareDTO } from "../../shared/api.ts";
-import { copy, Field, Modal, timeAgo } from "../ui.tsx";
+import { copy, Field, Modal } from "../ui.tsx";
 import { Login } from "./Login.tsx";
 import { FROM_TEMPLATE_NOTE, NewBot } from "./NewBot.tsx";
 

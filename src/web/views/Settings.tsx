@@ -2,13 +2,14 @@ import { type FormEvent, useEffect, useRef, useState } from "react";
 import { api, errorText } from "../../client/api.ts";
 import { botGlyphSvg, stillPictureSvg } from "../../client/picture-svg.ts";
 import { disconnectLive, forgetDevice, setPictureSizes, setState, toast, useStore } from "../../client/store.ts";
+import { timeAgo } from "../../client/transcript.ts";
 import type { BotDTO, PushDeviceDTO, SessionDTO, UserDTO } from "../../shared/api.ts";
 import { iconSvg, trayGlyphSvg } from "../../shared/brand.ts";
 import { ALONE } from "../alone.ts";
 import { Icon, type IconName } from "../icons.tsx";
 import { usePhone } from "../phone.ts";
 import { iconBot, iconChoices } from "../tray-bots.ts";
-import { Field, timeAgo, UserMark } from "../ui.tsx";
+import { Field, UserMark } from "../ui.tsx";
 import { ComputersPanel } from "./Computers.tsx";
 import { VaultPage } from "./Vault.tsx";
 

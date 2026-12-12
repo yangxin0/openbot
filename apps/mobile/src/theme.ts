@@ -15,6 +15,11 @@ const DARK = {
   amberBg: "rgba(242,169,59,0.15)",
   /** Replies you have not read. */
   unread: "#2f6fe4",
+  /** A card of rows (a bot's page, its parts), and its edge. */
+  card: "#1f1f1f",
+  cardEdge: "transparent",
+  /** A switch or a part that is on. */
+  on: "#3ccf7a",
 };
 
 const LIGHT: typeof DARK = {
@@ -28,6 +33,9 @@ const LIGHT: typeof DARK = {
   amber: "#8a5300",
   amberBg: "#fcefd6",
   unread: "#1f63d8",
+  card: "#ffffff",
+  cardEdge: "#e5e5e5",
+  on: "#16a34a",
 };
 
 export type Colors = typeof DARK;

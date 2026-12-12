@@ -6,9 +6,9 @@ import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { api, errorText } from "../../../../src/client/api.ts";
 import type { DesktopIndex } from "../../../../src/client/desktop-words.ts";
-import { MAIN, pictureOf, toast, useStore } from "../../../../src/client/store.ts";
+import { pictureOf, toast, useStore } from "../../../../src/client/store.ts";
 import { toolTitle } from "../../../../src/client/tool-words.ts";
-import { bubbleColors, describeCron, type Item, type Step, stepsWords, timeLabel } from "../../../../src/client/transcript.ts";
+import { bubbleColors, describeCron, type Item, type Step, stepsWords, timeLabel, userWords } from "../../../../src/client/transcript.ts";
 import type { ApprovalDTO, BotDTO, ComputerDTO, VaultRequestDTO } from "../../../../src/shared/api.ts";
 import { FONT, useColors } from "../theme.ts";
 import { ApprovalCard, HandoverCard, VaultRequestCard } from "./cards.tsx";
@@ -17,6 +17,8 @@ import { FileCard, MessagePicture } from "./pictures.tsx";
 
 export interface ItemContext {
   bot: BotDTO;
+  /** The conversation shown: the chat with you (MAIN), or another one read along. */
+  threadId: string;
   /** Tool results by the call they answer. */
   results: Map<string, any>;
   desktop: DesktopIndex;
@@ -36,7 +38,7 @@ export function ChatItem({ item, ctx }: { item: Item; ctx: ItemContext }) {
       return (
         <View style={styles.yours}>
           {item.pictures?.map((link) => (
-            <MessagePicture key={link.url} picture={pictureOf(ctx.bot.id, MAIN, link)} />
+            <MessagePicture key={link.url} picture={pictureOf(ctx.bot.id, ctx.threadId, link)} />
           ))}
           {item.files?.map((file) => (
             <FileCard key={file.url} file={file} />
@@ -95,10 +97,15 @@ function RoutineCard({ bot, name, cron, nextRunAt }: { bot: BotDTO; name: string
 
 /** Your words, in your bot's colour (deepened until white text reads clearly). */
 export function YourText({ text, color, lighter }: { text: string; color: string; lighter?: boolean }) {
+  const c = useColors();
   const own = bubbleColors(color);
+  // The server's note before it is a label over it; another bot's request is grey, apart from yours.
+  const { label, body, elsewhere } = userWords(text);
+  const [background, ink] = elsewhere ? [c.raised, c.text] : [own.background, own.color];
   return (
-    <View style={[styles.bubble, styles.yourBubble, { backgroundColor: own.background, opacity: lighter ? 0.6 : 1 }]}>
-      <Markdown text={text} color={own.color} />
+    <View style={[styles.bubble, styles.yourBubble, { backgroundColor: background, opacity: lighter ? 0.6 : 1 }]}>
+      {label ? <Text style={[styles.label, { color: elsewhere ? c.muted : ink, opacity: elsewhere ? 1 : 0.75 }]}>{label}</Text> : null}
+      <Markdown text={body} color={ink} />
     </View>
   );
 }
@@ -168,7 +175,7 @@ function StepRow({ step, ctx }: { step: Step; ctx: ItemContext }) {
       {open
         ? ((result?.content ?? []) as any[])
             .filter((part) => part.type === "image" && part.source?.type === "url")
-            .map((part) => <MessagePicture key={part.source.url} picture={pictureOf(ctx.bot.id, MAIN, part.source)} />)
+            .map((part) => <MessagePicture key={part.source.url} picture={pictureOf(ctx.bot.id, ctx.threadId, part.source)} />)
         : null}
       {open && output ? (
         <Text style={[styles.output, { color: c.muted, backgroundColor: c.raised }]} numberOfLines={24}>
@@ -185,6 +192,7 @@ const styles = StyleSheet.create({
   bubble: { paddingHorizontal: 16, paddingVertical: 12, borderRadius: 20, maxWidth: "88%" },
   botBubble: { alignSelf: "flex-start" },
   yourBubble: { alignSelf: "flex-end", maxWidth: "80%" },
+  label: { fontFamily: FONT.regular, fontSize: 12.5, marginBottom: 2 },
   steps: { alignSelf: "stretch", gap: 6 },
   yours: { alignItems: "flex-end", gap: 6 },
   fold: { alignSelf: "flex-start", paddingVertical: 2 },

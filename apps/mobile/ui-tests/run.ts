@@ -1,5 +1,5 @@
 // Runs the phone app's tests in the iPhone Simulator (PLAN 160b): an OpenBot server with an account (alex /
-// password123) and two bots, a control port the tests use to stop and start it, the app built for the
+// password123) and its bots, a control port the tests use to stop and start it, the app built for the
 // simulator and installed fresh, then the UI tests (Tests/) by xcodebuild.
 //
 //   bun ui-tests/run.ts [--device <simulator UDID>] [--skip-build] [--shots <folder>] [--only <test>] [--appearance light]
@@ -32,14 +32,20 @@ function run(command: string, list: string[], cwd: string, timeoutMs: number): n
   return r.status ?? 1;
 }
 
-/** The simulator to use: the one named, else the first iPhone available. */
+/**
+ * The simulator to use: the one named, else the newest plain iPhone ("iPhone 17": the boards' size), else the
+ * first iPhone. The list's order changes when Xcode adds simulators (an iPhone Duo came first once).
+ */
 function device(): string {
   const named = value("--device");
   if (named) return named;
   const out = spawnSync("xcrun", ["simctl", "list", "devices", "available", "-j"], { encoding: "utf8" }).stdout;
   const all = Object.values(JSON.parse(out).devices as Record<string, { udid: string; name: string }[]>).flat();
-  const phone = all.find((d) => d.name.startsWith("iPhone"));
+  const number = (d: { name: string }) => Number(/^iPhone (\d+)$/.exec(d.name)?.[1] ?? 0);
+  const plain = all.filter((d) => number(d) > 0).sort((a, b) => number(b) - number(a));
+  const phone = plain[0] ?? all.find((d) => d.name.startsWith("iPhone"));
   if (!phone) throw new Error("No iPhone simulator is available (Xcode > Settings > Components).");
+  console.log(`Simulator: ${phone.name} (${phone.udid})`);
   return phone.udid;
 }
 
@@ -99,12 +105,26 @@ await api("PATCH", `/api/bots/${writer.id}`, { unread: false });
 await tell(planner.id, "/say Your week is planned: three focus blocks.");
 await tell(ops.id, "/vault-request deploy-key secret to restart the api service");
 // A long chat, more than a page (150): earlier lines come as you scroll up.
-const { botMessage, storeChat } = await import(join(REPO, "test/fixtures/messages.ts"));
+const { botMessage, storeChat, userMessage } = await import(join(REPO, "test/fixtures/messages.ts"));
 const notes = await bot("Notes");
 storeChat(
   app.store,
   notes.id,
   Array.from({ length: 200 }, (_, n) => botMessage(`line ${n + 1}.`)),
+);
+
+// The canvas's "A bot's page on a phone": Writer remembers three facts, and has answered a request from
+// Planner (a conversation to read along).
+for (const text of ["The blog lives in ~/blog.", "Publish only after Alex approves.", "Posts stay under 900 words."])
+  await api("POST", `/api/bots/${writer.id}/memories`, { text });
+storeChat(
+  app.store,
+  writer.id,
+  [
+    userMessage("[Request from Planner]\nDraft a short post on this week's release."),
+    botMessage("Done: the draft is in drafts/release-week.md."),
+  ],
+  `call:${planner.id}`,
 );
 
 // The canvas's "Cards in a phone chat": a computer that answers each command with "done", a bot on it whose

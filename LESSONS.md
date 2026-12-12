@@ -40,12 +40,12 @@ Add a line in the commit that found it, or sharpen an old line instead of repeat
 - The app's WKWebView takes the keyboard off the window and calls it a zoom (1.07), kept afterwards without `maximum-scale=1`;
   it slides its page unless its scroll offset is pinned. Android builds only in CI; AGP 9 compiles Kotlin.
 - iOS's `NSAllowsLocalNetworking` leaves out Tailscale's 100.x and voids `NSAllowsArbitraryLoads`; "no server answers": log a simulator copy's own error (-1022).
-- `apps/mobile` (Expo 58): `bun install` before `bun expo install` (never `bunx`); read docs.expo.dev/versions/v58.0.0, not memory.
+- `apps/mobile` (Expo 58): `bun install` before `bun expo install` (never `bunx`); read docs.expo.dev/versions/v58.0.0, not memory. A native package added after `expo prebuild` is missing ("Cannot find native module"): prebuild again (`ui-tests/run.ts` does).
 - Expo's `fetch` throws `FetchError`, not a `TypeError`; Hermes has no `crypto` (platform.ts gives both). Unsigned simulator builds have no keychain: `CODE_SIGN_IDENTITY=-`.
-- `scripts/app-icons.ts` re-renders every icon, and a newer Chrome moves tray pixels: commit only the icons you meant to change.
-- A native package added after `expo prebuild` is missing ("Cannot find native module"): prebuild again (`ui-tests/run.ts` does).
-- `Link.Menu` and `Stack.Toolbar` read their children's types: make items directly, never in a component of ours. A `Link`'s tap needs `asChild` + `Link.Trigger`.
-- XCUITest: a link's label hides the words inside it (a row's label is its whole line); after signing in, iOS's "Save Password?" covers the app.
+- `scripts/app-icons.ts` re-renders every icon (a newer Chrome moves tray pixels): commit only the icons you meant to change.
+- `Link.Menu` and `Stack.Toolbar` read their children's types: make items directly, never in a component of ours. A `Link`'s tap needs `asChild` + `Link.Trigger`. A sheet covers the root's views (its layout draws its own toast).
+- XCUITest: a link's label hides the words in it (a row's is its whole line); "Save Password?" covers the app after signing in;
+  `run.ts` takes the plain iPhone, as Xcode's list order changes (a foldable iPhone Duo came first and lost typed keys).
 
 ## Web UI
 - localhost is a secure context. Plain HTTP has no `crypto.randomUUID` and no `navigator.clipboard`.

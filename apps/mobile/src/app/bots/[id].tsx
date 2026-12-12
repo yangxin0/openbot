@@ -6,68 +6,32 @@
 import { KeyboardAwareLegendList, useKeyboardChatComposerInset } from "@legendapp/list/keyboard";
 import type { LegendListRef } from "@legendapp/list/react-native";
 import { router, Stack, useFocusEffect, useLocalSearchParams } from "expo-router";
-import { type ComponentRef, useCallback, useEffect, useMemo, useRef } from "react";
-import { AppState, StyleSheet, Text, View } from "react-native";
+import { type ComponentRef, useCallback, useEffect, useRef } from "react";
+import { AppState, Pressable, StyleSheet, Text, View } from "react-native";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { errorText } from "../../../../../src/client/api.ts";
-import { desktopIndexOf } from "../../../../../src/client/desktop-words.ts";
 import { EFFORTS, modelWords } from "../../../../../src/client/models.ts";
 import { unreadOf } from "../../../../../src/client/moods.ts";
-import {
-  chatOnScreen,
-  chatOpened,
-  loadEarlier,
-  loadThread,
-  MAIN,
-  markRead,
-  patchBot,
-  tkey,
-  toast,
-  unmarkOpened,
-  useStore,
-} from "../../../../../src/client/store.ts";
-import { doingLabel } from "../../../../../src/client/tool-words.ts";
-import { type Item, itemsOf } from "../../../../../src/client/transcript.ts";
-import { type YourRow, yourRows } from "../../../../../src/client/yours.ts";
+import { chatOpened, loadEarlier, MAIN, markRead, patchBot, unmarkOpened, useStore } from "../../../../../src/client/store.ts";
 import type { BotDTO, ModelOption } from "../../../../../src/shared/api.ts";
 import { BotPicture } from "../../bot-picture.tsx";
 import { Composer } from "../../chat/composer.tsx";
-import { ChatItem, type ItemContext } from "../../chat/items.tsx";
-import { Markdown } from "../../chat/markdown.tsx";
-import { Yours } from "../../chat/yours.tsx";
+import { FOLLOW_END, TranscriptRow, useTranscript } from "../../chat/transcript-view.tsx";
+import { useLeaveWhenGone } from "../../gone.ts";
 import { FONT, useColors } from "../../theme.ts";
-
-type Row =
-  | { key: string; kind: "item"; item: Item }
-  | { key: string; kind: "yours"; row: YourRow }
-  | { key: string; kind: "streaming"; text: string }
-  | { key: string; kind: "working"; doing: string };
-
-/** The list follows its end while you are there: new words, new messages, a changed size. */
-const FOLLOW_END = { animated: false, on: { dataChange: true, itemLayout: true, layout: true } };
 
 export default function ChatScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const k = tkey(id, MAIN);
   const c = useColors();
   const insets = useSafeAreaInsets();
-  const bot = useStore((s) => s.bots.find((b) => b.id === id));
-  const messages = useStore((s) => s.messages[k]);
-  const hasMore = useStore((s) => s.hasMore[k]);
-  const streaming = useStore((s) => s.streaming[k]);
-  const allInbox = useStore((s) => s.inbox[id]);
-  const outbox = useStore((s) => s.outbox);
+  const { bot, ctx, rows, messages, hasMore } = useTranscript(id, MAIN);
   const models = useStore((s) => s.config?.models ?? NO_MODELS);
   const unreadElsewhere = useStore((s) => s.bots.filter((b) => b.id !== id && (b.markedUnread || unreadOf(b) !== null)).length);
   const list = useRef<LegendListRef>(null);
   const composer = useRef<ComponentRef<typeof View>>(null);
   const { contentInsetEndAdjustment, onComposerLayout } = useKeyboardChatComposerInset(list, composer, 56);
+  useLeaveWhenGone(bot);
 
-  useEffect(() => {
-    loadThread(id, MAIN).catch((err) => toast(errorText(err)));
-  }, [id]);
-  useEffect(() => chatOnScreen(id, MAIN), [id]);
   // Replies are read while the chat is open and the app looked at; again when a new message comes.
   const lastAt = messages?.at(-1)?.createdAt ?? 0;
   useFocusEffect(
@@ -88,43 +52,6 @@ export default function ChatScreen() {
     if (known) unmarkOpened(id);
   }, [id, known]);
 
-  const results = useMemo(() => {
-    const map = new Map<string, any>();
-    for (const m of messages ?? []) if (m.role === "toolResult" && m.toolCallId) map.set(m.toolCallId, m);
-    return map;
-  }, [messages]);
-  const allApprovals = useStore((s) => s.approvals);
-  const allRequests = useStore((s) => s.vaultRequests);
-  const computer = useStore((s) => s.computers.find((x) => x.id === bot?.computerId) ?? null);
-  const ctx: ItemContext | null = useMemo(
-    () =>
-      bot
-        ? {
-            bot,
-            results,
-            desktop: desktopIndexOf(results.values()),
-            approvalFor: new Map(allApprovals.filter((a) => a.botId === bot.id && a.threadId === MAIN).map((a) => [a.toolUseId, a])),
-            vaultRequests: allRequests.filter((r) => r.botId === bot.id),
-            computer,
-          }
-        : null,
-    [bot, results, allApprovals, allRequests, computer],
-  );
-  const running = bot?.state === "running" && bot.activeThread === MAIN;
-  const doing = running ? doingLabel(messages, streaming) : "";
-  const rows = useMemo(() => {
-    const out: Row[] = itemsOf(messages ?? [], results).map((item) => ({ key: item.key, kind: "item", item }));
-    const inbox = (allInbox ?? []).filter((i) => i.threadId === MAIN);
-    for (const row of yourRows(
-      inbox,
-      outbox.filter((o) => o.botId === id),
-    ))
-      out.push({ key: row.mine ? `mine-${row.mine.id}` : `waiting-${row.item?.id}`, kind: "yours", row });
-    if (streaming?.text) out.push({ key: "streaming", kind: "streaming", text: streaming.text });
-    else if (running) out.push({ key: "working", kind: "working", doing });
-    return out;
-  }, [messages, results, allInbox, outbox, id, streaming, running, doing]);
-
   if (!bot || !ctx) return null;
   const back = unreadElsewhere ? `Back to your bots, ${unreadElsewhere} unread` : "Back to your bots";
   return (
@@ -140,22 +67,7 @@ export default function ChatScreen() {
         ref={list}
         data={rows}
         keyExtractor={(r) => r.key}
-        renderItem={({ item: r }) =>
-          r.kind === "item" ? (
-            <ChatItem item={r.item} ctx={ctx} />
-          ) : r.kind === "yours" ? (
-            <Yours bot={bot} row={r.row} />
-          ) : r.kind === "streaming" ? (
-            <View style={[styles.streaming, { backgroundColor: c.raised }]}>
-              <Markdown text={r.text} color={c.text} />
-            </View>
-          ) : (
-            <View style={styles.working} accessibilityLabel={`${bot.name}: ${r.doing}`}>
-              <BotPicture bot={bot} size={28} />
-              <Text style={[styles.doing, { color: c.muted }]}>{r.doing}</Text>
-            </View>
-          )
-        }
+        renderItem={({ item: r }) => <TranscriptRow row={r} bot={bot} ctx={ctx} />}
         recycleItems={false}
         estimatedItemSize={72}
         initialScrollAtEnd
@@ -181,16 +93,21 @@ export default function ChatScreen() {
   );
 }
 
-/** The bot at the top: its picture and name; its page opens from here (PLAN 160e). */
+/** The bot at the top: its picture and name; a tap opens its page (the canvas's "A bot's page on a phone"). */
 function BotTitle({ bot }: { bot: BotDTO }) {
   const c = useColors();
   return (
-    <View style={styles.title} accessibilityRole="header" accessibilityLabel={bot.name}>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${bot.name}'s page`}
+      onPress={() => router.push({ pathname: "/page/[id]", params: { id: bot.id } })}
+      style={({ pressed }) => [styles.title, pressed && { opacity: 0.6 }]}
+    >
       <BotPicture bot={bot} size={30} />
       <Text style={[styles.titleText, { color: c.text }]} numberOfLines={1}>
         {bot.name}
       </Text>
-    </View>
+    </Pressable>
   );
 }
 
@@ -242,9 +159,6 @@ const styles = StyleSheet.create({
   list: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 16, gap: 14 },
   foot: { position: "absolute", left: 0, right: 0, bottom: 0 },
   composer: { paddingHorizontal: 12, paddingTop: 8 },
-  streaming: { alignSelf: "flex-start", maxWidth: "88%", paddingHorizontal: 16, paddingVertical: 12, borderRadius: 20 },
-  working: { flexDirection: "row", alignItems: "center", gap: 10 },
-  doing: { flex: 1, fontFamily: FONT.regular, fontSize: 14 },
   title: { flexDirection: "row", alignItems: "center", gap: 8, maxWidth: 220 },
   titleText: { fontFamily: FONT.semibold, fontSize: 16 },
 });

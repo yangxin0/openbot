@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { api, errorText } from "../../client/api.ts";
 import { loadAgentRuns, loadTabs, patchBot, toast, useStore } from "../../client/store.ts";
+import { timeAgo } from "../../client/transcript.ts";
 import type { BotDTO, ComputerDTO } from "../../shared/api.ts";
 import type { AcpAgentInfo, Part } from "../../shared/protocol.ts";
 import {
@@ -17,7 +18,7 @@ import {
 } from "../computer-parts.ts";
 import { Icon } from "../icons.tsx";
 import { bridge, useThisComputer } from "../this-computer.ts";
-import { BotMark, Menu, timeAgo } from "../ui.tsx";
+import { BotMark, Menu } from "../ui.tsx";
 import { CommandDialog } from "./ComputerSettings.tsx";
 import { PairDialog } from "./Computers.tsx";
 

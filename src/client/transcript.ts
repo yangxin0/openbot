@@ -192,6 +192,39 @@ export function shows(m: MessageDTO): boolean {
 }
 
 /** "Today 9:55 PM", "Yesterday 9:55 PM", "Mon 9:55 PM", "Nov 30, 9:55 PM". */
+/** What the server puts before a message you sent while the bot was working (runner.ts). */
+const MIDRUN_PREFIX = "[The user sent this while you were working]\n";
+
+/**
+ * A message of yours as the apps show it: the server's note before it becomes a small label over the
+ * bubble ("Sent while it was working"), and another bot's request ("[Request from Planner]") is shown
+ * apart from yours (`elsewhere`), under its label.
+ */
+export function userWords(text: string): { label: string | null; body: string; elsewhere: boolean } {
+  let label: string | null = null;
+  let body = text;
+  if (body.startsWith(MIDRUN_PREFIX)) {
+    label = "Sent while it was working";
+    body = body.slice(MIDRUN_PREFIX.length);
+  }
+  const request = /^\[(Request from [^\]]+)\]\n/.exec(body);
+  if (request) {
+    label = request[1] ?? null;
+    body = body.slice(request[0].length);
+  }
+  return { label, body, elsewhere: !!request };
+}
+
+/** How long ago, in a few words ("5 min ago"); "never" for no time. */
+export function timeAgo(ms: number | null): string {
+  if (!ms) return "never";
+  const s = Math.round((Date.now() - ms) / 1000);
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.round(s / 60)} min ago`;
+  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
+  return new Date(ms).toLocaleDateString();
+}
+
 export function timeLabel(ms: number): string {
   const d = new Date(ms);
   const time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });

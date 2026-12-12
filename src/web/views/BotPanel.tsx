@@ -1,11 +1,12 @@
 import { type ReactNode, useState } from "react";
 import { unreadOf } from "../../client/moods.ts";
 import { keepBot, toast, useMood, useStore } from "../../client/store.ts";
+import { timeAgo } from "../../client/transcript.ts";
 import type { BotDTO } from "../../shared/api.ts";
 import { ALONE } from "../alone.ts";
 import { Icon, type IconName } from "../icons.tsx";
 import { usePhone } from "../phone.ts";
-import { BotMark, copy, Menu, timeAgo, Working } from "../ui.tsx";
+import { BotMark, copy, Menu, Working } from "../ui.tsx";
 import { clearChat, deleteBot, MemoryList, RoutineList } from "./BotSettings.tsx";
 import { BotStatus, threadHref } from "./Chat.tsx";
 import { ComputerCard, type Watch } from "./ComputerCard.tsx";

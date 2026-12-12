@@ -24,9 +24,10 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   return data as T;
 }
 
-/** Sends a file as the raw body (an uploaded picture). */
-async function upload(path: string, file: Blob): Promise<void> {
-  const res = await platform().fetch(path, { method: "PUT", headers: { "content-type": file.type }, body: file });
+/** Sends a file as the raw body (an uploaded picture): a browser's file, or bytes and their type (the phone's). */
+async function upload(path: string, file: Blob | { bytes: Uint8Array<ArrayBuffer>; type: string }): Promise<void> {
+  const [body, type] = file instanceof Blob ? [file, file.type] : [file.bytes, file.type];
+  const res = await platform().fetch(path, { method: "PUT", headers: { "content-type": type }, body });
   if (res.ok) return;
   const text = await res.text();
   let message = `Upload failed (${res.status}).`;
