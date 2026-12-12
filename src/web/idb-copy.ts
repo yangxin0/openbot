@@ -1,32 +1,17 @@
-// The copy this device keeps (IndexedDB), and what the screen shows: the app starts and opens
-// chats from it without waiting for the network (the canvas's "Messages on every device"
-// board). Each server's app has its own storage (its origin; the desktop app gives each server
-// its own profile). The server keeps the conversations; signing out deletes the copy.
-//
-// Three stores:
-// - `messages`: one record per message, added to and never written again whole. A chat with
-//   500 messages used to be written in full for each new one.
-// - `lists`: small things by name. "session" (who is signed in, their bots and computers, the
-//   cards that wait), "have" (the number of the last change the copy stands for), and one
-//   note per chat that has a copy (how far it is complete).
-// - `pictures`: the pictures and files of messages that were looked at, which messages only
-//   point to (shared/message-pictures.ts, shared/message-files.ts).
-//
-// What changes together is written together (`write`): the records and the number they stand
-// for go in one transaction, so the copy never says it is further than it is.
+// The web app's copy of your chats, in IndexedDB (src/client/history.ts says what it holds). Each
+// server's app has its own storage: its origin; the desktop app gives each server its own profile.
+
+import { type CopyStore, type CopyWrite, chatKeys, KEEP, messageKey, type PictureStore, type SavedPicture } from "../client/history.ts";
 
 const DB_NAME = "openbot-history";
 const STORE = "lists";
 const MESSAGES = "messages";
 const PICTURES = "pictures";
 
-/** Message ids as text that sorts like the numbers. */
-const padded = (id: number) => String(id).padStart(15, "0");
-
-/** A chat's messages are the records from `<list>|` on. */
-const messageKey = (list: string, id: number) => `${list}|${padded(id)}`;
-const chatRange = (list: string, beforeId?: number) =>
-  IDBKeyRange.bound(`${list}|`, beforeId === undefined ? `${list}|￿` : messageKey(list, beforeId), false, true);
+const chatRange = (list: string, beforeId?: number) => {
+  const { from, to } = chatKeys(list, beforeId);
+  return IDBKeyRange.bound(from, to, false, true);
+};
 
 let opening: Promise<IDBDatabase | null> | null = null;
 
@@ -69,39 +54,10 @@ function run<T>(mode: IDBTransactionMode, fn: (store: IDBObjectStore) => IDBRequ
   );
 }
 
-/** What this device knows of a chat it keeps: whether older messages exist, and how far the copy is complete. */
-export interface ChatNote {
-  /** Older messages exist on the server. */
-  hasMore: boolean;
-  /**
-   * The newest message with nothing missing before it (sync.ts). None: a copy that does not
-   * say (an older version's) may have holes.
-   */
-  upTo?: number;
-}
-
-/** At most this many of a chat's newest messages are read from the copy; older ones are dropped from it. */
-export const KEEP = 500;
-
-/** One write to the copy: everything in it is saved, or nothing. */
-export interface CopyWrite {
-  /** Chats whose messages are all deleted first (cleared, or replaced by the newest page). */
-  emptied?: string[];
-  /** Chats whose messages before this one are deleted. */
-  trimmed?: [list: string, beforeId: number][];
-  /** Messages added, each to its chat. */
-  messages?: [list: string, message: { id: number }][];
-  /** Small things by name: the session, the number, chats' notes. */
-  lists?: [key: string, value: unknown][];
-  /** Names deleted (a chat's note goes with its messages: put the chat in `emptied` too). */
-  gone?: string[];
-}
-
-export const history = {
+export const idbCopy: CopyStore = {
   get: <T>(key: string) => run<T>("readonly", (s) => s.get(key) as IDBRequest<T>),
   keys: async () => ((await run("readonly", (s) => s.getAllKeys())) ?? []).map(String),
 
-  /** Every small thing saved, by name. */
   async all(): Promise<Map<string, unknown>> {
     const d = await db();
     return new Promise((resolve) => {
@@ -122,10 +78,6 @@ export const history = {
     });
   },
 
-  /**
-   * A chat's newest messages from the copy, oldest first, at most `KEEP`; `more`: the copy
-   * holds older ones too (they are to be trimmed).
-   */
   async messages<T extends { id: number }>(list: string): Promise<{ messages: T[]; more: boolean }> {
     const d = await db();
     return new Promise((resolve) => {
@@ -148,7 +100,6 @@ export const history = {
     });
   },
 
-  /** Saves what changed together, together. False when it could not be saved. */
   async write(w: CopyWrite): Promise<boolean> {
     const d = await db();
     return new Promise((resolve) => {
@@ -171,7 +122,6 @@ export const history = {
     });
   },
 
-  /** Everything: the lists, the messages and the pictures. */
   clear: () =>
     Promise.all([
       run("readwrite", (s) => s.clear()),
@@ -180,26 +130,10 @@ export const history = {
     ]),
 };
 
-/** A picture of a message as this device keeps it. */
-export interface SavedPicture {
-  type: string;
-  bytes: ArrayBuffer;
-}
-
-/**
- * Pictures and files of messages, kept once they were looked at. A key is the chat's list key,
- * the message and which of its pictures (a number) or files ("f" and a number), so they are
- * deleted with their messages.
- */
-export const savedPictures = {
-  key: (list: string, messageId: number, n: number | string) => `${list}|${padded(messageId)}|${n}`,
+export const idbPictures: PictureStore = {
   get: (key: string) => run<SavedPicture>("readonly", (s) => s.get(key) as IDBRequest<SavedPicture>, PICTURES),
   put: (key: string, value: SavedPicture) => run("readwrite", (s) => s.put(value, key), PICTURES),
-  /** Deletes a chat's pictures of messages before `messageId` (all of them without one). */
   deleteBefore: (list: string, messageId?: number) => run("readwrite", (s) => s.delete(chatRange(list, messageId)), PICTURES),
-  /** Deletes the pictures of every chat whose list key does not pass `keep`. */
-  async prune(keep: (list: string) => boolean) {
-    const keys = ((await run("readonly", (s) => s.getAllKeys(), PICTURES)) ?? []).map(String);
-    for (const key of keys) if (!keep(key.split("|").slice(0, -2).join("|"))) void run("readwrite", (s) => s.delete(key), PICTURES);
-  },
+  keys: async () => ((await run("readonly", (s) => s.getAllKeys(), PICTURES)) ?? []).map(String),
+  delete: (key: string) => run("readwrite", (s) => s.delete(key), PICTURES),
 };

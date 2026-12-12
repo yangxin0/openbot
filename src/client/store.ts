@@ -30,14 +30,12 @@ import type { FileLink, SentFile } from "../shared/message-files.ts";
 import type { PictureLink } from "../shared/message-pictures.ts";
 import { previewText } from "../shared/preview.ts";
 import type { BrowserTab } from "../shared/protocol.ts";
-import { ALONE } from "./alone.ts";
 import { ApiError, api, errorText } from "./api.ts";
 import { type ChatPicture, chatFile, chatPicture, forgetPictures } from "./chat-pictures.ts";
 import { type ChatNote, type CopyWrite, history, savedPictures } from "./history.ts";
-import { type MoodFacts, moodOf } from "./moods.ts";
-import type { Mood } from "./pictures.tsx";
+import { type Mood, type MoodFacts, moodOf } from "./moods.ts";
+import { platform } from "./platform.ts";
 import { applySynced, catchUp, mergeById, PAGE } from "./sync.ts";
-import { checkWay, checkWays, forgetWays } from "./ways.ts";
 
 export const MAIN = "main";
 
@@ -122,11 +120,7 @@ export interface Outgoing {
 const PICTURE_SIZES = "openbot.pictureSizes";
 
 function readPictureSizes(): boolean {
-  try {
-    return localStorage.getItem(PICTURE_SIZES) === "1";
-  } catch {
-    return false;
-  }
+  return platform().setting(PICTURE_SIZES) === "1";
 }
 
 let state: State = {
@@ -191,11 +185,8 @@ export function useStore<T>(select: (s: State) => T): T {
 
 /** Whether a picture on its way says its size too. */
 export function setPictureSizes(on: boolean) {
-  try {
-    localStorage.setItem(PICTURE_SIZES, on ? "1" : "0");
-  } catch {
-    // Without storage it holds until the page is closed.
-  }
+  // Without storage it holds until the app is closed.
+  platform().setSetting(PICTURE_SIZES, on ? "1" : "0");
   setState({ pictureSizes: on });
 }
 
@@ -286,7 +277,7 @@ export function chatOpened(botId: string | null) {
 }
 
 /** The bot whose chat you are looking at: what it writes is read, before its mark is set. */
-export const chatInView = () => (document.visibilityState === "visible" ? openChat : null);
+export const chatInView = () => (platform().looked() ? openChat : null);
 
 /**
  * You are looking at a bot's chat: its replies so far are read. The server keeps the mark
@@ -294,7 +285,7 @@ export const chatInView = () => (document.visibilityState === "visible" ? openCh
  */
 export function markRead(botId: string) {
   const bot = state.bots.find((b) => b.id === botId);
-  if (!state.user || !bot || document.visibilityState !== "visible") return;
+  if (!state.user || !bot || !platform().looked()) return;
   const list = state.messages[tkey(botId, MAIN)];
   const at = Math.max(bot.preview?.at ?? 0, bot.recentReplies[0] ?? 0, list?.[list.length - 1]?.createdAt ?? 0);
   if (at <= (bot.readAt ?? 0)) return;
@@ -373,7 +364,7 @@ export async function deleteSection(section: SectionDTO) {
 /** A chat was opened: a mark you set by hand ("Mark as unread") goes, on every device. */
 export function unmarkOpened(botId: string) {
   const bot = state.bots.find((b) => b.id === botId);
-  if (bot?.markedUnread && document.visibilityState === "visible") void keepBot(botId, { unread: false }, true);
+  if (bot?.markedUnread && platform().looked()) void keepBot(botId, { unread: false }, true);
 }
 
 /** A later read mark for a bot (marks never go back). */
@@ -384,7 +375,7 @@ function setReadAt(botId: string, at: number) {
 /** Deletes everything this device saved (signing out). */
 export async function forgetDevice() {
   // What was found about the ways to this account's computers goes too.
-  forgetWays();
+  platform().ways?.forget();
   setState({
     messages: {},
     hasMore: {},
@@ -847,7 +838,15 @@ function nowLive(): Promise<void> {
 
 function connectLive() {
   if (socket) return;
-  const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/ws`);
+  const { url, headers } = platform().socket();
+  // The phone app says who you are in the connection's headers (React Native's WebSocket takes them third).
+  const ws = headers
+    ? new (WebSocket as unknown as new (url: string, protocols: undefined, options: { headers: Record<string, string> }) => WebSocket)(
+        url,
+        undefined,
+        { headers },
+      )
+    : new WebSocket(url);
   socket = ws;
   following = false;
   lastWord = Date.now();
@@ -906,12 +905,9 @@ function checkLink() {
 }
 // Timers stand still while a computer sleeps and run rarely in a hidden window: look at once
 // when the window is seen again or the network is back.
-document.addEventListener("visibilitychange", checkLink);
-window.addEventListener("online", checkLink);
+platform().onBack(checkLink);
 // The network changed: the way to each computer may be another now.
-const waysAgain = () => checkWays(state.computers);
-window.addEventListener("online", waysAgain);
-(navigator as Navigator & { connection?: EventTarget }).connection?.addEventListener("change", waysAgain);
+platform().onNetwork(() => platform().ways?.checkAll(state.computers));
 
 export function disconnectLive() {
   const ws = socket;
@@ -955,7 +951,7 @@ function hear(f: LiveFrame, ws: WebSocket) {
       writeSoon();
       for (const done of waiting.splice(0)) done();
       // The app started, or connected again (its network may be another): is there a direct way to each computer?
-      checkWays(state.computers);
+      platform().ways?.checkAll(state.computers);
       return;
     }
   }
@@ -1020,22 +1016,15 @@ const reloadParts = () => [...Object.keys(state.tabs).map(loadTabs), ...Object.k
 
 const EMPTY: Streaming = { text: "", thinking: "" };
 
-/** The desktop app's bridge (apps/desktop/src/preload.ts), when OpenBot runs inside it (the tray: desktop.ts). */
-interface DesktopBridge {
-  notify(n: { title: string; body: string; url?: string; tag?: string }): void;
-  onPresence?(fn: (active: boolean) => void): void;
-}
-const desktop = (window as unknown as { openbotDesktop?: DesktopBridge }).openbotDesktop;
-
-/** The iOS and Android apps' bridge: they offer "Ask <bot>" shortcuts for your bots. */
-const phoneApp = (window as unknown as { openbotApp?: { setBots(bots: { id: string; name: string }[]): void } }).openbotApp;
-if (phoneApp) {
+// An app that offers a shortcut for each of your bots ("Ask <bot>") hears when they change.
+const botsChanged = platform().botsChanged;
+if (botsChanged) {
   let lastBots = "";
   listeners.add(() => {
     const bots = JSON.stringify(state.bots.map((b) => ({ id: b.id, name: b.name })));
     if (bots === lastBots) return;
     lastBots = bots;
-    phoneApp.setBots(JSON.parse(bots));
+    botsChanged(JSON.parse(bots));
   });
 }
 
@@ -1044,7 +1033,7 @@ let presence: boolean | null = null;
 function sendPresence() {
   if (presence !== null && socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "presence", active: presence }));
 }
-desktop?.onPresence?.((active) => {
+platform().onPresence?.((active) => {
   presence = active;
   sendPresence();
 });
@@ -1053,12 +1042,13 @@ function apply(e: ServerEvent) {
   switch (e.type) {
     case "notification":
       // The main window's page passes it on; a bot's own window would say it a second time.
-      if (!ALONE) desktop?.notify({ title: e.title, body: e.body, url: e.url, tag: e.tag });
+      if (!platform().alone) platform().notify?.({ title: e.title, body: e.body, url: e.url, tag: e.tag });
       return;
     case "computer": {
       // A computer that came on is asked for the way to it; one that went off has none.
       const before = state.computers.find((c) => c.id === e.computer.id);
-      if (before?.online !== e.computer.online || before?.capabilities.way !== e.computer.capabilities.way) checkWay(e.computer);
+      if (before?.online !== e.computer.online || before?.capabilities.way !== e.computer.capabilities.way)
+        platform().ways?.check(e.computer);
       setState((s) => ({
         computers: s.computers.some((c) => c.id === e.computer.id)
           ? s.computers.map((c) => (c.id === e.computer.id ? e.computer : c))
@@ -1335,7 +1325,7 @@ async function sendNext(botId: string) {
   }
   if (arrived) void sendNext(botId);
 }
-window.addEventListener("online", sendWaiting);
+platform().onNetwork(sendWaiting);
 
 /** Messages that were in their chat as "on its way" until a moment ago, by their own id. */
 const shownOnItsWay = new Set<string>();

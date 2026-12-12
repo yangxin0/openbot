@@ -1,7 +1,7 @@
 import { type FormEvent, useEffect, useState } from "react";
+import { api, errorText } from "../../client/api.ts";
+import { loadAll, setState, useStore } from "../../client/store.ts";
 import type { UserDTO } from "../../shared/api.ts";
-import { api, errorText } from "../api.ts";
-import { loadAll, setState, useStore } from "../store.ts";
 import { AppMark } from "../ui.tsx";
 
 /** Sign in, create the first account, or sign up with an invitation link (`invite`). */

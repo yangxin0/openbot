@@ -12,8 +12,8 @@
 // says it. A computer that cannot be asked (off, an older agent) has no answer: its views
 // try every way, as they would without any of this.
 
+import { api } from "../client/api.ts";
 import type { ComputerDTO } from "../shared/api.ts";
-import { api } from "./api.ts";
 
 export type Way = "direct" | "server";
 

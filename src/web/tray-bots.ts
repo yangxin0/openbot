@@ -3,8 +3,8 @@
 // chose as the icon itself. Pure, so tests can import it; desktop.ts draws the
 // pictures and sends them.
 
+import { type MoodFacts, moodOf, unreadAt } from "../client/moods.ts";
 import type { BotDTO } from "../shared/api.ts";
-import { type MoodFacts, moodOf, unreadAt } from "./moods.ts";
 
 const MAX = 8;
 const RECENT = 5;

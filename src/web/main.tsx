@@ -1,13 +1,15 @@
+// The client's platform first: the store reads it as it loads.
+import "./platform-web.ts";
 // Inter: OpenBot's typeface (bundled, no font service).
 import "./fonts.css";
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { errorText } from "../client/api.ts";
 import { ALONE, showInMain } from "./alone.ts";
-import { errorText } from "./api.ts";
 import "./desktop.ts";
+import { loadSession, needsYou, toast, useStore } from "../client/store.ts";
 import { Icon } from "./icons.tsx";
 import { usePhone } from "./phone.ts";
-import { loadSession, needsYou, toast, useStore } from "./store.ts";
 import { pageTitle } from "./title.ts";
 import { fitToViewport } from "./viewport.ts";
 

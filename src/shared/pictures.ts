@@ -54,6 +54,11 @@ export function luminance(hex: string): number {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
+/** Dark text on light colors (yellow, lime), white on the rest. */
+export function onColor(hex: string): string {
+  return luminance(hex) > 0.4 ? "#1a2130" : "#fff";
+}
+
 /** A stable number from a bot's id, so its default picture never changes. */
 export function seedOf(id: string): number {
   let h = 2166136261;

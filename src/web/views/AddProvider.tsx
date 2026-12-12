@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { api, errorText } from "../api.ts";
+import { api, errorText } from "../../client/api.ts";
 import { ProviderProxy, type ProxyDraft, ProxyWarning, proxyToSave } from "./ProviderProxy.tsx";
 
 /** Services known by name: they need only a key. */

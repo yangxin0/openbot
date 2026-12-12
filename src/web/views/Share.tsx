@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
-import { api, errorText } from "../api.ts";
-import { toast, useStore } from "../store.ts";
+import { api, errorText } from "../../client/api.ts";
+import { toast, useStore } from "../../client/store.ts";
 import { BotMark } from "../ui.tsx";
 
 /**

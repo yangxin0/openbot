@@ -7,8 +7,9 @@ import { useEffect, useSyncExternalStore } from "react";
 import type { FileLink } from "../shared/message-files.ts";
 import type { PictureLink } from "../shared/message-pictures.ts";
 import { savedPictures } from "./history.ts";
+import { platform } from "./platform.ts";
 
-/** A picture a chat shows: one of a message (fetched and kept), or one already here (a `data:` address). */
+/** A picture a chat shows: one of a message (fetched and kept), or one already here (a `data:` address, or one the platform made). */
 export interface ChatPicture {
   url: string;
   mediaType: string;
@@ -41,7 +42,7 @@ const AT_ONCE = 2;
 /** No byte for this long: it gave up, and says so. */
 const SILENCE_MS = 30_000;
 
-const here = (url: string) => url.startsWith("data:") || url.startsWith("blob:");
+const here = (url: string) => url.startsWith("data:") || url.startsWith("blob:") || url.startsWith("file:");
 
 export function pictureState(p: ChatPicture): PictureState {
   return here(p.url) ? { status: "here", src: p.url } : (states.get(p.url) ?? WAITING);
@@ -65,7 +66,7 @@ export function chatPicture(link: PictureLink, list: string | null): ChatPicture
   };
 }
 
-/** A message's file as the chat opens it, kept like a picture. Its bytes come as a `blob:` address. */
+/** A message's file as the chat opens it, kept like a picture. Its bytes come as an address the platform made. */
 export function chatFile(link: FileLink, list: string | null): ChatPicture {
   const at = /\/messages\/(\d+)\/files\/(\d+)$/.exec(link.url);
   return {
@@ -86,14 +87,14 @@ async function load(p: ChatPicture) {
   };
   try {
     const kept = p.copy ? await savedPictures.get(p.copy) : undefined;
-    let blob: Blob;
-    if (kept) blob = new Blob([kept.bytes], { type: kept.type });
+    let bytes: Uint8Array;
+    if (kept) bytes = new Uint8Array(kept.bytes);
     else {
       heard();
-      const res = await fetch(p.url, { credentials: "same-origin", signal: stop.signal });
+      const res = await platform().fetch(p.url, { signal: stop.signal });
       if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
       const reader = res.body.getReader();
-      const parts: Uint8Array<ArrayBuffer>[] = [];
+      const parts: Uint8Array[] = [];
       let got = 0;
       let told = 0;
       for (;;) {
@@ -111,10 +112,17 @@ async function load(p: ChatPicture) {
       }
       // A connection that broke on the way can end like a whole answer.
       if (got < p.bytes) throw new Error("cut short");
-      blob = new Blob(parts, { type: p.mediaType });
-      if (p.copy) void savedPictures.put(p.copy, { type: p.mediaType, bytes: await blob.arrayBuffer() });
+      bytes = new Uint8Array(got);
+      let at = 0;
+      for (const part of parts) {
+        bytes.set(part, at);
+        at += part.length;
+      }
+      if (p.copy) void savedPictures.put(p.copy, { type: p.mediaType, bytes: bytes.buffer as ArrayBuffer });
     }
-    if (loads.get(p.url) === stop) set(p.url, { status: "here", src: URL.createObjectURL(blob) });
+    const src = await platform().show(bytes, kept?.type ?? p.mediaType);
+    if (loads.get(p.url) === stop) set(p.url, { status: "here", src });
+    else platform().unshow(src);
   } catch {
     if (loads.get(p.url) === stop) set(p.url, { status: "failed" });
   } finally {
@@ -158,7 +166,7 @@ export function forgetPictures() {
   for (const stop of loads.values()) stop.abort();
   loads.clear();
   queue.length = 0;
-  for (const s of states.values()) if (s.status === "here") URL.revokeObjectURL(s.src);
+  for (const s of states.values()) if (s.status === "here") platform().unshow(s.src);
   states.clear();
   for (const fn of listeners) fn();
 }

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { type MoodFacts, moodOf, unreadOf } from "../src/client/moods.ts";
 import type { BotDTO } from "../src/shared/api.ts";
-import { type MoodFacts, moodOf, unreadOf } from "../src/web/moods.ts";
 
 const NOW = Date.UTC(2026, 11, 1, 12);
 const HOUR = 3600_000;

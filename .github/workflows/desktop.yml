@@ -6,6 +6,7 @@ on:
     paths:
       - "apps/desktop/**"
       - "src/web/**"
+      - "src/client/**"
       - "src/server/notifier.ts"
       - "src/shared/api.ts"
       - "src/computer/**"
@@ -15,6 +16,7 @@ on:
     paths:
       - "apps/desktop/**"
       - "src/web/**"
+      - "src/client/**"
       - "src/server/notifier.ts"
       - "src/shared/api.ts"
       - "src/computer/**"

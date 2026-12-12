@@ -5,8 +5,8 @@ Plan: PLAN.md. UI spec: the design canvas. Full detail and history behind both f
 
 ## Project
 - OpenBot is a self-hosted alternative to Grok Bot. A user connects many computers; each bot is bound to one.
-- Code: `src/shared` (types), `src/server` (the Bun hub), `src/computer` (the agent on each computer),
-  `src/web` (React), `apps/desktop` (Electron), `apps/ios`, `apps/android`, `test`, `scripts`.
+- Code: `src/shared` (types), `src/server` (hub), `src/computer` (each computer's agent), `src/client` (the
+  apps' one client; `platform.ts`), `src/web` (React), `apps/desktop`, `apps/ios`, `apps/android`, `test`, `scripts`.
 - `bun run check` runs lint, typecheck and tests, as CI does. `bun run dev` serves http://localhost:8080.
   Use the Bun version in `.bun-version`.
 - Desktop app (`apps/desktop`): build the agent (`bun scripts/build-computer.ts <os-arch>`) before `bun run dist`.

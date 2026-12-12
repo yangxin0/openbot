@@ -1,7 +1,7 @@
 import { type FormEvent, useEffect, useState } from "react";
+import { api, errorText } from "../../client/api.ts";
+import { loadChannels, toast, useStore } from "../../client/store.ts";
 import type { BotDTO, ChannelDTO, ChannelKind } from "../../shared/api.ts";
-import { api, errorText } from "../api.ts";
-import { loadChannels, toast, useStore } from "../store.ts";
 import { copy, Field, Modal } from "../ui.tsx";
 
 const KIND_LABEL: Record<ChannelKind, string> = { telegram: "Telegram", slack: "Slack", email: "Email", fake: "Test channel" };

@@ -1,7 +1,7 @@
 import { type CSSProperties, useEffect, useRef, useState } from "react";
-import { type ChatPicture, type PictureState, retryPicture, sizeText, usePicture } from "../chat-pictures.ts";
+import { type ChatPicture, type PictureState, retryPicture, sizeText, usePicture } from "../../client/chat-pictures.ts";
+import { useStore } from "../../client/store.ts";
 import { Icon } from "../icons.tsx";
-import { useStore } from "../store.ts";
 
 /** A picture on its way shows its word and its line only after this long: a quick one just appears. */
 const QUIET_MS = 1000;

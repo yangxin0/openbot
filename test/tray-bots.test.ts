@@ -2,9 +2,9 @@
 // the bot you chose as the icon.
 
 import { describe, expect, test } from "bun:test";
+import type { MoodFacts } from "../src/client/moods.ts";
 import type { ApprovalDTO, BotDTO } from "../src/shared/api.ts";
 import { PICTURE_COLORS } from "../src/shared/pictures.ts";
-import type { MoodFacts } from "../src/web/moods.ts";
 import { botGlyphSvg, stillPictureSvg } from "../src/web/pictures.tsx";
 import { iconBot, iconChoices, trayBots } from "../src/web/tray-bots.ts";
 

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { bubbleColors, itemsOf } from "../src/client/transcript.ts";
 import type { MessageDTO } from "../src/shared/api.ts";
-import { bubbleColors, itemsOf } from "../src/web/transcript.ts";
 
 let id = 0;
 const T0 = Date.UTC(2026, 11, 1, 9, 0);

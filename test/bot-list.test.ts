@@ -1,8 +1,8 @@
 // The order of your list of bots (the canvas's "Right-click on a bot" board, "The whole list").
 
 import { describe, expect, test } from "bun:test";
+import { groupBots, railBots } from "../src/client/bot-list.ts";
 import type { BotDTO, SectionDTO } from "../src/shared/api.ts";
-import { groupBots, railBots } from "../src/web/bot-list.ts";
 
 const bot = (name: string, keep: Partial<Pick<BotDTO, "pinned" | "hidden" | "sectionId">> = {}) =>
   ({ id: name.toLowerCase(), name, pinned: false, hidden: false, sectionId: null, ...keep }) as BotDTO;

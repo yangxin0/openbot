@@ -1,10 +1,10 @@
 import { type FormEvent, useEffect, useState } from "react";
+import { api, errorText } from "../../client/api.ts";
+import { loadMemories, loadRoutines, toast, useStore } from "../../client/store.ts";
 import type { BotDTO, Effort, Permission, RoutineDTO } from "../../shared/api.ts";
 import { defaultColor } from "../../shared/pictures.ts";
-import { api, errorText } from "../api.ts";
 import { Icon } from "../icons.tsx";
 import { PicturePicker } from "../pictures.tsx";
-import { loadMemories, loadRoutines, toast, useStore } from "../store.ts";
 import { accentStyle, BotMark, copy, Field, Menu, Modal, timeAgo } from "../ui.tsx";
 import { BotChannels } from "./Channels.tsx";
 import { EFFORTS } from "./Chat.tsx";

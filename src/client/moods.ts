@@ -4,7 +4,9 @@
 // Pure, so tests can import it; the live hooks are in store.ts.
 
 import type { ApprovalDTO, BotDTO, VaultRequestDTO } from "../shared/api.ts";
-import type { Mood } from "./pictures.tsx";
+
+/** How a bot is doing, as its picture shows it. */
+export type Mood = "idle" | "working" | "waiting" | "done" | "failed" | "asleep" | "offline";
 
 const DAY = 24 * 60 * 60 * 1000;
 

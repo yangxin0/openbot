@@ -1,5 +1,5 @@
 import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { type ChatPicture, usePicture } from "../chat-pictures.ts";
+import { type ChatPicture, usePicture } from "../../client/chat-pictures.ts";
 import { Icon } from "../icons.tsx";
 import { PictureWait } from "./ChatPicture.tsx";
 

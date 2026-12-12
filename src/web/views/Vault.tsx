@@ -1,7 +1,7 @@
 import { type FormEvent, useEffect, useState } from "react";
+import { api, errorText } from "../../client/api.ts";
+import { toast, useStore } from "../../client/store.ts";
 import type { VaultItemDTO, VaultKind, VaultUseDTO } from "../../shared/api.ts";
-import { api, errorText } from "../api.ts";
-import { toast, useStore } from "../store.ts";
 import { BotMark, copy, Field, Modal, timeAgo } from "../ui.tsx";
 
 const KIND_LABEL: Record<VaultKind, string> = { login: "Login", secret: "Secret", note: "Note" };

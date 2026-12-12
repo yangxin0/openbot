@@ -1,9 +1,10 @@
 import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import type { Mood } from "../client/moods.ts";
 import type { ComputerDTO } from "../shared/api.ts";
 import { BRAND, CREW, DROP, eyeRects, FACE } from "../shared/brand.ts";
-import { luminance } from "../shared/pictures.ts";
-import { BotPicture, type Mood, type PictureSource } from "./pictures.tsx";
+import { onColor } from "../shared/pictures.ts";
+import { BotPicture, type PictureSource } from "./pictures.tsx";
 
 /** Three hopping dots: a bot is working (still with reduced motion). */
 export function Working({ label = "Working" }: { label?: string }) {
@@ -72,11 +73,6 @@ export function Field({ label, hint, children }: { label: string; hint?: ReactNo
       {hint ? <span className="field-hint">{hint}</span> : null}
     </label>
   );
-}
-
-/** Dark text on light colors (yellow, lime), white on the rest. */
-export function onColor(hex: string): string {
-  return luminance(hex) > 0.4 ? "#1a2130" : "#fff";
 }
 
 /** The bot's color for its chat: its cable, its name, focus rings. */

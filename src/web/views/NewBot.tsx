@@ -1,9 +1,9 @@
 import { type FormEvent, useEffect, useState } from "react";
+import { api, errorText } from "../../client/api.ts";
+import { haveBot, refreshTemplates, useStore } from "../../client/store.ts";
 import type { BotDTO, TemplateContent, TemplateDTO } from "../../shared/api.ts";
 import { PICTURE_COLORS, SOFT_SHAPES } from "../../shared/pictures.ts";
-import { api, errorText } from "../api.ts";
 import { type PictureChoice, PicturePicker } from "../pictures.tsx";
-import { haveBot, refreshTemplates, useStore } from "../store.ts";
 import { useThisComputer } from "../this-computer.ts";
 import { Field, Modal } from "../ui.tsx";
 

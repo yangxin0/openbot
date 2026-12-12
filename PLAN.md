@@ -1118,6 +1118,38 @@ web port, and one UDP and one TCP port for the relay.
     theme, templates and this server; in the phone apps their lock and another server; signing out.
     A row opens its section on its own, with a way back to you; in the Windows app it begins under the
     row of the window's buttons. A wide window keeps Settings' dialog.
+160. [ ] The phone apps in React Native with Expo (the developer: "yes, B! implement it!", 11 Dec): one app
+    for iPhone and Android in `apps/mobile`, after the canvas's Phone page, instead of a web view of the
+    web app (slow to start, moving and typing unlike a phone's). Grok Bot's iPhone app is built so (its
+    package, 11 Dec); OpenBot-NC's too; OpenUU writes two apps. The ideas taken: the system draws the
+    chrome (screens that slide and swipe back, sheets, menus, the keyboard's room); the app starts from
+    what the phone saved; the chat list is a fast list that follows its end; the client's code is one,
+    shared with the web app; ios/ and android/ are made from the app's settings, never kept; a live
+    view's video plays in a web view of the server's viewer page. The web-view shells go at the end.
+160a. [x] One client for the web app and the phone app: the store, the sync, the sends, the device's copy,
+    the transcript and the server calls move to `src/client`. What differs by platform (where the server
+    is, the session, the copy's storage, small settings, whether the app is looked at, the network coming
+    back, how a saved picture is shown) is given by each app at its start (`platform.ts`). The web app
+    keeps IndexedDB and works as before. A test runs the client outside a browser as the phone app will:
+    the session in the headers of each request and of the live connection, the copy in memory.
+160b. [ ] `apps/mobile`: Expo 58 with expo-router, its own packages and lock file as the desktop app has;
+    its ios/ and android/ made by prebuild. Built for the simulator and installed on an iPhone by
+    `scripts/ios-device.ts`; CI builds both; `bun run check` type-checks it. Signing in: a server's
+    address, then name and password; the session in the keychain, sent as the cookie; several servers.
+    The copy in SQLite.
+160c. [ ] Your bots on the phone: shown at once from the copy, then the server's; sections, pinned, unread,
+    search at the bottom; you and + at the top; holding a bot opens the system's menu.
+160d. [ ] A chat on the phone: messages from the copy, earlier ones on scrolling up, streaming, markdown,
+    tool cards and approvals, pictures and files by their links; the composer rides on the keyboard;
+    sends carry ids and are retried; back, the bot and ⋯ at the top. Installed on the iPhone beside
+    today's app to compare.
+160e. [ ] A bot's page and its parts, a new bot, a bot's settings.
+160f. [ ] You on the phone: your account, Settings' sections, another server, signing out, the lock.
+160g. [ ] Pictures and files full screen; a live view (Watch) and taking control, in a web view of the
+    server's viewer page.
+160h. [ ] Push with Allow and Deny on approvals, the share sheet, Shortcuts and a bot's shortcut.
+160i. [ ] The web-view shells go: apps/ios and apps/android, their CI jobs and notes; the README, AGENTS.md
+    and LESSONS.md say how the phone app is built.
 
 ## Not planned yet
 

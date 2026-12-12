@@ -1,20 +1,7 @@
 import { type CSSProperties, Fragment, type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { ApprovalDTO, BotDTO, ComputerDTO, Decision, InboxDTO, MessageDTO, ThreadDTO, VaultRequestDTO } from "../../shared/api.ts";
-import type { BrowserNote, BrowserStep } from "../../shared/browser-steps.ts";
-import { actionsOf, asked, browserWords, failedWords } from "../../shared/browser-words.ts";
-import { saysComputerOff } from "../../shared/computer-off.ts";
-import type { DesktopNote } from "../../shared/desktop.ts";
-import { MAX_FILE_BYTES, textBytes } from "../../shared/message-files.ts";
-import { agentUsable, type Part } from "../../shared/protocol.ts";
-import { ALONE } from "../alone.ts";
-import { api, errorText } from "../api.ts";
-import { canWatch, firstPart } from "../computer-parts.ts";
-import { type DesktopIndex, desktopIndexOf, desktopWords, isDesktopName, type WordsMode } from "../desktop-words.ts";
-import { Icon, Turning } from "../icons.tsx";
-import { Markdown } from "../markdown.tsx";
-import { unreadOf } from "../moods.ts";
-import { PHONE_WIDTH, usePhone } from "../phone.ts";
-import type { Mood } from "../pictures.tsx";
+import { api, errorText } from "../../client/api.ts";
+import type { Mood } from "../../client/moods.ts";
+import { unreadOf } from "../../client/moods.ts";
 import {
   answerCard,
   chatOnScreen,
@@ -40,8 +27,21 @@ import {
   useMood,
   useStore,
   wasOnItsWay,
-} from "../store.ts";
-import { bubbleColors, type Item, itemsOf, type Step, shows } from "../transcript.ts";
+} from "../../client/store.ts";
+import { bubbleColors, type Item, itemsOf, type Step, shows } from "../../client/transcript.ts";
+import type { ApprovalDTO, BotDTO, ComputerDTO, Decision, InboxDTO, MessageDTO, ThreadDTO, VaultRequestDTO } from "../../shared/api.ts";
+import type { BrowserNote, BrowserStep } from "../../shared/browser-steps.ts";
+import { actionsOf, asked, browserWords, failedWords } from "../../shared/browser-words.ts";
+import { saysComputerOff } from "../../shared/computer-off.ts";
+import type { DesktopNote } from "../../shared/desktop.ts";
+import { MAX_FILE_BYTES, textBytes } from "../../shared/message-files.ts";
+import { agentUsable, type Part } from "../../shared/protocol.ts";
+import { ALONE } from "../alone.ts";
+import { canWatch, firstPart } from "../computer-parts.ts";
+import { type DesktopIndex, desktopIndexOf, desktopWords, isDesktopName, type WordsMode } from "../desktop-words.ts";
+import { Icon, Turning } from "../icons.tsx";
+import { Markdown } from "../markdown.tsx";
+import { PHONE_WIDTH, usePhone } from "../phone.ts";
 import { accentStyle, BotMark, Field, localId, Menu, Working } from "../ui.tsx";
 import { BotPanel } from "./BotPanel.tsx";
 import { describeCron, patchBot } from "./BotSettings.tsx";

@@ -4,7 +4,7 @@
 import type { MessageDTO } from "../shared/api.ts";
 import { type LinkedFile, linkedFiles } from "../shared/message-files.ts";
 import type { PictureLink } from "../shared/message-pictures.ts";
-import { onColor } from "./ui.tsx";
+import { onColor } from "../shared/pictures.ts";
 
 const CONTEXT_PREFIX = "<openbot-context>";
 

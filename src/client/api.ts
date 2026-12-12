@@ -1,4 +1,6 @@
-// Small client for the RESTful JSON API.
+// Small client for the RESTful JSON API. Each app asks the server its own way (platform.ts).
+
+import { platform } from "./platform.ts";
 
 export class ApiError extends Error {
   constructor(
@@ -10,11 +12,10 @@ export class ApiError extends Error {
 }
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const res = await fetch(path, {
+  const res = await platform().fetch(path, {
     method,
     headers: body === undefined ? {} : { "content-type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
-    credentials: "same-origin",
   });
   if (res.status === 204) return undefined as T;
   const text = await res.text();
@@ -25,7 +26,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 
 /** Sends a file as the raw body (an uploaded picture). */
 async function upload(path: string, file: Blob): Promise<void> {
-  const res = await fetch(path, { method: "PUT", headers: { "content-type": file.type }, body: file, credentials: "same-origin" });
+  const res = await platform().fetch(path, { method: "PUT", headers: { "content-type": file.type }, body: file });
   if (res.ok) return;
   const text = await res.text();
   let message = `Upload failed (${res.status}).`;

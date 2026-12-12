@@ -1,12 +1,12 @@
 import { type DragEvent, Fragment, type MouseEvent, type TouchEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { api, errorText } from "../../client/api.ts";
+import { type BotGroup, groupBots, railBots } from "../../client/bot-list.ts";
+import type { Mood } from "../../client/moods.ts";
+import { moodOf, unreadOf } from "../../client/moods.ts";
+import { changeSection, createSection, deleteSection, keepBot, MAIN, tkey, toast, useStore } from "../../client/store.ts";
 import type { ApprovalDTO, BotDTO, PreviewDTO, VaultRequestDTO } from "../../shared/api.ts";
 import { canOpenWindows, openBotWindow } from "../alone.ts";
-import { api, errorText } from "../api.ts";
-import { type BotGroup, groupBots, railBots } from "../bot-list.ts";
 import { Icon } from "../icons.tsx";
-import { moodOf, unreadOf } from "../moods.ts";
-import type { Mood } from "../pictures.tsx";
-import { changeSection, createSection, deleteSection, keepBot, MAIN, tkey, toast, useStore } from "../store.ts";
 import { BotMark, ContextMenu, copy, Menu, SubMenu, UserMark, Working } from "../ui.tsx";
 import { clearChat, deleteBot } from "./BotSettings.tsx";
 import { doingLabel } from "./Chat.tsx";

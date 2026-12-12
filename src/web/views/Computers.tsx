@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { api, errorText } from "../../client/api.ts";
+import { toast, useStore } from "../../client/store.ts";
 import type { ComputerDTO } from "../../shared/api.ts";
-import { api, errorText } from "../api.ts";
-import { toast, useStore } from "../store.ts";
 import { bridge, useThisComputer } from "../this-computer.ts";
 import { copy, Field, Led, Modal } from "../ui.tsx";
 import { ComputerDetails, ComputerLine } from "./ComputerSettings.tsx";

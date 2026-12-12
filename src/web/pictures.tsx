@@ -3,11 +3,10 @@
 // antenna light), in seven moods; or a picture the owner uploaded.
 
 import { type CSSProperties, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import type { Mood } from "../client/moods.ts";
 import type { TrayGlyph } from "../shared/brand.ts";
 import { ANTENNA_SHAPES, luminance, PICTURE_COLORS, type PictureStyle, SOFT_SHAPES, seedOf, shapeFor } from "../shared/pictures.ts";
 import { SOFT_PATHS } from "./picture-shapes.ts";
-
-export type Mood = "idle" | "working" | "waiting" | "done" | "failed" | "asleep" | "offline";
 
 /** What a picture needs to know about its bot. */
 export interface PictureSource {
