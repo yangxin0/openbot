@@ -37,8 +37,8 @@ Add a line in the commit that found it, or sharpen an old line instead of repeat
 
 ## Phone apps
 - iPhone installs need Xcode signed in (free team: `--no-push`); App Groups come from the project file; app ids are global (`iphone.ts` adds the team).
-- The app's WKWebView takes the keyboard off the window and calls it a zoom (1.07), kept afterwards without `maximum-scale=1`;
-  it slides its page unless its scroll offset is pinned. Android builds only in CI; AGP 9 compiles Kotlin.
+- The app's WKWebView takes the keyboard off the window and calls it a zoom (1.07), kept afterwards without `maximum-scale=1`; it slides its page unless its scroll offset is pinned.
+  Android builds only in CI; AGP 9 compiles Kotlin. React Native's iPhone `Switch` sets `alignSelf: flex-start` on itself: centre it in its row.
 - iOS's `NSAllowsLocalNetworking` leaves out Tailscale's 100.x and voids `NSAllowsArbitraryLoads`; "no server answers": log a simulator copy's own error (-1022).
 - `apps/mobile` (Expo 58): `bun install` before `bun expo install` (never `bunx`); read docs.expo.dev/versions/v58.0.0, not memory. A native package added after `expo prebuild` is missing ("Cannot find native module"): prebuild again (`ui-tests/run.ts` does).
 - Expo's `fetch` throws `FetchError`, not a `TypeError`; Hermes has no `crypto` (platform.ts gives both). Unsigned simulator builds have no keychain: `CODE_SIGN_IDENTITY=-`.

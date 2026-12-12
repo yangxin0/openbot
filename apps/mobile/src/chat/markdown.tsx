@@ -1,11 +1,9 @@
 // Markdown in a chat on the phone: the blocks and spans the client parses (src/client/markdown.ts) drawn as
 // native text. Tables and code scroll sideways in their bubble; links open in the system's browser.
 
-import { Linking, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Linking, ScrollView, StyleSheet, Text, View } from "react-native";
 import { parseBlocks, type Span, spans } from "../../../../src/client/markdown.ts";
-import { FONT, useColors } from "../theme.ts";
-
-const MONO = Platform.select({ ios: "Menlo", default: "monospace" });
+import { FONT, MONO, useColors } from "../theme.ts";
 
 function Spans({ parts, link }: { parts: Span[]; link: string }) {
   return (

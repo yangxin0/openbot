@@ -53,7 +53,7 @@ export function Hint({ children, center }: { children: ReactNode; center?: boole
 }
 
 /** The line between two rows of a card, from the row's words to its end. */
-function Line({ last }: { last?: boolean }) {
+export function Line({ last }: { last?: boolean }) {
   const c = useColors();
   return last ? null : <View style={[styles.line, { backgroundColor: c.line }]} />;
 }
@@ -64,6 +64,7 @@ function Line({ last }: { last?: boolean }) {
  */
 export function Row({
   icon,
+  iconColor,
   label,
   sub,
   subColor,
@@ -76,6 +77,8 @@ export function Row({
   a11y,
 }: {
   icon?: SymbolName;
+  /** The icon's colour, when not muted (a computer that is online). */
+  iconColor?: string;
   label: string;
   sub?: string;
   subColor?: string;
@@ -89,23 +92,27 @@ export function Row({
   a11y?: string;
 }) {
   const c = useColors();
+  const label11y = a11y ?? [label, sub, value].filter(Boolean).join(", ");
+  // With something at its end (a menu, a button), the row's words are one line for VoiceOver and the end another.
+  const apart = !!end && !onPress;
   const inner = (
     <>
-      {icon ? <SymbolView name={icon as never} size={20} tintColor={c.muted} style={styles.icon} /> : null}
-      <View style={styles.words}>
-        <Text style={[styles.rowText, { color: danger ? c.danger : c.text }]}>{label}</Text>
-        {sub ? <Text style={[styles.sub, { color: subColor ?? c.muted }]}>{sub}</Text> : null}
+      <View style={styles.lead} accessible={apart} accessibilityLabel={apart ? label11y : undefined}>
+        {icon ? <SymbolView name={icon as never} size={20} tintColor={iconColor ?? c.muted} style={styles.icon} /> : null}
+        <View style={styles.words}>
+          <Text style={[styles.rowText, { color: danger ? c.danger : c.text }]}>{label}</Text>
+          {sub ? <Text style={[styles.sub, { color: subColor ?? c.muted }]}>{sub}</Text> : null}
+        </View>
+        {value ? (
+          <Text style={[styles.value, { color: c.muted }]} numberOfLines={1}>
+            {value}
+          </Text>
+        ) : null}
       </View>
-      {value ? (
-        <Text style={[styles.value, { color: c.muted }]} numberOfLines={1}>
-          {value}
-        </Text>
-      ) : null}
       {end}
       {chevron ? <SymbolView name={{ ios: "chevron.right", android: "chevron_right" } as never} size={14} tintColor={c.muted} /> : null}
     </>
   );
-  const label11y = a11y ?? [label, sub, value].filter(Boolean).join(", ");
   return (
     <View>
       {onPress ? (
@@ -182,6 +189,7 @@ const styles = StyleSheet.create({
   label: { fontFamily: FONT.regular, fontSize: 14, paddingHorizontal: 4, paddingTop: 6 },
   hint: { fontFamily: FONT.regular, fontSize: 13, lineHeight: 19.5, paddingHorizontal: 4 },
   row: { minHeight: 50, flexDirection: "row", alignItems: "center", gap: 14, paddingHorizontal: 16 },
+  lead: { flex: 1, flexDirection: "row", alignItems: "center", gap: 14 },
   tall: { minHeight: 62, paddingVertical: 8 },
   icon: { width: 22, height: 22 },
   words: { flex: 1, gap: 2 },

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { bubbleColors, itemsOf, stepsWords, userWords } from "../src/client/transcript.ts";
+import { bubbleColors, itemsOf, routineWhen, stepsWords, userWords } from "../src/client/transcript.ts";
 import type { MessageDTO } from "../src/shared/api.ts";
 
 let id = 0;
@@ -124,5 +124,13 @@ describe("your messages' words", () => {
     });
     // Only at the start, and only the server's exact words.
     expect(userWords("See [Request from Planner]\nabove").label).toBeNull();
+  });
+});
+
+describe("a routine's time", () => {
+  test("its schedule in words with the place of its time zone, or its URL", () => {
+    expect(routineWhen({ kind: "schedule", cron: "0 8 * * 1-5", timezone: "America/New_York" })).toBe("Weekdays at 8:00 (New York)");
+    expect(routineWhen({ kind: "schedule", cron: "5 4 1 * *", timezone: "UTC" })).toBe("5 4 1 * * (UTC)");
+    expect(routineWhen({ kind: "webhook", cron: null, timezone: null })).toBe("When its URL is called");
   });
 });

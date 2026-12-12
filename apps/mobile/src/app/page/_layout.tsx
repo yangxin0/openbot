@@ -11,7 +11,9 @@ export default function PageLayout() {
   return (
     <>
       <Stack screenOptions={{ ...chrome, headerShown: true }}>
-        <Stack.Screen name="[id]/template" options={{ presentation: "modal" }} />
+        {["template", "new-routine", "add-channel", "add-computer"].map((form) => (
+          <Stack.Screen key={form} name={`[id]/${form}`} options={{ presentation: "modal" }} />
+        ))}
       </Stack>
       <Toast />
     </>

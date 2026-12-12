@@ -1167,12 +1167,15 @@ web port, and one UDP and one TCP port for the relay.
     picture, role and instructions, saved together), its memory, its other conversations (read along),
     its model and its permissions. Your messages' labels ("Sent while it was working", another bot's
     request) come from one shared function, so the phone shows them as the web app does.
-160e2. [ ] On a bot's page: its routines (a new routine), its channels (adding one, linking accounts) and
-    its computer (change it, add one, its parts; Watch with 160g).
+160e2. [x] On a bot's page: its routines (switches; hold for Run now, Copy its URL, Delete; a new routine),
+    its channels (who may write, one-time codes, off and on, remove; adding one) and its computer (its parts
+    in the web app's words, Change, Add a computer, its working folder). The words, channel steps and pairing
+    commands come from src/client, so both apps say them.
 160e3. [ ] A new bot, from + on your bots.
-160f. [ ] You on the phone: your account, Settings' sections, another server, signing out, the lock.
+160f. [ ] You on the phone: your account, Settings' sections, another server, signing out, the lock; a
+    computer's Fix and Add on a bot's page open it there.
 160g. [ ] Pictures and files full screen; a live view (Watch) and taking control, in a web view of the
-    server's viewer page.
+    server's viewer page; on a bot's computer, Watch, Open, and a tab or an agent tapped open it.
 160h. [ ] Push with Allow and Deny on approvals, the share sheet, Shortcuts and a bot's shortcut, and
     dictation in the composer.
 160i. [ ] The web-view shells go: apps/ios and apps/android, their CI jobs and notes; the README, AGENTS.md

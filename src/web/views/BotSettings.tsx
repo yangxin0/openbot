@@ -2,7 +2,7 @@ import { type FormEvent, useEffect, useState } from "react";
 import { api, errorText } from "../../client/api.ts";
 import { EFFORTS } from "../../client/models.ts";
 import { loadMemories, loadRoutines, patchBot, toast, useStore } from "../../client/store.ts";
-import { describeCron, timeAgo } from "../../client/transcript.ts";
+import { routineWhen, timeAgo } from "../../client/transcript.ts";
 import type { BotDTO, Effort, Permission, RoutineDTO } from "../../shared/api.ts";
 import { defaultColor } from "../../shared/pictures.ts";
 import { Icon } from "../icons.tsx";
@@ -422,10 +422,7 @@ export function RoutineList({ bot }: { bot: BotDTO }) {
 function RoutineRow({ routine: r }: { routine: RoutineDTO }) {
   const [menu, setMenu] = useState(false);
   const act = (p: Promise<unknown>) => p.catch((err) => toast(errorText(err)));
-  const when =
-    r.kind === "schedule"
-      ? `${describeCron(r.cron ?? "")} (${(r.timezone ?? "").split("/").pop()?.replace(/_/g, " ")})`
-      : "When its URL is called";
+  const when = routineWhen(r);
   const details = [
     r.prompt,
     r.enabled && r.nextRunAt ? `Next run ${new Date(r.nextRunAt).toLocaleString()}` : "",

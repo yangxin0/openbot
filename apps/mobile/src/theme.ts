@@ -1,6 +1,6 @@
 // The phone app's colours and type, as the canvas's Phone boards draw them (dark and light).
 
-import { useColorScheme } from "react-native";
+import { Platform, useColorScheme } from "react-native";
 
 const DARK = {
   main: "#121212",
@@ -51,3 +51,6 @@ export const FONT = {
   medium: "Inter_500Medium",
   semibold: "Inter_600SemiBold",
 };
+
+/** Code, commands and one-time codes: the system's monospaced face. */
+export const MONO = Platform.select({ ios: "Menlo", default: "monospace" });

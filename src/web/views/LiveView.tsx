@@ -1,9 +1,9 @@
 import { type FormEvent, type KeyboardEvent, type MouseEvent, useEffect, useRef, useState, type WheelEvent } from "react";
 import { api, errorText } from "../../client/api.ts";
+import { readableUrl, siteMark, tabNeed, tabTitle, typedUrl } from "../../client/computer-parts.ts";
 import { loadAgentRuns, loadTabs, useStore } from "../../client/store.ts";
 import type { ApprovalDTO, BotDTO, ComputerDTO } from "../../shared/api.ts";
 import type { BrowserTab, FocusField, PageDialog, Part, RelaySide, ViewState } from "../../shared/protocol.ts";
-import { readableUrl, siteMark, tabNeed, tabTitle, typedUrl } from "../computer-parts.ts";
 import { Icon } from "../icons.tsx";
 import { sentKey } from "../live-keys.ts";
 import { type ScreenInput, type ScreenVideo, watchScreen } from "../screen-video.ts";

@@ -1,10 +1,10 @@
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { api, errorText } from "../../client/api.ts";
+import { needsCount } from "../../client/computer-parts.ts";
 import { loadTabs, toast, useStore } from "../../client/store.ts";
 import { timeAgo } from "../../client/transcript.ts";
 import type { BotDTO, ComputerDTO } from "../../shared/api.ts";
 import type { AcpAgentInfo, Part } from "../../shared/protocol.ts";
-import { needsCount } from "../computer-parts.ts";
 import { Icon } from "../icons.tsx";
 import { bridge, useThisComputer } from "../this-computer.ts";
 import { copy, Field, Modal, osLabel } from "../ui.tsx";

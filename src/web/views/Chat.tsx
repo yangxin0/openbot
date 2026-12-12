@@ -1,5 +1,6 @@
 import { type CSSProperties, Fragment, type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, errorText } from "../../client/api.ts";
+import { canWatch, firstPart } from "../../client/computer-parts.ts";
 import { type DesktopIndex, desktopIndexOf, isDesktopName } from "../../client/desktop-words.ts";
 import { EFFORTS, modelWords } from "../../client/models.ts";
 import type { Mood } from "../../client/moods.ts";
@@ -52,7 +53,6 @@ import { saysComputerOff } from "../../shared/computer-off.ts";
 import { isTextFile, MAX_FILE_BYTES, MAX_PICTURES, textBytes } from "../../shared/message-files.ts";
 import { agentUsable, type Part } from "../../shared/protocol.ts";
 import { ALONE } from "../alone.ts";
-import { canWatch, firstPart } from "../computer-parts.ts";
 import { Icon, Turning } from "../icons.tsx";
 import { Markdown } from "../markdown.tsx";
 import { PHONE_WIDTH, usePhone } from "../phone.ts";

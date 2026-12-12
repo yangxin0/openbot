@@ -132,6 +132,15 @@ export const canWatch = (c: ComputerDTO | null) =>
   !!c?.online &&
   ((c.capabilities.view && !!(c.capabilities.browser || c.capabilities.desktop?.screen)) || c.capabilities.acp.some(agentUsable));
 
+/** The commands that pair a computer with a code, each under what it is for. */
+export function pairCommands(server: string, code: string, installer: boolean): { label: string; text: string }[] {
+  return [
+    ...(installer ? [{ label: "Install and connect (macOS, Linux)", text: `curl -fsSL ${server}/install.sh | sh -s -- ${code}` }] : []),
+    { label: "With the agent already installed", text: `openbot-computer join ${server} ${code}` },
+    { label: "From a clone of the OpenBot repository", text: `bun src/computer/main.ts join ${server} ${code}` },
+  ];
+}
+
 // ---------- tabs ----------
 
 const SITE_COLORS = ["#5b5bd6", "#4b5563", "#0b7a75", "#b4432f", "#8a5a14", "#7a3e9d", "#2563a8", "#3f6b35"];

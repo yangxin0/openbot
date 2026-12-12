@@ -1,7 +1,7 @@
 // The transcript's logic, kept free of the store so tests can import it:
 // messages become bubbles, folded steps, markers and cards.
 
-import type { MessageDTO } from "../shared/api.ts";
+import type { MessageDTO, RoutineDTO } from "../shared/api.ts";
 import { type LinkedFile, linkedFiles } from "../shared/message-files.ts";
 import type { PictureLink } from "../shared/message-pictures.ts";
 import { onColor } from "../shared/pictures.ts";
@@ -250,6 +250,13 @@ export function stepsWords(steps: Step[], duration: number, results: Map<string,
     count: `${steps.length} ${steps.length === 1 ? "step" : "steps"}${duration > 0 ? ` in ${seconds(duration)}` : ""}`,
     failed: failed ? (failed === steps.length && failed === 1 ? "it failed" : `${failed} failed`) : "",
   };
+}
+
+/** When a routine runs: "Every day at 8:00 (Shanghai)", or "When its URL is called". */
+export function routineWhen(r: Pick<RoutineDTO, "kind" | "cron" | "timezone">): string {
+  return r.kind === "schedule"
+    ? `${describeCron(r.cron ?? "")} (${(r.timezone ?? "").split("/").pop()?.replace(/_/g, " ")})`
+    : "When its URL is called";
 }
 
 /** "Every day at 8:00", "Fridays at 9:00", "Every 15 minutes"; other schedules as written. */

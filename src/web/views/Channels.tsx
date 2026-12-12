@@ -1,31 +1,9 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { api, errorText } from "../../client/api.ts";
+import { CHANNEL_GUIDE, channelBody, channelStatus, codeNote, KIND_LABEL } from "../../client/channels.ts";
 import { loadChannels, toast, useStore } from "../../client/store.ts";
 import type { BotDTO, ChannelDTO, ChannelKind } from "../../shared/api.ts";
 import { copy, Field, Modal } from "../ui.tsx";
-
-const KIND_LABEL: Record<ChannelKind, string> = { telegram: "Telegram", slack: "Slack", email: "Email", fake: "Test channel" };
-
-/** Setup steps per service, shown in the "Add a channel" dialog. */
-const GUIDE: Record<string, string[]> = {
-  telegram: [
-    "In Telegram, open @BotFather, send /newbot and follow the steps.",
-    "Copy the token it gives you (it looks like 123456789:AA…) and paste it below.",
-    "After adding, press “Link my account” and send the code to your new bot. In groups, add the bot and mention it.",
-  ],
-  slack: [
-    "Create an app at api.slack.com/apps (from scratch) in your workspace.",
-    "Socket Mode: turn it on and create an app-level token with connections:write (xapp-…).",
-    "OAuth & Permissions: add the bot scopes app_mentions:read, chat:write, im:history, im:read, users:read, channels:read and files:read.",
-    "Event Subscriptions: turn on and subscribe the bot to app_mention and message.im. Interactivity: turn on. App Home: allow messages.",
-    "Install the app to your workspace and copy the bot token (xoxb-…).",
-  ],
-  email: [
-    "Use a mailbox just for this bot. Most providers need an app password for IMAP and SMTP.",
-    "Enter the IMAP (incoming) and SMTP (outgoing) settings from your provider.",
-    "Your mail server must add Authentication-Results headers (Gmail, Fastmail, Microsoft 365 and most hosts do), so the bot knows who really wrote.",
-  ],
-};
 
 export function BotChannels({ bot }: { bot: BotDTO }) {
   const channels = useStore((s) => s.channels[bot.id]);
@@ -64,8 +42,7 @@ function ChannelRow({ channel: c }: { channel: ChannelDTO }) {
       toast(errorText(err));
     }
   };
-  const status =
-    c.status === "connected" ? "Connected" : c.status === "error" ? "Not working" : c.status === "stopped" ? "Off" : "Connecting…";
+  const status = channelStatus(c);
   return (
     <li className="channel">
       <div className="channel-head">
@@ -104,7 +81,7 @@ function ChannelRow({ channel: c }: { channel: ChannelDTO }) {
             Copy
           </button>
           <p className="small-text">
-            {code.hint} The code works once, for 15 minutes{code.role === "guest" ? ", and links someone else as a guest" : ""}.
+            {code.hint} {codeNote(code.role)}
           </p>
         </div>
       ) : null}
@@ -156,27 +133,8 @@ function AddChannel({ bot, onClose }: { bot: BotDTO; onClose: () => void }) {
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
-    const body =
-      kind === "telegram"
-        ? { credentials: { token: v("token") } }
-        : kind === "slack"
-          ? { credentials: { botToken: v("botToken"), appToken: v("appToken") } }
-          : {
-              credentials: { password: v("password") },
-              settings: {
-                address: v("address"),
-                ...(v("username") ? { username: v("username") } : {}),
-                displayName: v("displayName", bot.name),
-                imapHost: v("imapHost"),
-                imapPort: Number(v("imapPort", "993")),
-                imapSecurity: v("imapSecurity", "tls"),
-                smtpHost: v("smtpHost"),
-                smtpPort: Number(v("smtpPort", "465")),
-                smtpSecurity: v("smtpSecurity", "tls"),
-              },
-            };
     try {
-      await api.post(`/api/bots/${bot.id}/channels`, { kind, name: name.trim() || KIND_LABEL[kind], ...body });
+      await api.post(`/api/bots/${bot.id}/channels`, channelBody(kind, name, fields, bot.name));
       await loadChannels(bot.id);
       onClose();
     } catch (err) {
@@ -206,7 +164,7 @@ function AddChannel({ bot, onClose }: { bot: BotDTO; onClose: () => void }) {
           </select>
         </Field>
         <ol className="setup-guide">
-          {(GUIDE[kind] ?? []).map((step, i) => (
+          {(CHANNEL_GUIDE[kind] ?? []).map((step, i) => (
             <li key={i}>{step}</li>
           ))}
         </ol>

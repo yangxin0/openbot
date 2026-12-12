@@ -1,9 +1,9 @@
 // What the three parts of a computer say in each state, and what is made of tabs and steps.
 
 import { describe, expect, test } from "bun:test";
+import * as p from "../src/client/computer-parts.ts";
 import type { AgentRunDTO, ApprovalDTO, BotDTO, ComputerDTO } from "../src/shared/api.ts";
 import type { AcpAgentInfo, BrowserTab, ComputerCapabilities } from "../src/shared/protocol.ts";
-import * as p from "../src/web/computer-parts.ts";
 
 const agent = (id: string, status: AcpAgentInfo["status"]): AcpAgentInfo => ({
   id,
@@ -206,5 +206,22 @@ describe("an agent's task", () => {
     expect(p.runEnd(run({ status: "done", endedAt: 241_000, steps }))).toBe("Done in 4 min, 1 file changed");
     expect(p.runEnd(run({ status: "done", endedAt: 4000 }))).toBe("Done in 3 s");
     expect(p.runEnd(run({ status: "stopped", endedAt: 4000 }))).toBe("");
+  });
+});
+
+describe("adding a computer", () => {
+  test("the commands carry the server and the code; the installer only where the server has it", () => {
+    const withInstaller = p.pairCommands("https://bots.example.com", "K7Q-4PX-29M", true);
+    expect(withInstaller.map((c) => c.label)).toEqual([
+      "Install and connect (macOS, Linux)",
+      "With the agent already installed",
+      "From a clone of the OpenBot repository",
+    ]);
+    expect(withInstaller[0]?.text).toBe("curl -fsSL https://bots.example.com/install.sh | sh -s -- K7Q-4PX-29M");
+    expect(withInstaller[1]?.text).toBe("openbot-computer join https://bots.example.com K7Q-4PX-29M");
+    expect(p.pairCommands("http://box:8080", "AAA", false).map((c) => c.label)).toEqual([
+      "With the agent already installed",
+      "From a clone of the OpenBot repository",
+    ]);
   });
 });

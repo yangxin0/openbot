@@ -129,7 +129,8 @@ storeChat(
 
 // The canvas's "Cards in a phone chat": a computer that answers each command with "done", a bot on it whose
 // command waits for your approval (Builder), and one that has your picture and asks for a secret (Keeper).
-const { PROTOCOL_VERSION } = await import(join(REPO, "src/shared/protocol.ts"));
+// Like an agent, it pings while idle: the server lets a computer go after 45 s of silence.
+const { HEARTBEAT_INTERVAL_SECONDS, PROTOCOL_VERSION } = await import(join(REPO, "src/shared/protocol.ts"));
 const { encodePng } = await import(join(REPO, "src/shared/png.ts"));
 const pair = (await api("POST", "/api/pairing-codes", {})).body as { code: string };
 const enrolled = (await api("POST", "/api/computers", { code: pair.code, name: "mac-mini" })).body as { computerId: string; token: string };
@@ -143,6 +144,8 @@ function connectComputer() {
     if (m.t === "tool.call")
       ws.send(JSON.stringify({ t: "tool.result", id: m.id, isError: false, content: [{ type: "text", text: "done" }] }));
   };
+  const ping = setInterval(() => ws.send(JSON.stringify({ t: "ping" })), HEARTBEAT_INTERVAL_SECONDS * 1000);
+  ws.onclose = () => clearInterval(ping);
   ws.onopen = () =>
     ws.send(
       JSON.stringify({
@@ -166,6 +169,23 @@ connectComputer();
 for (let i = 0; i < 100 && !(await api("GET", "/api/computers")).body?.[0]?.online; i++) await Bun.sleep(100);
 const builder = (await api("POST", "/api/bots", { name: "Builder", computerId: enrolled.computerId })).body as { id: string };
 await tell(builder.id, "/sh sudo systemctl restart api");
+// The canvas's "A bot's page on a phone", its routines, channels and computer (PagePartsTests): Builder has a
+// routine on a schedule (off) and one its URL starts (on), and a test channel where Sam may write.
+const morning = (
+  await api("POST", `/api/bots/${builder.id}/routines`, {
+    kind: "schedule",
+    name: "Morning report",
+    cron: "0 8 * * 1-5",
+    timezone: "Europe/Berlin",
+    prompt: "/say Good morning.",
+  })
+).body as { id: string };
+await api("PATCH", `/api/routines/${morning.id}`, { enabled: false });
+await api("POST", `/api/bots/${builder.id}/routines`, { kind: "webhook", name: "Publish queue", prompt: "/say Published." });
+const family = (await api("POST", `/api/bots/${builder.id}/channels`, { kind: "fake", name: "Family chat", credentials: {} })).body as {
+  id: string;
+};
+await api("POST", `/api/channels/${family.id}/senders`, { externalId: "u-sam", label: "@sam" });
 const keeper = await bot("Keeper");
 const [w, h] = [320, 200];
 const pixels = new Uint8Array(w * h * 3).map((_, i) => (i % 3 === 0 ? 60 + ((i / 3) % w) / 2 : i % 3 === 1 ? 90 : 160));

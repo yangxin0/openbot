@@ -3,16 +3,14 @@
 // phone's width; buttons in a row under each card, the other ways to allow in the system's menu.
 
 import { type ReactNode, useState } from "react";
-import { Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { api, errorText } from "../../../../src/client/api.ts";
 import type { DesktopIndex } from "../../../../src/client/desktop-words.ts";
 import { answerCard, toast, useStore } from "../../../../src/client/store.ts";
 import { approvalWords, GROUP_LABEL } from "../../../../src/client/tool-words.ts";
 import type { ApprovalDTO, BotDTO, ComputerDTO, Decision, VaultRequestDTO } from "../../../../src/shared/api.ts";
 import { MoreMenu } from "../more-menu";
-import { type Colors, FONT, useColors } from "../theme.ts";
-
-const MONO = Platform.select({ ios: "Menlo", default: "monospace" });
+import { type Colors, FONT, MONO, useColors } from "../theme.ts";
 
 function Card({ label, title, sub, chip, children }: { label: string; title: string; sub?: string; chip: string; children?: ReactNode }) {
   const c = useColors();

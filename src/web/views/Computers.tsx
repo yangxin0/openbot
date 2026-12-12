@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, errorText } from "../../client/api.ts";
+import { pairCommands } from "../../client/computer-parts.ts";
 import { toast, useStore } from "../../client/store.ts";
 import type { ComputerDTO } from "../../shared/api.ts";
 import { bridge, useThisComputer } from "../this-computer.ts";
@@ -139,15 +140,7 @@ export function PairDialog({
   };
 
   const server = code?.serverUrl ?? config?.publicUrl ?? location.origin;
-  const commands = code
-    ? [
-        config?.installer
-          ? { label: "Install and connect (macOS, Linux)", text: `curl -fsSL ${server}/install.sh | sh -s -- ${code.code}` }
-          : null,
-        { label: "With the agent already installed", text: `openbot-computer join ${server} ${code.code}` },
-        { label: "From a clone of the OpenBot repository", text: `bun src/computer/main.ts join ${server} ${code.code}` },
-      ].filter((c): c is { label: string; text: string } => c !== null)
-    : [];
+  const commands = code ? pairCommands(server, code.code, !!config?.installer) : [];
 
   return (
     <Modal title="Add a computer" onClose={onClose} wide>

@@ -55,7 +55,13 @@ export default function BotPage() {
           </Pressable>
         </View>
         <Card>
-          <Row icon={{ ios: "desktopcomputer", android: "computer" }} label="Computer" value={computer?.name ?? "None"} />
+          <Row
+            icon={{ ios: "desktopcomputer", android: "computer" }}
+            label="Computer"
+            value={computer?.name ?? "None"}
+            chevron
+            onPress={() => open("computer")}
+          />
           <Row
             icon={{ ios: "sparkle", android: "auto_awesome" }}
             label="Memory"
@@ -89,11 +95,15 @@ export default function BotPage() {
             icon={{ ios: "clock", android: "schedule" }}
             label="Routines"
             value={routines ? `${routines.filter((r) => r.enabled).length} on` : ""}
+            chevron
+            onPress={() => open("routines")}
           />
           <Row
             icon={{ ios: "paperplane", android: "send" }}
             label="Channels"
             value={channels?.length ? String(channels.length) : ""}
+            chevron
+            onPress={() => open("channels")}
             last
           />
         </Card>
