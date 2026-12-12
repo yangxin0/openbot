@@ -8,7 +8,9 @@ import type { CopyStore, PictureStore } from "./history.ts";
 export interface Platform {
   /**
    * Asks the server. `path` is the server's own ("/api/bots"); the web app's page is on the
-   * server, the phone app adds the server's address and the session.
+   * server, the phone app adds the server's address and the session. It rejects with a
+   * TypeError when the server is not reached, as a browser's fetch does: the client then keeps
+   * showing its copy and tries again.
    */
   fetch(path: string, init?: RequestInit): Promise<Response>;
   /** The live connection's address and what it carries to say who you are (the phone app's session). */

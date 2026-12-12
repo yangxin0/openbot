@@ -1,0 +1,39 @@
+# The phone app's tests in the iPhone Simulator (PLAN 160b): a UI test bundle that drives the installed app
+# by its bundle ID (dev.openbot.app). Expo makes the app's own Xcode project, which is never kept, so these
+# tests have a project of their own; a test bundle needs an app to run in, `Runner`, which does nothing.
+# run.ts makes the project (xcodegen), the app and a server, and runs them: bun ui-tests/run.ts
+name: OpenBotUITests
+options:
+  bundleIdPrefix: dev.openbot.uitests
+  deploymentTarget:
+    iOS: "18.0"
+settings:
+  base:
+    CODE_SIGNING_ALLOWED: NO
+    GENERATE_INFOPLIST_FILE: YES
+    SWIFT_VERSION: "6.0"
+targets:
+  Runner:
+    type: application
+    platform: iOS
+    sources: [Runner]
+    settings:
+      base:
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+  OpenBotUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Tests]
+    dependencies:
+      - target: Runner
+    settings:
+      base:
+        TEST_TARGET_NAME: Runner
+schemes:
+  OpenBotUITests:
+    build:
+      targets:
+        Runner: all
+        OpenBotUITests: [test]
+    test:
+      targets: [OpenBotUITests]

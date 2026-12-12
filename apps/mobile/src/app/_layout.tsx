@@ -1,0 +1,64 @@
+// The phone app's screens (PLAN 160). Signed in to a server: your bots and what opens from them; else your
+// server, then signing in (the canvas's "Signing in on a phone"). The system draws each screen's chrome:
+// it slides in, and a swipe from the edge goes back.
+
+import { Inter_400Regular, Inter_500Medium, Inter_600SemiBold, useFonts } from "@expo-google-fonts/inter";
+import { Stack } from "expo-router";
+import * as SplashScreen from "expo-splash-screen";
+import { StatusBar } from "expo-status-bar";
+import { useEffect } from "react";
+import { useColorScheme } from "react-native";
+import { getState, loadSession, useStore } from "../../../../src/client/store.ts";
+import { dropSession, useServers } from "../servers.ts";
+import { FONT, useColors } from "../theme.ts";
+
+void SplashScreen.preventAutoHideAsync();
+
+export default function Root() {
+  const [fonts] = useFonts({ Inter_400Regular, Inter_500Medium, Inter_600SemiBold });
+  const { current } = useServers();
+  const user = useStore((s) => s.user);
+  const c = useColors();
+  const scheme = useColorScheme();
+  const signedIn = !!current?.signedIn;
+
+  // Signed in: what the phone saved shows at once, then the server's (the store's loadSession).
+  useEffect(() => {
+    if (signedIn && getState().user === undefined) void loadSession().catch(() => {});
+  }, [signedIn]);
+
+  // The server no longer knows this session (signed out elsewhere, or expired): sign in again.
+  useEffect(() => {
+    if (signedIn && user === null && current) void dropSession(current.origin);
+  }, [signedIn, user, current]);
+
+  useEffect(() => {
+    if (fonts) void SplashScreen.hideAsync();
+  }, [fonts]);
+  if (!fonts) return null;
+
+  return (
+    <>
+      <StatusBar style={scheme === "light" ? "dark" : "light"} />
+      <Stack
+        screenOptions={{
+          headerShown: false,
+          contentStyle: { backgroundColor: c.main },
+          headerTransparent: true,
+          headerShadowVisible: false,
+          headerBackButtonDisplayMode: "minimal",
+          headerTintColor: c.text,
+          headerTitleStyle: { fontFamily: FONT.semibold, fontSize: 15, color: c.text },
+        }}
+      >
+        <Stack.Protected guard={signedIn}>
+          <Stack.Screen name="index" />
+        </Stack.Protected>
+        <Stack.Protected guard={!signedIn}>
+          <Stack.Screen name="server" />
+          <Stack.Screen name="sign-in" options={{ headerShown: true }} />
+        </Stack.Protected>
+      </Stack>
+    </>
+  );
+}

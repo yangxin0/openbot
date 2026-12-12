@@ -324,6 +324,13 @@ route(
   { auth: false },
 );
 
+/**
+ * An app without a page (the phone app: no Origin) keeps its session itself and sends it as the
+ * cookie, so it gets it in the answer too. A page never does: browsers send Origin with every
+ * POST, and its cookie is HttpOnly, out of its scripts' reach.
+ */
+const appSession = (req: Request, token: string) => (req.headers.get("origin") ? {} : { token });
+
 // Sign in.
 route(
   "POST",
@@ -335,7 +342,9 @@ route(
     if (!user) throw new HttpError(401, "Wrong username or password.");
     if (user.disabled) throw new HttpError(403, "This account is turned off. Ask the server's admin.");
     const token = ctx.app.store.createSession(user.id, SESSION_TTL_MS, deviceLabel(ctx.req.headers.get("user-agent")));
-    return created({ user: userDTO(user) }, "/api/session", { "set-cookie": sessionCookie(token, baseUrl(ctx).startsWith("https:")) });
+    return created({ user: userDTO(user), ...appSession(ctx.req, token) }, "/api/session", {
+      "set-cookie": sessionCookie(token, baseUrl(ctx).startsWith("https:")),
+    });
   },
   { auth: false },
 );
@@ -385,7 +394,9 @@ route(
     const user = ctx.app.store.createUser(input.username, await hashPassword(password), ctx.app.store.countUsers() === 0);
     if (invite) ctx.app.store.spendInvite(invite.id, user.id);
     const token = ctx.app.store.createSession(user.id, SESSION_TTL_MS, deviceLabel(ctx.req.headers.get("user-agent")));
-    return created({ user: userDTO(user) }, "/api/users/me", { "set-cookie": sessionCookie(token, baseUrl(ctx).startsWith("https:")) });
+    return created({ user: userDTO(user), ...appSession(ctx.req, token) }, "/api/users/me", {
+      "set-cookie": sessionCookie(token, baseUrl(ctx).startsWith("https:")),
+    });
   },
   { auth: false },
 );

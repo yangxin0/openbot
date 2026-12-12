@@ -1132,11 +1132,15 @@ web port, and one UDP and one TCP port for the relay.
     back, how a saved picture is shown) is given by each app at its start (`platform.ts`). The web app
     keeps IndexedDB and works as before. A test runs the client outside a browser as the phone app will:
     the session in the headers of each request and of the live connection, the copy in memory.
-160b. [ ] `apps/mobile`: Expo 58 with expo-router, its own packages and lock file as the desktop app has;
-    its ios/ and android/ made by prebuild. Built for the simulator and installed on an iPhone by
-    `scripts/ios-device.ts`; CI builds both; `bun run check` type-checks it. Signing in: a server's
-    address, then name and password; the session in the keychain, sent as the cookie; several servers.
-    The copy in SQLite.
+160b. [x] `apps/mobile`: Expo 58 with expo-router, its own packages and lock file as the desktop app has;
+    its ios/ and android/ made by prebuild, never kept. Signing in (the canvas's "Signing in on a phone"):
+    a server's address, then name and password, or a new account where the server allows it; the
+    session in the keychain, sent as the cookie of each request and of the live connection; Your servers
+    for those signed in before. The server gives an app without a page (no Origin) its session in the
+    answer too; a page never sees it. The copy in SQLite, one per server; offline, the app opens from
+    it and comes back live by itself. Its type-check, Bun tests and UI tests in the iPhone Simulator
+    (`apps/mobile/ui-tests`: a seeded server the tests can stop and start) run as its CI jobs do; CI
+    also builds the iOS app and an Android APK. Installing it on an iPhone comes with 160d.
 160c. [ ] Your bots on the phone: shown at once from the copy, then the server's; sections, pinned, unread,
     search at the bottom; you and + at the top; holding a bot opens the system's menu.
 160d. [ ] A chat on the phone: messages from the copy, earlier ones on scrolling up, streaming, markdown,

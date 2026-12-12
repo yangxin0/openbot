@@ -165,4 +165,18 @@ write(
 `,
 );
 
+// The phone app (apps/mobile, PLAN 160): the iPhone's full square, and Android's adaptive layers as
+// 1024 px pictures (Expo makes each size from them), drawn as the web-view shell's vectors above.
+const MOBILE = "apps/mobile/assets";
+await icon(`${MOBILE}/icon.png`, "square", 1024);
+const f4 = (n: number) => Number(n.toFixed(4));
+const layer = (inner: string) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="1024" height="1024">${inner}</svg>`;
+const crewLayer = CREW.map(
+  (c) =>
+    `<g transform="translate(${f4(25.2 + 0.576 * c.tx)} ${f4(25.2 + 0.576 * c.ty)}) scale(${f4(0.576 * c.k)})"><path fill="${c.color}" d="${c.d}"/><path fill="${BRAND.eye}" d="${eyePaths("normal", c.face)}"/></g>`,
+).join("");
+write(`${MOBILE}/android-icon-foreground.png`, png(await pixels(layer(crewLayer), 1024), 1024));
+const dropLayer = `<g transform="translate(31.68 30.24) scale(.4464)"><path fill="#000" fill-rule="evenodd" d="${DROP}${eyePaths("normal")}"/></g>`;
+write(`${MOBILE}/android-icon-monochrome.png`, png(await pixels(layer(dropLayer), 1024), 1024));
+
 await browser.close();

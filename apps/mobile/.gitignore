@@ -1,0 +1,10 @@
+# Made by `expo prebuild` from app.json (never kept), and Expo's own files.
+/ios
+/android
+/.expo
+/dist
+/node_modules
+expo-env.d.ts
+# The UI tests' project and build, made by ui-tests/run.ts.
+/ui-tests/OpenBotUITests.xcodeproj
+/ui-tests/build

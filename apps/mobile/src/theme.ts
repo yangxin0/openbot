@@ -1,0 +1,37 @@
+// The phone app's colours and type, as the canvas's Phone boards draw them (dark and light).
+
+import { useColorScheme } from "react-native";
+
+const DARK = {
+  main: "#121212",
+  raised: "#1f1f1f",
+  line: "#2f2f2f",
+  text: "#f2f2f2",
+  muted: "#a3a3a3",
+  danger: "#ff8a80",
+  focus: "#7aa7ff",
+};
+
+const LIGHT: typeof DARK = {
+  main: "#ffffff",
+  raised: "#f6f6f6",
+  line: "#e5e5e5",
+  text: "#161616",
+  muted: "#626262",
+  danger: "#c62828",
+  focus: "#7aa7ff",
+};
+
+export type Colors = typeof DARK;
+
+/** The colours of the system's light or dark. */
+export function useColors(): Colors {
+  return useColorScheme() === "light" ? LIGHT : DARK;
+}
+
+/** Inter, OpenBot's typeface, in the weights the boards use (loaded in the root layout). */
+export const FONT = {
+  regular: "Inter_400Regular",
+  medium: "Inter_500Medium",
+  semibold: "Inter_600SemiBold",
+};

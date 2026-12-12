@@ -6,7 +6,21 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["src/**", "test/**", "scripts/**", "apps/desktop/**", "*.json", "!**/dist", "!**/data", "!**/release", "!**/node_modules"]
+    "includes": [
+      "src/**",
+      "test/**",
+      "scripts/**",
+      "apps/desktop/**",
+      "apps/mobile/**",
+      "!apps/mobile/ios",
+      "!apps/mobile/android",
+      "!apps/mobile/.expo",
+      "*.json",
+      "!**/dist",
+      "!**/data",
+      "!**/release",
+      "!**/node_modules"
+    ]
   },
   "formatter": {
     "enabled": true,
@@ -46,6 +60,16 @@
     }
   },
   "overrides": [
+    {
+      "includes": ["apps/mobile/**"],
+      "linter": {
+        "rules": {
+          "correctness": {
+            "noReactNativeRawText": { "level": "error", "options": { "skip": ["Note", "Wrong"] } }
+          }
+        }
+      }
+    },
     {
       "includes": ["src/web/**"],
       "linter": {

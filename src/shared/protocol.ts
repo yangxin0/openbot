@@ -585,7 +585,8 @@ export interface WayCheckMessage {
   seenBy: { port: number } | null;
 }
 
-export function parseJson<T>(raw: string | Buffer | ArrayBuffer | Uint8Array): T | null {
+/** A message's JSON, from text or bytes (a Buffer is a Uint8Array). */
+export function parseJson<T>(raw: string | ArrayBuffer | Uint8Array): T | null {
   try {
     const text = typeof raw === "string" ? raw : new TextDecoder().decode(raw as ArrayBuffer);
     return JSON.parse(text) as T;

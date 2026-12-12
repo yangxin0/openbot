@@ -7,8 +7,7 @@ Add a line in the commit that found it, or sharpen an old line instead of repeat
 - References in `~/build`: `openbot-nc` (OpenBot-NC; chat design in `openbot`), `OpenUU`, `OpenMausBot`.
 - CI runs only for main and pull requests. The Dockerfile and deploy notes copy file lists: add new imports there.
 - The link may be relayed (570 ms, 8 KB/s): heavy things get their own address (two at a time), a computer's pictures their own upload.
-- Render canvas boards with the artifact's `artifact-type/dc-runtime.js`, served as `support.js` beside `.dc.html`.
-- Boards measure boxes without padding; the app uses `border-box`. Reference screenshots from a Mac are 2×: halve them.
+- Render boards with `artifact-type/dc-runtime.js` as `support.js` beside `.dc.html`; they measure boxes without padding (app: `border-box`). Mac screenshots are 2×.
 - Measure a built box itself against the board, not its holder: `button { min-height: 40px }` outgrew a 26 px button.
 - A changed colour is grepped by its old value in the styles and on every board (an old blue stayed a day).
 
@@ -17,8 +16,7 @@ Add a line in the commit that found it, or sharpen an old line instead of repeat
 - `setOffline` is not offline: use `link.down()` of `test/slow-link.ts`. `boundingBox` measures hidden elements.
 - A button under growing text needs `force`. A `reader.read()` loop that misses `done` spins: no timer fires again.
 - A pseudo-element's computed size is there without `content`: check `content`. `requestVideoFrameCallback` counts paints: use `framesDecoded`.
-- `startApp` serves pages only with `{ routes: await webRoutes() }`. Hooks have the 5 s limit too.
-- Xvfb resets when its last client leaves (CI uses `-noreset`). A test that means "no screen" says so.
+- `startApp` serves pages only with `{ routes: await webRoutes() }`; hooks have the 5 s limit. Xvfb resets when its last client leaves (CI: `-noreset`): say "no screen".
 - Read a window's place only after it stops moving, the pointer in a known place first. `rsync` needs `-c`; zsh does not word-split `$vars`; use `grep -a`.
 - Never expect ids or sizes that depend on neighbouring tests. Resolve outside paths; never just join them.
 
@@ -26,8 +24,7 @@ Add a line in the commit that found it, or sharpen an old line instead of repeat
 - Chrome sends a picture only on a repaint: repeat the newest every second, and send the first several times.
 - No decoded frame for 5 s means the connection is lost. A connection can stay "checking" for good.
 - Two messages about one change, sent two ways, arrive in either order. On one socket: the message, then the inbox.
-- A screen can be replaced under its capture (a virtual display on a Mac). The capturing Chrome must go then.
-- Playwright kills a Chrome that does not answer only after 30 s: kill the process group (`-pid`).
+- A screen can be replaced under its capture (a Mac's virtual display): that Chrome must go. Playwright kills a silent Chrome after 30 s: kill its group (`-pid`).
 - Whoever holds input state releases it when it ends. A release sent along with a goodbye can be dropped.
 
 ## Desktop app (Electron 45)
@@ -43,6 +40,9 @@ Add a line in the commit that found it, or sharpen an old line instead of repeat
 - The app's WKWebView takes the keyboard off the window and calls it a zoom (1.07), kept afterwards without `maximum-scale=1`;
   it slides its page unless its scroll offset is pinned. Android builds only in CI; AGP 9 compiles Kotlin.
 - iOS's `NSAllowsLocalNetworking` leaves out Tailscale's 100.x and voids `NSAllowsArbitraryLoads`; "no server answers": log a simulator copy's own error (-1022).
+- `apps/mobile` (Expo 58): `bun install` before `bun expo install` (never `bunx`); read docs.expo.dev/versions/v58.0.0, not memory.
+- Expo's `fetch` throws `FetchError`, not a browser's `TypeError` (platform.ts maps it). An unsigned simulator build has no keychain: `CODE_SIGN_IDENTITY=-`.
+- `scripts/app-icons.ts` re-renders every icon, and a newer Chrome moves tray pixels: commit only the icons you meant to change.
 
 ## Web UI
 - localhost is a secure context. Plain HTTP has no `crypto.randomUUID` and no `navigator.clipboard`.

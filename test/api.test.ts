@@ -320,6 +320,22 @@ describe("REST conventions", () => {
     expect((await api("GET", "/api/users/me")).status).toBe(401);
     cookie = saved;
   });
+
+  test("an app without a page gets its session in the answer; a page gets only the cookie", async () => {
+    const saved = cookie;
+    // The phone app: no Origin; it keeps the session and sends it as the cookie.
+    const phone = await api("POST", "/api/session", { username: "alice", password: "correct horse" });
+    expect(phone.status).toBe(201);
+    expect(phone.body.token).toEqual(expect.any(String));
+    cookie = "";
+    const me = await api("GET", "/api/users/me", undefined, { cookie: `openbot_session=${phone.body.token}` });
+    expect(me.body.username).toBe("alice");
+    // A page says where it comes from; its scripts never see the session.
+    const page = await api("POST", "/api/session", { username: "alice", password: "correct horse" }, { origin: app.url });
+    expect(page.status).toBe(201);
+    expect(page.body.token).toBeUndefined();
+    cookie = saved;
+  });
 });
 
 describe("threads", () => {

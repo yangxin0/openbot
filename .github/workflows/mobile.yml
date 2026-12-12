@@ -6,11 +6,17 @@ on:
     paths:
       - "apps/ios/**"
       - "apps/android/**"
+      - "apps/mobile/**"
+      - "src/client/**"
+      - "src/shared/**"
       - ".github/workflows/mobile.yml"
   pull_request:
     paths:
       - "apps/ios/**"
       - "apps/android/**"
+      - "apps/mobile/**"
+      - "src/client/**"
+      - "src/shared/**"
       - ".github/workflows/mobile.yml"
 
 permissions:
@@ -66,4 +72,71 @@ jobs:
         with:
           name: openbot-android-apk
           path: apps/android/app/build/outputs/apk/debug/*.apk
+          retention-days: 7
+
+  # The phone app in React Native (apps/mobile, PLAN 160): one app for iPhone and Android, its ios/ and
+  # android/ made by `expo prebuild`. It replaces the two jobs above at the end of PLAN 160.
+  phone-ios:
+    name: Phone app (iOS simulator build)
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: bun install --frozen-lockfile
+        working-directory: apps/mobile
+      - run: bun run typecheck
+        working-directory: apps/mobile
+      - run: bun test ./test
+        working-directory: apps/mobile
+      - name: Make the iOS project
+        working-directory: apps/mobile
+        run: bun expo prebuild --platform ios
+      - name: Build for the simulator
+        working-directory: apps/mobile
+        run: |
+          xcodebuild -workspace ios/OpenBot.xcworkspace -scheme OpenBot -configuration Release -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath ios/build CODE_SIGN_IDENTITY=- build -quiet
+      - name: Package the simulator app
+        working-directory: apps/mobile/ios/build/Build/Products/Release-iphonesimulator
+        run: zip -qry "$GITHUB_WORKSPACE/OpenBot-phone-ios-simulator.zip" OpenBot.app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openbot-phone-ios-simulator
+          path: OpenBot-phone-ios-simulator.zip
+          retention-days: 7
+
+  phone-android:
+    name: Phone app (Android APK)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: bun install --frozen-lockfile
+        working-directory: apps/mobile
+      - name: Make the Android project
+        working-directory: apps/mobile
+        run: bun expo prebuild --platform android
+      - name: Build the APK
+        working-directory: apps/mobile/android
+        run: ./gradlew --no-daemon :app:assembleRelease
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openbot-phone-android-apk
+          path: apps/mobile/android/app/build/outputs/apk/release/*.apk
           retention-days: 7
