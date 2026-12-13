@@ -1221,6 +1221,9 @@ web port, and one UDP and one TCP port for the relay.
     under the composer, which is 56 high and 30 from the bottom. A short chat keeps its place when the keyboard
     opens: the keyboard's scroll view counts from 0, the list rested at the system's inset under the top bar and
     jumped up under the top, leaving a gap. Its own room at the top now.
+162a. [x] Your bots, signing in and an approval as their boards draw them (the same check): You is a circle of 44
+    and the first section starts 64 under the clock's area; the server's name over Sign in is in a pill like a
+    bot's, and the fields start 4 lower; an approval's three buttons are equal and Allow holds its small ⌄.
 
 ## Not planned yet
 

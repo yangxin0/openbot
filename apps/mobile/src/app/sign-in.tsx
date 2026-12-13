@@ -11,7 +11,7 @@ import { serverName } from "../address.ts";
 import { askAfterSigningIn } from "../notifications.ts";
 import { keepSession } from "../servers.ts";
 import { FONT, useColors } from "../theme.ts";
-import { Field, MainButton, PlainButton, Wrong } from "../ui.tsx";
+import { Field, MainButton, NamePill, PlainButton, Wrong } from "../ui.tsx";
 
 /** How long the server may take to answer a sign-in. */
 const ANSWER_MS = 20_000;
@@ -80,10 +80,10 @@ export default function SignIn() {
   const title = mode === "signup" ? "Create an account" : "Sign in";
   return (
     <>
-      <Stack.Screen options={{ title: serverName(origin) }} />
+      <Stack.Screen options={{ title: serverName(origin), headerTitle: () => <NamePill>{serverName(origin)}</NamePill> }} />
       <ScrollView
         style={{ backgroundColor: c.main }}
-        contentContainerStyle={[styles.page, { paddingTop: insets.top + 74, paddingBottom: insets.bottom + 24 }]}
+        contentContainerStyle={[styles.page, { paddingTop: insets.top + 78, paddingBottom: insets.bottom + 24 }]}
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
       >

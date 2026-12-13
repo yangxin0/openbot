@@ -56,9 +56,12 @@ export default function Bots() {
       <Stack.Screen options={{ headerShown: true, title: "" }} />
       <Stack.SearchBar placeholder="Search" onChangeText={(e) => setQuery(e.nativeEvent.text)} onCancelButtonPress={() => setQuery("")} />
       <Stack.Toolbar placement="left">
-        <Stack.Toolbar.Button accessibilityLabel="You" onPress={() => router.push("/you")}>
-          {(user?.username ?? "").charAt(0).toUpperCase()}
-        </Stack.Toolbar.Button>
+        {/* You as the board draws it: your initial in a circle of 44 (a button of words is a wider pill). */}
+        <Stack.Toolbar.View>
+          <Pressable accessibilityRole="button" accessibilityLabel="You" onPress={() => router.push("/you")} style={styles.you}>
+            <Text style={[styles.youText, { color: c.text }]}>{(user?.username ?? "").charAt(0).toUpperCase()}</Text>
+          </Pressable>
+        </Stack.Toolbar.View>
       </Stack.Toolbar>
       <Stack.Toolbar placement="right">
         <Stack.Toolbar.Button icon="plus" accessibilityLabel="Create a bot" onPress={() => router.push("/new-bot")} />
@@ -228,7 +231,11 @@ function Row({ bot: b, mood, sections, c }: { bot: BotDTO; mood: Mood; sections:
 }
 
 const styles = StyleSheet.create({
-  list: { paddingHorizontal: 16, paddingBottom: 24 },
+  // 36 across: the system's glass adds 4 on each side, a circle of 44.
+  you: { width: 36, height: 44, alignItems: "center", justifyContent: "center" },
+  youText: { fontFamily: FONT.semibold, fontSize: 16 },
+  // The first section 64 under the clock's area, as the board has it (10 under the top bar).
+  list: { paddingHorizontal: 16, paddingTop: 10, paddingBottom: 24 },
   head: { height: 36, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 4 },
   headText: { fontFamily: FONT.medium, fontSize: 14 },
   chip: { height: 22, paddingHorizontal: 8, borderRadius: 11, justifyContent: "center" },

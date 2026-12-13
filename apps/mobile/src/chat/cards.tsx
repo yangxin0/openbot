@@ -37,6 +37,7 @@ function Btn({
   dim,
   disabled,
   onPress,
+  after,
   c,
 }: {
   label: string;
@@ -46,26 +47,44 @@ function Btn({
   dim?: boolean;
   disabled?: boolean;
   onPress: () => void;
+  /** A small control of its own inside the button, after its word (Allow's ⌄). */
+  after?: ReactNode;
   c: Colors;
 }) {
+  const word = (
+    <Text style={[styles.btnText, { color: main ? c.main : c.text }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
+      {label}
+    </Text>
+  );
+  const ground = main ? { backgroundColor: c.text } : { borderColor: c.line, borderWidth: 1 };
+  const said = {
+    accessibilityRole: "button" as const,
+    accessibilityLabel: label,
+    accessibilityHint: hint,
+    accessibilityState: { disabled: !!disabled },
+  };
+  if (!after) {
+    return (
+      <Pressable
+        {...said}
+        disabled={disabled}
+        onPress={onPress}
+        style={({ pressed }) => [styles.btn, ground, (dim || pressed) && { opacity: 0.5 }]}
+      >
+        {word}
+      </Pressable>
+    );
+  }
+  // The word takes the press for the button; the control after it its own.
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityHint={hint}
-      accessibilityState={{ disabled: !!disabled }}
-      disabled={disabled}
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.btn,
-        main ? { backgroundColor: c.text } : { borderColor: c.line, borderWidth: 1 },
-        (dim || pressed) && { opacity: 0.5 },
-      ]}
-    >
-      <Text style={[styles.btnText, { color: main ? c.main : c.text }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
-        {label}
-      </Text>
-    </Pressable>
+    <View style={[styles.btn, styles.split, ground, dim && { opacity: 0.5 }]}>
+      <Pressable {...said} disabled={disabled} onPress={onPress} style={({ pressed }) => [styles.splitWord, pressed && { opacity: 0.5 }]}>
+        {word}
+      </Pressable>
+      {after}
+      {/* As much room right of the word and its control as left of them: the two sit in the middle together. */}
+      <Pressable accessible={false} disabled={disabled} onPress={onPress} style={styles.splitRest} />
+    </View>
   );
 }
 
@@ -139,8 +158,9 @@ export function ApprovalCard({
           disabled={busy}
           dim={busy && (answer === "deny" || answer === "always")}
           onPress={() => decide(desktopTask ? "run" : "allow")}
+          // The other ways to allow, behind the small ⌄ in the button itself (the board's "Allow ⌄").
+          after={more.length ? <MoreMenu label="More ways to allow" items={more} disabled={busy} inside={c.main} /> : null}
         />
-        {more.length ? <MoreMenu label="More ways to allow" items={more} disabled={busy} /> : null}
       </View>
     </Card>
   );
@@ -253,6 +273,10 @@ const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: 8 },
   btn: { flex: 1, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", paddingHorizontal: 6 },
   btnText: { fontFamily: FONT.semibold, fontSize: 14.5 },
+  // Its side padding stays: equal shares count from inside it, and a button without it was 12 narrower.
+  split: { flexDirection: "row" },
+  splitWord: { flexGrow: 1, height: 40, alignItems: "flex-end", justifyContent: "center" },
+  splitRest: { flexGrow: 1, flexBasis: 0, height: 40 },
   label: { fontFamily: FONT.regular, fontSize: 13.5 },
   field: { minHeight: 44, borderRadius: 12, borderWidth: 1, paddingHorizontal: 12, fontFamily: FONT.regular, fontSize: 15 },
   note: { minHeight: 80, paddingTop: 10, textAlignVertical: "top" },

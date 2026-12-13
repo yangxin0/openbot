@@ -29,6 +29,7 @@ export function MoreMenu({
   icon = { ios: "chevron.down", android: "⌄" },
   text,
   plain,
+  inside,
 }: {
   label: string;
   items: MoreItem[];
@@ -36,6 +37,8 @@ export function MoreMenu({
   icon?: { ios: string; android: string };
   text?: string;
   plain?: boolean;
+  /** It sits inside a button, after its word (Allow ⌄): narrow, in that button's text colour. */
+  inside?: string;
 }) {
   const c = useColors();
   return (
@@ -50,7 +53,9 @@ export function MoreMenu({
             ? [font({ family: FONT.regular, size: 15 }), tint(c.muted), padding({ vertical: 12 })]
             : text
               ? [font({ family: FONT.semibold, size: 14 }), tint(c.text), padding({ horizontal: 12, vertical: 6 })]
-              : [tint(c.muted), frame({ width: 44, height: 44 })]),
+              : inside
+                ? [tint(inside), font({ size: 11, weight: "semibold" }), frame({ width: 26, height: 40 })]
+                : [tint(c.muted), frame({ width: 44, height: 44 })]),
         ]}
       >
         {items.map((i) => (

@@ -31,6 +31,8 @@ export function MoreMenu({
   text?: string;
   /** A row's value rather than a button (Compose's text button draws both alike). */
   plain?: boolean;
+  /** It sits inside a button, after its word (the colour is the iPhone's to set; Compose keeps its own). */
+  inside?: string;
 }) {
   const [open, setOpen] = useState(false);
   // Compose's menu has no label of its own: the view around it says what it is to TalkBack.
