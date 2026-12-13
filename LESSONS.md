@@ -9,7 +9,7 @@ Add a line in the commit that found it, or sharpen an old line instead of repeat
 - The link may be relayed (570 ms, 8 KB/s): heavy things get their own address (two at a time), a computer's pictures their own upload.
 - Render boards with `artifact-type/dc-runtime.js` as `support.js` beside `.dc.html`; they measure boxes without padding (app: `border-box`). Mac screenshots are 2×.
   A board's text `{{…}}` is the runtime's own, even as entities: split the braces with spans.
-- Measure a built box itself against the board, not its holder: `button { min-height: 40px }` outgrew a 26 px button.
+- Measure a built box itself against the board, not its holder: `button { min-height: 40px }` outgrew a 26 px button, then the live view's tabs (40 for 26): a test measures each small button a board draws.
 - A changed colour is grepped by its old value in the styles and on every board (an old blue stayed a day).
 
 ## Tests

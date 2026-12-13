@@ -1231,6 +1231,11 @@ web port, and one UDP and one TCP port for the relay.
     are semibold; Send to a bot says Cancel in words, its message 120 high and its bots' rows 56. Unlock is as
     wide as its word and the lock is outlined; "Any other agent that speaks ACP" is a note; a bot's bubble and
     the circle behind your initial have the boards' own grey (#1d1d1d, #f1f1f1), which the theme lacked.
+164. [x] The live view's top row as its boards draw it (the same check; the phone app shows the web app's view).
+    Desktop, Browser and Agents were 40 high everywhere: a button's own `min-height: 40px`, never taken off
+    them. They are small pills now, 26 high as the web board's strip has them and 29 at a phone's width (14,
+    regular); there, Close stands in a circle of grey 31 with a white icon, and the row is 44 with nothing over
+    it. The page test that measures the view against its board measures these too.
 
 ## Not planned yet
 

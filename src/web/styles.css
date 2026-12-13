@@ -5036,14 +5036,17 @@ button.file-card:hover:not(:disabled) {
   justify-self: start;
 }
 
+/* Small pills of words, as high as their line and 5 over and under it (26): a button's own 40 is not theirs. */
 .live-switch button {
   border: 0;
   border-radius: 999px;
   background: transparent;
   color: #a3a3a3;
-  padding: 6px 12px;
+  min-height: 0;
+  padding: 5px 10px;
   font-size: 13.5px;
   font-weight: 500;
+  line-height: normal;
 }
 
 .live-switch button:hover:not(:disabled, [aria-pressed="true"]) {
@@ -5643,11 +5646,20 @@ button.file-card:hover:not(:disabled) {
 /* On a phone: whose screen it is is said by the picture; the agents' list first, one opens over it. */
 @media (max-width: 680px) {
   .live-top {
-    padding: 10px 12px;
+    padding: 0 12px;
   }
 
+  /* The canvas's "Watching on a phone": tabs of 29, and Close in a circle of its own, grey 31. */
   .live-switch button {
     padding: 6px 10px;
+    font-size: 14px;
+    font-weight: 400;
+  }
+
+  .live-top .round-icon.dark {
+    border-radius: 18px;
+    background: #1f1f1f;
+    color: #f2f2f2;
   }
 
   .live-frame,

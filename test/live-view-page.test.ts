@@ -326,6 +326,8 @@ describe.skipIf(!chrome)("the Watch dialog", () => {
         words: css(".live-state").color,
         pills: document.querySelectorAll(".live-pill").length,
         titles: document.querySelectorAll(".live-status").length,
+        // What to watch, each a small pill of words (the board's strip: 13.5, 5 and 10 around them).
+        tabs: [...document.querySelectorAll(".live-switch button")].map((b) => Math.round(b.getBoundingClientRect().height)),
       };
     });
     expect(look).toEqual({
@@ -344,6 +346,7 @@ describe.skipIf(!chrome)("the Watch dialog", () => {
       words: "rgb(172, 172, 172)",
       pills: 1,
       titles: 0,
+      tabs: [26, 26, 26],
     });
     // Watching: the pill says so and offers one step.
     expect(await page.locator(".live-state").textContent()).toBe("Watching");
@@ -354,6 +357,36 @@ describe.skipIf(!chrome)("the Watch dialog", () => {
     expect(await page.locator(".live-state").evaluate((el) => getComputedStyle(el).color)).toBe("rgb(245, 245, 245)");
     await page.locator(".live-pill button", { hasText: "Stop" }).click();
     await page.locator(".live-state", { hasText: "Watching" }).waitFor();
+  }, 60_000);
+
+  test("at a phone's width the top row is the phone board's: tabs of 29 and the close button in a circle of its own", async () => {
+    // The canvas's "Watching on a phone": the phone app shows this view alone, in a web view.
+    await page.setViewportSize({ width: 390, height: 844 });
+    try {
+      // A button's colours ease in (120 ms): read them once they rest.
+      await page.waitForTimeout(500);
+      const top = await page.evaluate(() => {
+        const tabs = [...document.querySelectorAll(".live-switch button")];
+        const close = document.querySelector('.live-top button[aria-label="Close"]') as Element;
+        const box = close.getBoundingClientRect();
+        const css = getComputedStyle(close);
+        return {
+          tabs: tabs.map((b) => Math.round(b.getBoundingClientRect().height)),
+          words: [getComputedStyle(tabs[0] as Element).fontSize, getComputedStyle(tabs[0] as Element).fontWeight],
+          close: [box.width, box.height, css.borderTopLeftRadius, css.backgroundColor, css.color],
+          row: (document.querySelector(".live-top") as Element).getBoundingClientRect().height,
+        };
+      });
+      expect(top).toEqual({
+        // The row is as high as its buttons' place, 44, with nothing over or under it.
+        row: 44,
+        tabs: [29, 29, 29],
+        words: ["14px", "400"],
+        close: [36, 36, "18px", "rgb(31, 31, 31)", "rgb(242, 242, 242)"],
+      });
+    } finally {
+      await page.setViewportSize({ width: 1040, height: 760 });
+    }
   }, 60_000);
 
   test("in the Mac app the Watch dialog's top row leaves room for the window's buttons", async () => {
