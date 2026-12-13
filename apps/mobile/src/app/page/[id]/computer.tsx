@@ -1,11 +1,13 @@
 // A bot's computer (the canvas's "A bot's page on a phone", Computer), as the web app's card shows it: online or
 // when it was last seen, Change (the system's menu: your computers, none, or Add a computer), and its desktop,
-// browser and agents in the same words, with Fix and Add, which open the computer's details. Then its working
-// folder. Watching a part comes with the live view (PLAN 160g).
+// browser and agents in the same words, with Fix and Add, which open the computer's details. Watch on its desktop,
+// a tab of its browser (Open when it has none) and its agents open the live view (PLAN 160g2). Then its working
+// folder.
 
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import { api, errorText } from "../../../../../../src/client/api.ts";
 import {
   agentStates,
   agentsState,
@@ -16,12 +18,13 @@ import {
   tabNeed,
   tabTitle,
 } from "../../../../../../src/client/computer-parts.ts";
-import { loadAgentRuns, loadTabs, patchBot, useStore } from "../../../../../../src/client/store.ts";
+import { loadAgentRuns, loadTabs, patchBot, toast, useStore } from "../../../../../../src/client/store.ts";
 import { timeAgo } from "../../../../../../src/client/transcript.ts";
 import type { AgentRunDTO, BotDTO, ComputerDTO } from "../../../../../../src/shared/api.ts";
 import { MoreMenu } from "../../../more-menu";
 import { Card, Hint, Label, Line, Page, PageField, Pill, Row } from "../../../rows.tsx";
 import { FONT, MONO, useColors } from "../../../theme.ts";
+import { watch } from "../../../watching.ts";
 
 const NO_RUNS: AgentRunDTO[] = [];
 
@@ -97,6 +100,22 @@ function Parts({ bot, computer: pc }: { bot: BotDTO; computer: ComputerDTO }) {
   const handed = approvals.some((a) => a.group === "handoff" && a.botId === bot.id && a.input.screen !== "desktop");
   const list = tabs && !browser.action && !browser.need && !pc.off.includes("browser") ? tabs : null;
   const need = (on?: boolean) => (on ? c.amber : undefined);
+  const [opening, setOpening] = useState(false);
+  // Open: its browser starts, then shows (as the web app's card).
+  const open = async () => {
+    setOpening(true);
+    try {
+      await api.post(`/api/bots/${bot.id}/browser`);
+      watch(bot.id, "browser");
+    } catch (err) {
+      toast(errorText(err));
+    } finally {
+      setOpening(false);
+    }
+  };
+  const eye = { ios: "eye", android: "visibility" };
+  // The agents' list, the one that waits for you first.
+  const firstAgent = states.find((s) => s.kind === "asks" || s.kind === "needs")?.agent.id;
   // Fix and Add open the computer's details (as in You), where the command to run there is.
   const details = (action: "fix" | "add", part: string) => (
     <Pill
@@ -112,14 +131,28 @@ function Parts({ bot, computer: pc }: { bot: BotDTO; computer: ComputerDTO }) {
         label="Desktop"
         sub={desktop.text}
         subColor={need(desktop.need)}
-        end={desktop.action === "fix" || desktop.action === "add" ? details(desktop.action, "Desktop") : undefined}
+        end={
+          desktop.action === "watch" ? (
+            <Pill label="Watch" a11y="Watch the desktop" icon={eye} onPress={() => watch(bot.id, "desktop")} />
+          ) : desktop.action === "fix" || desktop.action === "add" ? (
+            details(desktop.action, "Desktop")
+          ) : undefined
+        }
       />
       <Row
         icon={{ ios: "globe", android: "language" }}
         label="Browser"
         sub={browser.text || " "}
         subColor={need(browser.need)}
-        end={browser.action === "fix" ? details("fix", "Browser") : undefined}
+        end={
+          browser.action === "open" ? (
+            <Pill label={opening ? "Opening" : "Open"} a11y="Open the browser" disabled={opening} onPress={() => void open()} />
+          ) : browser.action === "watch" ? (
+            <Pill label="Watch" a11y="Watch the browser" icon={eye} onPress={() => watch(bot.id, "browser")} />
+          ) : browser.action === "fix" ? (
+            details("fix", "Browser")
+          ) : undefined
+        }
         last={!!list?.length}
       />
       {list?.length ? (
@@ -129,11 +162,13 @@ function Parts({ bot, computer: pc }: { bot: BotDTO; computer: ComputerDTO }) {
               const mark = siteMark(t.url);
               const asks = tabNeed(t) || (handed && t.active ? "Asks you" : "");
               return (
-                <View
+                <Pressable
                   key={t.id}
-                  style={styles.tab}
-                  accessible
+                  style={({ pressed }) => [styles.tab, pressed && { opacity: 0.6 }]}
+                  accessibilityRole="button"
                   accessibilityLabel={[tabTitle(t), t.active ? "Here" : "", asks].filter(Boolean).join(", ")}
+                  // Its own tab: wherever the bot is; another: that one.
+                  onPress={() => watch(bot.id, "browser", t.active ? {} : { tab: t.id })}
                 >
                   <View style={[styles.mark, { backgroundColor: mark.color }]}>
                     <Text style={styles.letter}>{mark.letter}</Text>
@@ -143,7 +178,7 @@ function Parts({ bot, computer: pc }: { bot: BotDTO; computer: ComputerDTO }) {
                   </Text>
                   {t.active ? <Text style={[styles.note, { color: c.muted }]}>Here</Text> : null}
                   {asks ? <Text style={[styles.note, { color: c.amber }]}>{asks}</Text> : null}
-                </View>
+                </Pressable>
               );
             })}
           </View>
@@ -156,6 +191,12 @@ function Parts({ bot, computer: pc }: { bot: BotDTO; computer: ComputerDTO }) {
         sub={agents.text}
         subColor={need(agentsNeed)}
         end={agents.action === "add" ? details("add", "Agents") : undefined}
+        chevron={!agents.action && states.length > 0 && !pc.off.includes("agents")}
+        onPress={
+          !agents.action && states.length > 0 && !pc.off.includes("agents")
+            ? () => watch(bot.id, "agents", { agent: firstAgent })
+            : undefined
+        }
         last
       />
     </>

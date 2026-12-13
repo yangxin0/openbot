@@ -210,7 +210,7 @@ export function VaultRequestCard({ request: r }: { request: VaultRequestDTO }) {
   );
 }
 
-/** A step only a person may do: Can't do it, or Take over its screen (the live view, PLAN 160g). */
+/** A step only a person may do: Can't do it, or Take over its screen (the live view, PLAN 160g2). */
 export function HandoverCard({ approval, bot, onTakeOver }: { approval: ApprovalDTO; bot: BotDTO; onTakeOver?: (a: ApprovalDTO) => void }) {
   const c = useColors();
   const [busy, setBusy] = useState(false);

@@ -204,7 +204,20 @@ export function PageField({ style, ref, ...props }: TextInputProps & { ref?: Ref
 }
 
 /** A small button with an outline, at a row's end (Sign out, Install, Fix). */
-export function Pill({ label, a11y, disabled, onPress }: { label: string; a11y?: string; disabled?: boolean; onPress: () => void }) {
+export function Pill({
+  label,
+  a11y,
+  icon,
+  disabled,
+  onPress,
+}: {
+  label: string;
+  a11y?: string;
+  /** Before the words (Watch's eye). */
+  icon?: SymbolName;
+  disabled?: boolean;
+  onPress: () => void;
+}) {
   const c = useColors();
   return (
     <Pressable
@@ -215,6 +228,7 @@ export function Pill({ label, a11y, disabled, onPress }: { label: string; a11y?:
       onPress={onPress}
       style={({ pressed }) => [styles.pill, { borderColor: c.line, opacity: disabled ? 0.4 : pressed ? 0.6 : 1 }]}
     >
+      {icon ? <SymbolView name={icon as never} size={15} tintColor={c.text} /> : null}
       <Text style={[styles.pillText, { color: c.text }]}>{label}</Text>
     </Pressable>
   );
@@ -254,7 +268,7 @@ const styles = StyleSheet.create({
   box: { width: 22, height: 22, borderRadius: 11, borderWidth: 1.5, alignItems: "center", justifyContent: "center" },
   checkText: { flex: 1, fontFamily: FONT.regular, fontSize: 15.5, lineHeight: 21 },
   initial: { alignItems: "center", justifyContent: "center" },
-  pill: { height: 32, paddingHorizontal: 12, borderRadius: 16, borderWidth: 1, justifyContent: "center" },
+  pill: { height: 32, paddingHorizontal: 12, borderRadius: 16, borderWidth: 1, flexDirection: "row", alignItems: "center", gap: 6 },
   pillText: { fontFamily: FONT.semibold, fontSize: 14 },
   initialText: { fontFamily: FONT.semibold },
   field: { minHeight: 48, borderRadius: 14, borderWidth: 1, paddingHorizontal: 16, fontFamily: FONT.regular, fontSize: 16 },

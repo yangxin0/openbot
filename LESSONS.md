@@ -21,8 +21,7 @@ Add a line in the commit that found it, or sharpen an old line instead of repeat
 - Never expect ids or sizes that depend on neighbouring tests. Resolve outside paths; never just join them.
 
 ## Live view
-- Chrome sends a picture only on a repaint: repeat the newest every second, and send the first several times.
-- No decoded frame for 5 s means the connection is lost. A connection can stay "checking" for good.
+- Chrome sends a picture only on a repaint: repeat the newest every second, and send the first several times. No decoded frame for 5 s means the connection is lost; one can stay "checking" for good.
 - Two messages about one change, sent two ways, arrive in either order. On one socket: the message, then the inbox.
 - A screen can be replaced under its capture (a Mac's virtual display): that Chrome must go. Playwright kills a silent Chrome after 30 s: kill its group (`-pid`).
 - Whoever holds input state releases it when it ends. A release sent along with a goodbye can be dropped.
@@ -39,6 +38,7 @@ Add a line in the commit that found it, or sharpen an old line instead of repeat
 - iPhone installs need Xcode signed in; a free team cannot sign push (`--no-push`: `no-push.ts`, also the simulator's, so no test reaches Apple); App Groups come from the project file; app ids are global (`iphone.ts` adds the team).
 - The app's WKWebView takes the keyboard off the window and calls it a zoom (1.07), kept afterwards without `maximum-scale=1`; it slides its page unless its scroll offset is pinned.
   Android builds only in CI; AGP 9 compiles Kotlin. React Native's iPhone `Switch` sets `alignSelf: flex-start` on itself: centre it in its row. A controlled `TextInput`'s state lags fast keys: Return submits `e.nativeEvent.text` (facts arrived as "U").
+  react-native-webview hands an address its `originWhitelist` refuses to another app (`Linking`): allow `["*"]` and refuse in `onShouldStartLoadWithRequest`; a pressed `aria-pressed` button is not `.buttons` to XCUITest.
 - iOS's `NSAllowsLocalNetworking` leaves out Tailscale's 100.x and voids `NSAllowsArbitraryLoads`; "no server answers": log a simulator copy's own error (-1022).
 - `apps/mobile` (Expo 58): `bun install` before `bun expo install` (never `bunx`); read docs.expo.dev/versions/v58.0.0, not memory. A native package added after `expo prebuild` is missing ("Cannot find native module"): prebuild again (`ui-tests/run.ts` does).
   A blocked `Stack.Protected` screen falls back to the first unguarded route by file name: give each group `redirectTo`.

@@ -14,6 +14,21 @@ const desktop = typeof window === "undefined" ? undefined : (window as unknown a
 /** This page is such a window. */
 export const ALONE = typeof location !== "undefined" && new URLSearchParams(location.search).get("window") === "bot";
 
+/**
+ * The phone app's live view (PLAN 160g2, the canvas's "Watching on a phone"): its web view opens this server's
+ * page with `?window=watch` (after a page ticket signed it in), and the page draws the live view alone. Closing
+ * it tells the app, which closes the web view.
+ */
+export const WATCH = typeof location !== "undefined" && new URLSearchParams(location.search).get("window") === "watch";
+
+const phoneApp =
+  typeof window === "undefined"
+    ? undefined
+    : (window as unknown as { ReactNativeWebView?: { postMessage(m: string): void } }).ReactNativeWebView;
+
+/** The live view closed (or cannot be shown: `failed`): the phone app closes its web view. */
+export const closeWatch = (failed = false) => phoneApp?.postMessage(failed ? "failed" : "close");
+
 /** The app can open a bot's chat in a window of its own (the desktop app; a browser cannot). */
 export const canOpenWindows = typeof desktop?.openBot === "function";
 

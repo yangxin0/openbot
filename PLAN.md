@@ -1184,9 +1184,11 @@ web port, and one UDP and one TCP port for the relay.
     one stay in the web app; Save as template on a bot's page makes one).
 160g. [x] Pictures and files full screen: a message's pictures to swipe through and zoom, a file's text, and
     the system's share sheet for either (save, Files, another app).
-160g2. [ ] A live view (Watch) and taking control, in a web view of the server's viewer page (a route that shows
-    the live view alone); on a bot's computer, Watch, Open, and a tab or an agent tapped open it. It sees and
-    drives a person's screen: a second reader before it is installed.
+160g2. [x] A live view (Watch) and taking control (the canvas's "Watching on a phone"): the web app's own live view
+    alone (?window=watch) in a web view, signed in by a page ticket that only the app can use (once, for a minute,
+    in a header; the page's cookie is HttpOnly and goes with the view), opening nothing but this server. Watch,
+    Open, a tab or the agents on a bot's computer, ⋯ in a chat while it works, and Take over open it. A second
+    reader went through it; its findings are fixed (Android's web view still to check when that app is tested).
 160h. [x] Push (the canvas's "You on a phone", Notifications): after signing in to a server that can notify the
     phone app, the system asks once and the phone's token goes to the server; Notifications in You (this phone
     on or off, what it is told, a test, or why it cannot be on); a tap opens the chat, and an approval's Allow

@@ -10,15 +10,17 @@ import { type ComponentRef, useCallback, useEffect, useRef } from "react";
 import { AppState, Pressable, StyleSheet, Text, View } from "react-native";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { canWatch, firstPart } from "../../../../../src/client/computer-parts.ts";
 import { EFFORTS, modelWords } from "../../../../../src/client/models.ts";
 import { unreadOf } from "../../../../../src/client/moods.ts";
 import { chatOpened, loadEarlier, MAIN, markRead, patchBot, unmarkOpened, useStore } from "../../../../../src/client/store.ts";
-import type { BotDTO, ModelOption } from "../../../../../src/shared/api.ts";
+import type { AgentRunDTO, BotDTO, ModelOption } from "../../../../../src/shared/api.ts";
 import { BotPicture } from "../../bot-picture.tsx";
 import { Composer } from "../../chat/composer.tsx";
 import { FOLLOW_END, TranscriptRow, useTranscript } from "../../chat/transcript-view.tsx";
 import { useLeaveWhenGone } from "../../gone.ts";
 import { FONT, useColors } from "../../theme.ts";
+import { watch } from "../../watching.ts";
 
 export default function ChatScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -26,6 +28,8 @@ export default function ChatScreen() {
   const insets = useSafeAreaInsets();
   const { bot, ctx, rows, messages, hasMore } = useTranscript(id, MAIN);
   const models = useStore((s) => s.config?.models ?? NO_MODELS);
+  const computer = useStore((s) => s.computers.find((x) => x.id === bot?.computerId) ?? null);
+  const runs = useStore((s) => (computer ? s.agentRuns[computer.id] : undefined));
   const unreadElsewhere = useStore((s) => s.bots.filter((b) => b.id !== id && (b.markedUnread || unreadOf(b) !== null)).length);
   const list = useRef<LegendListRef>(null);
   const composer = useRef<ComponentRef<typeof View>>(null);
@@ -62,7 +66,14 @@ export default function ChatScreen() {
           {unreadElsewhere ? <Stack.Toolbar.Badge>{String(unreadElsewhere)}</Stack.Toolbar.Badge> : null}
         </Stack.Toolbar.Button>
       </Stack.Toolbar>
-      <Stack.Toolbar placement="right">{modelMenu(bot, models)}</Stack.Toolbar>
+      <Stack.Toolbar placement="right">
+        {modelMenu(
+          bot,
+          models,
+          // While it works, Watch: what it works on now, as the web app's Watch.
+          bot.state === "running" && canWatch(computer) ? () => watch(bot.id, firstPart(computer, bot, runs ?? NO_RUNS)) : null,
+        )}
+      </Stack.Toolbar>
       <KeyboardAwareLegendList
         ref={list}
         data={rows}
@@ -112,12 +123,14 @@ function BotTitle({ bot }: { bot: BotDTO }) {
 }
 
 const NO_MODELS: ModelOption[] = [];
+const NO_RUNS: AgentRunDTO[] = [];
 
 /**
- * ⋯: the bot's model (each provider's under its name) and its effort, as the web app's model menu. Made by
- * a function, not a component: Stack.Toolbar reads its children's types and finds nothing in ours.
+ * ⋯: Watch while the bot works (the Phone board's "model, watch, threads"), then the bot's model (each
+ * provider's under its name) and its effort, as the web app's model menu. Made by a function, not a component:
+ * Stack.Toolbar reads its children's types and finds nothing in ours.
  */
-function modelMenu(bot: BotDTO, models: ModelOption[]) {
+function modelMenu(bot: BotDTO, models: ModelOption[], onWatch: (() => void) | null) {
   const current = models.find((m) => m.id === bot.model);
   const label = current ? current.provider : (bot.model.split("/").pop() ?? bot.model);
   const providers = [...new Set(models.map((m) => m.provider))];
@@ -136,6 +149,13 @@ function modelMenu(bot: BotDTO, models: ModelOption[]) {
   };
   return (
     <Stack.Toolbar.Menu icon="ellipsis" accessibilityLabel={`The model: ${label}`}>
+      {onWatch ? (
+        <Stack.Toolbar.Menu inline title="">
+          <Stack.Toolbar.MenuAction icon="eye" onPress={onWatch}>
+            Watch
+          </Stack.Toolbar.MenuAction>
+        </Stack.Toolbar.Menu>
+      ) : null}
       {providers.length > 1
         ? providers.map((p) => (
             <Stack.Toolbar.Menu key={p} inline title={p}>

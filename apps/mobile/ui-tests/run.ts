@@ -55,6 +55,9 @@ function device(): string {
 // --- The server, and its control.
 const { startApp } = await import(join(REPO, "src/server/app.ts"));
 const { loadConfig } = await import(join(REPO, "src/server/config.ts"));
+// The web app's pages too: the live view opens one in a web view (WatchTests).
+const { webRoutes } = await import(join(REPO, "src/server/web.ts"));
+const pages = { routes: await webRoutes() };
 const data = mkdtempSync(join(tmpdir(), "openbot-phone-"));
 const config = {
   ...loadConfig({}),
@@ -64,7 +67,7 @@ const config = {
   mockModel: true,
   defaultModel: "mock/scripted",
 };
-let app = await startApp(config);
+let app = await startApp(config, pages);
 const port = Number(new URL(app.url).port);
 config.port = port;
 
@@ -249,7 +252,7 @@ async function restart(apns: typeof APNS | null) {
   app = null;
   await stopping?.stop();
   config.apns = apns;
-  app = await startApp(config);
+  app = await startApp(config, pages);
   connectComputer();
 }
 /** The phone's own subscription: its newest session (it signed in last) gets a device token. */
@@ -292,6 +295,62 @@ async function notifyApproval() {
   spawnSync("xcrun", ["simctl", "push", udid, BUNDLE_ID, payload]);
 }
 
+// A computer with a screen and a browser (WatchTests), there only while a test turns it on: studio-mac, and
+// Watcher on it, which hands a step in its browser over to you. Off again, both go: the other tests count one
+// computer. It answers what it is asked with nothing (no picture comes), as a stand-in.
+let studio: { ws: WebSocket; ping: ReturnType<typeof setInterval>; computerId: string; botId: string } | null = null;
+async function studioOn() {
+  if (studio || !app) return;
+  const code = (await api("POST", "/api/pairing-codes", {})).body as { code: string };
+  const made = (await api("POST", "/api/computers", { code: code.code, name: "studio-mac" })).body as { computerId: string; token: string };
+  const ws = new WebSocket(`${app.url.replace("http", "ws")}/api/computer/ws`, {
+    headers: { authorization: `Bearer ${made.token}` },
+  } as never);
+  await new Promise((resolve) => {
+    ws.onopen = resolve;
+  });
+  ws.onmessage = (ev) => {
+    const m = JSON.parse(String(ev.data));
+    if (m.t === "tool.call")
+      ws.send(JSON.stringify({ t: "tool.result", id: m.id, isError: false, content: [{ type: "text", text: "done" }] }));
+  };
+  ws.send(
+    JSON.stringify({
+      t: "hello",
+      protocol: PROTOCOL_VERSION,
+      info: {
+        hostname: "studio",
+        platform: "darwin",
+        arch: "arm64",
+        release: "25",
+        username: "u",
+        homedir: "/Users/u",
+        shell: "/bin/zsh",
+        agentVersion: "t",
+      },
+      capabilities: {
+        tools: ["shell"],
+        acp: [],
+        browser: { engine: "chrome", executable: "/Applications/Google Chrome.app" },
+        desktop: { driver: "macos", width: 1440, height: 900, scale: 2, screen: true, input: true },
+        view: true,
+      },
+    }),
+  );
+  const ping = setInterval(() => ws.send(JSON.stringify({ t: "ping" })), HEARTBEAT_INTERVAL_SECONDS * 1000);
+  const watcher = (await api("POST", "/api/bots", { name: "Watcher", computerId: made.computerId })).body as { id: string };
+  studio = { ws, ping, computerId: made.computerId, botId: watcher.id };
+  await tell(watcher.id, "/handover Sign in to GitHub");
+}
+async function studioOff() {
+  if (!studio) return;
+  clearInterval(studio.ping);
+  studio.ws.close();
+  await api("DELETE", `/api/bots/${studio.botId}`);
+  await api("DELETE", `/api/computers/${studio.computerId}`);
+  studio = null;
+}
+
 const control = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
@@ -303,7 +362,7 @@ const control = Bun.serve({
       app = null;
       await stopping.stop();
     } else if (what === "/start" && !app) {
-      app = await startApp(config);
+      app = await startApp(config, pages);
       connectComputer();
     }
     // A bot made on the server (by another device): /bots/<name>.
@@ -316,6 +375,9 @@ const control = Bun.serve({
     else if (what === "/apns/sent") return new Response(String(apnsSent));
     else if (what === "/push/phone") subscribePhone();
     else if (what === "/push/approval") await notifyApproval();
+    // A computer with a screen (WatchTests).
+    else if (what === "/studio/on") await studioOn();
+    else if (what === "/studio/off") await studioOff();
     // What still waits for you (a failing test says it).
     else if (what === "/approvals") return Response.json((await api("GET", "/api/approvals")).body);
     return new Response("ok");

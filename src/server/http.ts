@@ -1789,6 +1789,76 @@ route("DELETE", "/api/sessions/:sessionId", (ctx) => {
   return noContent(token && mine.token_hash === sha256(token) ? { "set-cookie": clearedSessionCookie() } : {});
 });
 
+// ---------- a page the phone app opens (page tickets) ----------
+//
+// The phone app shows the live view (PLAN 160g2) in a web view of its own. A ticket takes the app's session there:
+// good once, for a minute, it becomes that web view's session cookie (HttpOnly, gone when the view closes), so no
+// script ever holds the session. Only an app without a page may ask for one (a page's scripts, any that got in,
+// could otherwise carry the session elsewhere), and only the app can use it: the ticket travels in a header of the
+// web view's first request, which no link or other site can send (a link could otherwise sign someone's browser in
+// as the person who made it). The tickets' keys are hashes; each holds its session in memory for that minute.
+
+const TICKET_MS = 60_000;
+const TICKET_HEADER = "x-openbot-page-ticket";
+/** Tickets one person may hold at once. */
+const TICKETS_EACH = 5;
+/** The only page a ticket opens: the live view alone, for one bot (src/web/alone.ts). */
+const WATCH_PAGE = /^\/\?window=watch(?:&[\w-]+=[\w%.:-]*)*#\/bots\/[\w-]+$/;
+const ticketsByApp = new WeakMap<App, Map<string, { token: string; userId: string; to: string; until: number }>>();
+
+/** This server's tickets, those that ran out gone. */
+function pageTickets(app: App) {
+  let all = ticketsByApp.get(app);
+  if (!all) {
+    all = new Map();
+    ticketsByApp.set(app, all);
+  }
+  const now = Date.now();
+  for (const [key, t] of all) if (t.until <= now) all.delete(key);
+  return all;
+}
+
+route("POST", "/api/page-tickets", async (ctx) => {
+  if (ctx.req.headers.get("origin")) throw new HttpError(403, "Only the phone app opens pages this way.");
+  const token = readCookie(ctx.req, SESSION_COOKIE);
+  if (!token) throw new HttpError(401, "Sign in first.");
+  const { to } = await body(ctx.req, z.object({ to: z.string().max(500) }));
+  if (!WATCH_PAGE.test(to)) throw new HttpError(400, "That is not a page the app opens.");
+  const all = pageTickets(ctx.app);
+  if ([...all.values()].filter((t) => t.userId === ctx.user.id).length >= TICKETS_EACH)
+    throw new HttpError(429, "Too many pages are being opened. Wait a minute and try again.");
+  const ticket = newSecret();
+  all.set(sha256(ticket), { token, userId: ctx.user.id, to, until: Date.now() + TICKET_MS });
+  return created({ url: "/page-tickets", ticket }, "/page-tickets");
+});
+
+// The web view opens it: its ticket in the header, once, within the minute, for a session still signed in, and
+// not over another person's session already there.
+route(
+  "GET",
+  "/page-tickets",
+  (ctx) => {
+    const ticket = ctx.req.headers.get(TICKET_HEADER);
+    const all = pageTickets(ctx.app);
+    const key = ticket ? sha256(ticket) : "";
+    const t = all.get(key);
+    all.delete(key);
+    const kept = { "cache-control": "no-store", "referrer-policy": "no-referrer" };
+    const there = readCookie(ctx.req, SESSION_COOKIE);
+    const other = there && there !== t?.token ? ctx.app.store.userBySession(there) : null;
+    if (!t || !ctx.app.store.userBySession(t.token) || (other && other.id !== t.userId))
+      return new Response("This page opens from the OpenBot app. Open it again there.", {
+        status: 410,
+        headers: { ...kept, "content-type": "text/plain; charset=utf-8" },
+      });
+    // Secure only when this request came over https: a phone that reaches the server by plain http keeps it.
+    const secure = (ctx.req.headers.get("x-forwarded-proto") ?? ctx.url.protocol.replace(":", "")) === "https";
+    const cookie = [`${SESSION_COOKIE}=${t.token}`, "Path=/", "HttpOnly", "SameSite=Lax", ...(secure ? ["Secure"] : [])].join("; ");
+    return new Response(null, { status: 303, headers: { ...kept, location: t.to, "set-cookie": cookie } });
+  },
+  { auth: false },
+);
+
 // ---------- the server console (admins) ----------
 
 function admin(ctx: Ctx) {

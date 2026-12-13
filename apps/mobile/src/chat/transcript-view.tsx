@@ -6,14 +6,16 @@
 import { useEffect, useMemo } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { errorText } from "../../../../src/client/api.ts";
+import { canWatch } from "../../../../src/client/computer-parts.ts";
 import { desktopIndexOf } from "../../../../src/client/desktop-words.ts";
 import { chatOnScreen, loadThread, MAIN, tkey, toast, useStore } from "../../../../src/client/store.ts";
 import { doingLabel } from "../../../../src/client/tool-words.ts";
 import { type Item, itemsOf } from "../../../../src/client/transcript.ts";
 import { type YourRow, yourRows } from "../../../../src/client/yours.ts";
-import type { BotDTO } from "../../../../src/shared/api.ts";
+import type { ApprovalDTO, BotDTO } from "../../../../src/shared/api.ts";
 import { BotPicture } from "../bot-picture.tsx";
 import { FONT, useColors } from "../theme.ts";
+import { watch } from "../watching.ts";
 import { ChatItem, type ItemContext } from "./items.tsx";
 import { Markdown } from "./markdown.tsx";
 import { Yours } from "./yours.tsx";
@@ -61,6 +63,10 @@ export function useTranscript(id: string, threadId: string) {
             approvalFor: new Map(allApprovals.filter((a) => a.botId === bot.id && a.threadId === threadId).map((a) => [a.toolUseId, a])),
             vaultRequests: allRequests.filter((r) => r.botId === bot.id),
             computer,
+            // Take over: the live view of that screen, yours at once (as the web app's card).
+            takeOver: canWatch(computer)
+              ? (a: ApprovalDTO) => watch(bot.id, a.input.screen === "desktop" ? "desktop" : "browser", { take: a.id })
+              : undefined,
           }
         : null,
     [bot, threadId, results, allApprovals, allRequests, computer],

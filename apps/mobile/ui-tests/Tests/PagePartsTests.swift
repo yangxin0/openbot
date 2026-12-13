@@ -43,8 +43,7 @@ final class PagePartsTests: XCTestCase {
         starts(app, "Create a routine").tap()
         let name = app.textFields["Name"]
         Phone.waitFor(name, 10, "the new routine's sheet")
-        name.tap()
-        name.typeText("Weekly notes")
+        Phone.type("Weekly notes", into: name)
         app.segmentedControls["Trigger"].buttons["When a URL is called"].tap()
         Phone.waitFor(starts(app, "You get a secret URL"), 5, "what a URL routine does")
         let task = app.textViews.matching(NSPredicate(format: "label BEGINSWITH %@", "What should the bot do?")).firstMatch

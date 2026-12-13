@@ -15,17 +15,18 @@ final class SignInTests: XCTestCase {
         let address = app.textFields["Server address"]
         Phone.waitFor(address, 20, "the server's address")
         Phone.save("signin-0-server")
-        address.tap()
-        address.typeText("not an address at all\n")
+        // Typed and checked before Return: keys can be lost on a busy Mac.
+        Phone.type("not an address at all", into: address)
+        address.typeText("\n")
         Phone.waitFor(app.staticTexts["That is not a server address."], 5, "That is not a server address")
-        address.clearText()
-        address.typeText("http://127.0.0.1:9\n")
+        Phone.type("http://127.0.0.1:9", into: address)
+        address.typeText("\n")
         Phone.waitFor(app.staticTexts["No OpenBot server answers at http://127.0.0.1:9."], 15, "No OpenBot server answers at http")
         Phone.save("signin-1-no-server")
 
         // The test server: signing in, a wrong password first.
-        address.clearText()
-        address.typeText("\(Phone.server)\n")
+        Phone.type(Phone.server, into: address)
+        address.typeText("\n")
         let username = app.textFields["Username"]
         Phone.waitFor(username, 15, "the sign-in screen")
         username.tap()

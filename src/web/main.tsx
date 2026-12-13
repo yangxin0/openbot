@@ -5,7 +5,7 @@ import "./fonts.css";
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { errorText } from "../client/api.ts";
-import { ALONE, showInMain } from "./alone.ts";
+import { ALONE, showInMain, WATCH } from "./alone.ts";
 import "./desktop.ts";
 import { loadSession, needsYou, toast, useStore } from "../client/store.ts";
 import { Icon } from "./icons.tsx";
@@ -23,6 +23,7 @@ import { Share } from "./views/Share.tsx";
 import { Sidebar } from "./views/Sidebar.tsx";
 import { SharedTemplate, Templates } from "./views/Templates.tsx";
 import { VaultPage } from "./views/Vault.tsx";
+import { WatchAlone } from "./views/WatchAlone.tsx";
 import { watchWindowButtons } from "./window-buttons.ts";
 
 // In the desktop app on a Mac and on Windows the page draws the top of the window (no title bar), and leaves
@@ -133,6 +134,8 @@ function App() {
   }, [waiting, chatName]);
 
   if (user === undefined) return <div className="boot">OpenBot</div>;
+  // The phone app's live view: the live view alone, signed in by its page ticket (never by signing in here).
+  if (WATCH) return <WatchAlone route={route} signedIn={!!user} />;
   const sharedMatch = /^shared\/([\w-]+)$/.exec(route);
   const inviteMatch = /^invite\/([\w-]+)$/.exec(route);
   // A share link's preview is readable without an account; an invitation opens sign-up.

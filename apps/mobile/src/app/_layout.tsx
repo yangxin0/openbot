@@ -74,6 +74,8 @@ export default function Root() {
               <Stack.Screen name="page" options={{ presentation: "modal" }} />
               {/* A picture over everything, and a file's text on a sheet, from a chat (app/picture.tsx, app/file.tsx). */}
               <Stack.Screen name="picture" options={{ presentation: "fullScreenModal", animation: "fade", headerShown: false }} />
+              {/* The live view over everything: the web app's own, in a web view (app/watch.tsx). */}
+              <Stack.Screen name="watch" options={{ presentation: "fullScreenModal", headerShown: false }} />
               <Stack.Screen name="file" options={{ presentation: "modal", headerShown: true, headerTitleStyle: chrome.headerTitleStyle }} />
               {/* You, from your initial on your bots: a sheet with a stack of its own (app/you). */}
               <Stack.Screen name="you" options={{ presentation: "modal" }} />
