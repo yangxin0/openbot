@@ -2,10 +2,10 @@
 // password123) and its bots, a control port the tests use to stop and start it, the app built for the
 // simulator and installed fresh, then the UI tests (Tests/) by xcodebuild.
 //
-//   bun ui-tests/run.ts [--device <simulator UDID>] [--skip-build] [--shots <folder>] [--only <test>] [--appearance light]
+//   bun ui-tests/run.ts [--device <simulator UDID>] [--skip-build] [--shots <folder>] [--only <test>[,<test>…]] [--appearance light]
 //
 // From apps/mobile, with Homebrew's Node first on PATH (Expo's build runs it). Pictures of each moment go
-// to --shots. Every wait has its own end; the server and the simulator's app are stopped in `finally`.
+// to --shots, and so does xcodebuild's whole output for each class (<class>.log: XCTest's own steps and waits). Every wait has its own end; the server and the simulator's app are stopped in `finally`.
 
 import { spawn, spawnSync } from "node:child_process";
 import { generateKeyPairSync } from "node:crypto";
@@ -458,6 +458,9 @@ async function testClass(name: string): Promise<{ result: string; ran: number; f
     });
   });
   test.kill();
+  // What XCTest did and waited for, as it said it: a class can pass slowly or run out of time and print nothing
+  // else (one waited a minute before and after each step for the app's animations to end).
+  writeFileSync(join(shots, `${name.replace(/\W/g, "-")}.log`), log);
   const counted = /Executed (\d+) tests?, with (\d+) failures?/.exec(log);
   return { result, ran: Number(counted?.[1] ?? 0), failed: Number(counted?.[2] ?? 0) };
 }
@@ -524,7 +527,7 @@ try {
   if (run("xcodegen", ["generate", "--quiet"], HERE, 2 * 60_000) !== 0) throw new Error("xcodegen failed");
   const only = value("--only");
   const classes = only
-    ? [only]
+    ? only.split(",")
     : readdirSync(join(HERE, "Tests"))
         .flatMap((f) => [...readFileSync(join(HERE, "Tests", f), "utf8").matchAll(/final class (\w+): XCTestCase/g)].map((m) => m[1] ?? ""))
         .sort();
