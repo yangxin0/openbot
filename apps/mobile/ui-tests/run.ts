@@ -14,7 +14,7 @@ import http2 from "node:http2";
 import { cpus, loadavg, tmpdir } from "node:os";
 import { join } from "node:path";
 import { needsPrebuild } from "../scripts/ios-project.ts";
-import { entitlementsWithoutPush } from "../scripts/no-push.ts";
+import { setPush } from "../scripts/no-push.ts";
 
 const MOBILE = join(import.meta.dir, "..");
 const REPO = join(MOBILE, "../..");
@@ -475,6 +475,8 @@ try {
       delete process.env.OPENBOT_BUNDLE;
       if (run("bun", ["expo", "prebuild", "--platform", "ios"], MOBILE, 15 * 60_000) !== 0) throw new Error("prebuild failed");
     }
+    // Without push: registering would reach Apple (NotificationsTests gives the server this phone itself).
+    setPush(MOBILE, false);
     const status = run(
       "xcodebuild",
       ["-workspace", "ios/OpenBot.xcworkspace", "-scheme", "OpenBot", "-configuration", "Release", "-sdk", "iphonesimulator"].concat([
@@ -484,8 +486,6 @@ try {
         "ios/build",
         // Signed to run here (no team needed): an unsigned app has no keychain to keep its session in.
         "CODE_SIGN_IDENTITY=-",
-        // Without push: registering would reach Apple (NotificationsTests gives the server this phone itself).
-        `CODE_SIGN_ENTITLEMENTS=${entitlementsWithoutPush(MOBILE, join(MOBILE, "ios/build"))}`,
         "build",
         "-quiet",
       ]),
@@ -493,6 +493,9 @@ try {
       40 * 60_000,
     );
     if (status !== 0) throw new Error("the app did not build");
+    // Ask a bot (app-intents/AskBotIntent.swift) cannot be driven from a test: the build carries it, or fails here.
+    const intents = spawnSync("grep", ["-rlq", "AskBotIntent", join(built, "Metadata.appintents")]);
+    if (intents.status !== 0) throw new Error("the app was built without its App Intents (Ask a bot)");
   }
   spawnSync("xcrun", ["simctl", "boot", udid]);
   run("xcrun", ["simctl", "bootstatus", udid, "-b"], MOBILE, 5 * 60_000);

@@ -17,7 +17,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { needsPrebuild } from "./ios-project.ts";
-import { entitlementsWithoutPush } from "./no-push.ts";
+import { setPush } from "./no-push.ts";
 
 const MOBILE = join(import.meta.dir, "..");
 const args = process.argv.slice(2);
@@ -76,18 +76,19 @@ console.log(`Building OpenBot (${bundle}) for ${phone.name} with team ${team}.`)
 
 // The iOS project is made again when the app's packages or settings changed since, or for another identifier: this
 // team's, which its share extension and App Group follow (app.config.ts; ui-tests/run.ts makes the simulator's).
-if (needsPrebuild(MOBILE, bundle)) {
+if (needsPrebuild(MOBILE, bundle, team)) {
   process.env.OPENBOT_BUNDLE = bundle;
+  process.env.OPENBOT_APPLE_TEAM = team;
   run("bun", ["expo", "prebuild", "--platform", "ios"], 15 * 60_000);
 }
 
 const derived = join(MOBILE, "ios/build-device");
-const noPush = args.includes("--no-push") ? [`CODE_SIGN_ENTITLEMENTS=${entitlementsWithoutPush(MOBILE, derived)}`] : [];
+// A free team cannot sign push (--no-push); a paid one gets it back.
+setPush(MOBILE, !args.includes("--no-push"));
 run(
   "xcodebuild",
   ["-workspace", "ios/OpenBot.xcworkspace", "-scheme", "OpenBot", "-configuration", "Release", "-destination", `id=${phone.udid}`]
     .concat(["-derivedDataPath", derived, "-allowProvisioningUpdates", `DEVELOPMENT_TEAM=${team}`, "CODE_SIGN_STYLE=Automatic"])
-    .concat(noPush)
     .concat(["build", "-quiet"]),
   40 * 60_000,
 );

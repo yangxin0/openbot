@@ -14,11 +14,9 @@ Add a line in the commit that found it, or sharpen an old line instead of repeat
 
 ## Tests
 - `getByText` in a chat also finds your own bubble; streamed words show before the message. The mock model reads a message's last line only.
-- `setOffline` is not offline: use `link.down()` of `test/slow-link.ts`. `boundingBox` measures hidden elements. A button under growing text needs `force`. A `reader.read()` loop that misses `done` spins: no timer fires again.
-- A pseudo-element's computed size is there without `content`: check `content`. `requestVideoFrameCallback` counts paints: use `framesDecoded`.
+- `setOffline` is not offline: use `link.down()` of `test/slow-link.ts`. `boundingBox` measures hidden elements. A button under growing text needs `force`. A `reader.read()` loop that misses `done` spins: no timer fires again. A pseudo-element's computed size is there without `content`: check `content`. `requestVideoFrameCallback` counts paints: use `framesDecoded`.
 - `startApp` serves pages only with `{ routes: await webRoutes() }`; hooks have the 5 s limit. Xvfb resets when its last client leaves (CI: `-noreset`): say "no screen".
-- Read a window's place only after it stops moving, the pointer in a known place first. `rsync` needs `-c`; zsh does not word-split `$vars`; use `grep -a`.
-- Never expect ids or sizes that depend on neighbouring tests. Resolve outside paths; never just join them.
+- Read a window's place only after it stops moving, the pointer in a known place first. `rsync` needs `-c`; zsh does not word-split `$vars`; use `grep -a`. Never expect ids or sizes that depend on neighbouring tests. Resolve outside paths; never just join them.
 
 ## Live view
 - Chrome sends a picture only on a repaint: repeat the newest every second, and send the first several times. No decoded frame for 5 s means the connection is lost; one can stay "checking" for good.
@@ -35,7 +33,7 @@ Add a line in the commit that found it, or sharpen an old line instead of repeat
 - A menu `sublabel` needs macOS 14.4. Opaque icons must have no alpha channel (the App Store refuses them). `scripts/app-icons.ts` re-renders every icon (a newer Chrome moves tray pixels): commit only those you meant to change.
 
 ## Phone apps
-- iPhone installs need Xcode signed in; a free team cannot sign push (`--no-push`: `no-push.ts`, also the simulator's, so no test reaches Apple); App Groups come from the project file; app ids are global (`iphone.ts` adds the team).
+- iPhone installs need Xcode signed in; a free team cannot sign push (`--no-push` edits the project's entitlements: `no-push.ts`, also the simulator's, so no test reaches Apple); an App Group registers only with the team in the project's own settings (`ios.appleTeamId` via `app.config.ts`), never from xcodebuild's command line; ids and groups are global (`iphone.ts` adds the team); deleting a free team's last app drops the phone's trust in it (Settings > General > VPN & Device Management).
 - The app's WKWebView takes the keyboard off the window and calls it a zoom (1.07), kept afterwards without `maximum-scale=1`; it slides its page unless its scroll offset is pinned.
   Android builds only in CI; AGP 9 compiles Kotlin. React Native's iPhone `Switch` sets `alignSelf: flex-start` on itself: centre it in its row. A controlled `TextInput`'s state lags fast keys: Return submits `e.nativeEvent.text` (facts arrived as "U").
   expo-share-intent writes its extension's App Group from the app's identifier at prebuild (a team's build prebuilds with its own: `app.config.ts`), names it after its Xcode target (`plugins/share-name.js` renames it) and opens the app with `openbot://dataUrl=` (`+native-intent`).
@@ -47,6 +45,8 @@ Add a line in the commit that found it, or sharpen an old line instead of repeat
 - Expo's `fetch` throws `FetchError`, not a `TypeError`; Hermes has no `crypto` (platform.ts gives both). Unsigned simulator builds have no keychain: `CODE_SIGN_IDENTITY=-`.
   expo-notifications: a push's own keys are in `trigger.payload` on iOS (`content.data` is Expo's `body`); an action that leaves the app closed runs no JS there: `opensAppToForeground`.
 - `Link.Menu` and `Stack.Toolbar` read their children's types: make items directly, never in a component of ours. A `Link`'s tap needs `asChild` + `Link.Trigger`. A sheet covers the root's views (its layout draws its own toast).
+- App Intents must be compiled into the app target (expo-app-intents: Swift in `app-intents/`, an inline module); iOS Search
+  is its own app (`com.apple.Spotlight`) and a new install lives in the App Library: tests hold OpenBot there for its shortcuts.
 - XCUITest: a link's label hides the words in it (a row's is its whole line); "Save Password?" covers the app after signing in (12 s late on a busy Mac: `Phone.notNow`) or any form that closes with text in a secure field (`clearSecrets`); `run.ts` waits for the Mac to settle after the simulator starts (keys and taps were lost); `run.ts` takes the plain iPhone (a foldable iPhone Duo came first and lost typed keys) and the English keyboard for the run (one that composes words cut what was typed); its stand-in computer reconnects, so the server it reaches goes first (`app = null`), else `run.ts` never ends.
 
 ## Web UI

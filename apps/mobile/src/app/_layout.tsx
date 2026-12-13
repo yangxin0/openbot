@@ -17,6 +17,7 @@ import { useLock } from "../lock.ts";
 import { setUpNotifications, useAskAfterSigningIn, useNotificationAnswers } from "../notifications.ts";
 import { dropSession, useServers } from "../servers.ts";
 import { useSharing } from "../sharing.ts";
+import { useShortcuts } from "../shortcuts.ts";
 import { useColors } from "../theme.ts";
 import { Toast } from "../toast.tsx";
 
@@ -39,6 +40,7 @@ export default function Root() {
   useNotificationAnswers(ready);
   useAskAfterSigningIn();
   useSharing(ready, signedIn);
+  useShortcuts(ready, signedIn);
 
   // Signed in: what the phone saved shows at once, then the server's (the store's loadSession).
   useEffect(() => {

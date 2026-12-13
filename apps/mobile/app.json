@@ -81,10 +81,13 @@
           "microphonePermission": "OpenBot hears you while you dictate a message.",
           "speechRecognitionPermission": "OpenBot turns what you dictate into text with the phone's speech recognition."
         }
-      ]
+      ],
+      "expo-quick-actions",
+      "expo-app-intents"
     ],
     "experiments": {
-      "typedRoutes": true
+      "typedRoutes": true,
+      "inlineModules": { "watchedDirectories": ["app-intents"] }
     }
   }
 }

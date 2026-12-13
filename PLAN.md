@@ -1198,8 +1198,8 @@ web port, and one UDP and one TCP port for the relay.
     share sheet (text, a link, pictures) opens the web app's Send to a bot on a sheet; Send opens that chat.
 160h3. [x] Dictation in the composer: Dictate beside Send, with the phone's own speech recognition; the core shared
     with the web app's (src/client/dictation.ts).
-160h4. [ ] Shortcuts: a bot's shortcut on the Home Screen (the first four of your list), and Ask a bot in Shortcuts
-    and Siri, as the old phone apps had them.
+160h4. [x] Shortcuts: a bot's shortcut on the Home Screen (the first four of your list), and Ask a bot in Shortcuts
+    and Siri, as the old phone apps had them (an App Intent compiled into the app, app-intents/).
 160i. [ ] The web-view shells go: apps/ios and apps/android, their CI jobs and notes; the README, AGENTS.md
     and LESSONS.md say how the phone app is built.
 

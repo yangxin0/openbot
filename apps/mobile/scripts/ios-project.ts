@@ -8,10 +8,13 @@ import { join } from "node:path";
 
 const SETTINGS = ["package.json", "app.json", "app.config.ts"];
 
-export function needsPrebuild(mobile: string, bundle: string): boolean {
+/** `team`: a team's own build, whose team must be in the project's settings too (app.config.ts). */
+export function needsPrebuild(mobile: string, bundle: string, team?: string): boolean {
   const made = join(mobile, "ios/Podfile.lock");
   if (!existsSync(made)) return true;
   if (SETTINGS.some((f) => existsSync(join(mobile, f)) && statSync(join(mobile, f)).mtimeMs > statSync(made).mtimeMs)) return true;
   const project = join(mobile, "ios/OpenBot.xcodeproj/project.pbxproj");
-  return !existsSync(project) || !readFileSync(project, "utf8").includes(`PRODUCT_BUNDLE_IDENTIFIER = ${bundle};`);
+  if (!existsSync(project)) return true;
+  const text = readFileSync(project, "utf8");
+  return !text.includes(`PRODUCT_BUNDLE_IDENTIFIER = ${bundle};`) || (!!team && !text.includes(`DEVELOPMENT_TEAM = ${team};`));
 }
