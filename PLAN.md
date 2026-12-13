@@ -1214,6 +1214,13 @@ web port, and one UDP and one TCP port for the relay.
     iOS 26 draws as that band over its own edge effect: gone. A chat draws the board's fade (the ground behind the
     clock, thinning to nothing under the buttons). The UI tests check the top's colour, and say no to "Save
     Password?" until its sheet has gone (a tap while it slid in was lost, and the sheet stayed over your bots).
+162. [x] A chat on the phone as its board draws it (the developer's "check your mobile implementation is consistent
+    with design artifacts", 13 Dec: all 69 screens of the canvas's Phone page compared with the app's pictures).
+    Back is one pill with the unread count in it; the bot is its picture over its name in a pill; Watch floats
+    over the composer while the bot works (and stays first in ⋯), and the chat's end rests over it; messages fade
+    under the composer, which is 56 high and 30 from the bottom. A short chat keeps its place when the keyboard
+    opens: the keyboard's scroll view counts from 0, the list rested at the system's inset under the top bar and
+    jumped up under the top, leaving a gap. Its own room at the top now.
 
 ## Not planned yet
 

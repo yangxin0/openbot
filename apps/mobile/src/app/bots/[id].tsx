@@ -7,6 +7,7 @@
 import { KeyboardAwareLegendList, useKeyboardChatComposerInset } from "@legendapp/list/keyboard";
 import type { LegendListRef } from "@legendapp/list/react-native";
 import { router, Stack, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { SymbolView } from "expo-symbols";
 import { type ComponentRef, useCallback, useEffect, useRef } from "react";
 import { AppState, Pressable, StyleSheet, Text, View } from "react-native";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
@@ -21,6 +22,7 @@ import { Composer } from "../../chat/composer.tsx";
 import { FOLLOW_END, TranscriptRow, useTranscript } from "../../chat/transcript-view.tsx";
 import { useLeaveWhenGone } from "../../gone.ts";
 import { FONT, useColors } from "../../theme.ts";
+import { NamePill } from "../../ui.tsx";
 import { watch } from "../../watching.ts";
 
 export default function ChatScreen() {
@@ -58,23 +60,41 @@ export default function ChatScreen() {
   }, [id, known]);
 
   if (!bot || !ctx) return null;
+  // While it works, Watch: what it works on now, as the web app's Watch (in ⋯, and floating over the composer).
+  const watchNow = bot.state === "running" && canWatch(computer) ? () => watch(bot.id, firstPart(computer, bot, runs ?? NO_RUNS)) : null;
+  // The composer 30 from the bottom, as the board has it (the safe area there is 34), and 8 over the keyboard.
+  const below = Math.max(insets.bottom - 4, 12);
+  // The fade begins 64 over the composer's top, which is 8 under its holder's, or 54 more with Watch over it.
+  const fadeTop = watchNow ? -2 : -56;
   const back = unreadElsewhere ? `Back to your bots, ${unreadElsewhere} unread` : "Back to your bots";
   return (
     <View style={[styles.page, { backgroundColor: c.main }]}>
       <Stack.Screen options={{ headerShown: true, title: "", headerTitle: () => <BotTitle bot={bot} /> }} />
       <Stack.Toolbar placement="left">
-        <Stack.Toolbar.Button icon="chevron.left" accessibilityLabel={back} onPress={() => router.back()}>
-          {unreadElsewhere ? <Stack.Toolbar.Badge>{String(unreadElsewhere)}</Stack.Toolbar.Badge> : null}
-        </Stack.Toolbar.Button>
+        {/* Back as the board draws it: one pill, the arrow and how many other chats wait unread. */}
+        <Stack.Toolbar.View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={back}
+            onPress={() => router.back()}
+            style={[styles.back, unreadElsewhere ? styles.backCounting : null]}
+          >
+            <SymbolView
+              name={{ ios: "chevron.left", android: "chevron_left" }}
+              tintColor={c.text}
+              size={16}
+              weight="medium"
+              style={styles.backArrow}
+            />
+            {unreadElsewhere ? (
+              <View style={[styles.count, { backgroundColor: c.text }]}>
+                <Text style={[styles.countText, { color: c.main }]}>{unreadElsewhere}</Text>
+              </View>
+            ) : null}
+          </Pressable>
+        </Stack.Toolbar.View>
       </Stack.Toolbar>
-      <Stack.Toolbar placement="right">
-        {modelMenu(
-          bot,
-          models,
-          // While it works, Watch: what it works on now, as the web app's Watch.
-          bot.state === "running" && canWatch(computer) ? () => watch(bot.id, firstPart(computer, bot, runs ?? NO_RUNS)) : null,
-        )}
-      </Stack.Toolbar>
+      <Stack.Toolbar placement="right">{modelMenu(bot, models, watchNow)}</Stack.Toolbar>
       <KeyboardAwareLegendList
         ref={list}
         data={rows}
@@ -90,15 +110,36 @@ export default function ChatScreen() {
           if (hasMore) loadEarlier(id, MAIN);
         }}
         onStartReachedThreshold={0.5}
-        contentInsetAdjustmentBehavior="automatic"
+        // Its own room at the top, not the system's inset: the keyboard's scroll view counts from 0, and a chat
+        // that rested at the inset (-116) jumped up under the top when the keyboard opened, leaving a gap below.
+        contentInsetAdjustmentBehavior="never"
+        scrollIndicatorInsets={{ top: insets.top + 54 }}
         keyboardDismissMode="interactive"
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={styles.list}
+        contentContainerStyle={[styles.list, { paddingTop: insets.top + 76 }]}
         style={styles.page}
       />
       <TopFade />
-      <KeyboardStickyView offset={{ closed: 0, opened: insets.bottom }} style={styles.foot}>
-        <View ref={composer} onLayout={onComposerLayout} style={[styles.composer, { paddingBottom: insets.bottom + 8 }]}>
+      <KeyboardStickyView offset={{ closed: 0, opened: below - 8 }} style={styles.foot} pointerEvents="box-none">
+        {/* The chat's end rests over all of this: the composer, and Watch over it while it shows. */}
+        <View ref={composer} onLayout={onComposerLayout} pointerEvents="box-none" style={[styles.composer, { paddingBottom: below }]}>
+          {/* The board's fade at the bottom: messages thin out as they near the composer, and none shows under it. */}
+          <View
+            pointerEvents="none"
+            style={[styles.fadeUp, { top: fadeTop, backgroundImage: `linear-gradient(to bottom, ${c.main}00 0%, ${c.main} 100%)` }]}
+          />
+          <View pointerEvents="none" style={[styles.ground, { top: fadeTop + 81, backgroundColor: c.main }]} />
+          {watchNow ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Watch"
+              onPress={watchNow}
+              style={({ pressed }) => [styles.watch, { backgroundColor: c.float, borderColor: c.line }, pressed && { opacity: 0.6 }]}
+            >
+              <SymbolView name={{ ios: "eye", android: "visibility" }} tintColor={c.text} size={16} />
+              <Text style={[styles.watchText, { color: c.text }]}>Watch</Text>
+            </Pressable>
+          ) : null}
           <Composer bot={bot} />
         </View>
       </KeyboardStickyView>
@@ -124,9 +165,11 @@ function TopFade() {
   );
 }
 
-/** The bot at the top: its picture and name; a tap opens its page (the canvas's "A bot's page on a phone"). */
+/**
+ * The bot at the top, as the board draws it: its picture over its name in a pill of its own (so the name reads
+ * over the messages that fade beneath); a tap opens its page (the canvas's "A bot's page on a phone").
+ */
 function BotTitle({ bot }: { bot: BotDTO }) {
-  const c = useColors();
   return (
     <Pressable
       accessibilityRole="button"
@@ -134,10 +177,8 @@ function BotTitle({ bot }: { bot: BotDTO }) {
       onPress={() => router.push({ pathname: "/page/[id]", params: { id: bot.id } })}
       style={({ pressed }) => [styles.title, pressed && { opacity: 0.6 }]}
     >
-      <BotPicture bot={bot} size={30} />
-      <Text style={[styles.titleText, { color: c.text }]} numberOfLines={1}>
-        {bot.name}
-      </Text>
+      <BotPicture bot={bot} size={44} />
+      <NamePill style={styles.name}>{bot.name}</NamePill>
     </Pressable>
   );
 }
@@ -196,10 +237,36 @@ function modelMenu(bot: BotDTO, models: ModelOption[], onWatch: (() => void) | n
 
 const styles = StyleSheet.create({
   page: { flex: 1 },
-  list: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 16, gap: 14 },
+  // The first message 76 under the clock's area, as the board has it: clear of the bot's name.
+  list: { paddingHorizontal: 16, paddingBottom: 16, gap: 14 },
   fade: { position: "absolute", left: 0, right: 0, top: 0 },
   foot: { position: "absolute", left: 0, right: 0, bottom: 0 },
   composer: { paddingHorizontal: 12, paddingTop: 8 },
-  title: { flexDirection: "row", alignItems: "center", gap: 8, maxWidth: 220 },
-  titleText: { fontFamily: FONT.semibold, fontSize: 16 },
+  // From 64 over the composer's top to 17 into it, then the page's ground to the bottom.
+  fadeUp: { position: "absolute", left: 0, right: 0, height: 81 },
+  ground: { position: "absolute", left: 0, right: 0, bottom: 0 },
+  // The board's Watch: a pill 36 high, 18 over the composer.
+  watch: {
+    alignSelf: "center",
+    height: 36,
+    paddingHorizontal: 14,
+    borderRadius: 18,
+    borderWidth: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 7,
+    marginBottom: 18,
+  },
+  watchText: { fontFamily: FONT.semibold, fontSize: 14 },
+  // The board's back: 44 high, a circle alone, a pill with the count (4 between the arrow and it).
+  back: { height: 44, minWidth: 44, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4 },
+  // The system's glass adds 4 on each side of it: 70 wide in all, as the board's.
+  backCounting: { minWidth: 62, paddingLeft: 6, paddingRight: 10 },
+  backArrow: { width: 20, height: 20 },
+  count: { minWidth: 20, height: 20, paddingHorizontal: 6, borderRadius: 10, alignItems: "center", justifyContent: "center" },
+  countText: { fontFamily: FONT.semibold, fontSize: 12 },
+  // The board's bot: the picture (44) from 8 above the buttons, its name's pill (30) 4 up into it.
+  // The bar centres it 5 higher than the board has it.
+  title: { alignItems: "center", maxWidth: 220, transform: [{ translateY: 5 }] },
+  name: { marginTop: -4 },
 });

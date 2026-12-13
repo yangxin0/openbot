@@ -246,7 +246,8 @@ export function Composer({ bot }: { bot: BotDTO }) {
 }
 
 const styles = StyleSheet.create({
-  box: { borderRadius: 28, borderWidth: 1, paddingHorizontal: 6, paddingVertical: 6, gap: 6 },
+  // 56 high with one line, as the board's: its buttons 44, 5 around them and the edge.
+  box: { borderRadius: 28, borderWidth: 1, paddingHorizontal: 6, paddingVertical: 5, gap: 6 },
   row: { flexDirection: "row", alignItems: "flex-end", gap: 2, minHeight: 44 },
   input: { flex: 1, maxHeight: 140, paddingTop: 11, paddingBottom: 11, fontFamily: FONT.regular, fontSize: 16 },
   round: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" },

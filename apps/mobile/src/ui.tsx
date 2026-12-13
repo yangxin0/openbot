@@ -1,7 +1,7 @@
 // Parts the phone app's screens share, drawn as the canvas's Phone boards draw them.
 
 import type { ComponentRef, ReactNode, Ref } from "react";
-import { Pressable, StyleSheet, Text, TextInput, type TextInputProps, View } from "react-native";
+import { Pressable, type StyleProp, StyleSheet, Text, TextInput, type TextInputProps, View, type ViewStyle } from "react-native";
 import { FONT, useColors } from "./theme.ts";
 
 /** A field with its name above it; its border says when it is being typed in, or when it is wrong. */
@@ -71,7 +71,24 @@ export function Note({ children }: { children: ReactNode }) {
   return <Text style={[styles.note, { color: c.muted }]}>{children}</Text>;
 }
 
+/**
+ * A name floating at the top of a screen, in a pill of its own so it reads over what passes beneath (a bot over
+ * its chat, a server over its sign-in).
+ */
+export function NamePill({ children, style }: { children: string; style?: StyleProp<ViewStyle> }) {
+  const c = useColors();
+  return (
+    <View style={[styles.namePill, { backgroundColor: c.float, borderColor: c.line }, style]}>
+      <Text style={[styles.namePillText, { color: c.text }]} numberOfLines={1}>
+        {children}
+      </Text>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  namePill: { height: 30, maxWidth: 220, paddingHorizontal: 14, borderRadius: 15, borderWidth: 1, justifyContent: "center" },
+  namePillText: { fontFamily: FONT.semibold, fontSize: 15 },
   fieldBox: { gap: 10 },
   label: { fontFamily: FONT.regular, fontSize: 14, paddingHorizontal: 4 },
   field: { height: 52, borderRadius: 14, borderWidth: 1, paddingHorizontal: 16, fontFamily: FONT.regular, fontSize: 16 },

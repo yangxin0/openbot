@@ -39,6 +39,9 @@ final class WatchTests: XCTestCase {
         let takeOver = app.buttons["Take over"]
         Phone.waitFor(takeOver, 15, "the hand-over card")
         XCTAssertTrue(takeOver.isEnabled, "Take over is there to press")
+        sleep(1)
+        Phone.save("watch-0-chat")
+        Phone.dump(app, "watch-0-chat")
         takeOver.tap()
         liveView(app, "Browser", says: "Waiting for the first picture…", "watch-0-take-over")
         Phone.waitFor(app.buttons["Take over"], 10, "the chat again")
@@ -54,5 +57,29 @@ final class WatchTests: XCTestCase {
         // studio-mac does not stream its desktop (no `stream`): the view says so.
         liveView(app, "Desktop", says: "This computer cannot show its desktop as video.", "watch-2-desktop")
         Phone.waitFor(app.buttons["Watch the desktop"], 10, "its computer again")
+
+        // While it works, Watch floats over the composer (the Phone board's "A chat"), and goes when it has finished.
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.buttons["Close"].firstMatch.tap()
+        Phone.waitFor(app.buttons["Can't do it"], 10, "the chat again")
+        XCTAssertFalse(app.buttons["Watch"].exists, "no Watch while it waits for you")
+        app.buttons["Can't do it"].tap()
+        let field = app.textViews.matching(NSPredicate(format: "label BEGINSWITH %@", "Message Watcher")).firstMatch
+        Phone.waitFor(field, 10, "the composer")
+        field.tap()
+        field.typeText("/sh sleep 20")
+        app.buttons["Send"].tap()
+        Phone.waitFor(app.buttons["Allow"], 20, "the approval")
+        app.buttons["Allow"].tap()
+        let pill = app.buttons["Watch"]
+        Phone.waitFor(pill, 10, "Watch over the composer")
+        sleep(1)
+        Phone.save("watch-3-pill")
+        XCTAssertLessThan(pill.frame.maxY, field.frame.minY, "Watch sits over the composer")
+        XCTAssertEqual(pill.frame.midX, app.frame.midX, accuracy: 2, "Watch is centred")
+        pill.tap()
+        // What it works on now: with nothing on a screen yet, its browser.
+        liveView(app, "Browser", says: "Waiting for the first picture…", "watch-4-from-pill")
+        XCTAssertTrue(pill.waitForNonExistence(timeout: 30), "Watch goes when the bot has finished")
     }
 }

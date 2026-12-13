@@ -5,6 +5,8 @@ import { Platform, useColorScheme } from "react-native";
 const DARK = {
   main: "#121212",
   raised: "#1f1f1f",
+  /** What floats over the page (a name's pill, Watch). */
+  float: "rgba(38,38,38,0.88)",
   line: "#2f2f2f",
   text: "#f2f2f2",
   muted: "#a3a3a3",
@@ -25,6 +27,7 @@ const DARK = {
 const LIGHT: typeof DARK = {
   main: "#ffffff",
   raised: "#f6f6f6",
+  float: "rgba(255,255,255,0.92)",
   line: "#e5e5e5",
   text: "#161616",
   muted: "#626262",

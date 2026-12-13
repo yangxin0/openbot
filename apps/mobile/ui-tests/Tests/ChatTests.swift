@@ -35,6 +35,8 @@ final class ChatTests: XCTestCase {
         // Typing: the composer rides on the keyboard.
         let field = app.textViews.matching(NSPredicate(format: "label BEGINSWITH %@", "Message Writer")).firstMatch
         Phone.waitFor(field, 5, "the composer")
+        let answer = Phone.any(app, "The opening now starts with watching a bot work.")
+        let before = answer.frame
         field.tap()
         field.typeText("/say Hello from the phone.")
         sleep(1)
@@ -42,6 +44,11 @@ final class ChatTests: XCTestCase {
         let keyboard = app.keyboards.firstMatch
         if keyboard.exists {
             XCTAssertLessThanOrEqual(field.frame.maxY, keyboard.frame.minY + 1, "the composer stays above the keyboard")
+            // Nothing slides or leaves a gap: a chat short enough to stay above the composer keeps its place
+            // (it once jumped up under the top, leaving the gap over the composer).
+            if before.maxY < field.frame.minY {
+                XCTAssertEqual(answer.frame.minY, before.minY, accuracy: 1, "a short chat keeps its place when the keyboard opens")
+            }
         }
         app.buttons["Send"].tap()
         Phone.waitFor(Phone.any(app, "Hello from the phone."), 20, "the bot's answer")

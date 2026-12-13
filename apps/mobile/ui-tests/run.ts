@@ -312,8 +312,15 @@ async function studioOn() {
   });
   ws.onmessage = (ev) => {
     const m = JSON.parse(String(ev.data));
-    if (m.t === "tool.call")
-      ws.send(JSON.stringify({ t: "tool.result", id: m.id, isError: false, content: [{ type: "text", text: "done" }] }));
+    if (m.t !== "tool.call") return;
+    // A command that sleeps takes 20 s, so a test finds the bot at work (Watch over the composer).
+    const slow = /\bsleep\b/.test(JSON.stringify(m));
+    setTimeout(
+      () =>
+        ws.readyState === ws.OPEN &&
+        ws.send(JSON.stringify({ t: "tool.result", id: m.id, isError: false, content: [{ type: "text", text: "done" }] })),
+      slow ? 20_000 : 0,
+    );
   };
   ws.send(
     JSON.stringify({
