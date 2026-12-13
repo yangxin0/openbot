@@ -33,6 +33,7 @@ const PAGES: Record<string, string> = {
 
 beforeAll(() => {
   server = Bun.serve({
+    hostname: "127.0.0.1",
     port: 0,
     fetch: (req) => {
       const path = new URL(req.url).pathname;

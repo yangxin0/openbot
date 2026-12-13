@@ -20,6 +20,7 @@ describe.skipIf(!chrome)("a bot's tabs", () => {
   const now = (bot: string) => told.get(bot)?.at(-1) ?? null;
   const titles = (bot: string) => now(bot)?.map((t) => `${t.title}${t.active ? " *" : ""}${t.needs ? ` ${t.needs}` : ""}`);
   const site = Bun.serve({
+    hostname: "127.0.0.1",
     port: 0,
     fetch: (req) => {
       const path = new URL(req.url).pathname;

@@ -16,6 +16,7 @@ interface Asked {
 let refusal: { status: number; message: string } | null = null;
 const asked: Asked[] = [];
 const anthropic = Bun.serve({
+  hostname: "127.0.0.1",
   port: 0,
   fetch(req) {
     const url = new URL(req.url);
@@ -39,6 +40,7 @@ const anthropic = Bun.serve({
 
 // An OpenAI-compatible service: a model list, and a chat answer streamed as Chat Completions does.
 const openai = Bun.serve({
+  hostname: "127.0.0.1",
   port: 0,
   fetch(req) {
     const url = new URL(req.url);

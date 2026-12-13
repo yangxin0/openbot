@@ -90,6 +90,7 @@ describe.skipIf(!chrome)("browser view", () => {
   let dir: string;
   let bm: BrowserManager;
   const site = Bun.serve({
+    hostname: "127.0.0.1",
     port: 0,
     fetch: (req) =>
       new Response(

@@ -70,6 +70,7 @@ async function step(bot: BotDTO, text: string, approve?: (card: ApprovalDTO) => 
 beforeAll(async () => {
   if (!hasBrowser) return;
   site = Bun.serve({
+    hostname: "127.0.0.1",
     port: 0,
     fetch: () =>
       new Response(

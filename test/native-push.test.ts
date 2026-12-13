@@ -41,6 +41,7 @@ const apnsHost = `http://127.0.0.1:${(apnsServer.address() as { port: number }).
 const fcmRequests: { path: string; auth: string | null; body: any }[] = [];
 const assertions: string[] = [];
 const fcmServer = Bun.serve({
+  hostname: "127.0.0.1",
   port: 0,
   async fetch(req) {
     const path = new URL(req.url).pathname;

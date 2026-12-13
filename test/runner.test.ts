@@ -216,6 +216,7 @@ describe("a turn as pi sends it", () => {
     sent.length = 0;
     keys.length = 0;
     service = Bun.serve({
+      hostname: "127.0.0.1",
       port: 0,
       async fetch(req) {
         keys.push(req.headers.get("authorization"));

@@ -92,7 +92,7 @@ Add a line in the commit that found it, or sharpen an old line instead of repeat
   `!` is a name; Linux ignores `bundle_id`; opened apps get its working folder. Empty windows: a locked Mac, Linux before a11y.
 
 ## Bun
-- UDP: on Linux a refused send ends the process unless the socket has an `error` handler; `Bun.udp.Socket<"buffer">`.
+- UDP: on Linux a refused send ends the process unless the socket has an `error` handler; `Bun.udp.Socket<"buffer">`. `Bun.serve` without `hostname` listens on `::`: macOS gives it a port another app holds on 127.0.0.1, which then answers 127.0.0.1 (name it: `server-address.test.ts`).
 - Compiled programs bake in `__dirname`: the build ships Playwright's `package.json` and `browsers.json`.
 - The HTML bundle is not compressed and inlines files named in CSS. `web.ts` builds and gzips them.
 - `writeFileSync`'s `mode` applies only on create. `Bun.spawn` needs `env: process.env` to see later changes. Handle SIGTERM yourself. A signalled child has `signalCode`. A Bun child's `process.stdout` holds fd 1 till it exits.

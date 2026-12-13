@@ -171,6 +171,7 @@ describe("the model still reads the whole file", () => {
     test(`${type}: its name and its text, and nothing of the mark`, async () => {
       let body = "";
       const server = Bun.serve({
+        hostname: "127.0.0.1",
         port: 0,
         async fetch(req) {
           if (new URL(req.url).pathname === path) body = await req.text();

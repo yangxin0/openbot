@@ -10,6 +10,7 @@ import type { ServerEvent } from "../src/shared/api.ts";
 const HOLD = 300;
 const pushes: string[] = [];
 const service = Bun.serve({
+  hostname: "127.0.0.1",
   port: 0,
   async fetch(req) {
     pushes.push(new URL(req.url).pathname);

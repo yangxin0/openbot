@@ -45,6 +45,7 @@ const PAGES: Record<string, string> = {
 
 beforeAll(() => {
   server = Bun.serve({
+    hostname: "127.0.0.1",
     port: 0,
     fetch: (req) => new Response(PAGES[new URL(req.url).pathname] ?? "not found", { headers: { "content-type": "text/html" } }),
   });

@@ -261,7 +261,7 @@ describe("every kind of provider goes through its proxy", () => {
 
 /** A port nothing listens on. */
 function net(): number {
-  const s = Bun.serve({ port: 0, fetch: () => new Response() });
+  const s = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() });
   const { port } = s;
   s.stop(true);
   return port as number;

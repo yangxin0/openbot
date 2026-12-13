@@ -27,6 +27,7 @@ let ts = 1000;
 
 let slackPort = 0;
 const slack = Bun.serve({
+  hostname: "127.0.0.1",
   port: 0,
   async fetch(req, srv): Promise<Response | undefined> {
     const url = new URL(req.url);

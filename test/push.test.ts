@@ -54,6 +54,7 @@ describe("encryption and signing", () => {
 
 const received: { path: string; headers: Headers; body: Uint8Array }[] = [];
 const service = Bun.serve({
+  hostname: "127.0.0.1",
   port: 0,
   async fetch(req) {
     const path = new URL(req.url).pathname;

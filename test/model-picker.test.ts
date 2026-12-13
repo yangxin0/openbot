@@ -15,6 +15,7 @@ const chrome = detectBrowser(null, realEnv());
 
 /** A model list as a provider answers it: Anthropic's Models API (with its names), or an OpenAI-style /models. */
 const lists = Bun.serve({
+  hostname: "127.0.0.1",
   port: 0,
   fetch(req) {
     const url = new URL(req.url);
