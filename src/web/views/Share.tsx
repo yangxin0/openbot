@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { api, errorText } from "../../client/api.ts";
+import { NO_BOTS_TO_SHARE, SHARE_TITLE, SHARED_FROM, sharedMessage } from "../../client/share.ts";
 import { toast, useStore } from "../../client/store.ts";
 import { BotMark } from "../ui.tsx";
 
@@ -11,10 +12,7 @@ export function Share({ query }: { query: string }) {
   const bots = useStore((s) => s.bots);
   const initial = useMemo(() => {
     const p = new URLSearchParams(query);
-    return [p.get("title"), p.get("text"), p.get("url")]
-      .filter((v): v is string => !!v?.trim())
-      .filter((v, i, all) => all.indexOf(v) === i)
-      .join("\n");
+    return sharedMessage([p.get("title"), p.get("text"), p.get("url")]);
   }, [query]);
   const [text, setText] = useState(initial);
   const [botId, setBotId] = useState("");
@@ -37,12 +35,12 @@ export function Share({ query }: { query: string }) {
     <div className="page narrow">
       <header className="page-head">
         <div>
-          <h1>Send to a bot</h1>
-          <p className="muted">Shared from another app.</p>
+          <h1>{SHARE_TITLE}</h1>
+          <p className="muted">{SHARED_FROM}</p>
         </div>
       </header>
       {bots.length === 0 ? (
-        <p className="empty-block">You have no bots yet. Create one first.</p>
+        <p className="empty-block">{NO_BOTS_TO_SHARE}</p>
       ) : (
         <section className="panel stack">
           <fieldset className="share-bots">

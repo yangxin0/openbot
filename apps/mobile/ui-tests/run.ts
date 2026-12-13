@@ -9,10 +9,11 @@
 
 import { spawn, spawnSync } from "node:child_process";
 import { generateKeyPairSync } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import http2 from "node:http2";
 import { cpus, loadavg, tmpdir } from "node:os";
 import { join } from "node:path";
+import { needsPrebuild } from "../scripts/ios-project.ts";
 import { entitlementsWithoutPush } from "../scripts/no-push.ts";
 
 const MOBILE = join(import.meta.dir, "..");
@@ -469,12 +470,9 @@ try {
   // --- The app, built for the simulator (its JavaScript inside), installed fresh.
   const built = join(MOBILE, "ios/build/Build/Products/Release-iphonesimulator/OpenBot.app");
   if (!args.includes("--skip-build") || !existsSync(built)) {
-    // Made again when the app's packages or settings changed since (a native module added later is
-    // otherwise missing from the build: "Cannot find native module").
-    const made = join(MOBILE, "ios/Podfile.lock");
-    const changed =
-      !existsSync(made) || ["package.json", "app.json"].some((f) => statSync(join(MOBILE, f)).mtimeMs > statSync(made).mtimeMs);
-    if (changed) {
+    // Made again when the app's packages or settings changed since, or for a team's identifier (scripts/iphone.ts).
+    if (needsPrebuild(MOBILE, BUNDLE_ID)) {
+      delete process.env.OPENBOT_BUNDLE;
       if (run("bun", ["expo", "prebuild", "--platform", "ios"], MOBILE, 15 * 60_000) !== 0) throw new Error("prebuild failed");
     }
     const status = run(

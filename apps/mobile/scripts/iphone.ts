@@ -13,9 +13,10 @@
 // taken, so a team's build is dev.openbot.app.<team> (or --bundle <id>); the simulator keeps dev.openbot.app.
 
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { needsPrebuild } from "./ios-project.ts";
 import { entitlementsWithoutPush } from "./no-push.ts";
 
 const MOBILE = join(import.meta.dir, "..");
@@ -73,10 +74,12 @@ function device(): { udid: string; name: string } {
 const phone = device();
 console.log(`Building OpenBot (${bundle}) for ${phone.name} with team ${team}.`);
 
-// The iOS project is made again when the app's packages or settings changed since (ui-tests/run.ts does the same).
-const made = join(MOBILE, "ios/Podfile.lock");
-if (!existsSync(made) || ["package.json", "app.json"].some((f) => statSync(join(MOBILE, f)).mtimeMs > statSync(made).mtimeMs))
+// The iOS project is made again when the app's packages or settings changed since, or for another identifier: this
+// team's, which its share extension and App Group follow (app.config.ts; ui-tests/run.ts makes the simulator's).
+if (needsPrebuild(MOBILE, bundle)) {
+  process.env.OPENBOT_BUNDLE = bundle;
   run("bun", ["expo", "prebuild", "--platform", "ios"], 15 * 60_000);
+}
 
 const derived = join(MOBILE, "ios/build-device");
 const noPush = args.includes("--no-push") ? [`CODE_SIGN_ENTITLEMENTS=${entitlementsWithoutPush(MOBILE, derived)}`] : [];
@@ -84,7 +87,7 @@ run(
   "xcodebuild",
   ["-workspace", "ios/OpenBot.xcworkspace", "-scheme", "OpenBot", "-configuration", "Release", "-destination", `id=${phone.udid}`]
     .concat(["-derivedDataPath", derived, "-allowProvisioningUpdates", `DEVELOPMENT_TEAM=${team}`, "CODE_SIGN_STYLE=Automatic"])
-    .concat([`PRODUCT_BUNDLE_IDENTIFIER=${bundle}`, ...noPush])
+    .concat(noPush)
     .concat(["build", "-quiet"]),
   40 * 60_000,
 );

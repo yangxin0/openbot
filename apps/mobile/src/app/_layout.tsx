@@ -16,6 +16,7 @@ import { useChrome } from "../chrome.ts";
 import { useLock } from "../lock.ts";
 import { setUpNotifications, useAskAfterSigningIn, useNotificationAnswers } from "../notifications.ts";
 import { dropSession, useServers } from "../servers.ts";
+import { useSharing } from "../sharing.ts";
 import { useColors } from "../theme.ts";
 import { Toast } from "../toast.tsx";
 
@@ -37,6 +38,7 @@ export default function Root() {
   useLock(ready);
   useNotificationAnswers(ready);
   useAskAfterSigningIn();
+  useSharing(ready, signedIn);
 
   // Signed in: what the phone saved shows at once, then the server's (the store's loadSession).
   useEffect(() => {
@@ -74,6 +76,11 @@ export default function Root() {
               <Stack.Screen name="page" options={{ presentation: "modal" }} />
               {/* A picture over everything, and a file's text on a sheet, from a chat (app/picture.tsx, app/file.tsx). */}
               <Stack.Screen name="picture" options={{ presentation: "fullScreenModal", animation: "fade", headerShown: false }} />
+              {/* What another app shared, to send to a bot: a sheet with the system's top bar (app/share.tsx). */}
+              <Stack.Screen
+                name="share"
+                options={{ presentation: "modal", headerShown: true, headerTitleStyle: chrome.headerTitleStyle }}
+              />
               {/* The live view over everything: the web app's own, in a web view (app/watch.tsx). */}
               <Stack.Screen name="watch" options={{ presentation: "fullScreenModal", headerShown: false }} />
               <Stack.Screen name="file" options={{ presentation: "modal", headerShown: true, headerTitleStyle: chrome.headerTitleStyle }} />

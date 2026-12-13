@@ -21,7 +21,7 @@ import { MoreMenu } from "../more-menu";
 import { FONT, useColors } from "../theme.ts";
 
 /** Something added to a message: a picture or a text file. */
-interface Attachment {
+export interface Attachment {
   id: string;
   name: string;
   image?: { mediaType: "image/jpeg"; data: string; uri: string };
@@ -32,11 +32,16 @@ const MAX_IMAGE_SIDE = 1568;
 let made = 0;
 const localId = () => `a${Date.now()}-${made++}`;
 
-/** A picked or taken photo, made at most 1568 px on its long side, as JPEG. */
-async function pictureOf(asset: ImagePicker.ImagePickerAsset): Promise<Attachment> {
-  const scale = Math.min(1, MAX_IMAGE_SIDE / Math.max(asset.width, asset.height));
+/**
+ * A picked, taken or shared photo, made at most 1568 px on its long side, as JPEG. Its size is measured when not
+ * known (a picture shared from another app may not say).
+ */
+export async function pictureOf(asset: { uri: string; width?: number | null; height?: number | null }): Promise<Attachment> {
+  let { width, height } = asset;
+  if (!width || !height) ({ width, height } = await ImageManipulator.manipulate(asset.uri).renderAsync());
+  const scale = Math.min(1, MAX_IMAGE_SIDE / Math.max(width, height));
   const edit = ImageManipulator.manipulate(asset.uri);
-  if (scale < 1) edit.resize({ width: Math.round(asset.width * scale) });
+  if (scale < 1) edit.resize({ width: Math.round(width * scale) });
   const saved = await (await edit.renderAsync()).saveAsync({ format: SaveFormat.JPEG, compress: 0.85, base64: true });
   return { id: localId(), name: "Picture", image: { mediaType: "image/jpeg", data: saved.base64 ?? "", uri: saved.uri } };
 }

@@ -38,6 +38,7 @@ Add a line in the commit that found it, or sharpen an old line instead of repeat
 - iPhone installs need Xcode signed in; a free team cannot sign push (`--no-push`: `no-push.ts`, also the simulator's, so no test reaches Apple); App Groups come from the project file; app ids are global (`iphone.ts` adds the team).
 - The app's WKWebView takes the keyboard off the window and calls it a zoom (1.07), kept afterwards without `maximum-scale=1`; it slides its page unless its scroll offset is pinned.
   Android builds only in CI; AGP 9 compiles Kotlin. React Native's iPhone `Switch` sets `alignSelf: flex-start` on itself: centre it in its row. A controlled `TextInput`'s state lags fast keys: Return submits `e.nativeEvent.text` (facts arrived as "U").
+  expo-share-intent writes its extension's App Group from the app's identifier at prebuild (a team's build prebuilds with its own: `app.config.ts`), names it after its Xcode target (`plugins/share-name.js` renames it) and opens the app with `openbot://dataUrl=` (`+native-intent`).
   react-native-webview hands an address its `originWhitelist` refuses to another app (`Linking`): allow `["*"]` and refuse in `onShouldStartLoadWithRequest`; a pressed `aria-pressed` button is not `.buttons` to XCUITest.
 - iOS's `NSAllowsLocalNetworking` leaves out Tailscale's 100.x and voids `NSAllowsArbitraryLoads`; "no server answers": log a simulator copy's own error (-1022).
 - `apps/mobile` (Expo 58): `bun install` before `bun expo install` (never `bunx`); read docs.expo.dev/versions/v58.0.0, not memory. A native package added after `expo prebuild` is missing ("Cannot find native module"): prebuild again (`ui-tests/run.ts` does).
@@ -48,8 +49,7 @@ Add a line in the commit that found it, or sharpen an old line instead of repeat
 - XCUITest: a link's label hides the words in it (a row's is its whole line); "Save Password?" covers the app after signing in (12 s late on a busy Mac: `Phone.notNow`) or any form that closes with text in a secure field (`clearSecrets`); `run.ts` waits for the Mac to settle after the simulator starts (keys and taps were lost); `run.ts` takes the plain iPhone (a foldable iPhone Duo came first and lost typed keys) and the English keyboard for the run (one that composes words cut what was typed); its stand-in computer reconnects, so the server it reaches goes first (`app = null`), else `run.ts` never ends.
 
 ## Web UI
-- localhost is a secure context. Plain HTTP has no `crypto.randomUUID` and no `navigator.clipboard`.
-- React passes `close` and `cancel` on to outer dialogs: check `e.target`. A `data:` link opens a blank page (`PictureView.tsx`).
+- localhost is a secure context. Plain HTTP has no `crypto.randomUUID` and no `navigator.clipboard`. React passes `close` and `cancel` on to outer dialogs: check `e.target`. A `data:` link opens a blank page (`PictureView.tsx`).
 - Read the device store together with the writes still pending (`readCopy`). "Not known yet" is `null`.
 - An answer can be older than an event heard on its way. Outside macOS, a tap after a swipe is lost: `preventDefault` in `touchmove` (`passive: false`); a hold's menu, in `touchend`.
 
