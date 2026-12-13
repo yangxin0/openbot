@@ -1,5 +1,5 @@
-// What a typed server address means (PLAN 160b), as the web-view shell read it: https unless it says
-// http, no path, the host in small letters. Null: not a server address.
+// What a typed server address means (PLAN 160b): https unless it says http, no path, the host in small letters.
+// Null: not a server address.
 
 export function serverOrigin(raw: string): string | null {
   const text = raw.trim();

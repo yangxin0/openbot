@@ -8,9 +8,9 @@
 // so). With a paid team, the server's admin sets up push for that bundle id, in Apple's sandbox (a build signed
 // for development gets the sandbox's tokens).
 //
-// The team may also come from OPENBOT_APPLE_TEAM. It installs beside the web-view shell (dev.openbot.ios)
-// until that goes (PLAN 160i). App identifiers are unique across all of Apple's teams and dev.openbot.app is
-// taken, so a team's build is dev.openbot.app.<team> (or --bundle <id>); the simulator keeps dev.openbot.app.
+// The team may also come from OPENBOT_APPLE_TEAM. App identifiers are unique across all of Apple's teams and
+// dev.openbot.app is taken, so a team's build is dev.openbot.app.<team> (or --bundle <id>); the simulator keeps
+// dev.openbot.app.
 
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";

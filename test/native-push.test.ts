@@ -107,7 +107,7 @@ beforeAll(async () => {
     dbPath: ":memory:",
     mockModel: true,
     defaultModel: "mock/scripted",
-    apns: { keyFile: join(dir, "AuthKey.p8"), keyId: "KEY123", teamId: "TEAM456", topic: "dev.openbot.ios", host: apnsHost },
+    apns: { keyFile: join(dir, "AuthKey.p8"), keyId: "KEY123", teamId: "TEAM456", topic: "dev.openbot.app", host: apnsHost },
     fcm: { serviceAccountFile: join(dir, "service-account.json"), api: `http://127.0.0.1:${fcmServer.port}` },
   });
   await api("POST", "/api/users", { username: "owner", password: "password123" });
@@ -160,7 +160,7 @@ describe("push to the phone apps", () => {
     app.events.toUser(ownerId, approvalEvent("apr_1"));
     const a = await waitFor(() => apnsRequests[0]);
     expect(a.headers[":path"]).toBe(`/3/device/${"a1b2".repeat(16)}`);
-    expect(a.headers["apns-topic"]).toBe("dev.openbot.ios");
+    expect(a.headers["apns-topic"]).toBe("dev.openbot.app");
     expect(a.headers["apns-push-type"]).toBe("alert");
     expect(a.headers["apns-priority"]).toBe("10");
     expect(a.body).toEqual({

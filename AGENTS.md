@@ -6,10 +6,10 @@ Plan: PLAN.md. UI spec: the design canvas. Full detail and history behind both f
 ## Project
 - OpenBot is a self-hosted alternative to Grok Bot. A user connects many computers; each bot is bound to one.
 - Code: `src/shared` (types), `src/server` (hub), `src/computer` (agent), `src/client` (the apps' one client;
-  `platform.ts`), `src/web` (React), `apps/desktop`, `apps/mobile` (Expo), `apps/ios`, `apps/android`, `test`, `scripts`.
+  `platform.ts`), `src/web` (React), `apps/desktop`, `apps/mobile` (the phone app, Expo), `test`, `scripts`.
 - `bun run check`: lint, typecheck and tests, as CI does. `bun run dev` serves http://localhost:8080. Bun: `.bun-version`.
 - Desktop app: build the agent (`bun scripts/build-computer.ts <os-arch>`) before `bun run dist`. Phone app: in
-  `apps/mobile`, `bun run typecheck`, `bun test ./test` and `bun ui-tests/run.ts` (the simulator), as its CI job does.
+  `apps/mobile`, `bun run typecheck`, `bun test ./test` and `bun ui-tests/run.ts` (the simulator; CI builds it only).
 
 ## Workflow
 - Work through `PLAN.md` in order: one commit per step, the step ticked in that commit, `bun run check` passing.

@@ -1,7 +1,7 @@
 // The phone's screen and keyboard (PLAN 159a). An iPhone slid the whole page up under its keyboard (the top
 // row went out of sight), stayed zoomed in after it (the composer cut off at the right) and showed a light
-// band in dark mode. The iPhone app's own WebView is tried in apps/ios/UITests (the Simulator); here, the
-// page's half of it: its viewport, its ground, and how it fits what the keyboard leaves.
+// band in dark mode. On a phone the web app runs in its browser or from the Home Screen (the phone app is
+// apps/mobile); here, its viewport, its ground, and how it fits what the keyboard leaves.
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { type Browser, type BrowserContext, chromium, type Page } from "playwright-core";

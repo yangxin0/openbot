@@ -83,7 +83,8 @@
         }
       ],
       "expo-quick-actions",
-      "expo-app-intents"
+      "expo-app-intents",
+      "./plugins/android-signing.js"
     ],
     "experiments": {
       "typedRoutes": true,

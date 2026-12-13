@@ -1,6 +1,6 @@
 // Renders OpenBot's icons from src/shared/brand.ts: the web app's icons and
-// favicon, the desktop app's icons and tray glyphs, the iPhone icon and the
-// Android launcher icon (adaptive and themed, as vector drawables, plus PNGs).
+// favicon, the desktop app's icons and tray glyphs, and the phone app's icon
+// (the iPhone's square, Android's adaptive and themed layers).
 // Chrome draws each SVG on a canvas; the PNGs are written here (RGB when the
 // icon is opaque, since the App Store refuses an icon with an alpha channel).
 // Run: bun scripts/app-icons.ts  (needs Chrome; set CHROME to its path elsewhere)
@@ -8,7 +8,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { chromium } from "playwright-core";
-import { androidPlace, BRAND, CREW, DROP, eyePaths, type IconKind, iconSvg, TRAY_GLYPHS, trayGlyphSvg } from "../src/shared/brand.ts";
+import { BRAND, CREW, DROP, eyePaths, type IconKind, iconSvg, TRAY_GLYPHS, trayGlyphSvg } from "../src/shared/brand.ts";
 import { encodePng } from "../src/shared/png.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -92,81 +92,8 @@ for (const glyph of TRAY_GLYPHS) {
   write(`apps/desktop/assets/tray/${glyph}Template@2x.png`, png(await pixels(trayGlyphSvg(glyph, 40), 40), 40));
 }
 
-// The iPhone app: a full square, iOS rounds it.
-await icon("apps/ios/OpenBot/Assets.xcassets/AppIcon.appiconset/icon-1024.png", "square", 1024);
-
-// Android: an adaptive icon (dark background, the bot in the safe zone) with a
-// themed one-colour layer whose eyes are cut out, and circle PNGs as a fallback.
-const RES = "apps/android/app/src/main/res";
-for (const [dpi, size] of [
-  ["mdpi", 48],
-  ["hdpi", 72],
-  ["xhdpi", 96],
-  ["xxhdpi", 144],
-  ["xxxhdpi", 192],
-] as const) {
-  await icon(`${RES}/mipmap-${dpi}/ic_launcher.png`, "circle", size);
-}
-// The 100-unit tile maps to the 72 dp the mask shows (of 108). The three bots sit as on the
-// round icon (scaled 0.8 into the safe circle); the themed icon is the single drop.
-const group = 'android:translateX="31.68" android:translateY="30.24" android:scaleX="0.4464" android:scaleY="0.4464"';
-const crewGroup = (c: (typeof CREW)[number]) =>
-  `    <group ${androidPlace(c)}>
-        <path android:fillColor="${c.color}" android:pathData="${c.d}" />
-        <path android:fillColor="${BRAND.eye}" android:pathData="${eyePaths("normal", c.face)}" />
-    </group>`;
-const vectorHead = `<?xml version="1.0" encoding="utf-8"?>
-<!-- Made by scripts/app-icons.ts from src/shared/brand.ts. -->
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-`;
-const vector = (paths: string) =>
-  `<?xml version="1.0" encoding="utf-8"?>
-<!-- Made by scripts/app-icons.ts from src/shared/brand.ts. -->
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <group ${group}>
-${paths}
-    </group>
-</vector>
-`;
-write(
-  `${RES}/drawable/ic_launcher_foreground.xml`,
-  `${vectorHead}${CREW.map(crewGroup).join("\n")}
-</vector>
-`,
-);
-write(
-  `${RES}/drawable/ic_launcher_monochrome.xml`,
-  vector(`        <path android:fillColor="#000000" android:fillType="evenOdd" android:pathData="${DROP}${eyePaths("normal")}" />`),
-);
-write(
-  `${RES}/values/ic_launcher_background.xml`,
-  `<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <color name="ic_launcher_background">${BRAND.tile}</color>
-</resources>
-`,
-);
-write(
-  `${RES}/mipmap-anydpi-v26/ic_launcher.xml`,
-  `<?xml version="1.0" encoding="utf-8"?>
-<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-    <background android:drawable="@color/ic_launcher_background" />
-    <foreground android:drawable="@drawable/ic_launcher_foreground" />
-    <monochrome android:drawable="@drawable/ic_launcher_monochrome" />
-</adaptive-icon>
-`,
-);
-
-// The phone app (apps/mobile, PLAN 160): the iPhone's full square, and Android's adaptive layers as
-// 1024 px pictures (Expo makes each size from them), drawn as the web-view shell's vectors above.
+// The phone app (apps/mobile): the iPhone's full square, and Android's adaptive layers as 1024 px pictures (Expo
+// makes each size from them): the three bots in the safe zone, and the themed layer, the single drop with its eyes cut out.
 const MOBILE = "apps/mobile/assets";
 await icon(`${MOBILE}/icon.png`, "square", 1024);
 const f4 = (n: number) => Number(n.toFixed(4));

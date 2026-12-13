@@ -4,22 +4,17 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { androidPlace, CREW, DROP, eyePaths, iconSvg, TRAY_GLYPHS } from "../src/shared/brand.ts";
+import { iconSvg, TRAY_GLYPHS } from "../src/shared/brand.ts";
 import { pageTitle } from "../src/web/title.ts";
 
 const root = join(import.meta.dir, "..");
 const read = (p: string) => readFileSync(join(root, p), "utf8");
 
 describe("the app icon", () => {
-  test("the favicon, the web app's icon and Android's vector icons are up to date", () => {
+  test("the favicon and the web app's icon are up to date", () => {
     const href = /<link rel="icon" href="data:image\/svg\+xml,([^"]*)"/.exec(read("src/web/index.html"))?.[1] ?? "";
     expect(decodeURIComponent(href)).toBe(iconSvg("favicon", 32).replaceAll('"', "'"));
     expect(read("src/server/assets/icons/icon.svg")).toBe(`${iconSvg("tile", 512)}\n`);
-    const res = "apps/android/app/src/main/res";
-    expect(read(`${res}/drawable/ic_launcher_foreground.xml`)).toContain(eyePaths("normal"));
-    for (const c of CREW) expect(read(`${res}/drawable/ic_launcher_foreground.xml`)).toContain(androidPlace(c));
-    expect(read(`${res}/drawable/ic_launcher_monochrome.xml`)).toContain(`${DROP}${eyePaths("normal")}`);
-    expect(read(`${res}/mipmap-anydpi-v26/ic_launcher.xml`)).toContain("@drawable/ic_launcher_monochrome");
     // The desktop app's server picker shows the same icon.
     expect(read("apps/desktop/assets/picker.html")).toContain(
       iconSvg("tile", 56).replace("<svg ", '<svg class="mark" aria-hidden="true" '),
@@ -33,9 +28,11 @@ describe("the app icon", () => {
     }
   });
 
-  test("the iPhone icon has no alpha channel (the App Store refuses one)", () => {
-    const png = readFileSync(join(root, "apps/ios/OpenBot/Assets.xcassets/AppIcon.appiconset/icon-1024.png"));
-    expect(png[25]).toBe(2); // colour type RGB
+  test("the phone app has its icons, the iPhone's with no alpha channel (the App Store refuses one)", () => {
+    const assets = join(root, "apps/mobile/assets");
+    for (const f of ["icon.png", "android-icon-foreground.png", "android-icon-monochrome.png"])
+      expect(readFileSync(join(assets, f)).subarray(1, 4).toString()).toBe("PNG");
+    expect(readFileSync(join(assets, "icon.png"))[25]).toBe(2); // colour type RGB
   });
 });
 

@@ -185,21 +185,25 @@ encrypted for your browser with this server's own key, and never contain secrets
 or the text of replies. Settings also lists your signed-in devices; signing one out stops its
 notifications.
 
-**Apps for iPhone and Android** (`apps/ios`, Swift; `apps/android`, Kotlin) show the same
-phone layout with more of the phone: OpenBot in the share sheet (send text and links to a bot),
-"Ask a bot" in Siri and Shortcuts and in the Android launcher's shortcuts, Allow and Deny
-right on approval notifications, and an optional Face ID, fingerprint or screen-lock check
-(Settings, "This app"). Each server you add keeps its own sign-in.
+**The phone app** (`apps/mobile`, React Native with Expo: one app for iPhone and Android) has your bots,
+their chats and pages, and You (your account, computers, vault, templates, devices) in the phone's own
+screens, with more of the phone: the live view to watch a bot and take control (the web app's own, signed
+in to its page by a one-time ticket), OpenBot in the share sheet (text, links and pictures to a bot),
+Dictate in the composer, a bot's shortcut on the Home Screen and "Ask a bot" in Shortcuts and Siri, Allow
+and Deny right on approval notifications, and an optional Face ID or fingerprint lock. Each server you add
+keeps its own sign-in.
 
-Their push notifications go through Apple and Google, so they need credentials for the same
-app build the phones run: an APNs key for the iOS app (`OPENBOT_APNS_*`) and a Firebase
-service account for the Android app (`OPENBOT_FCM_SERVICE_ACCOUNT`, with the matching
-`openbot.fcm.*` values in `apps/android/gradle.properties`). Without them the apps work, and
-notifications arrive while the app is open. Build them from source:
+Its push notifications go through Apple and Google, so they need credentials for the same app build the
+phones run: an APNs key for the iPhone app (`OPENBOT_APNS_*`, or Push in the server console; Apple's sandbox
+for a build signed for development) and a Firebase service account for the Android app
+(`OPENBOT_FCM_SERVICE_ACCOUNT`, its Firebase app registered for `dev.openbot.app`). Without them the app works,
+and its Notifications screen says why it gets none. Build it from source:
 
 ```sh
-cd apps/ios && brew install xcodegen && xcodegen generate && open OpenBot.xcodeproj   # set your team, run
-cd apps/android && gradle :app:assembleDebug                                         # app/build/outputs/apk
+cd apps/mobile && bun install
+bun scripts/iphone.ts --team <TEAM_ID>     # on your iPhone, Xcode signed in to the team (a free team: add --no-push)
+bun ui-tests/run.ts                         # its tests in the iPhone Simulator
+bun expo prebuild --platform android && (cd android && ./gradlew :app:assembleRelease)   # an APK
 ```
 
 ## On your desktop
@@ -254,7 +258,7 @@ on building, signing and releasing).
 | Windows | `OpenBot-Setup-<version>.exe` | Unsigned builds: SmartScreen asks once ("More info", "Run anyway") |
 | Linux | `OpenBot-<version>-x86_64.AppImage` or the `.deb` | The AppImage updates itself |
 | Android | `OpenBot-<version>.apk` | Allow installing apps from your browser or file manager |
-| iPhone, iPad | TestFlight, when the maintainers sign it | Otherwise build it with Xcode (`apps/ios`) |
+| iPhone, iPad | TestFlight, when the maintainers sign it | Otherwise build it (`apps/mobile`, `scripts/iphone.ts`) |
 | Any browser | the web app | Installable on phones and computers (see above) |
 
 ## Channels: Telegram, Slack and email

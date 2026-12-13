@@ -32,13 +32,6 @@ export const CREW: { transform: string; tx: number; ty: number; k: number; d: st
   { transform: "translate(23.6 34.24) scale(.55)", tx: 23.6, ty: 34.24, k: 0.55, d: DROP, face: { x: 53, y: 48 }, color: "#8b5cf6" },
 ];
 
-/** A crew bot's place on Android's 108-unit canvas: as on the round icon, scaled 0.8 into the safe circle. */
-export function androidPlace(c: (typeof CREW)[number]): string {
-  const f = (n: number) => Number(n.toFixed(4));
-  const at = (t: number) => f(25.2 + 0.576 * t);
-  return `android:translateX="${at(c.tx)}" android:translateY="${at(c.ty)}" android:scaleX="${f(0.576 * c.k)}" android:scaleY="${f(0.576 * c.k)}"`;
-}
-
 /** Eye sizes: the app icon's, bigger at 32 px, biggest for the favicon and the tray. */
 export const EYES = {
   normal: { w: 7.5, h: 16, gap: 3.5 },
