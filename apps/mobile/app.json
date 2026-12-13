@@ -50,7 +50,7 @@
         {
           "photosPermission": "OpenBot sends the photos you pick to your bot.",
           "cameraPermission": "OpenBot sends the photos you take to your bot.",
-          "microphonePermission": false
+          "microphonePermission": "OpenBot hears you while you dictate a message."
         }
       ],
       [
@@ -74,7 +74,14 @@
           "androidMultiIntentFilters": ["image/*"]
         }
       ],
-      "./plugins/share-name.js"
+      "./plugins/share-name.js",
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "OpenBot hears you while you dictate a message.",
+          "speechRecognitionPermission": "OpenBot turns what you dictate into text with the phone's speech recognition."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true

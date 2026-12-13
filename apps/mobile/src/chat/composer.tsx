@@ -1,6 +1,7 @@
 // The composer at a chat's foot (the canvas's Phone board, "A chat" and "Typing"; "Cards in a phone chat"):
-// + (the system's menu: Photos, Camera, Files), what you write, and Send in your bot's colour, or Stop while the
-// bot works and nothing is written. What you add shows above the text before you send, with the web app's
+// + (the system's menu: Photos, Camera, Files), what you write, Dictate (the phone's speech recognition, PLAN 160h3,
+// as the web app's: src/client/dictation.ts), and Send in your bot's colour, or Stop while the bot works and nothing
+// is written. What you add shows above the text before you send, with the web app's
 // rules: pictures at most 1568 px on the long side (as JPEG), four at most; text files, 200 KB at most. It
 // rides on the keyboard (the chat screen holds it in a KeyboardStickyView).
 
@@ -9,10 +10,12 @@ import { File } from "expo-file-system";
 import { Image } from "expo-image";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import * as ImagePicker from "expo-image-picker";
+import { ExpoSpeechRecognitionModule, ExpoWebSpeechRecognition } from "expo-speech-recognition";
 import { SymbolView } from "expo-symbols";
 import { type ComponentRef, useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { errorText } from "../../../../src/client/api.ts";
+import { ALLOW_THE_MICROPHONE, dictationStopped, listenInto, notAllowed, type Recognition } from "../../../../src/client/dictation.ts";
 import { MAIN, sendMessage, setState, stopBot, toast, useStore } from "../../../../src/client/store.ts";
 import { bubbleColors } from "../../../../src/client/transcript.ts";
 import type { BotDTO } from "../../../../src/shared/api.ts";
@@ -72,6 +75,37 @@ export function Composer({ bot }: { bot: BotDTO }) {
   const working = bot.state === "running" && bot.activeThread === MAIN;
   const own = bubbleColors(bot.color);
   const hasContent = !!text.trim() || files.length > 0;
+  // Dictating: the phone's recognizer, while it listens. It stops when the chat goes.
+  const recognition = useRef<Recognition | null>(null);
+  const [listening, setListening] = useState(false);
+  useEffect(() => () => recognition.current?.stop(), []);
+
+  async function dictate() {
+    if (recognition.current) return recognition.current.stop();
+    try {
+      if (!(await ExpoSpeechRecognitionModule.requestPermissionsAsync()).granted) return toast(ALLOW_THE_MICROPHONE);
+    } catch (err) {
+      return toast(errorText(err));
+    }
+    const rec = new ExpoWebSpeechRecognition() as unknown as Recognition;
+    recognition.current = rec;
+    setListening(true);
+    listenInto(rec, {
+      lang: Intl.DateTimeFormat().resolvedOptions().locale || "en-US",
+      continuous: true,
+      before: text,
+      show: setText,
+      // Stopped by itself: why ("no-speech", a pause, is no failure).
+      failed: (error, message) => {
+        if (notAllowed(error)) toast(ALLOW_THE_MICROPHONE);
+        else if (error !== "no-speech" && error !== "aborted") toast(dictationStopped(error, message));
+      },
+      ended: () => {
+        recognition.current = null;
+        setListening(false);
+      },
+    });
+  }
 
   async function addPictures(camera: boolean) {
     try {
@@ -118,6 +152,7 @@ export function Composer({ bot }: { bot: BotDTO }) {
 
   const send = () => {
     if (!hasContent) return;
+    recognition.current?.stop();
     const images = files.flatMap((f) => (f.image ? [{ mediaType: f.image.mediaType, data: f.image.data }] : []));
     const sent = files.flatMap((f) => (f.text !== undefined ? [{ name: f.name, text: f.text }] : []));
     sendMessage(bot.id, { text: text.trim(), images, files: sent });
@@ -167,7 +202,7 @@ export function Composer({ bot }: { bot: BotDTO }) {
         <TextInput
           ref={field}
           accessibilityLabel={`Message ${bot.name}`}
-          placeholder={`Message ${bot.name}`}
+          placeholder={listening ? "Listening…" : `Message ${bot.name}`}
           placeholderTextColor={c.muted}
           selectionColor={c.focus}
           value={text}
@@ -175,6 +210,15 @@ export function Composer({ bot }: { bot: BotDTO }) {
           multiline
           style={[styles.input, { color: c.text }]}
         />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={listening ? "Stop dictating" : "Dictate"}
+          accessibilityState={{ selected: listening }}
+          onPress={() => void dictate()}
+          style={[styles.round, listening && { backgroundColor: c.text }]}
+        >
+          <SymbolView name={{ ios: "mic", android: "mic" }} tintColor={listening ? c.main : c.text} size={18} />
+        </Pressable>
         {stop ? (
           <Pressable
             accessibilityRole="button"

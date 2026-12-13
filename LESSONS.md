@@ -39,6 +39,7 @@ Add a line in the commit that found it, or sharpen an old line instead of repeat
 - The app's WKWebView takes the keyboard off the window and calls it a zoom (1.07), kept afterwards without `maximum-scale=1`; it slides its page unless its scroll offset is pinned.
   Android builds only in CI; AGP 9 compiles Kotlin. React Native's iPhone `Switch` sets `alignSelf: flex-start` on itself: centre it in its row. A controlled `TextInput`'s state lags fast keys: Return submits `e.nativeEvent.text` (facts arrived as "U").
   expo-share-intent writes its extension's App Group from the app's identifier at prebuild (a team's build prebuilds with its own: `app.config.ts`), names it after its Xcode target (`plugins/share-name.js` renames it) and opens the app with `openbot://dataUrl=` (`+native-intent`).
+  expo-image-picker's `microphonePermission: false` removes the microphone's description and blocks Android's for every package; expo-speech-recognition's Web Speech stand-in lists only the newest result an event.
   react-native-webview hands an address its `originWhitelist` refuses to another app (`Linking`): allow `["*"]` and refuse in `onShouldStartLoadWithRequest`; a pressed `aria-pressed` button is not `.buttons` to XCUITest.
 - iOS's `NSAllowsLocalNetworking` leaves out Tailscale's 100.x and voids `NSAllowsArbitraryLoads`; "no server answers": log a simulator copy's own error (-1022).
 - `apps/mobile` (Expo 58): `bun install` before `bun expo install` (never `bunx`); read docs.expo.dev/versions/v58.0.0, not memory. A native package added after `expo prebuild` is missing ("Cannot find native module"): prebuild again (`ui-tests/run.ts` does).
@@ -94,6 +95,5 @@ Add a line in the commit that found it, or sharpen an old line instead of repeat
 - UDP: on Linux a refused send ends the process unless the socket has an `error` handler; `Bun.udp.Socket<"buffer">`.
 - Compiled programs bake in `__dirname`: the build ships Playwright's `package.json` and `browsers.json`.
 - The HTML bundle is not compressed and inlines files named in CSS. `web.ts` builds and gzips them.
-- `writeFileSync`'s `mode` applies only on create. `Bun.spawn` needs `env: process.env` to see later changes.
-- Handle SIGTERM yourself. A signalled child has `signalCode`. A Bun child's `process.stdout` holds fd 1 till it exits.
+- `writeFileSync`'s `mode` applies only on create. `Bun.spawn` needs `env: process.env` to see later changes. Handle SIGTERM yourself. A signalled child has `signalCode`. A Bun child's `process.stdout` holds fd 1 till it exits.
 - Windows: writing a `Bun.spawn` child's stdin after its output ended is an uncatchable EPIPE; use `node:child_process`.

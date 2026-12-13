@@ -2,6 +2,7 @@ import { type CSSProperties, Fragment, type KeyboardEvent, useEffect, useLayoutE
 import { api, errorText } from "../../client/api.ts";
 import { canWatch, firstPart } from "../../client/computer-parts.ts";
 import { type DesktopIndex, desktopIndexOf, isDesktopName } from "../../client/desktop-words.ts";
+import { ALLOW_THE_MICROPHONE, listenInto, notAllowed, type Recognition } from "../../client/dictation.ts";
 import { EFFORTS, modelWords } from "../../client/models.ts";
 import type { Mood } from "../../client/moods.ts";
 import { unreadOf } from "../../client/moods.ts";
@@ -1600,16 +1601,6 @@ async function attachmentOf(file: File): Promise<Attachment> {
 }
 
 /** Speech to text where the browser offers it (Chrome, Edge, Safari); the desktop app uses the system's dictation. */
-type Recognition = {
-  lang: string;
-  continuous: boolean;
-  interimResults: boolean;
-  start(): void;
-  stop(): void;
-  onresult: ((e: { resultIndex: number; results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> }) => void) | null;
-  onerror: ((e: { error: string }) => void) | null;
-  onend: (() => void) | null;
-};
 const SpeechRecognition =
   (window as unknown as { SpeechRecognition?: new () => Recognition; webkitSpeechRecognition?: new () => Recognition }).SpeechRecognition ??
   (window as unknown as { webkitSpeechRecognition?: new () => Recognition }).webkitSpeechRecognition;
@@ -1739,34 +1730,24 @@ function Composer({ bot, onPictures }: { bot: BotDTO; onPictures: (p: Pictures) 
       return;
     }
     const rec = new SpeechRecognition();
-    rec.lang = navigator.language || "en-US";
-    rec.continuous = mode === "dictate";
-    rec.interimResults = true;
     const before = text.trim();
-    let said = "";
-    rec.onresult = (e) => {
-      let finals = "";
-      let interim = "";
-      for (let i = 0; i < e.results.length; i++) {
-        const r = e.results[i];
-        if (r.isFinal) finals += r[0].transcript;
-        else interim += r[0].transcript;
-      }
-      said = (finals + interim).trim();
-      setText([before, said].filter(Boolean).join(" "));
-    };
-    rec.onerror = (e) => {
-      if (e.error === "not-allowed" || e.error === "service-not-allowed") toast("Allow the microphone to dictate.", "info");
-      else if (e.error === "network") toast(NO_DICTATION, "info");
-    };
-    rec.onend = () => {
-      setListening(null);
-      recognition.current = null;
-      if (mode === "talk" && said) void send([before, said].filter(Boolean).join(" "));
-    };
     recognition.current = rec;
     setListening(mode);
-    rec.start();
+    listenInto(rec, {
+      lang: navigator.language || "en-US",
+      continuous: mode === "dictate",
+      before,
+      show: setText,
+      failed: (error) => {
+        if (notAllowed(error)) toast(ALLOW_THE_MICROPHONE, "info");
+        else if (error === "network") toast(NO_DICTATION, "info");
+      },
+      ended: (said) => {
+        setListening(null);
+        recognition.current = null;
+        if (mode === "talk" && said) void send([before, said].filter(Boolean).join(" "));
+      },
+    });
   }
 
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
