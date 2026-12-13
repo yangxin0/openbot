@@ -25,6 +25,8 @@ final class NewBotTests: XCTestCase {
         app.buttons["Create a bot"].tap()
         let bar = app.navigationBars["New bot"]
         Phone.waitFor(bar, 10, "the new bot's sheet")
+        sleep(1)
+        Phone.save("newbot-0-open")
         XCTAssertFalse(bar.buttons["Create"].isEnabled, "Create waits for a name")
         let name = app.textFields["Name"]
         name.tap()

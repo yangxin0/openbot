@@ -1244,6 +1244,12 @@ web port, and one UDP and one TCP port for the relay.
     at most, yours 300. Change on a bot's computer is semibold: SwiftUI's menus were given React Native's name
     for the face and drew the system's regular one. In the light theme the chat's cards (an approval, a file, a
     routine) are white with an edge, as the light boards have them.
+166. [x] The last small measurements of the same check, and the boards themselves. The vault's kind chip is 20
+    high; the picture picker's shapes are 48 with its colours 42 from row to row; a field of several lines
+    begins 14 under its top with lines of 23; a new bot's picture sits right under the top bar, its name 10
+    under it. On the canvas (version 191) five phone boards agree with the Phone board and the shared words:
+    "26s", an approval's words as the web app's card, Watching's and Sharing's chat with the bot's picture over
+    its name, Watch over the composer, "Your turn", the composer's size, sent pictures 220 wide.
 
 ## Not planned yet
 

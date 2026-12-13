@@ -69,7 +69,7 @@ export function PicturePicker({
             </View>
           ))}
         </View>
-        <View style={styles.grid} accessibilityLabel="Colour">
+        <View style={[styles.grid, styles.colours]} accessibilityLabel="Colour">
           {PICTURE_COLORS.map((p) => {
             const on = value.color.toLowerCase() === p.hex;
             return (
@@ -101,9 +101,11 @@ const styles = StyleSheet.create({
   body: { padding: 14, gap: 14 },
   grid: { flexDirection: "row", flexWrap: "wrap", rowGap: 8 },
   cell: { width: "16.66%", alignItems: "center" },
+  colours: { rowGap: 4 },
+  // The board's grid: shapes of 48 with 8 between their rows, colours 42 from row to row.
   shape: {
-    width: 50,
-    height: 50,
+    width: 48,
+    height: 48,
     borderRadius: 14,
     borderWidth: 2,
     borderColor: "transparent",

@@ -26,8 +26,11 @@ export default function Vault() {
         .catch((err) => toast(errorText(err)));
     }, []),
   );
+  // A chip of 20, as the board has it (words alone with a ground came out 17 high).
   const chip = (text: string, warn = false) => (
-    <Text style={[styles.chip, { backgroundColor: warn ? c.amberBg : c.line, color: warn ? c.amber : c.muted }]}>{text}</Text>
+    <View style={[styles.chip, { backgroundColor: warn ? c.amberBg : c.line }]}>
+      <Text style={[styles.chipText, { color: warn ? c.amber : c.muted }]}>{text}</Text>
+    </View>
   );
   return (
     <>
@@ -102,6 +105,7 @@ const styles = StyleSheet.create({
   words: { flex: 1, gap: 4 },
   head: { flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" },
   name: { fontFamily: MONO, fontSize: 15 },
-  chip: { fontFamily: FONT.semibold, fontSize: 11.5, lineHeight: 20, paddingHorizontal: 7, borderRadius: 10, overflow: "hidden" },
+  chip: { height: 20, paddingHorizontal: 7, borderRadius: 10, justifyContent: "center" },
+  chipText: { fontFamily: FONT.semibold, fontSize: 11.5 },
   sub: { fontFamily: FONT.regular, fontSize: 13.5 },
 });

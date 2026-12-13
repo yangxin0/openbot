@@ -167,5 +167,6 @@ export default function NewBot() {
 }
 
 const styles = StyleSheet.create({
-  picture: { alignItems: "center", paddingVertical: 6 },
+  // Right under the top bar, the name 10 under it, as the board has them.
+  picture: { alignItems: "center" },
 });

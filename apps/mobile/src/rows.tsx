@@ -331,5 +331,6 @@ const styles = StyleSheet.create({
   pillText: { fontFamily: FONT.semibold, fontSize: 14 },
   initialText: { fontFamily: FONT.semibold },
   field: { minHeight: 48, borderRadius: 14, borderWidth: 1, paddingHorizontal: 16, fontFamily: FONT.regular, fontSize: 16 },
-  fieldTall: { minHeight: 96, paddingTop: 12, paddingBottom: 12, textAlignVertical: "top" },
+  // Lines of 23 from 14 under its top, as the boards' fields of several lines have them.
+  fieldTall: { minHeight: 96, paddingTop: 14, paddingBottom: 14, lineHeight: 23, textAlignVertical: "top" },
 });
