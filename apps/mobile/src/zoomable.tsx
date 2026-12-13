@@ -122,7 +122,7 @@ export function Zoomable({
     <GestureDetector gesture={Gesture.Simultaneous(pinch, pan, twice)}>
       <Animated.View style={{ width: boxWidth, height: boxHeight, alignItems: "center", justifyContent: "center" }}>
         <Animated.View style={[{ width: w, height: h }, moved]}>
-          <Image source={{ uri }} style={{ width: w, height: h }} contentFit="contain" accessibilityLabel="Picture" />
+          <Image source={{ uri }} style={{ width: w, height: h, borderRadius: 6 }} contentFit="contain" accessibilityLabel="Picture" />
         </Animated.View>
       </Animated.View>
     </GestureDetector>

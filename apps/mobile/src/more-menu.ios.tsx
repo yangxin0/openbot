@@ -4,7 +4,7 @@
 import { Button, Divider, Host, Menu } from "@expo/ui/swift-ui";
 import { accessibilityLabel, font, frame, disabled as off, padding, tint } from "@expo/ui/swift-ui/modifiers";
 import { Fragment } from "react";
-import { FONT, useColors } from "./theme.ts";
+import { SWIFT_FONT, useColors } from "./theme.ts";
 
 export interface MoreItem {
   title: string;
@@ -50,9 +50,9 @@ export function MoreMenu({
           accessibilityLabel(label),
           off(!!disabled),
           ...(text && plain
-            ? [font({ family: FONT.regular, size: 15 }), tint(c.muted), padding({ vertical: 12 })]
+            ? [font({ family: SWIFT_FONT.regular, size: 15 }), tint(c.muted), padding({ vertical: 12 })]
             : text
-              ? [font({ family: FONT.semibold, size: 14 }), tint(c.text), padding({ horizontal: 12, vertical: 6 })]
+              ? [font({ family: SWIFT_FONT.semibold, size: 14 }), tint(c.text), padding({ horizontal: 12, vertical: 7 })]
               : inside
                 ? [tint(inside), font({ size: 11, weight: "semibold" }), frame({ width: 26, height: 40 })]
                 : [tint(c.muted), frame({ width: 44, height: 44 })]),

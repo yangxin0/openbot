@@ -2,6 +2,7 @@
 // transcript (src/client/transcript.ts) drawn natively, with the web app's words. Your messages in your
 // bot's colour, the bot's in grey; finished steps folded into one line that opens to each step.
 
+import { SymbolView } from "expo-symbols";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { api, errorText } from "../../../../src/client/api.ts";
@@ -103,7 +104,7 @@ function RoutineCard({ bot, name, cron, nextRunAt }: { bot: BotDTO; name: string
   const c = useColors();
   const routine = useStore((s) => s.routines[bot.id]?.find((r) => r.name === name));
   return (
-    <View style={[styles.card, { backgroundColor: c.raised }]} accessibilityLabel={`Routine ${name}`}>
+    <View style={[styles.card, { backgroundColor: c.card, borderColor: c.cardEdge }]} accessibilityLabel={`Routine ${name}`}>
       <View style={styles.cardText}>
         <Text style={[styles.cardName, { color: c.text }]}>{name}</Text>
         <Text style={[styles.cardLine, { color: c.muted }]}>{describeCron(cron)}</Text>
@@ -150,14 +151,24 @@ function Steps({ steps, duration, ctx }: { steps: Step[]; duration: number; ctx:
         onPress={() => setOpen(!open)}
         style={({ pressed }) => [styles.fold, pressed && { opacity: 0.6 }]}
       >
+        {/* The board's small arrow (15 across) and 4 to the words. */}
+        <SymbolView
+          name={(open ? { ios: "chevron.down", android: "expand_more" } : { ios: "chevron.right", android: "chevron_right" }) as never}
+          size={10}
+          weight="medium"
+          tintColor={c.muted}
+          style={styles.foldArrow}
+        />
         <Text style={[styles.foldText, { color: c.muted }]}>
-          {open ? "⌄" : "›"} {words.count}
+          {words.count}
           {words.failed ? <Text style={{ color: c.danger }}>, {words.failed}</Text> : null}
         </Text>
       </Pressable>
       {open ? steps.map((s) => <StepRow key={s.key} step={s} ctx={ctx} />) : null}
       {steps.map((s) => (
-        <Waiting key={`w-${s.key}`} step={s} ctx={ctx} />
+        <View key={`w-${s.key}`} style={styles.waiting}>
+          <Waiting step={s} ctx={ctx} />
+        </View>
       ))}
     </View>
   );
@@ -229,17 +240,21 @@ function StepRow({ step, ctx }: { step: Step; ctx: ItemContext }) {
 const styles = StyleSheet.create({
   time: { alignSelf: "center", fontFamily: FONT.regular, fontSize: 13, marginVertical: 2, textAlign: "center" },
   notice: { fontFamily: FONT.regular, fontSize: 14 },
-  bubble: { paddingHorizontal: 16, paddingVertical: 12, borderRadius: 20, maxWidth: "88%" },
+  // The boards' widths: a bot's bubble 330 at most, yours 300.
+  bubble: { paddingHorizontal: 16, paddingVertical: 12, borderRadius: 20, maxWidth: 330 },
   botBubble: { alignSelf: "flex-start" },
-  yourBubble: { alignSelf: "flex-end", maxWidth: "80%" },
+  yourBubble: { alignSelf: "flex-end", maxWidth: 300 },
   label: { fontFamily: FONT.regular, fontSize: 12.5, marginBottom: 2 },
   steps: { alignSelf: "stretch", gap: 6 },
   yours: { alignItems: "flex-end", gap: 6 },
-  fold: { alignSelf: "flex-start", paddingVertical: 2 },
+  fold: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 4, paddingVertical: 2 },
+  foldArrow: { width: 15, height: 15 },
+  // A card that waits for you is 14 under the steps' line, as a row of the chat is.
+  waiting: { marginTop: 6 },
   foldText: { fontFamily: FONT.regular, fontSize: 13 },
   step: { gap: 6, paddingLeft: 14 },
   stepTitle: { fontFamily: FONT.regular, fontSize: 14, lineHeight: 20 },
-  card: { flexDirection: "row", alignItems: "center", gap: 12, padding: 14, borderRadius: 16 },
+  card: { flexDirection: "row", alignItems: "center", gap: 12, padding: 13, borderWidth: 1, borderRadius: 16 },
   cardText: { flex: 1, gap: 2 },
   cardName: { fontFamily: FONT.semibold, fontSize: 15 },
   cardLine: { fontFamily: FONT.regular, fontSize: 13.5 },

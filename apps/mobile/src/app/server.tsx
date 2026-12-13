@@ -52,7 +52,7 @@ export default function ServerScreen() {
   return (
     <ScrollView
       style={{ backgroundColor: c.main }}
-      contentContainerStyle={[styles.page, { paddingTop: insets.top + 74, paddingBottom: insets.bottom + 24 }]}
+      contentContainerStyle={[styles.page, { paddingTop: insets.top + 64, paddingBottom: insets.bottom + 24 }]}
       keyboardShouldPersistTaps="handled"
       automaticallyAdjustKeyboardInsets
     >
@@ -80,7 +80,8 @@ export default function ServerScreen() {
         />
         {wrong ? <Wrong>{wrong}</Wrong> : null}
         <Note>OpenBot runs on a server you or your team host. You sign in on the next screen.</Note>
-        <MainButton label={busy ? "Connecting…" : "Connect"} busy={busy} disabled={!address.trim()} onPress={() => void connect()} />
+        {/* Ready with the field empty too, as its board has it: Connect then says what is missing. */}
+        <MainButton label={busy ? "Connecting…" : "Connect"} busy={busy} onPress={() => void connect()} />
       </View>
       {servers.length ? (
         <View style={styles.known}>
@@ -92,14 +93,11 @@ export default function ServerScreen() {
                 accessibilityRole="button"
                 accessibilityLabel={s.name}
                 onPress={() => open(s)}
-                style={({ pressed }) => [
-                  styles.row,
-                  i < servers.length - 1 && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: c.line },
-                  pressed && { opacity: 0.6 },
-                ]}
+                style={({ pressed }) => [styles.row, pressed && { opacity: 0.6 }]}
               >
                 <Text style={[styles.rowText, { color: c.text }]}>{s.name}</Text>
                 <Text style={{ color: c.muted, fontSize: 18 }}>›</Text>
+                {i < servers.length - 1 ? <View style={[styles.rowLine, { backgroundColor: c.line }]} /> : null}
               </Pressable>
             ))}
           </View>
@@ -110,15 +108,19 @@ export default function ServerScreen() {
 }
 
 const styles = StyleSheet.create({
-  page: { paddingHorizontal: 16, gap: 32 },
+  // The mark 64 under the clock's area, and 48 from it to the form, as the board has them.
+  page: { paddingHorizontal: 16, gap: 48 },
   mark: { alignItems: "center", gap: 12 },
   icon: { width: 88, height: 88, borderRadius: 20 },
   title: { fontFamily: FONT.semibold, fontSize: 28, letterSpacing: -0.6 },
   subtitle: { fontFamily: FONT.regular, fontSize: 15 },
   form: { gap: 10 },
-  known: { gap: 8 },
+  // Your servers 116 under Connect.
+  known: { gap: 8, marginTop: 68 },
   label: { fontFamily: FONT.regular, fontSize: 14, paddingHorizontal: 4 },
   card: { borderRadius: 16, overflow: "hidden" },
   row: { height: 52, paddingHorizontal: 16, flexDirection: "row", alignItems: "center", gap: 12 },
   rowText: { flex: 1, fontFamily: FONT.regular, fontSize: 16 },
+  // The line between two servers begins where their names do.
+  rowLine: { position: "absolute", left: 16, right: 0, bottom: 0, height: StyleSheet.hairlineWidth },
 });

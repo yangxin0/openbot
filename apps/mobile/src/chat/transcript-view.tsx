@@ -110,7 +110,7 @@ export function TranscriptRow({ row: r, bot, ctx }: { row: Row; bot: BotDTO; ctx
 }
 
 const styles = StyleSheet.create({
-  streaming: { alignSelf: "flex-start", maxWidth: "88%", paddingHorizontal: 16, paddingVertical: 12, borderRadius: 20 },
+  streaming: { alignSelf: "flex-start", maxWidth: 330, paddingHorizontal: 16, paddingVertical: 12, borderRadius: 20 },
   working: { flexDirection: "row", alignItems: "center", gap: 10 },
   doing: { flex: 1, fontFamily: FONT.regular, fontSize: 14 },
 });

@@ -48,7 +48,7 @@ export default function PictureScreen() {
           <OnePicture picture={item} width={width} height={height} fade={fade} onZoomed={setZoomed} onClose={close} />
         )}
       />
-      <View style={[styles.top, { top: insets.top + 10 }]} pointerEvents="box-none">
+      <View style={[styles.top, { top: insets.top }]} pointerEvents="box-none">
         <Round icon={{ ios: "xmark", android: "close" }} label="Close" onPress={close} />
         <Text style={styles.caption} numberOfLines={2}>
           {what.caption}
@@ -147,18 +147,19 @@ function Round({ icon, label, onPress }: { icon: { ios: string; android: string 
 const styles = StyleSheet.create({
   page: { flex: 1 },
   black: { backgroundColor: "#000000" },
-  top: { position: "absolute", left: 16, right: 16, flexDirection: "row", alignItems: "center", gap: 12 },
+  // × and Share right under the clock's area, as on the other screens; the caption begins 4 under their top.
+  top: { position: "absolute", left: 16, right: 16, flexDirection: "row", alignItems: "flex-start", gap: 16 },
   round: {
     width: 44,
     height: 44,
     borderRadius: 22,
     backgroundColor: "rgba(40,40,40,0.85)",
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: "rgba(255,255,255,0.18)",
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.12)",
     alignItems: "center",
     justifyContent: "center",
   },
-  caption: { flex: 1, color: "#ffffff", textAlign: "center", fontFamily: FONT.regular, fontSize: 14, lineHeight: 19 },
+  caption: { flex: 1, marginTop: 4, color: "#ffffff", textAlign: "center", fontFamily: FONT.regular, fontSize: 14, lineHeight: 19 },
   count: {
     position: "absolute",
     left: 0,

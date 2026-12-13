@@ -46,7 +46,7 @@ export function FileCard({ file, onOpen }: { file: Pick<LinkedFile, "name" | "by
       accessibilityRole="button"
       disabled={!onOpen}
       onPress={onOpen}
-      style={({ pressed }) => [styles.file, { backgroundColor: c.raised, opacity: pressed ? 0.7 : 1 }]}
+      style={({ pressed }) => [styles.file, { backgroundColor: c.card, borderColor: c.cardEdge, opacity: pressed ? 0.7 : 1 }]}
       accessibilityLabel={`${file.name}, ${size}`}
     >
       <View style={[styles.kind, { backgroundColor: c.main }]}>
@@ -66,7 +66,17 @@ const styles = StyleSheet.create({
   picture: { borderRadius: 16, overflow: "hidden" },
   waiting: { alignItems: "center", justifyContent: "center" },
   note: { fontFamily: FONT.regular, fontSize: 13 },
-  file: { flexDirection: "row", alignItems: "center", gap: 12, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 12, width: 240 },
+  // White with an edge in the light theme, as the boards' cards are.
+  file: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    borderRadius: 16,
+    borderWidth: 1,
+    paddingHorizontal: 13,
+    paddingVertical: 11,
+    width: 240,
+  },
   kind: { width: 36, height: 44, borderRadius: 8, alignItems: "center", justifyContent: "center" },
   kindText: { fontFamily: FONT.semibold, fontSize: 11 },
   fileWords: { flex: 1, gap: 2 },

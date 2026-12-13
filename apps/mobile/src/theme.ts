@@ -58,5 +58,15 @@ export const FONT = {
   semibold: "Inter_600SemiBold",
 };
 
+/**
+ * The same faces by their own names, for what SwiftUI draws (@expo/ui): the names above are React Native's, and
+ * SwiftUI, not knowing them, drew the system's regular face (Change on a bot's computer was not semibold).
+ */
+export const SWIFT_FONT = {
+  regular: "Inter-Regular",
+  medium: "Inter-Medium",
+  semibold: "Inter-SemiBold",
+};
+
 /** Code, commands and one-time codes: the system's monospaced face. */
 export const MONO = Platform.select({ ios: "Menlo", default: "monospace" });

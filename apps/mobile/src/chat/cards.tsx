@@ -15,7 +15,7 @@ import { type Colors, FONT, MONO, useColors } from "../theme.ts";
 function Card({ label, title, sub, chip, children }: { label: string; title: string; sub?: string; chip: string; children?: ReactNode }) {
   const c = useColors();
   return (
-    <View style={[styles.card, { backgroundColor: c.raised }]} accessibilityLabel={label}>
+    <View style={[styles.card, { backgroundColor: c.card, borderColor: c.cardEdge }]} accessibilityLabel={label}>
       <View style={styles.top}>
         <View style={styles.words}>
           <Text style={[styles.title, { color: c.text }]}>{title}</Text>
@@ -261,7 +261,8 @@ export function HandoverCard({ approval, bot, onTakeOver }: { approval: Approval
 }
 
 const styles = StyleSheet.create({
-  card: { alignSelf: "stretch", borderRadius: 18, padding: 14, gap: 10 },
+  // In the light theme a card is white with an edge, as the boards' are.
+  card: { alignSelf: "stretch", borderRadius: 18, borderWidth: 1, padding: 13, gap: 10 },
   top: { flexDirection: "row", alignItems: "flex-start", gap: 10 },
   words: { flex: 1, gap: 3 },
   title: { fontFamily: FONT.semibold, fontSize: 15, lineHeight: 20 },

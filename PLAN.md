@@ -1236,6 +1236,14 @@ web port, and one UDP and one TCP port for the relay.
     them. They are small pills now, 26 high as the web board's strip has them and 29 at a phone's width (14,
     regular); there, Close stands in a circle of grey 31 with a white icon, and the row is 44 with nothing over
     it. The page test that measures the view against its board measures these too.
+165. [x] The picture viewer, your server, the steps line and Change as their boards draw them (the same check). A
+    picture opened: × and Share right under the clock's area (they were 10 lower), the caption 4 under their
+    top, the picture's corners 6. Your server: the mark 64 under the clock's area and 48 over the form; Connect
+    is ready with the field empty (it then says "That is not a server address."); Your servers 116 under Connect.
+    The steps line has the board's small arrow, and a card that waits is 14 under it; a bot's bubble is 330 wide
+    at most, yours 300. Change on a bot's computer is semibold: SwiftUI's menus were given React Native's name
+    for the face and drew the system's regular one. In the light theme the chat's cards (an approval, a file, a
+    routine) are white with an edge, as the light boards have them.
 
 ## Not planned yet
 
