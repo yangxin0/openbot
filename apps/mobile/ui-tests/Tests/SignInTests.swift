@@ -39,8 +39,7 @@ final class SignInTests: XCTestCase {
         Phone.waitFor(app.staticTexts["Wrong username or password."], 15, "Wrong username or password")
         password.clearText()
         password.typeText("password123\n")
-        let notNow = app.buttons["Not Now"]
-        if notNow.waitForExistence(timeout: 4) { notNow.tap() }
+        Phone.notNow(app, 4)
 
         // Your bots.
         Phone.waitFor(Phone.row(app, "Writer"), 20, "your bots")

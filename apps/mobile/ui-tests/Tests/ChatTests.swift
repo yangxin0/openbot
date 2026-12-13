@@ -21,6 +21,8 @@ final class ChatTests: XCTestCase {
         sleep(1)
         Phone.save("chat-0-chat")
         Phone.dump(app, "chat-0-chat")
+        // Back, the bot and ⋯ float over the messages: no bar behind them.
+        Phone.noBarAtTheTop("a chat")
 
         // ⋯: the model and its effort.
         let more = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "The model: ")).firstMatch
@@ -49,6 +51,10 @@ final class ChatTests: XCTestCase {
         back.tap()
         Phone.open(app, "Notes")
         Phone.waitFor(Phone.any(app, "line 200."), 15, "the newest line")
+        // Earlier lines pass beneath back, the bot and ⋯, and fade there: still no bar.
+        sleep(1)
+        Phone.save("chat-3-beneath")
+        Phone.noBarAtTheTop("a long chat")
         XCTAssertFalse(Phone.any(app, "line 1.").exists, "the first line is not loaded yet")
         for _ in 0 ..< 60 where !Phone.any(app, "line 1.").exists {
             app.swipeDown(velocity: .fast)

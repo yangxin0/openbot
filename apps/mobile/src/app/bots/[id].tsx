@@ -1,5 +1,6 @@
 // A chat on the phone (PLAN 160d, the canvas's Phone board, "A chat" and "Typing"). Back (with how many other
-// chats wait unread), the bot, and ⋯ (the model and its effort) at the top, the system's own; the messages
+// chats wait unread), the bot, and ⋯ (the model and its effort) at the top, the system's own, floating over the
+// messages, which fade beneath them; the messages
 // from the phone's copy at once, earlier ones as you scroll up; the composer rides on the keyboard while the
 // messages shrink above it. Read marks, sends and the live words are the shared client's.
 
@@ -95,12 +96,31 @@ export default function ChatScreen() {
         contentContainerStyle={styles.list}
         style={styles.page}
       />
+      <TopFade />
       <KeyboardStickyView offset={{ closed: 0, opened: insets.bottom }} style={styles.foot}>
         <View ref={composer} onLayout={onComposerLayout} style={[styles.composer, { paddingBottom: insets.bottom + 8 }]}>
           <Composer bot={bot} />
         </View>
       </KeyboardStickyView>
     </View>
+  );
+}
+
+/**
+ * The top of a chat as the board draws it: no bar, the page's ground behind the clock thinning to nothing under
+ * the buttons, so messages pass beneath them and fade. The board's fade is the ground for 63 of its 150 points,
+ * its buttons 54 down: here the same from the top of the buttons, which begin under the clock (the safe area).
+ */
+function TopFade() {
+  const c = useColors();
+  const insets = useSafeAreaInsets();
+  const height = insets.top + 96;
+  const ground = (((insets.top + 9) / height) * 100).toFixed(1);
+  return (
+    <View
+      pointerEvents="none"
+      style={[styles.fade, { height, backgroundImage: `linear-gradient(to bottom, ${c.main} 0%, ${c.main} ${ground}%, ${c.main}00 100%)` }]}
+    />
   );
 }
 
@@ -177,6 +197,7 @@ function modelMenu(bot: BotDTO, models: ModelOption[], onWatch: (() => void) | n
 const styles = StyleSheet.create({
   page: { flex: 1 },
   list: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 16, gap: 14 },
+  fade: { position: "absolute", left: 0, right: 0, top: 0 },
   foot: { position: "absolute", left: 0, right: 0, bottom: 0 },
   composer: { paddingHorizontal: 12, paddingTop: 8 },
   title: { flexDirection: "row", alignItems: "center", gap: 8, maxWidth: 220 },

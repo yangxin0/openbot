@@ -17,6 +17,8 @@ final class ListTests: XCTestCase {
         sleep(1)
         Phone.save("list-0-bots")
         Phone.dump(app, "list-0-bots")
+        // You and + float on the page: no bar behind them.
+        Phone.noBarAtTheTop("your bots")
         for head in ["Needs you", "Work", "Other bots"] { XCTAssertTrue(Phone.any(app, head).exists, head) }
         XCTAssertEqual(Phone.row(app, "Ops").label, "Ops, Asks you, Asks for deploy-key", "what Ops asks for")
         XCTAssertEqual(Phone.row(app, "Planner").label, "Planner, Your week is planned: three focus blocks., 1 unread", "Planner's reply not read")

@@ -66,10 +66,16 @@ enum Phone {
     }
 
     /// Says no to keeping the password, if the phone offers it within `seconds`: its sheet covers the app, and
-    /// every tap meant for your bots then lands on it.
-    static func notNow(_ app: XCUIApplication, _ seconds: TimeInterval) {
+    /// every tap meant for your bots then lands on it. Its button is there while the sheet still slides in, and a
+    /// tap then is lost (the sheet stayed over your bots): tapped until the sheet has gone.
+    static func notNow(_ app: XCUIApplication, _ seconds: TimeInterval, file: StaticString = #filePath, line: UInt = #line) {
         let notNow = app.buttons["Not Now"]
-        if notNow.waitForExistence(timeout: seconds) { notNow.tap() }
+        guard notNow.waitForExistence(timeout: seconds) else { return }
+        for _ in 0 ..< 5 {
+            if notNow.isHittable { notNow.tap() }
+            if notNow.waitForNonExistence(timeout: 2) { return }
+        }
+        XCTFail("the Save Password sheet stays", file: file, line: line)
     }
 
     /// A row of your bots, by the name its line begins with.
@@ -123,5 +129,30 @@ enum Phone {
     static func save(_ name: String) {
         let png = XCUIScreen.main.screenshot().pngRepresentation
         try? png.write(to: URL(fileURLWithPath: shots).appendingPathComponent("\(name).png"))
+    }
+
+    /// The colour of one point of a picture of the screen (points from its top left): red, green and blue of 255.
+    static func colour(_ shot: UIImage, at point: CGPoint) -> [Int] {
+        guard let image = shot.cgImage else { return [] }
+        let scale = CGFloat(image.width) / shot.size.width
+        var pixel = [UInt8](repeating: 0, count: 4)
+        let one = CGContext(
+            data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )
+        // The picture drawn so that the point asked for lands on the one pixel there is (drawing counts from the bottom).
+        let down = CGFloat(image.height) - point.y * scale - 1
+        one?.draw(image, in: CGRect(x: -point.x * scale, y: -down, width: CGFloat(image.width), height: CGFloat(image.height)))
+        return [Int(pixel[0]), Int(pixel[1]), Int(pixel[2])]
+    }
+
+    /// The top of a screen has no bar of its own (the canvas's Phone boards: the controls float over the page):
+    /// behind the clock it is the page's ground, the colour of the page's lower left corner.
+    static func noBarAtTheTop(_ what: String, file: StaticString = #filePath, line: UInt = #line) {
+        let shot = XCUIScreen.main.screenshot().image
+        let top = colour(shot, at: CGPoint(x: shot.size.width / 2, y: 6))
+        let ground = colour(shot, at: CGPoint(x: 8, y: shot.size.height - 6))
+        let apart = zip(top, ground).map { abs($0 - $1) }.max() ?? 255
+        XCTAssertLessThanOrEqual(apart, 3, "\(what): the top is \(top), the page's ground \(ground)", file: file, line: line)
     }
 }

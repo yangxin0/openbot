@@ -1,16 +1,14 @@
-// How the system draws the top of every screen (the canvas's Phone boards): transparent, what scrolls under it
-// blurred in the system's own material, a back button without words, the app's colours and type.
+// How the system draws the top of every screen (the canvas's Phone boards): no bar of its own, its controls
+// floating over the page (a blur material behind them was a grey band across the top), a back button without
+// words, the app's colours and type.
 
-import { useColorScheme } from "react-native";
 import { FONT, useColors } from "./theme.ts";
 
 export function useChrome() {
   const c = useColors();
-  const scheme = useColorScheme();
   return {
     contentStyle: { backgroundColor: c.main },
     headerTransparent: true,
-    headerBlurEffect: scheme === "light" ? ("systemChromeMaterialLight" as const) : ("systemChromeMaterialDark" as const),
     headerShadowVisible: false,
     headerBackButtonDisplayMode: "minimal" as const,
     headerTintColor: c.text,

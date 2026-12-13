@@ -1208,6 +1208,12 @@ web port, and one UDP and one TCP port for the relay.
     list item's text had `flex: 1`: no width of its own in a bubble that shrinks to fit, so the bubble took the
     width of its other lines and the list's height was measured at the full width. Its own width now
     (`flexShrink: 1`). The mock model's `/say` takes `\n` for a new line, so a test can ask for such a reply.
+161a. [x] No bar at the top of the phone app's screens. Found on the developer's iPhone (13 Dec): a grey band lay
+    behind the buttons at the top of your bots and of a chat. The boards have none: the controls float, and a
+    chat's messages fade beneath them. The shared header options set a blur material (`headerBlurEffect`), which
+    iOS 26 draws as that band over its own edge effect: gone. A chat draws the board's fade (the ground behind the
+    clock, thinning to nothing under the buttons). The UI tests check the top's colour, and say no to "Save
+    Password?" until its sheet has gone (a tap while it slid in was lost, and the sheet stayed over your bots).
 
 ## Not planned yet
 

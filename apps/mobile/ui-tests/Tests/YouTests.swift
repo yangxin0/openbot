@@ -121,8 +121,7 @@ final class YouTests: XCTestCase {
         let secret = app.secureTextFields["Password"]
         secret.tap()
         secret.typeText("password123\n")
-        let notNow = app.buttons["Not Now"]
-        if notNow.waitForExistence(timeout: 4) { notNow.tap() }
+        Phone.notNow(app, 4)
         Phone.waitFor(Phone.row(app, "Writer"), 20, "your bots after signing in again")
         sleep(3)
         XCTAssertTrue(Phone.row(app, "Writer").exists, "still signed in a moment later")
