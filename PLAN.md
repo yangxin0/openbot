@@ -1224,6 +1224,13 @@ web port, and one UDP and one TCP port for the relay.
 162a. [x] Your bots, signing in and an approval as their boards draw them (the same check): You is a circle of 44
     and the first section starts 64 under the clock's area; the server's name over Sign in is in a pill like a
     bot's, and the fields start 4 lower; an approval's three buttons are equal and Allow holds its small ⌄.
+163. [x] More of the phone app as its boards draw it (the same check). A conversation begins under the top bar,
+    not over the bot's name (its list has its own room at the top, as a chat's); a bot's page begins with its
+    picture between the two buttons. Copy and Revoke on a shared template are words, Revoke in red, the link on
+    two lines; the bots that may use a vault item have a bare tick, not a ring each. Save, Create, Add and Send
+    are semibold; Send to a bot says Cancel in words, its message 120 high and its bots' rows 56. Unlock is as
+    wide as its word and the lock is outlined; "Any other agent that speaks ACP" is a note; a bot's bubble and
+    the circle behind your initial have the boards' own grey (#1d1d1d, #f1f1f1), which the theme lacked.
 
 ## Not planned yet
 

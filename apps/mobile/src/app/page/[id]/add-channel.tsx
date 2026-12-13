@@ -9,6 +9,7 @@ import { api, errorText } from "../../../../../../src/client/api.ts";
 import { CHANNEL_GUIDE, channelBody, KIND_LABEL } from "../../../../../../src/client/channels.ts";
 import { loadChannels, useStore } from "../../../../../../src/client/store.ts";
 import type { ChannelKind } from "../../../../../../src/shared/api.ts";
+import { ACTION } from "../../../chrome.ts";
 import { Hint, Label, Page, PageField } from "../../../rows.tsx";
 import { Segmented } from "../../../segmented";
 import { FONT, useColors } from "../../../theme.ts";
@@ -116,7 +117,7 @@ export default function AddChannel() {
         <Stack.Toolbar.Button icon="xmark" accessibilityLabel="Cancel" onPress={() => router.back()} />
       </Stack.Toolbar>
       <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button variant="done" accessibilityLabel="Add" disabled={busy || !ready} onPress={() => void add()}>
+        <Stack.Toolbar.Button variant="done" style={ACTION} accessibilityLabel="Add" disabled={busy || !ready} onPress={() => void add()}>
           Add
         </Stack.Toolbar.Button>
       </Stack.Toolbar>

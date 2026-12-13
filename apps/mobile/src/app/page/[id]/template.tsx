@@ -7,6 +7,7 @@ import { api, errorText } from "../../../../../../src/client/api.ts";
 import { loadMemories, loadRoutines, refreshTemplates, toast, useStore } from "../../../../../../src/client/store.ts";
 import { describeCron } from "../../../../../../src/client/transcript.ts";
 import type { MemoryDTO, RoutineDTO } from "../../../../../../src/shared/api.ts";
+import { ACTION } from "../../../chrome.ts";
 import { Card, CheckRow, Hint, Label, Page, PageField } from "../../../rows.tsx";
 import { Wrong } from "../../../ui.tsx";
 
@@ -53,7 +54,13 @@ export default function SaveAsTemplate() {
         <Stack.Toolbar.Button icon="xmark" accessibilityLabel="Cancel" onPress={() => router.back()} />
       </Stack.Toolbar>
       <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button variant="done" accessibilityLabel="Save" disabled={busy || !name.trim()} onPress={() => void save()}>
+        <Stack.Toolbar.Button
+          variant="done"
+          style={ACTION}
+          accessibilityLabel="Save"
+          disabled={busy || !name.trim()}
+          onPress={() => void save()}
+        >
           Save
         </Stack.Toolbar.Button>
       </Stack.Toolbar>

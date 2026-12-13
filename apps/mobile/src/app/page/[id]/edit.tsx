@@ -14,6 +14,7 @@ import { api, errorText } from "../../../../../../src/client/api.ts";
 import { toast, useStore } from "../../../../../../src/client/store.ts";
 import { defaultColor } from "../../../../../../src/shared/pictures.ts";
 import { BotPicture } from "../../../bot-picture.tsx";
+import { ACTION } from "../../../chrome.ts";
 import { type PictureChoice, PicturePicker } from "../../../picture-picker.tsx";
 import { Card, Hint, Label, Page, PageField } from "../../../rows.tsx";
 
@@ -86,7 +87,13 @@ export default function Edit() {
     <>
       <Stack.Screen options={{ title: "Edit" }} />
       <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button variant="done" accessibilityLabel="Save" disabled={!changed || !name.trim() || saving} onPress={save}>
+        <Stack.Toolbar.Button
+          variant="done"
+          style={ACTION}
+          accessibilityLabel="Save"
+          disabled={!changed || !name.trim() || saving}
+          onPress={save}
+        >
           Save
         </Stack.Toolbar.Button>
       </Stack.Toolbar>

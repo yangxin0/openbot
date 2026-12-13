@@ -17,7 +17,7 @@ export default function Locked() {
   }, []);
   return (
     <View style={[styles.page, { backgroundColor: c.main }]}>
-      <SymbolView name={{ ios: "lock.fill", android: "lock" } as never} size={40} tintColor={c.text} />
+      <SymbolView name={{ ios: "lock", android: "lock" } as never} size={40} tintColor={c.text} />
       <Text style={[styles.title, { color: c.text }]}>OpenBot is locked</Text>
       <View style={styles.button}>
         <MainButton label="Unlock" onPress={() => void unlock()} />
@@ -29,5 +29,6 @@ export default function Locked() {
 const styles = StyleSheet.create({
   page: { flex: 1, alignItems: "center", justifyContent: "center", gap: 14 },
   title: { fontFamily: FONT.semibold, fontSize: 17 },
-  button: { width: 180, marginTop: 4 },
+  // As wide as its word and 28 on each side, as the board has it.
+  button: { minWidth: 110, marginTop: 4 },
 });

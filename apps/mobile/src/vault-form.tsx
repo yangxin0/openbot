@@ -8,7 +8,7 @@ import type { TextInput } from "react-native";
 import { useStore } from "../../../src/client/store.ts";
 import { SECRET_LABEL, VAULT_POLICIES } from "../../../src/client/vault.ts";
 import type { VaultKind } from "../../../src/shared/api.ts";
-import { Card, CheckRow, Hint, Label, PageField, Row } from "./rows.tsx";
+import { Card, Hint, Label, PageField, Row, TickRow } from "./rows.tsx";
 import { MONO, useColors } from "./theme.ts";
 
 /** A field on the screen (what a ref to a TextInput holds). */
@@ -88,7 +88,7 @@ export function VaultForm({
       <Card>
         {bots.length ? (
           bots.map((b, i) => (
-            <CheckRow
+            <TickRow
               key={b.id}
               text={b.name}
               on={v.botIds.includes(b.id)}

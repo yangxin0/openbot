@@ -4,6 +4,7 @@
 
 import { LegendList } from "@legendapp/list/react-native";
 import { Stack, useLocalSearchParams } from "expo-router";
+import { useHeaderHeight } from "expo-router/react-navigation";
 import { StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { loadEarlier, useStore } from "../../../../../../src/client/store.ts";
@@ -15,6 +16,7 @@ export default function Thread() {
   const { id, thread } = useLocalSearchParams<{ id: string; thread: string }>();
   const c = useColors();
   const insets = useSafeAreaInsets();
+  const top = useHeaderHeight();
   const { bot, ctx, rows, hasMore } = useTranscript(id, thread);
   const title = useStore((s) => s.threads[id]?.find((t) => t.id === thread)?.title);
   if (!bot || !ctx) return null;
@@ -52,8 +54,11 @@ export default function Thread() {
           if (hasMore) loadEarlier(id, thread);
         }}
         onStartReachedThreshold={0.5}
-        contentInsetAdjustmentBehavior="automatic"
-        contentContainerStyle={styles.list}
+        // Its own room under the top bar, not the system's inset: a list opened at its end rested at 0, and a
+        // short conversation began under the bar, over the bot's name.
+        contentInsetAdjustmentBehavior="never"
+        scrollIndicatorInsets={{ top }}
+        contentContainerStyle={[styles.list, { paddingTop: top + 15 }]}
         style={styles.page}
         ListFooterComponent={
           <Text style={[styles.note, { color: c.muted, paddingBottom: insets.bottom + 16 }]}>
@@ -67,10 +72,10 @@ export default function Thread() {
 
 const styles = StyleSheet.create({
   page: { flex: 1 },
-  list: { paddingHorizontal: 16, paddingTop: 8, gap: 14 },
+  list: { paddingHorizontal: 16, gap: 14 },
   title: { alignItems: "center", maxWidth: 240 },
   name: { flexDirection: "row", alignItems: "center", gap: 6 },
   nameText: { fontFamily: FONT.semibold, fontSize: 15 },
   sub: { fontFamily: FONT.regular, fontSize: 12 },
-  note: { fontFamily: FONT.regular, fontSize: 13.5, lineHeight: 20, textAlign: "center", paddingHorizontal: 24, paddingTop: 16 },
+  note: { fontFamily: FONT.regular, fontSize: 13.5, lineHeight: 20, textAlign: "center", paddingTop: 16 },
 });

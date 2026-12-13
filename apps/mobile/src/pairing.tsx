@@ -10,6 +10,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { api, errorText } from "../../../src/client/api.ts";
 import { pairCommands } from "../../../src/client/computer-parts.ts";
 import { patchBot, toast, useStore } from "../../../src/client/store.ts";
+import { ACTION } from "./chrome.ts";
 import { Hint, Label, Page, PageField } from "./rows.tsx";
 import { FONT, MONO, useColors } from "./theme.ts";
 import { MainButton, Wrong } from "./ui.tsx";
@@ -53,7 +54,7 @@ export function Pairing({ botId }: { botId?: string }) {
       </Stack.Toolbar>
       {joined ? (
         <Stack.Toolbar placement="right">
-          <Stack.Toolbar.Button variant="done" accessibilityLabel="Done" onPress={() => router.back()}>
+          <Stack.Toolbar.Button variant="done" style={ACTION} accessibilityLabel="Done" onPress={() => router.back()}>
             Done
           </Stack.Toolbar.Button>
         </Stack.Toolbar>

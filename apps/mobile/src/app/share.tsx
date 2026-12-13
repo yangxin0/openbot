@@ -14,6 +14,7 @@ import { sendMessage, toast, useStore } from "../../../../src/client/store.ts";
 import { MAX_PICTURES } from "../../../../src/shared/message-files.ts";
 import { BotPicture } from "../bot-picture.tsx";
 import { type Attachment, pictureOf } from "../chat/composer.tsx";
+import { ACTION } from "../chrome.ts";
 import { Card, Hint, Label, Page, Row } from "../rows.tsx";
 import { doneSharing, shared } from "../sharing.ts";
 import { FONT, useColors } from "../theme.ts";
@@ -51,10 +52,13 @@ export default function Share() {
     <>
       <Stack.Screen options={{ title: SHARE_TITLE }} />
       <Stack.Toolbar placement="left">
-        <Stack.Toolbar.Button icon="xmark" accessibilityLabel="Cancel" onPress={() => router.back()} />
+        {/* Cancel in words here, as its board has it: what was shared is dropped. */}
+        <Stack.Toolbar.Button accessibilityLabel="Cancel" onPress={() => router.back()}>
+          Cancel
+        </Stack.Toolbar.Button>
       </Stack.Toolbar>
       <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button variant="done" accessibilityLabel="Send" disabled={!ready} onPress={send}>
+        <Stack.Toolbar.Button variant="done" style={ACTION} accessibilityLabel="Send" disabled={!ready} onPress={send}>
           Send
         </Stack.Toolbar.Button>
       </Stack.Toolbar>
@@ -88,6 +92,7 @@ export default function Share() {
                   key={b.id}
                   label={b.name}
                   lead={<BotPicture bot={b} size={32} />}
+                  height={56}
                   end={
                     b.id === chosen ? (
                       <SymbolView name={{ ios: "checkmark", android: "check" } as never} size={17} weight="semibold" tintColor={c.text} />
@@ -108,7 +113,7 @@ export default function Share() {
 
 const styles = StyleSheet.create({
   message: {
-    minHeight: 96,
+    minHeight: 120,
     maxHeight: 220,
     paddingHorizontal: 16,
     paddingVertical: 12,

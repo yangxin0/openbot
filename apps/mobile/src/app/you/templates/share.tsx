@@ -9,7 +9,7 @@ import { api, errorText } from "../../../../../../src/client/api.ts";
 import { toast, useStore } from "../../../../../../src/client/store.ts";
 import { SHARE_NOTE } from "../../../../../../src/client/templates.ts";
 import type { TemplateShareDTO } from "../../../../../../src/shared/api.ts";
-import { Card, Hint, Line, Page, Pill } from "../../../rows.tsx";
+import { Card, Hint, Line, Page, Words } from "../../../rows.tsx";
 import { MONO, useColors } from "../../../theme.ts";
 import { MainButton } from "../../../ui.tsx";
 
@@ -68,11 +68,11 @@ export default function ShareTemplate() {
             {shares.map((s, i) => (
               <View key={s.id}>
                 <View style={styles.row}>
-                  <Text style={[styles.url, { color: c.text }]} selectable accessibilityLabel={`Share link ${s.url}`}>
+                  <Text style={[styles.url, { color: c.text }]} numberOfLines={2} accessibilityLabel={`Share link ${s.url}`}>
                     {s.url}
                   </Text>
-                  <Pill label="Copy" a11y="Copy the link" onPress={() => copy(s.url, "Link copied.")} />
-                  <Pill label="Revoke" a11y="Revoke the link" onPress={() => revoke(s)} />
+                  <Words label="Copy" a11y="Copy the link" onPress={() => copy(s.url, "Link copied.")} />
+                  <Words label="Revoke" a11y="Revoke the link" danger onPress={() => revoke(s)} />
                 </View>
                 <Line last={i === shares.length - 1} />
               </View>
@@ -88,6 +88,6 @@ export default function ShareTemplate() {
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 16, paddingVertical: 10 },
+  row: { minHeight: 50, flexDirection: "row", alignItems: "center", gap: 14, paddingHorizontal: 16, paddingVertical: 7 },
   url: { flex: 1, fontFamily: MONO, fontSize: 12.5, lineHeight: 18 },
 });

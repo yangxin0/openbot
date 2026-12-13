@@ -14,16 +14,24 @@ export type SymbolName = { ios: string; android: string };
  * A screen of cards that scrolls under the system's top bar. The field being typed in stays above the keyboard
  * (keyboard-controller's scroll view: the system's own keyboard insets kept a sheet's page moving).
  */
-export function Page({ children, ...props }: KeyboardAwareScrollViewProps & { children: ReactNode }) {
+export function Page({
+  children,
+  top,
+  ...props
+}: KeyboardAwareScrollViewProps & {
+  children: ReactNode;
+  /** Where it begins, from the screen's top, when that is not under the top bar (a bot's picture between the buttons). */
+  top?: number;
+}) {
   const c = useColors();
   return (
     <KeyboardAwareScrollView
       style={{ flex: 1, backgroundColor: c.main }}
-      contentInsetAdjustmentBehavior="automatic"
+      contentInsetAdjustmentBehavior={top === undefined ? "automatic" : "never"}
       bottomOffset={24}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="interactive"
-      contentContainerStyle={styles.page}
+      contentContainerStyle={top === undefined ? styles.page : [styles.page, { paddingTop: top }]}
       {...props}
     >
       {children}
@@ -78,6 +86,8 @@ export function Row({
   onPress,
   danger,
   dim,
+  quiet,
+  height,
   a11y,
 }: {
   icon?: SymbolName;
@@ -100,6 +110,10 @@ export function Row({
   danger?: boolean;
   /** Words greyed: what cannot be changed here (notifications a server cannot send). */
   dim?: boolean;
+  /** Its words are a note, small and muted, not a name (any other agent that speaks ACP). */
+  quiet?: boolean;
+  /** Taller than a row of words for what it leads with (a bot's picture: 56). */
+  height?: number;
   /** What VoiceOver says, when not the words shown. */
   a11y?: string;
 }) {
@@ -116,7 +130,8 @@ export function Row({
           <Text
             style={[
               styles.rowText,
-              { color: danger ? c.danger : dim ? c.muted : c.text },
+              { color: danger ? c.danger : dim || quiet ? c.muted : c.text },
+              quiet && styles.sub,
               big && styles.bigText,
               center && styles.centerText,
             ]}
@@ -142,12 +157,22 @@ export function Row({
           accessibilityRole="button"
           accessibilityLabel={label11y}
           onPress={onPress}
-          style={({ pressed }) => [styles.row, sub && styles.tall, big && styles.big, pressed && { backgroundColor: c.line }]}
+          style={({ pressed }) => [
+            styles.row,
+            sub && styles.tall,
+            big && styles.big,
+            height ? { minHeight: height } : null,
+            pressed && { backgroundColor: c.line },
+          ]}
         >
           {inner}
         </Pressable>
       ) : (
-        <View accessible={!end} accessibilityLabel={end ? undefined : label11y} style={[styles.row, sub && styles.tall, big && styles.big]}>
+        <View
+          accessible={!end}
+          accessibilityLabel={end ? undefined : label11y}
+          style={[styles.row, sub && styles.tall, big && styles.big, height ? { minHeight: height } : null]}
+        >
           {inner}
         </View>
       )}
@@ -186,6 +211,38 @@ export function CheckRow({ text, on, onPress, last }: { text: string; on: boolea
       </Pressable>
       <Line last={last} />
     </View>
+  );
+}
+
+/** One of several that may each be chosen (the bots that may use a vault item): a tick before a chosen one. */
+export function TickRow({ text, on, onPress, last }: { text: string; on: boolean; onPress: () => void; last?: boolean }) {
+  const c = useColors();
+  return (
+    <View>
+      <Pressable
+        accessibilityRole="checkbox"
+        accessibilityState={{ checked: on }}
+        accessibilityLabel={text}
+        onPress={onPress}
+        style={({ pressed }) => [styles.row, pressed && { backgroundColor: c.line }]}
+      >
+        <View style={styles.tick}>
+          {on ? <SymbolView name={{ ios: "checkmark", android: "check" } as never} size={15} tintColor={c.text} /> : null}
+        </View>
+        <Text style={[styles.rowText, { color: c.text }]}>{text}</Text>
+      </Pressable>
+      <Line last={last} />
+    </View>
+  );
+}
+
+/** A button that is words alone, at a row's end (Copy, Revoke). */
+export function Words({ label, a11y, danger, onPress }: { label: string; a11y?: string; danger?: boolean; onPress: () => void }) {
+  const c = useColors();
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={a11y ?? label} onPress={onPress} hitSlop={10}>
+      {({ pressed }) => <Text style={[styles.wordsText, { color: danger ? c.danger : c.text, opacity: pressed ? 0.6 : 1 }]}>{label}</Text>}
+    </Pressable>
   );
 }
 
@@ -238,7 +295,7 @@ export function Pill({
 export function Initial({ name, size }: { name: string; size: number }) {
   const c = useColors();
   return (
-    <View style={[styles.initial, { width: size, height: size, borderRadius: size / 2, backgroundColor: c.raised }]}>
+    <View style={[styles.initial, { width: size, height: size, borderRadius: size / 2, backgroundColor: c.bubble }]}>
       <Text style={[styles.initialText, { color: c.text, fontSize: Math.round(size * 0.38) }]}>{name.charAt(0).toUpperCase()}</Text>
     </View>
   );
@@ -260,6 +317,8 @@ const styles = StyleSheet.create({
   icon: { width: 22, height: 22 },
   words: { flex: 1, gap: 2 },
   rowText: { fontFamily: FONT.regular, fontSize: 16 },
+  tick: { width: 18, height: 18, alignItems: "center", justifyContent: "center" },
+  wordsText: { fontFamily: FONT.semibold, fontSize: 15 },
   sub: { fontFamily: FONT.regular, fontSize: 13.5 },
   value: { fontFamily: FONT.regular, fontSize: 15, maxWidth: 170 },
   line: { height: StyleSheet.hairlineWidth, marginLeft: 16 },

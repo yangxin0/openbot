@@ -15,3 +15,6 @@ export function useChrome() {
     headerTitleStyle: { fontFamily: FONT.semibold, fontSize: 17, color: c.text },
   };
 }
+
+/** A form's one action at its top (Save, Create, Send): its words as the boards have them. */
+export const ACTION = { fontFamily: FONT.semibold, fontSize: 15.5 } as const;

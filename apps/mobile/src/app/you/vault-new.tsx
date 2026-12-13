@@ -6,6 +6,7 @@ import { useRef, useState } from "react";
 import { api, errorText } from "../../../../../src/client/api.ts";
 import { vaultFields } from "../../../../../src/client/vault.ts";
 import type { VaultKind } from "../../../../../src/shared/api.ts";
+import { ACTION } from "../../chrome.ts";
 import { Page } from "../../rows.tsx";
 import { Segmented } from "../../segmented";
 import { Wrong } from "../../ui.tsx";
@@ -46,6 +47,7 @@ export default function AddToVault() {
       <Stack.Toolbar placement="right">
         <Stack.Toolbar.Button
           variant="done"
+          style={ACTION}
           accessibilityLabel="Add"
           disabled={busy || !value.name.trim() || !value.secret}
           onPress={() => void add()}

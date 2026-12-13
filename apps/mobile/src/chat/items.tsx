@@ -75,7 +75,7 @@ export function ChatItem({ item, ctx }: { item: Item; ctx: ItemContext }) {
       );
     case "bot":
       return (
-        <View style={[styles.bubble, styles.botBubble, { backgroundColor: c.raised }]}>
+        <View style={[styles.bubble, styles.botBubble, { backgroundColor: c.bubble }]}>
           <Markdown text={item.text} color={c.text} />
         </View>
       );

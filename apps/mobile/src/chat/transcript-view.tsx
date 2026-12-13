@@ -97,7 +97,7 @@ export function TranscriptRow({ row: r, bot, ctx }: { row: Row; bot: BotDTO; ctx
   if (r.kind === "yours") return <Yours bot={bot} row={r.row} />;
   if (r.kind === "streaming")
     return (
-      <View style={[styles.streaming, { backgroundColor: c.raised }]}>
+      <View style={[styles.streaming, { backgroundColor: c.bubble }]}>
         <Markdown text={r.text} color={c.text} />
       </View>
     );

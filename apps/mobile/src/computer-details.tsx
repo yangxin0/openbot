@@ -306,6 +306,7 @@ function AgentsPart({ computer: c, onCommand }: { computer: ComputerDTO; onComma
       })}
       <Row
         label="Any other agent that speaks ACP"
+        quiet
         end={<Pill label="Add an agent" onPress={() => onCommand(COMMANDS.addAgent(c))} />}
         last
       />

@@ -11,6 +11,7 @@ import { api, errorText } from "../../../../../../src/client/api.ts";
 import { toast } from "../../../../../../src/client/store.ts";
 import { vaultFields } from "../../../../../../src/client/vault.ts";
 import type { VaultItemDTO } from "../../../../../../src/shared/api.ts";
+import { ACTION } from "../../../chrome.ts";
 import { Card, Page, Row } from "../../../rows.tsx";
 import { FONT, useColors } from "../../../theme.ts";
 import { Wrong } from "../../../ui.tsx";
@@ -85,7 +86,13 @@ export default function VaultItem() {
     <>
       <Stack.Screen options={{ title: item.name }} />
       <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button variant="done" accessibilityLabel="Save" disabled={!changed || !value.name.trim() || busy} onPress={save}>
+        <Stack.Toolbar.Button
+          variant="done"
+          style={ACTION}
+          accessibilityLabel="Save"
+          disabled={!changed || !value.name.trim() || busy}
+          onPress={save}
+        >
           Save
         </Stack.Toolbar.Button>
       </Stack.Toolbar>

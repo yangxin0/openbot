@@ -39,7 +39,8 @@ export default function BotPage() {
         <Stack.Toolbar.Button icon="xmark" accessibilityLabel="Close" onPress={() => router.back()} />
       </Stack.Toolbar>
       <Stack.Toolbar placement="right">{moreMenu(bot)}</Stack.Toolbar>
-      <Page>
+      {/* The bot's picture 44 under the sheet's top, between the two buttons, as the board has it. */}
+      <Page top={36}>
         <View style={styles.hero}>
           <BotPicture bot={bot} size={96} />
           <Text style={[styles.name, { color: c.text }]} accessibilityRole="header">

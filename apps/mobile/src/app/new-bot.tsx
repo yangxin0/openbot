@@ -12,6 +12,7 @@ import { defaultModelWords, FROM_TEMPLATE_NOTE, freshPicture, newBotBody, newBot
 import { haveBot, refreshTemplates, useStore } from "../../../../src/client/store.ts";
 import type { BotDTO } from "../../../../src/shared/api.ts";
 import { BotPicture } from "../bot-picture.tsx";
+import { ACTION } from "../chrome.ts";
 import { MoreMenu } from "../more-menu";
 import { type PictureChoice, PicturePicker } from "../picture-picker.tsx";
 import { Card, Hint, Label, Page, PageField, Row } from "../rows.tsx";
@@ -74,6 +75,7 @@ export default function NewBot() {
       <Stack.Toolbar placement="right">
         <Stack.Toolbar.Button
           variant="done"
+          style={ACTION}
           accessibilityLabel="Create"
           disabled={busy || (!chosen && !name.trim())}
           onPress={() => void create()}

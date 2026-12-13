@@ -5,6 +5,7 @@
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { api, errorText } from "../../../../../../src/client/api.ts";
+import { ACTION } from "../../../chrome.ts";
 import { Hint, Label, Page, PageField } from "../../../rows.tsx";
 import { Segmented } from "../../../segmented";
 import { MONO } from "../../../theme.ts";
@@ -45,7 +46,13 @@ export default function NewRoutine() {
         <Stack.Toolbar.Button icon="xmark" accessibilityLabel="Cancel" onPress={() => router.back()} />
       </Stack.Toolbar>
       <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button variant="done" accessibilityLabel="Create" disabled={busy || !ready} onPress={() => void create()}>
+        <Stack.Toolbar.Button
+          variant="done"
+          style={ACTION}
+          accessibilityLabel="Create"
+          disabled={busy || !ready}
+          onPress={() => void create()}
+        >
           Create
         </Stack.Toolbar.Button>
       </Stack.Toolbar>
