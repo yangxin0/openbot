@@ -2,7 +2,11 @@
 // (automatic signing; Xcode must be signed in to an account of that team), then `devicectl`. A free team's
 // profile lasts seven days. From apps/mobile, with Homebrew's Node first on PATH:
 //
-//   bun scripts/iphone.ts --team <TEAM_ID> [--device <name or UDID>] [--bundle <app identifier>]
+//   bun scripts/iphone.ts --team <TEAM_ID> [--device <name or UDID>] [--bundle <app identifier>] [--no-push]
+//
+// A free team cannot sign push notifications: --no-push builds without them (You's Notifications then says
+// so). With a paid team, the server's admin sets up push for that bundle id, in Apple's sandbox (a build signed
+// for development gets the sandbox's tokens).
 //
 // The team may also come from OPENBOT_APPLE_TEAM. It installs beside the web-view shell (dev.openbot.ios)
 // until that goes (PLAN 160i). App identifiers are unique across all of Apple's teams and dev.openbot.app is
@@ -12,6 +16,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { entitlementsWithoutPush } from "./no-push.ts";
 
 const MOBILE = join(import.meta.dir, "..");
 const args = process.argv.slice(2);
@@ -74,11 +79,12 @@ if (!existsSync(made) || ["package.json", "app.json"].some((f) => statSync(join(
   run("bun", ["expo", "prebuild", "--platform", "ios"], 15 * 60_000);
 
 const derived = join(MOBILE, "ios/build-device");
+const noPush = args.includes("--no-push") ? [`CODE_SIGN_ENTITLEMENTS=${entitlementsWithoutPush(MOBILE, derived)}`] : [];
 run(
   "xcodebuild",
   ["-workspace", "ios/OpenBot.xcworkspace", "-scheme", "OpenBot", "-configuration", "Release", "-destination", `id=${phone.udid}`]
     .concat(["-derivedDataPath", derived, "-allowProvisioningUpdates", `DEVELOPMENT_TEAM=${team}`, "CODE_SIGN_STYLE=Automatic"])
-    .concat([`PRODUCT_BUNDLE_IDENTIFIER=${bundle}`])
+    .concat([`PRODUCT_BUNDLE_IDENTIFIER=${bundle}`, ...noPush])
     .concat(["build", "-quiet"]),
   40 * 60_000,
 );

@@ -1187,8 +1187,12 @@ web port, and one UDP and one TCP port for the relay.
 160g2. [ ] A live view (Watch) and taking control, in a web view of the server's viewer page (a route that shows
     the live view alone); on a bot's computer, Watch, Open, and a tab or an agent tapped open it. It sees and
     drives a person's screen: a second reader before it is installed.
-160h. [ ] Push with Allow and Deny on approvals (and Notifications in You: this phone on or off, what it is
-    told), the share sheet, Shortcuts and a bot's shortcut, and dictation in the composer.
+160h. [x] Push (the canvas's "You on a phone", Notifications): after signing in to a server that can notify the
+    phone app, the system asks once and the phone's token goes to the server; Notifications in You (this phone
+    on or off, what it is told, a test, or why it cannot be on); a tap opens the chat, and an approval's Allow
+    and Deny open the app there and answer. A copy built without push says so (iphone.ts --no-push for a free
+    team; the simulator's, so no test reaches Apple). The words are shared with the web app.
+160h2. [ ] The share sheet into a bot, Shortcuts and a bot's shortcut, and dictation in the composer.
 160i. [ ] The web-view shells go: apps/ios and apps/android, their CI jobs and notes; the README, AGENTS.md
     and LESSONS.md say how the phone app is built.
 

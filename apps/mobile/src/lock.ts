@@ -19,6 +19,8 @@ export const lockOn = () => Storage.getItemSync(KEY) === "1";
 export const setLock = (on: boolean) => Storage.setItemSync(KEY, on ? "1" : "0");
 
 let shown = false;
+/** What waits for the lock to go (a chat a notification opens). */
+let waiting: (() => void)[] = [];
 function show() {
   if (shown) return;
   shown = true;
@@ -51,4 +53,13 @@ export async function unlock() {
   if (!ok) return;
   shown = false;
   router.back();
+  const now = waiting;
+  waiting = [];
+  for (const fn of now) fn();
+}
+
+/** Runs `fn` now, or once unlocked: nothing opens over the lock. */
+export function afterUnlock(fn: () => void) {
+  if (shown) waiting.push(fn);
+  else fn();
 }

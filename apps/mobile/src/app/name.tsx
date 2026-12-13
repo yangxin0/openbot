@@ -16,8 +16,9 @@ export default function NameSheet() {
   const c = useColors();
   const [text, setText] = useState(name ?? (kind === "new-section" ? "New section" : ""));
 
-  async function save() {
-    const named = text.trim();
+  /** `typed`: what the field holds on Return; its state may not have every key yet. */
+  async function save(typed = text) {
+    const named = typed.trim();
     if (!named) return;
     router.back();
     if (kind === "bot" && id) await api.patch(`/api/bots/${id}`, { name: named }).catch((err) => toast(errorText(err)));
@@ -32,12 +33,20 @@ export default function NameSheet() {
     <>
       <Stack.Screen options={{ title: TITLES[kind] ?? "Name" }} />
       <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button accessibilityLabel="Save" disabled={!text.trim()} onPress={save}>
+        <Stack.Toolbar.Button accessibilityLabel="Save" disabled={!text.trim()} onPress={() => void save()}>
           Save
         </Stack.Toolbar.Button>
       </Stack.Toolbar>
       <View style={[styles.page, { backgroundColor: c.main }]}>
-        <Field label="Name" value={text} onChangeText={setText} autoFocus selectTextOnFocus returnKeyType="done" onSubmitEditing={save} />
+        <Field
+          label="Name"
+          value={text}
+          onChangeText={setText}
+          autoFocus
+          selectTextOnFocus
+          returnKeyType="done"
+          onSubmitEditing={(e) => void save(e.nativeEvent.text)}
+        />
       </View>
     </>
   );

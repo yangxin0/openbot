@@ -1,5 +1,6 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { api, errorText } from "../../client/api.ts";
+import { NOTIFICATIONS_ABOUT, PUSH_KINDS } from "../../client/notifications.ts";
 import { botGlyphSvg, stillPictureSvg } from "../../client/picture-svg.ts";
 import { setPictureSizes, setState, signOut as signOutOfServer, toast, useStore } from "../../client/store.ts";
 import { timeAgo } from "../../client/transcript.ts";
@@ -491,12 +492,6 @@ function InstallApp() {
   );
 }
 
-const KINDS: { key: keyof PushDeviceDTO["prefs"]; label: string }[] = [
-  { key: "approvals", label: "Approvals" },
-  { key: "vaultRequests", label: "Vault requests" },
-  { key: "replies", label: "Replies while OpenBot is closed" },
-];
-
 /** A device name for the list: the platform and browser, roughly. */
 function deviceLabel(): string {
   const ua = navigator.userAgent;
@@ -571,9 +566,7 @@ function Notifications() {
   return (
     <section className="panel">
       <h2>Notifications</h2>
-      <p className="muted">
-        Get a notification when a bot needs your approval, even when OpenBot is closed. They never show secrets or tool output.
-      </p>
+      <p className="muted">{NOTIFICATIONS_ABOUT}</p>
       {!supported ? (
         <p className="muted small-text">
           This browser cannot show notifications from OpenBot. On iPhone and iPad, add OpenBot to the Home Screen first.
@@ -606,7 +599,7 @@ function Notifications() {
                 </span>
               </div>
               <div className="device-kinds">
-                {KINDS.map((k) => (
+                {PUSH_KINDS.map((k) => (
                   <label key={k.key}>
                     <input type="checkbox" checked={d.prefs[k.key]} onChange={(e) => setPref(d, k.key, e.target.checked)} />
                     {k.label}

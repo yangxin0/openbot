@@ -35,8 +35,9 @@ export default function ServerScreen() {
   const [wrong, setWrong] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  async function connect() {
-    const origin = serverOrigin(address);
+  /** `typed`: what the field holds on Return; its state may not have every key yet. */
+  async function connect(typed = address) {
+    const origin = serverOrigin(typed);
     if (!origin) return setWrong("That is not a server address.");
     setBusy(true);
     setWrong(null);
@@ -75,11 +76,11 @@ export default function ServerScreen() {
           autoCapitalize="none"
           autoCorrect={false}
           returnKeyType="go"
-          onSubmitEditing={connect}
+          onSubmitEditing={(e) => void connect(e.nativeEvent.text)}
         />
         {wrong ? <Wrong>{wrong}</Wrong> : null}
         <Note>OpenBot runs on a server you or your team host. You sign in on the next screen.</Note>
-        <MainButton label={busy ? "Connecting…" : "Connect"} busy={busy} disabled={!address.trim()} onPress={connect} />
+        <MainButton label={busy ? "Connecting…" : "Connect"} busy={busy} disabled={!address.trim()} onPress={() => void connect()} />
       </View>
       {servers.length ? (
         <View style={styles.known}>

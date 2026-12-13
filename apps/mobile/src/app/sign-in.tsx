@@ -8,6 +8,7 @@ import { ScrollView, StyleSheet, Text, type TextInput, View } from "react-native
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { errorText } from "../../../../src/client/api.ts";
 import { serverName } from "../address.ts";
+import { askAfterSigningIn } from "../notifications.ts";
 import { keepSession } from "../servers.ts";
 import { FONT, useColors } from "../theme.ts";
 import { Field, MainButton, PlainButton, Wrong } from "../ui.tsx";
@@ -56,12 +57,16 @@ export default function SignIn() {
       .catch(() => {});
   }, [origin]);
 
-  async function submit() {
+  /** `password`: what its field holds on Return; the state may not have every key yet. */
+  async function submit(password = secret) {
     setBusy(true);
     setWrong(null);
     try {
-      const { status, data } = await ask(origin, "POST", mode === "signup" ? "/api/users" : "/api/session", { username, password: secret });
-      if (status === 201 && typeof data?.token === "string") return keepSession(origin, data.token);
+      const { status, data } = await ask(origin, "POST", mode === "signup" ? "/api/users" : "/api/session", { username, password });
+      if (status === 201 && typeof data?.token === "string") {
+        askAfterSigningIn();
+        return keepSession(origin, data.token);
+      }
       setWrong(data?.error ?? `The server answered ${status}.`);
     } catch (err) {
       // Only a request that did not reach the server says so (a TypeError, or one that took too long).
@@ -111,10 +116,10 @@ export default function SignIn() {
             textContentType={mode === "signup" ? "newPassword" : "password"}
             autoComplete={mode === "signup" ? "new-password" : "current-password"}
             returnKeyType="go"
-            onSubmitEditing={submit}
+            onSubmitEditing={(e) => void submit(e.nativeEvent.text)}
           />
           {wrong ? <Wrong>{wrong}</Wrong> : null}
-          <MainButton label={title} busy={busy} disabled={!username || !secret} onPress={submit} />
+          <MainButton label={title} busy={busy} disabled={!username || !secret} onPress={() => void submit()} />
           {signupOpen ? (
             <PlainButton
               label={mode === "signup" ? "I have an account" : "Create an account"}

@@ -77,6 +77,7 @@ export function Row({
   last,
   onPress,
   danger,
+  dim,
   a11y,
 }: {
   icon?: SymbolName;
@@ -97,6 +98,8 @@ export function Row({
   last?: boolean;
   onPress?: () => void;
   danger?: boolean;
+  /** Words greyed: what cannot be changed here (notifications a server cannot send). */
+  dim?: boolean;
   /** What VoiceOver says, when not the words shown. */
   a11y?: string;
 }) {
@@ -110,7 +113,14 @@ export function Row({
         {lead}
         {icon ? <SymbolView name={icon as never} size={20} tintColor={iconColor ?? c.muted} style={styles.icon} /> : null}
         <View style={styles.words}>
-          <Text style={[styles.rowText, { color: danger ? c.danger : c.text }, big && styles.bigText, center && styles.centerText]}>
+          <Text
+            style={[
+              styles.rowText,
+              { color: danger ? c.danger : dim ? c.muted : c.text },
+              big && styles.bigText,
+              center && styles.centerText,
+            ]}
+          >
             {label}
           </Text>
           {sub ? <Text style={[styles.sub, { color: subColor ?? c.muted }]}>{sub}</Text> : null}

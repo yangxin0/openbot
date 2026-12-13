@@ -19,8 +19,9 @@ export default function Memory() {
     loadMemories(id).catch((err) => toast(errorText(err)));
   }, [id]);
 
-  async function add() {
-    const fact = text.trim();
+  /** `typed`: what the field holds on Return; its state may not have every key yet (letters were lost). */
+  async function add(typed = text) {
+    const fact = typed.trim();
     if (!fact) return;
     try {
       await api.post(`/api/bots/${id}/memories`, { text: fact });
@@ -68,7 +69,7 @@ export default function Memory() {
               selectionColor={c.focus}
               value={text}
               onChangeText={setText}
-              onSubmitEditing={() => void add()}
+              onSubmitEditing={(e) => void add(e.nativeEvent.text)}
               returnKeyType="done"
               submitBehavior="submit"
               style={[styles.field, { color: c.text }]}

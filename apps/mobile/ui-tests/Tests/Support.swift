@@ -24,6 +24,19 @@ enum Phone {
         _ = XCTWaiter.wait(for: [done], timeout: 25)
     }
 
+    /// Asks run.ts something ("apns/sent": how many notifications its stand-in for Apple's push service got).
+    static func ask(_ what: String) -> String {
+        guard let base = env["OPENBOT_CONTROL"], let url = URL(string: "\(base)/\(what)") else { return "" }
+        var answer = ""
+        let done = XCTestExpectation(description: what)
+        URLSession.shared.dataTask(with: URLRequest(url: url, timeoutInterval: 20)) { data, _, _ in
+            answer = data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+            done.fulfill()
+        }.resume()
+        _ = XCTWaiter.wait(for: [done], timeout: 25)
+        return answer
+    }
+
     /// Waits for an element; when it does not come, a picture of the screen says what was there instead.
     static func waitFor(_ element: XCUIElement, _ seconds: TimeInterval, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
         if element.waitForExistence(timeout: seconds) { return }
@@ -48,9 +61,15 @@ enum Phone {
         let password = app.secureTextFields["Password"]
         password.tap()
         password.typeText("password123\n")
-        // The phone offers to keep the password (its own sheet over the app).
+        // The phone offers to keep the password (its own sheet over the app); on a busy Mac it came after 4 s.
+        notNow(app, 12)
+    }
+
+    /// Says no to keeping the password, if the phone offers it within `seconds`: its sheet covers the app, and
+    /// every tap meant for your bots then lands on it.
+    static func notNow(_ app: XCUIApplication, _ seconds: TimeInterval) {
         let notNow = app.buttons["Not Now"]
-        if notNow.waitForExistence(timeout: 4) { notNow.tap() }
+        if notNow.waitForExistence(timeout: seconds) { notNow.tap() }
     }
 
     /// A row of your bots, by the name its line begins with.
@@ -82,6 +101,7 @@ enum Phone {
         waitFor(row, 20, "\(name) in your bots")
         let composer = app.textViews.matching(NSPredicate(format: "label BEGINSWITH %@", "Message \(name)")).firstMatch
         for _ in 0 ..< 3 {
+            notNow(app, 0)
             if row.exists { row.tap() }
             if composer.waitForExistence(timeout: 5) { return }
         }
@@ -93,6 +113,7 @@ enum Phone {
     static func openYou(_ app: XCUIApplication) {
         let account = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "alex, ")).firstMatch
         for _ in 0 ..< 3 {
+            notNow(app, 0)
             if app.buttons["You"].exists { app.buttons["You"].tap() }
             if account.waitForExistence(timeout: 5) { return }
         }

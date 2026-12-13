@@ -14,13 +14,15 @@ import { getState, loadSession, setState, useStore } from "../../../../src/clien
 import { applySavedTheme } from "../appearance.ts";
 import { useChrome } from "../chrome.ts";
 import { useLock } from "../lock.ts";
+import { setUpNotifications, useAskAfterSigningIn, useNotificationAnswers } from "../notifications.ts";
 import { dropSession, useServers } from "../servers.ts";
 import { useColors } from "../theme.ts";
 import { Toast } from "../toast.tsx";
 
 void SplashScreen.preventAutoHideAsync();
-// The theme chosen on this phone, before anything is drawn.
+// The theme chosen on this phone, before anything is drawn; how notifications show and are answered.
 applySavedTheme();
+setUpNotifications();
 
 export default function Root() {
   const [fonts] = useFonts({ Inter_400Regular, Inter_500Medium, Inter_600SemiBold });
@@ -30,7 +32,11 @@ export default function Root() {
   const scheme = useColorScheme();
   const chrome = useChrome();
   const signedIn = !!current?.signedIn;
-  useLock(!!useRootNavigationState()?.key && !!fonts);
+  const ready = !!useRootNavigationState()?.key && !!fonts;
+  // The lock first: a chat a notification opens waits for it (lock.ts's afterUnlock).
+  useLock(ready);
+  useNotificationAnswers(ready);
+  useAskAfterSigningIn();
 
   // Signed in: what the phone saved shows at once, then the server's (the store's loadSession).
   useEffect(() => {

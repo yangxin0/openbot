@@ -1,6 +1,6 @@
 // You (the canvas's "You on a phone"): your account, then Settings' sections and the app's own (the theme,
 // this server, the lock, another server), and Sign out at the end, as the web app's You on a phone lists them.
-// Notifications come with push in 160h.
+// Notifications (160h) says whether this phone gets them.
 
 import { router, Stack, useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
@@ -10,6 +10,7 @@ import { leaveServer, signOut, useStore } from "../../../../../src/client/store.
 import type { SessionDTO, VaultItemDTO } from "../../../../../src/shared/api.ts";
 import { savedTheme, THEMES } from "../../appearance.ts";
 import { lockOn, setLock, UNLOCK_WITH } from "../../lock.ts";
+import { permission, thisPhone } from "../../notifications.ts";
 import { Card, Initial, Label, Page, Row } from "../../rows.tsx";
 import { leaveCurrent } from "../../servers.ts";
 import { useColors } from "../../theme.ts";
@@ -21,6 +22,7 @@ export default function You() {
   const [theme, setTheme] = useState(savedTheme);
   const [devices, setDevices] = useState<number | null>(null);
   const [vault, setVault] = useState<number | null>(null);
+  const [notified, setNotified] = useState<boolean | null>(null);
   const [lock, setLockShown] = useState(lockOn);
   // Back from one of its screens: the theme, the vault and the devices as they are now.
   useFocusEffect(
@@ -33,6 +35,9 @@ export default function You() {
       api
         .get<VaultItemDTO[]>("/api/vault")
         .then((list) => setVault(list.length))
+        .catch(() => {});
+      Promise.all([thisPhone(), permission()])
+        .then(([here, allowed]) => setNotified(!!here && allowed !== "denied"))
         .catch(() => {});
     }, []),
   );
@@ -70,6 +75,13 @@ export default function You() {
             value={vault === null ? "" : String(vault)}
             chevron
             onPress={() => open("vault")}
+          />
+          <Row
+            icon={{ ios: "bell", android: "notifications" }}
+            label="Notifications"
+            value={notified === null ? "" : notified ? "On" : "Off"}
+            chevron
+            onPress={() => open("notifications")}
           />
           <Row
             icon={{ ios: "laptopcomputer.and.iphone", android: "devices" }}

@@ -8,9 +8,12 @@
 // to --shots. Every wait has its own end; the server and the simulator's app are stopped in `finally`.
 
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { generateKeyPairSync } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import http2 from "node:http2";
+import { cpus, loadavg, tmpdir } from "node:os";
 import { join } from "node:path";
+import { entitlementsWithoutPush } from "../scripts/no-push.ts";
 
 const MOBILE = join(import.meta.dir, "..");
 const REPO = join(MOBILE, "../..");
@@ -216,14 +219,89 @@ await api("POST", `/api/bots/${keeper.id}/inbox`, {
 for (let i = 0; i < 100 && (await api("GET", `/api/bots/${keeper.id}`)).body?.state !== "idle"; i++) await Bun.sleep(100);
 await tell(keeper.id, "/vault-request deploy-key secret to deploy the new build");
 
+// Push to this phone (NotificationsTests): a stand-in for Apple's push service, which the server sends to once a
+// test turns it on (and off at its end: the others sign in without the system's question), the phone's own
+// subscription (the simulator's copy is built without push: no-push.ts), and notifications the simulator
+// delivers itself (simctl push), as Apple's would arrive.
+const apnsKey = join(data, "AuthKey.p8");
+writeFileSync(apnsKey, generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey.export({ type: "pkcs8", format: "pem" }));
+let apnsSent = 0;
+const apnsServer = http2.createServer();
+apnsServer.on("stream", (stream) => {
+  stream.on("data", () => {});
+  stream.on("end", () => {
+    apnsSent++;
+    stream.respond({ ":status": 200, "apns-id": "test" });
+    stream.end();
+  });
+});
+await new Promise<void>((resolve) => apnsServer.listen(0, "127.0.0.1", resolve));
+const APNS = {
+  keyFile: apnsKey,
+  keyId: "TESTKEY000",
+  teamId: "TESTTEAM00",
+  topic: BUNDLE_ID,
+  host: `http://127.0.0.1:${(apnsServer.address() as { port: number }).port}`,
+};
+/** The server again, with push to the phone app set up or not. */
+async function restart(apns: typeof APNS | null) {
+  const stopping = app;
+  app = null;
+  await stopping?.stop();
+  config.apns = apns;
+  app = await startApp(config);
+  connectComputer();
+}
+/** The phone's own subscription: its newest session (it signed in last) gets a device token. */
+function subscribePhone() {
+  const me = app?.store.userByName("alex");
+  const newest = me && app?.store.sessionsOf(me.id).sort((a, b) => b.created_at - a.created_at)[0];
+  if (!me || !newest) return;
+  app?.store.savePushSubscription({
+    user_id: me.id,
+    session_hash: newest.token_hash,
+    endpoint: `apns:${"0f".repeat(32)}`,
+    p256dh: "",
+    auth: "",
+    label: "OpenBot app on iPhone",
+    prefs_json: "{}",
+  });
+}
+/** An approval of Builder's (the one waiting, else a new one), delivered as the server's notification for it
+ * (notifier.ts, native-push.ts). */
+async function notifyApproval() {
+  const waiting = async () =>
+    ((await api("GET", "/api/approvals")).body as { id: string; botId: string }[]).find((x) => x.botId === builder.id);
+  if (!(await waiting())) await tell(builder.id, "/sh sudo systemctl restart web");
+  const a = await waiting();
+  if (!a) throw new Error("Builder has no approval waiting");
+  const payload = join(data, "approval.apns");
+  writeFileSync(
+    payload,
+    JSON.stringify({
+      aps: {
+        alert: { title: "Builder needs your approval", body: "Allow: Run “sudo systemctl restart web”?" },
+        sound: "default",
+        "thread-id": "approval",
+        category: "APPROVAL",
+      },
+      url: `#/bots/${builder.id}`,
+      approvalId: a.id,
+    }),
+  );
+  spawnSync("xcrun", ["simctl", "push", udid, BUNDLE_ID, payload]);
+}
+
 const control = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
   async fetch(req) {
     const what = new URL(req.url).pathname;
     if (what === "/stop" && app) {
-      await app.stop();
+      // Gone first, so the stand-in computer does not connect again to the server that stops.
+      const stopping = app;
       app = null;
+      await stopping.stop();
     } else if (what === "/start" && !app) {
       app = await startApp(config);
       connectComputer();
@@ -233,6 +311,13 @@ const control = Bun.serve({
     // Face ID on the simulator (YouTests): a face enrolled or none, and a face that matches.
     else if (what === "/face-id/enrolled" || what === "/face-id/none") faceId(what.endsWith("enrolled") ? "1" : "0");
     else if (what === "/face-id/match") simNotify(["-p", "com.apple.BiometricKit_Sim.pearl.match"]);
+    // Push to the phone app (NotificationsTests).
+    else if (what === "/apns/on" || what === "/apns/off") await restart(what === "/apns/on" ? APNS : null);
+    else if (what === "/apns/sent") return new Response(String(apnsSent));
+    else if (what === "/push/phone") subscribePhone();
+    else if (what === "/push/approval") await notifyApproval();
+    // What still waits for you (a failing test says it).
+    else if (what === "/approvals") return Response.json((await api("GET", "/api/approvals")).body);
     return new Response("ok");
   },
 });
@@ -270,7 +355,8 @@ async function testClass(name: string): Promise<{ result: string; ran: number; f
   const test = spawn(
     "xcodebuild",
     ["test", "-project", "OpenBotUITests.xcodeproj", "-scheme", "OpenBotUITests", "-destination", `id=${udid}`]
-      .concat(["-derivedDataPath", "build", "CODE_SIGNING_ALLOWED=NO"])
+      // A failure's pictures say enough; Xcode's own diagnostics of the simulator took 10 minutes.
+      .concat(["-derivedDataPath", "build", "-collect-test-diagnostics", "never", "CODE_SIGNING_ALLOWED=NO"])
       .concat([`-only-testing:OpenBotUITests/${name}`]),
     {
       cwd: HERE,
@@ -338,6 +424,8 @@ try {
         "ios/build",
         // Signed to run here (no team needed): an unsigned app has no keychain to keep its session in.
         "CODE_SIGN_IDENTITY=-",
+        // Without push: registering would reach Apple (NotificationsTests gives the server this phone itself).
+        `CODE_SIGN_ENTITLEMENTS=${entitlementsWithoutPush(MOBILE, join(MOBILE, "ios/build"))}`,
         "build",
         "-quiet",
       ]),
@@ -363,6 +451,11 @@ try {
     run("xcrun", ["simctl", "bootstatus", udid, "-b"], MOBILE, 5 * 60_000);
   }
   spawnSync("xcrun", ["simctl", "ui", udid, "appearance", value("--appearance") ?? "dark"]);
+  // A simulator that has just started stays busy for minutes (its system's own apps), and so may the Mac: taps
+  // and keys sent meanwhile were lost (a fact typed as "U"). The tests wait for the Mac's load to drop under its
+  // cores, five minutes at most.
+  for (const until = Date.now() + 5 * 60_000; loadavg()[0] >= cpus().length && Date.now() < until; ) await Bun.sleep(5000);
+  console.log(`Load ${loadavg()[0].toFixed(1)} on ${cpus().length} cores.`);
 
   // --- The tests: each class on the app installed fresh (signed out, nothing saved).
   if (run("xcodegen", ["generate", "--quiet"], HERE, 2 * 60_000) !== 0) throw new Error("xcodegen failed");
@@ -391,6 +484,10 @@ try {
   if (faceIdBefore !== null) faceId(faceIdBefore);
   if (keyboardsBefore !== null) setKeyboards(keyboardsBefore);
   control.stop(true);
-  await app?.stop();
+  apnsServer.close();
+  // Gone first: a stand-in computer that connects again would keep this process alive.
+  const stopping = app;
+  app = null;
+  await stopping?.stop();
   rmSync(data, { recursive: true, force: true });
 }
