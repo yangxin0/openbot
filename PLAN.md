@@ -1203,6 +1203,11 @@ web port, and one UDP and one TCP port for the relay.
 160i. [x] The web-view shells go: apps/ios and apps/android, their CI jobs and notes; the README, AGENTS.md
     and LESSONS.md say how the phone app is built. The release workflow builds the phone app instead: an APK
     (signed with the maintainers' key, Firebase from its secrets) and TestFlight (or a simulator build).
+161. [x] A list in a phone chat's bubble keeps its width. Found on the developer's iPhone (13 Dec): a reply with a
+    list under short lines drew the list in a narrow column that ran out of its bubble and under the composer. A
+    list item's text had `flex: 1`: no width of its own in a bubble that shrinks to fit, so the bubble took the
+    width of its other lines and the list's height was measured at the full width. Its own width now
+    (`flexShrink: 1`). The mock model's `/say` takes `\n` for a new line, so a test can ask for such a reply.
 
 ## Not planned yet
 

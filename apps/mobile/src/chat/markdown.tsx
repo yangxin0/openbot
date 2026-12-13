@@ -157,7 +157,9 @@ const styles = StyleSheet.create({
   list: { gap: 4 },
   listRow: { flexDirection: "row", gap: 8 },
   mark: { minWidth: 14 },
-  listText: { flex: 1 },
+  // Its own width, shrinking when the bubble is full: with `flex: 1` it had none, a bubble took the width of its
+  // other lines, and the list's height was measured at the full width but drawn in the narrow one (it ran out).
+  listText: { flexShrink: 1 },
   quote: { borderLeftWidth: 3, paddingLeft: 10 },
   table: { marginTop: 2 },
   tableRow: { flexDirection: "row", borderBottomWidth: StyleSheet.hairlineWidth },

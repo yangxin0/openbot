@@ -56,4 +56,52 @@ final class ChatTests: XCTestCase {
         Phone.waitFor(Phone.any(app, "line 1."), 10, "the first line, by scrolling up")
         Phone.save("chat-3-earlier")
     }
+
+    /// A reply whose list is wider than its other lines: the bubble takes the list's width, and all of the list
+    /// stays in it and above the composer (a list once kept the width of the short line over it, and its last
+    /// item ran out of the bubble and under the composer).
+    func testAListWiderThanTheLinesOverIt() throws {
+        try Phone.needServer()
+        let app = Phone.app()
+        app.launch()
+        Phone.signIn(app)
+
+        Phone.open(app, "Writer")
+        let field = app.textViews.matching(NSPredicate(format: "label BEGINSWITH %@", "Message Writer")).firstMatch
+        Phone.waitFor(field, 15, "the composer")
+        field.tap()
+        let bullets = [
+            "Refresh the numbers of one account once (read only)",
+            "List what one account used (requests, tokens, cost)",
+            "Find out why account 61 went missing (the audit log may say)",
+        ]
+        field.typeText("/say Done, that is all.\\n\\nIf you want, I can:\\n\\n" + bullets.map { "- \($0)" }.joined(separator: "\\n"))
+        app.buttons["Send"].tap()
+        let items = bullets.map { app.staticTexts[$0].firstMatch }
+        let inItsBubble = { (when: String) in
+            for (i, item) in items.enumerated() {
+                // The short line's own words are 126 points wide: the list was squeezed into that.
+                XCTAssertGreaterThan(item.frame.width, 200, "\(when): item \(i + 1) has the bubble's whole width")
+                XCTAssertLessThanOrEqual(item.frame.height, 50, "\(when): item \(i + 1) takes two lines at most")
+                if i > 0 {
+                    XCTAssertLessThanOrEqual(items[i - 1].frame.maxY, item.frame.minY + 1, "\(when): item \(i + 1) begins under item \(i)")
+                }
+            }
+            XCTAssertLessThanOrEqual(items[2].frame.maxY, field.frame.minY, "\(when): the last item ends above the composer")
+        }
+
+        // As it arrives, over the keyboard.
+        Phone.waitFor(items[2], 20, "the bot's list")
+        sleep(2)
+        Phone.save("chat-4-list")
+        inItsBubble("as it arrives")
+
+        // And at rest, the chat opened again.
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Back to your bots")).firstMatch.tap()
+        Phone.open(app, "Writer")
+        Phone.waitFor(items[2], 15, "the list, the chat opened again")
+        sleep(1)
+        Phone.save("chat-4-list-again")
+        inItsBubble("opened again")
+    }
 }

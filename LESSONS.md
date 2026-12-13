@@ -13,7 +13,7 @@ Add a line in the commit that found it, or sharpen an old line instead of repeat
 - A changed colour is grepped by its old value in the styles and on every board (an old blue stayed a day).
 
 ## Tests
-- `getByText` in a chat also finds your own bubble; streamed words show before the message. The mock model reads a message's last line only.
+- `getByText` in a chat also finds your own bubble; streamed words show before the message. The mock model reads a message's last line only (`/say` takes `\n` for a new line).
 - `setOffline` is not offline: use `link.down()` of `test/slow-link.ts`. `boundingBox` measures hidden elements. A button under growing text needs `force`. A `reader.read()` loop that misses `done` spins: no timer fires again. A pseudo-element's computed size is there without `content`: check `content`. `requestVideoFrameCallback` counts paints: use `framesDecoded`.
 - `startApp` serves pages only with `{ routes: await webRoutes() }`; hooks have the 5 s limit. Xvfb resets when its last client leaves (CI: `-noreset`): say "no screen".
 - Read a window's place only after it stops moving, the pointer in a known place first. `rsync` needs `-c`; zsh does not word-split `$vars`; use `grep -a`. Never expect ids or sizes that depend on neighbouring tests. Resolve outside paths; never just join them.
@@ -35,7 +35,7 @@ Add a line in the commit that found it, or sharpen an old line instead of repeat
 ## Phone apps
 - iPhone installs need Xcode signed in; a free team cannot sign push (`--no-push` edits the project's entitlements: `no-push.ts`, also the simulator's, so no test reaches Apple); an App Group registers only with the team in the project's own settings (`ios.appleTeamId` via `app.config.ts`), never from xcodebuild's command line; ids and groups are global (`iphone.ts` adds the team); deleting a free team's last app drops the phone's trust in it (Settings > General > VPN & Device Management).
 - A WKWebView (the live view's) takes the keyboard off the window and calls it a zoom (1.07), kept afterwards without `maximum-scale=1`; it slides its page unless its scroll offset is pinned.
-  Android builds only in CI. React Native's iPhone `Switch` sets `alignSelf: flex-start` on itself: centre it in its row. A controlled `TextInput`'s state lags fast keys: Return submits `e.nativeEvent.text` (facts arrived as "U").
+  Android builds only in CI. React Native's iPhone `Switch` sets `alignSelf: flex-start` on itself: centre it in its row. A controlled `TextInput`'s state lags fast keys: Return submits `e.nativeEvent.text` (facts arrived as "U"). A `flex: 1` text in a box that shrinks to fit (a chat bubble) has no width of its own, and its height is measured at the full width: `flexShrink: 1`.
   expo-share-intent writes its extension's App Group from the app's identifier at prebuild (a team's build prebuilds with its own: `app.config.ts`), names it after its Xcode target (`plugins/share-name.js` renames it) and opens the app with `openbot://dataUrl=` (`+native-intent`).
   expo-image-picker's `microphonePermission: false` removes the microphone's description and blocks Android's for every package; expo-speech-recognition's Web Speech stand-in lists only the newest result an event.
   react-native-webview hands an address its `originWhitelist` refuses to another app (`Linking`): allow `["*"]` and refuse in `onShouldStartLoadWithRequest`; a pressed `aria-pressed` button is not `.buttons` to XCUITest.

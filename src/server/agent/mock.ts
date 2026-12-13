@@ -16,7 +16,7 @@
 //   /desktop <purpose>        start on the desktop's apps (desktop)
 //   /app <tool> <json>       one of Cua Driver's tools, e.g. /app click {"element_token":"s00000001:5"}
 //   /bots                    list the other bots
-//   /say <text>              reply with exactly this text
+//   /say <text>              reply with exactly this text (\n in it begins a new line: paragraphs, a list)
 //   /fail <text>             the provider fails with this text
 //   anything else            echoed back
 //
@@ -108,7 +108,7 @@ export function mockReply(context: { messages: readonly Message[] }): MockReply 
     return { kind: "text", text: lines.join("\n\n") };
   }
   const text = lastUserText(messages);
-  if (text.startsWith("/say ")) return { kind: "text", text: text.slice(5) };
+  if (text.startsWith("/say ")) return { kind: "text", text: text.slice(5).replaceAll("\\n", "\n") };
   if (text.startsWith("/fail ")) return { kind: "fail", text: text.slice(6) };
   const call = parseCommand(text);
   if (call) return { kind: "tool", ...call };
