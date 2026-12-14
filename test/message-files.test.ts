@@ -10,6 +10,7 @@ import { detectBrowser, realEnv } from "../src/computer/capabilities.ts";
 import { createProviderEntry, Models } from "../src/server/agent/models.ts";
 import { type App, startApp } from "../src/server/app.ts";
 import { loadConfig } from "../src/server/config.ts";
+import { botFileOf } from "../src/server/db.ts";
 import { webRoutes } from "../src/server/web.ts";
 import type { ServerEvent } from "../src/shared/api.ts";
 import {
@@ -24,6 +25,8 @@ import {
   nameParts,
   sizeLabel,
 } from "../src/shared/message-files.ts";
+import { botMessage, storeChat, toolCall, toolResult, userMessage } from "./fixtures/messages.ts";
+import { noisePng } from "./png.ts";
 import { FAST, RELAYED, type SlowLink, slowLink } from "./slow-link.ts";
 
 const chrome = detectBrowser(null, realEnv());
@@ -522,4 +525,77 @@ describe.skipIf(!chrome)("a file in a chat", () => {
       await browser.close();
     }
   }, 90_000);
+});
+
+describe.skipIf(!chrome)("a file a bot sent", () => {
+  test("under its words: the picture 300 wide, which opens large; text opens as text; anything else is saved", async () => {
+    const bot = await newBot("Sender");
+    const png = noisePng(600, 400);
+    const kept = (name: string, media_type: string, bytes: Uint8Array, size?: { width: number; height: number }) =>
+      app.store.addBotFile(
+        {
+          bot_id: bot,
+          computer_id: "c",
+          call_id: "call_s1",
+          name,
+          media_type,
+          size: bytes.length,
+          width: size?.width ?? null,
+          height: size?.height ?? null,
+        },
+        bytes,
+      );
+    const files = [
+      kept("rates.png", "image/png", png, { width: 600, height: 400 }),
+      kept("rates.csv", "text/csv", new TextEncoder().encode("currency,rate\nSGD,518.71\n")),
+      kept("report.pdf", "application/pdf", new TextEncoder().encode("%PDF-1.4 x")),
+    ];
+    app.store.claimBotFiles(
+      bot,
+      files.map((f) => f.id),
+      "main",
+    );
+    const sent = {
+      ...toolResult("s1", "send_files", [{ type: "text", text: "Sent your user 3 files." }]),
+      details: { input: { paths: ["rates.png", "rates.csv", "report.pdf"] }, files: files.map(botFileOf) },
+    };
+    storeChat(app.store, bot, [
+      userMessage("Send me the rates."),
+      toolCall("s1", "send_files", { paths: ["rates.png", "rates.csv", "report.pdf"] }),
+      sent as never,
+      botMessage("Here they are."),
+    ]);
+
+    const browser = await chromium.launch({ executablePath: chrome!.executable, headless: true });
+    try {
+      const { page } = await openApp(browser, `#/bots/${bot}`);
+      const picture = page.locator(".bot-pictures .chat-picture.bot");
+      await picture.waitFor({ timeout: 10_000 });
+      // Under the bot's words, the pictures first, then the files.
+      const [words, pictures, cards] = await Promise.all(
+        [page.locator(".bubble.bot", { hasText: "Here they are." }), page.locator(".bot-pictures"), page.locator(".bot-files")].map((l) =>
+          l.boundingBox(),
+        ),
+      );
+      expect(words!.y + words!.height).toBeLessThanOrEqual(pictures!.y);
+      expect(pictures!.y + pictures!.height).toBeLessThanOrEqual(cards!.y);
+      expect(Math.round((await picture.boundingBox())!.width)).toBe(300);
+      expect(await page.locator(".steps-group").textContent()).toContain("1 step");
+
+      // The picture opens large, saying who sent it.
+      await picture.locator("button").click();
+      await page.getByText("Sender sent this", { exact: false }).waitFor();
+      await page.keyboard.press("Escape");
+      // Text opens as text.
+      await page.locator(".bot-files button.file-card", { hasText: "rates.csv" }).click();
+      await page.getByText("SGD,518.71").waitFor();
+      await page.keyboard.press("Escape");
+      // Anything else is saved, with its name.
+      const saved = page.waitForEvent("download");
+      await page.locator(".bot-files a.file-card", { hasText: "report.pdf" }).click();
+      expect((await saved).suggestedFilename()).toBe("report.pdf");
+    } finally {
+      await browser.close();
+    }
+  }, 60_000);
 });

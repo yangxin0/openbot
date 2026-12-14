@@ -87,6 +87,31 @@ describe("the transcript", () => {
     expect(card).toMatchObject({ name: "Daily", cron: "0 8 * * *", nextRunAt: Date.UTC(2026, 11, 2, 8) });
   });
 
+  test("files the bot sent show under its next words: the pictures, then the other files; after the steps when no words follow", () => {
+    const sent = (toolCallId: string, files: object[], secondsIn: number): MessageDTO => ({
+      ...result(toolCallId, "Sent your user rates.png (1 KB): they show with your answer.", secondsIn),
+      files: files as never,
+    });
+    const png = { id: "bf_1", name: "rates.png", mediaType: "image/png", bytes: 900, width: 12, height: 8, url: "/api/bots/b/files/bf_1" };
+    const csv = { id: "bf_2", name: "rates.csv", mediaType: "text/csv", bytes: 40, url: "/api/bots/b/files/bf_2" };
+    const messages = [
+      msg("user", [{ type: "text", text: "Send me the rates." }], 0),
+      msg("assistant", [{ type: "toolCall", id: "s1", name: "send_files", arguments: { paths: ["rates.png", "rates.csv"] } }], 1),
+      sent("s1", [png, csv], 2),
+      msg("assistant", [{ type: "text", text: "Here they are." }], 3),
+      msg("user", [{ type: "text", text: "And again, alone." }], 10),
+      msg("assistant", [{ type: "toolCall", id: "s2", name: "send_files", arguments: { paths: ["rates.png"] } }], 11),
+      sent("s2", [png], 12),
+    ];
+    const items = itemsOf(messages, resultsOf(messages)).filter((i) => i.kind !== "time");
+    expect(items.map((i) => i.kind)).toEqual(["user", "steps", "bot", "botfiles", "user", "steps", "botfiles"]);
+    expect(items[3]).toMatchObject({
+      pictures: [{ type: "url", url: png.url, media_type: "image/png", bytes: 900, width: 12, height: 8 }],
+      files: [{ type: "url", url: csv.url, media_type: "text/csv", bytes: 40, name: "rates.csv" }],
+    });
+    expect((items[6] as any).files).toEqual([]);
+  });
+
   test("your bubbles take the bot's colour, deepened until white text reads clearly", () => {
     expect(bubbleColors("#ffc800")).toEqual({ background: "#ffc800", color: "#141414" });
     const violet = bubbleColors("#8b5cf6");

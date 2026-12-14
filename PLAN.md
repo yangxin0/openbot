@@ -1313,7 +1313,10 @@ web port, and one UDP and one TCP port for the relay.
     thread they were sent in; ones no result named go after ten minutes. Their owner fetches them: a picture or plain
     text shows, anything else is saved, never run. Clearing the chat takes them. The server takes a body of 21 MB
     for this; JSON and a computer's pictures keep their 4 MB.
-175b. [ ] The web app shows them under the answer, and opens them in the picture and file views.
+175b. [x] The web app shows them under the answer's words, as the board draws them: a picture 300 wide (150
+    beside another), which opens in the picture view ("Sender sent this"); then a file's card, which opens text
+    as text and saves anything else. Without words after them they follow the steps. The step says "Sent you
+    rates.png", or "Sent you 3 files".
 175c. [ ] The phone app does the same.
 
 ## Not planned yet

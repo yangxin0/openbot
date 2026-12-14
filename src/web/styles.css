@@ -2481,6 +2481,26 @@ button.file-card:hover:not(:disabled) {
   border-radius: 14px;
 }
 
+/* What a bot sent you (the canvas's "A bot sends you a picture or a file"): under its words, on its side. */
+.chat-picture.bot {
+  flex: none;
+  border-radius: 12px;
+}
+
+.bot-pictures,
+.bot-files {
+  align-self: flex-start;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-width: min(100%, 640px);
+}
+
+.bot-files .file-card {
+  text-decoration: none;
+  color: inherit;
+}
+
 /* A picture that does not say its size: a usual shape while it comes, its own size then. */
 .chat-picture.unsized:not(.here) {
   width: min(100%, 320px);

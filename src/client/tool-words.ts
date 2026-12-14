@@ -58,6 +58,10 @@ export function toolTitle(name: string, input: any, desktop: DesktopWordsFrom = 
       return `Listed ${input?.path ?? "the working folder"}`;
     case "screenshot":
       return "Took a screenshot";
+    case "send_files": {
+      const names = uploadNames(input).map((p) => p.split(/[\\/]/).pop());
+      return names.length === 1 ? `Sent you ${names[0]}` : `Sent you ${names.length} files`;
+    }
     case "memory_save":
       return `Remembered: ${input?.text ?? ""}`;
     case "memory_forget":

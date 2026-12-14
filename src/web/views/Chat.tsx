@@ -632,6 +632,49 @@ function Transcript(props: {
                   <Markdown text={it.text} />
                 </div>
               );
+            case "botfiles": {
+              // Files the bot sent you: a picture opens large; text opens as text; anything else is saved.
+              const caption = `${bot.name} sent this, ${timeLabel(it.at)}`;
+              const pictures = it.pictures.map((l) => pictureOf(bot.id, props.threadId, l));
+              return (
+                <Fragment key={it.key}>
+                  {it.pictures.length ? (
+                    <div className="bot-pictures">
+                      {it.pictures.map((link, n) => (
+                        <ChatPictureView
+                          key={link.url}
+                          kind="bot"
+                          most={it.pictures.length > 1 ? 150 : 300}
+                          picture={pictureOf(bot.id, props.threadId, link)}
+                          alt={`${bot.name} sent this (${n + 1})`}
+                          onOpen={() => props.onPictures({ pictures, first: n, caption, file: `picture-${fileDay(it.at)}` })}
+                        />
+                      ))}
+                    </div>
+                  ) : null}
+                  {it.files.length ? (
+                    <div className="bot-files">
+                      {it.files.map((f) =>
+                        f.media_type.startsWith("text/") ? (
+                          <button
+                            key={f.url}
+                            type="button"
+                            className="file-card"
+                            onClick={() => props.onFile({ file: fileOf(bot.id, props.threadId, f), name: f.name, caption })}
+                          >
+                            <FileCardText name={f.name} bytes={f.bytes} />
+                          </button>
+                        ) : (
+                          <a key={f.url} className="file-card" href={f.url} download={f.name}>
+                            <FileCardText name={f.name} bytes={f.bytes} />
+                          </a>
+                        ),
+                      )}
+                    </div>
+                  ) : null}
+                </Fragment>
+              );
+            }
             case "steps": {
               const waiting = it.steps.filter((s) => pending(s));
               return (

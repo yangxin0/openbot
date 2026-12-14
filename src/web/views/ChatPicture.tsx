@@ -73,12 +73,15 @@ export function ChatPictureView({
   picture,
   alt,
   kind,
+  most = 300,
   onOpen,
 }: {
   picture: ChatPicture;
   alt: string;
-  /** One you sent (small, at the end of your side) or a step's (as wide as it is). */
-  kind: "sent" | "step";
+  /** One you sent (small, at the end of your side), a step's (as wide as it is), or one the bot sent you. */
+  kind: "sent" | "step" | "bot";
+  /** How wide one the bot sent is at most: 300 alone, less beside others. */
+  most?: number;
   onOpen: () => void;
 }) {
   const place = useRef<HTMLSpanElement>(null);
@@ -99,7 +102,7 @@ export function ChatPictureView({
   const shape: CSSProperties | undefined =
     width && height
       ? {
-          width: `min(100%, ${Math.round(kind === "sent" ? width * Math.min(1, 220 / height) : width)}px)`,
+          width: `min(100%, ${Math.round(kind === "sent" ? width * Math.min(1, 220 / height) : kind === "bot" ? Math.min(width, most) : width)}px)`,
           aspectRatio: `${width} / ${height}`,
         }
       : undefined;

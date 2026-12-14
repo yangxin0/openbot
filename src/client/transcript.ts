@@ -5,6 +5,8 @@ import type { MessageDTO, RoutineDTO } from "../shared/api.ts";
 import { type LinkedFile, linkedFiles } from "../shared/message-files.ts";
 import type { PictureLink } from "../shared/message-pictures.ts";
 import { onColor } from "../shared/pictures.ts";
+import type { BotFile } from "../shared/protocol.ts";
+import { isPictureType } from "../shared/sent-files.ts";
 
 const CONTEXT_PREFIX = "<openbot-context>";
 
@@ -57,16 +59,37 @@ export type Item =
   | { kind: "marker"; key: string; icon: string; before: string; bot?: string; after?: string; at: number }
   | { kind: "notice"; key: string; text: string; error: boolean }
   | { kind: "divider"; key: string; text: string }
-  | { kind: "routine"; key: string; name: string; cron: string; nextRunAt: number | null };
+  | { kind: "routine"; key: string; name: string; cron: string; nextRunAt: number | null }
+  /** Files the bot sent you (send_files), under its words: the pictures, then a card for each other file. */
+  | { kind: "botfiles"; key: string; at: number; pictures: PictureLink[]; files: LinkedFile[] };
 
 /** Messages to what the transcript shows: bubbles, folded steps, markers and cards. */
 export function itemsOf(messages: MessageDTO[], results: Map<string, any>): Item[] {
   const items: Item[] = [];
   let steps: Step[] = [];
   let prevAt = 0;
+  /** Files sent in the steps so far: they show under the bot's next words, or after the steps when none follow. */
+  let sent: { key: string; files: (BotFile & { url: string })[] }[] = [];
+  const give = (at: number) => {
+    if (!sent.length) return;
+    const all = sent.flatMap((s) => s.files);
+    items.push({
+      kind: "botfiles",
+      key: `f-${sent[0]?.key}`,
+      at,
+      pictures: all
+        .filter((f) => isPictureType(f.mediaType))
+        .map((f) => ({ type: "url", url: f.url, media_type: f.mediaType, bytes: f.bytes, width: f.width, height: f.height })),
+      files: all
+        .filter((f) => !isPictureType(f.mediaType))
+        .map((f) => ({ type: "url", url: f.url, media_type: f.mediaType, bytes: f.bytes, name: f.name })),
+    });
+    sent = [];
+  };
   const flush = (end: number) => {
     if (steps.length) items.push({ kind: "steps", key: `s-${steps[0].key}`, steps, start: steps[0].at, end });
     steps = [];
+    give(end);
   };
   for (const m of messages) {
     // A tool's result shows inside its tool's step.
@@ -120,8 +143,10 @@ export function itemsOf(messages: MessageDTO[], results: Map<string, any>): Item
     m.content.forEach((b: any, i: number) => {
       const key = `${m.id}-${i}`;
       if (b.type === "text" && b.text?.trim()) {
-        flush(m.createdAt);
+        if (steps.length) items.push({ kind: "steps", key: `s-${steps[0].key}`, steps, start: steps[0].at, end: m.createdAt });
+        steps = [];
         items.push({ kind: "bot", key: `b-${key}`, text: b.text, at: m.createdAt, joinUp: false, joinDown: false });
+        give(m.createdAt);
       } else if (b.type === "thinking" && b.thinking?.trim()) {
         steps.push({ key, kind: "thinking", block: b, at: m.createdAt });
       } else if (b.type === "toolCall" && b.name === "ask_bot") {
@@ -149,6 +174,7 @@ export function itemsOf(messages: MessageDTO[], results: Map<string, any>): Item
       } else if (b.type === "toolCall") {
         steps.push({ key, kind: "tool", block: b, at: m.createdAt });
         const r = results.get(b.id);
+        if (b.name === "send_files" && Array.isArray(r?.files) && r.files.length) sent.push({ key, files: r.files });
         if (b.name === "routine_create" && r && !r.isError) {
           flush(m.createdAt);
           items.push({
