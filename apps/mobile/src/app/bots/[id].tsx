@@ -64,8 +64,15 @@ export default function ChatScreen() {
   const watchNow = bot.state === "running" && canWatch(computer) ? () => watch(bot.id, firstPart(computer, bot, runs ?? NO_RUNS)) : null;
   // The composer 30 from the bottom, as the board has it (the safe area there is 34), and 8 over the keyboard.
   const below = Math.max(insets.bottom - 4, 12);
-  // The fade begins 64 over the composer's top, which is 8 under its holder's, or 54 more with Watch over it.
-  const fadeTop = watchNow ? -2 : -56;
+  // The composer's holder begins 24 over the composer, or with Watch 8 over Watch (which is 18 over the composer).
+  // From 24 over the composer down, the fade hides more than half of a row: nothing there takes a press but
+  // Watch and the composer (a card's buttons under it, unseen, once did). The fade itself begins 64 over the
+  // composer, and the chat's last row rests clear of it: never dimmed, and never where Watch was a moment ago
+  // (a press meant for Watch could land on a card's Always allow).
+  const room = watchNow ? 8 : 24;
+  const fadeTop = watchNow ? -2 : -40;
+  const shieldTop = watchNow ? 38 : 0;
+  const restOver = watchNow ? 16 : 40;
   const back = unreadElsewhere ? `Back to your bots, ${unreadElsewhere} unread` : "Back to your bots";
   return (
     <View style={[styles.page, { backgroundColor: c.main }]}>
@@ -116,19 +123,25 @@ export default function ChatScreen() {
         scrollIndicatorInsets={{ top: insets.top + 54 }}
         keyboardDismissMode="interactive"
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={[styles.list, { paddingTop: insets.top + 76 }]}
+        contentContainerStyle={[styles.list, { paddingTop: insets.top + 76, paddingBottom: restOver }]}
         style={styles.page}
       />
       <TopFade />
       <KeyboardStickyView offset={{ closed: 0, opened: below - 8 }} style={styles.foot} pointerEvents="box-none">
         {/* The chat's end rests over all of this: the composer, and Watch over it while it shows. */}
-        <View ref={composer} onLayout={onComposerLayout} pointerEvents="box-none" style={[styles.composer, { paddingBottom: below }]}>
+        <View
+          ref={composer}
+          onLayout={onComposerLayout}
+          pointerEvents="box-none"
+          style={[styles.composer, { paddingTop: room, paddingBottom: below }]}
+        >
           {/* The board's fade at the bottom: messages thin out as they near the composer, and none shows under it. */}
           <View
             pointerEvents="none"
             style={[styles.fadeUp, { top: fadeTop, backgroundImage: `linear-gradient(to bottom, ${c.main}00 0%, ${c.main} 100%)` }]}
           />
-          <View pointerEvents="none" style={[styles.ground, { top: fadeTop + 81, backgroundColor: c.main }]} />
+          <View style={[styles.ground, { top: fadeTop + 81, backgroundColor: c.main }]} />
+          <View style={[styles.shield, { top: shieldTop }]} />
           {watchNow ? (
             <Pressable
               accessibilityRole="button"
@@ -238,13 +251,15 @@ function modelMenu(bot: BotDTO, models: ModelOption[], onWatch: (() => void) | n
 const styles = StyleSheet.create({
   page: { flex: 1 },
   // The first message 76 under the clock's area, as the board has it: clear of the bot's name.
-  list: { paddingHorizontal: 16, paddingBottom: 16, gap: 14 },
+  list: { paddingHorizontal: 16, gap: 14 },
   fade: { position: "absolute", left: 0, right: 0, top: 0 },
   foot: { position: "absolute", left: 0, right: 0, bottom: 0 },
-  composer: { paddingHorizontal: 12, paddingTop: 8 },
+  composer: { paddingHorizontal: 12 },
   // From 64 over the composer's top to 17 into it, then the page's ground to the bottom.
   fadeUp: { position: "absolute", left: 0, right: 0, height: 81 },
   ground: { position: "absolute", left: 0, right: 0, bottom: 0 },
+  // Takes the presses that would else reach rows under the fade's dark part and the ground.
+  shield: { position: "absolute", left: 0, right: 0, bottom: 0 },
   // The board's Watch: a pill 36 high, 18 over the composer.
   watch: {
     alignSelf: "center",

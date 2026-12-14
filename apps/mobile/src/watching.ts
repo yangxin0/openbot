@@ -5,7 +5,12 @@
 import { router } from "expo-router";
 import type { Part } from "../../../src/shared/protocol.ts";
 
+/** When a live view was last opened: a second press within a second (a double tap) opens no second one. */
+let opened = 0;
+
 export function watch(botId: string, part: Part, at: { tab?: string; agent?: string; take?: string } = {}) {
+  if (Date.now() - opened < 1000) return;
+  opened = Date.now();
   const params: Record<string, string> = { id: botId, part };
   for (const [k, v] of Object.entries(at)) if (v) params[k] = v;
   router.push({ pathname: "/watch" as never, params });

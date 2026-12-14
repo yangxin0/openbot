@@ -70,11 +70,17 @@ final class WatchTests: XCTestCase {
         field.typeText("/sh sleep 20")
         app.buttons["Send"].tap()
         Phone.waitFor(app.buttons["Allow"], 20, "the approval")
+        sleep(1)
+        // An approval's buttons rest clear of the fade over the composer, and of where Watch floats while a bot
+        // works: a press meant for Watch must not land on Always allow when the bot stops to ask.
+        let always = app.buttons["Always allow"].frame
+        XCTAssertLessThanOrEqual(always.maxY, field.frame.minY - 60, "an approval's buttons rest clear of the fade")
         app.buttons["Allow"].tap()
         let pill = app.buttons["Watch"]
         Phone.waitFor(pill, 10, "Watch over the composer")
         sleep(1)
         Phone.save("watch-3-pill")
+        XCTAssertFalse(pill.frame.intersects(always), "Watch floats where no button of the card was")
         XCTAssertLessThan(pill.frame.maxY, field.frame.minY, "Watch sits over the composer")
         XCTAssertEqual(pill.frame.midX, app.frame.midX, accuracy: 2, "Watch is centred")
         pill.tap()

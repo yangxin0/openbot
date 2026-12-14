@@ -1250,6 +1250,13 @@ web port, and one UDP and one TCP port for the relay.
     under it. On the canvas (version 191) five phone boards agree with the Phone board and the shared words:
     "26s", an approval's words as the web app's card, Watching's and Sharing's chat with the bot's picture over
     its name, Watch over the composer, "Your turn", the composer's size, sent pictures 220 wide.
+167. [x] The bottom of a phone chat after its second reader (13 Dec: the Watch pill and the fade of 162, read
+    while the build went to the developer's iPhone at their "install directly"). Three faults, all about a
+    card's buttons. When a working bot stopped to ask, Watch went and the card's Always allow came to rest
+    where it had floated. Presses on the ground under and beside the composer passed to rows no one could see.
+    The chat's last row rested in the fade, its buttons dimmed. Now the last row rests clear of the fade (64
+    over the composer), which is clear of where Watch floats; from 24 over the composer down nothing takes a
+    press but Watch and the composer; a second press on Watch within a second opens no second live view.
 
 ## Not planned yet
 

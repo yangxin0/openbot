@@ -62,6 +62,9 @@ final class ChatTests: XCTestCase {
         sleep(1)
         Phone.save("chat-3-beneath")
         Phone.noBarAtTheTop("a long chat")
+        // The newest line rests clear of the fade over the composer (which begins 64 over it): it is never dimmed.
+        let notes = app.textViews.matching(NSPredicate(format: "label BEGINSWITH %@", "Message Notes")).firstMatch
+        XCTAssertLessThanOrEqual(Phone.any(app, "line 200.").frame.maxY, notes.frame.minY - 60, "the newest line rests clear of the fade")
         XCTAssertFalse(Phone.any(app, "line 1.").exists, "the first line is not loaded yet")
         for _ in 0 ..< 60 where !Phone.any(app, "line 1.").exists {
             app.swipeDown(velocity: .fast)
