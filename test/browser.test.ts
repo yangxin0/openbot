@@ -762,6 +762,7 @@ describe.skipIf(!cap)("what a page asks waits for an answer", () => {
         if (path === "/load") return page("<script>alert('Welcome')</script><p id=p>after it</p>");
         if (path === "/edit")
           return page("<textarea id=t></textarea><script>addEventListener('beforeunload', (e) => e.preventDefault())</script>");
+        if (path === "/colon") return page(`<button>Pay: now</button><a href="/">It's: here</a>`);
         return page(`<p id=out>nothing yet</p>
           <button onclick="out.textContent = 'deleted: ' + confirm('Delete the draft?')">Delete</button>
           <button onclick="out.textContent = 'name: ' + prompt('Name it', 'Draft')">Name</button>
@@ -852,6 +853,60 @@ describe.skipIf(!cap)("what a page asks waits for an answer", () => {
     expect(r.isError).toBe(false);
     expect(text(r)).toContain("changes not saved there are gone");
     expect(text(await manager.exec("d", "get_page_text", {}))).toContain("nothing yet");
+  }, 30_000);
+
+  test("an address the owner cannot open leaves the page's next “leave this page?” to be asked", async () => {
+    await manager.exec("d", "navigate", { url: url("/edit") });
+    await manager.exec("d", "left_click", { target: { type: "coordinate", x: 60, y: 20 } });
+    await manager.exec("d", "type", { text: "unsaved" });
+    await expect(manager.ownerTab("d", "go", { url: "chrome://settings" })).rejects.toThrow("not allowed");
+    // The page leaves on its own: nobody has answered its question.
+    void manager
+      .activePage("d")!
+      .evaluate(() => location.assign("/?by-itself"))
+      .catch(() => {});
+    let read = await manager.exec("d", "read_page", {});
+    for (let i = 0; i < 40 && !read.isError && !text(read).includes("nothing yet"); i++) {
+      await Bun.sleep(50);
+      read = await manager.exec("d", "read_page", {});
+    }
+    expect([read.isError, text(read).includes("nothing yet")]).toEqual([true, false]);
+    await manager.exec("d", "dialog", { accept: false });
+  }, 30_000);
+
+  test("a card's element is the ref's on the bot's tab, though another tab asks something", async () => {
+    await manager.exec("d", "navigate", { url: url() });
+    const del = refOf(text(await manager.exec("d", "read_page", {})), /button "Delete" \[(ref_\w+)\]/);
+    await manager.exec("d", "new_tab", {});
+    expect(text(await manager.exec("d", "navigate", { url: url("/load") }))).toContain("Welcome");
+    await manager.exec("d", "switch_tab", { tab_id: "tab-1" });
+    try {
+      const seen = await manager.exec("d", "describe", { target: { type: "ref", ref: del } });
+      expect(seen.meta?.browser).toMatchObject({ target: { role: "button", name: "Delete" } });
+      expect(seen.meta?.browser?.asks).toBeUndefined();
+      // An answer is about the tab that asks.
+      expect((await manager.exec("d", "describe", {})).meta?.browser?.asks).toContain("Welcome");
+    } finally {
+      await manager.exec("d", "dialog", { accept: true });
+      await manager.exec("d", "close_tab", { tab_id: "tab-2" });
+    }
+  }, 30_000);
+
+  test("a name that holds “: ” is read, named on a card and listed as a control like any other", async () => {
+    await manager.exec("d", "navigate", { url: url("/colon") });
+    const read = text(await manager.exec("d", "read_page", {}));
+    const pay = refOf(read, /^\s*- button "Pay: now" \[(ref_\w+)\]$/m);
+    const link = refOf(read, /^\s*- link "It's: here" \[(ref_\w+)\]/m);
+    expect([pay, link].map(Boolean)).toEqual([true, true]);
+    expect(text(await manager.exec("d", "read_page", { filter: "interactive" }))).toContain(`button "Pay: now" [${pay}]`);
+    expect((await manager.exec("d", "describe", { target: { type: "ref", ref: pay } })).meta?.browser?.target).toEqual({
+      role: "button",
+      name: "Pay: now",
+    });
+    expect((await manager.exec("d", "describe", { target: { type: "ref", ref: link } })).meta?.browser?.target).toEqual({
+      role: "link",
+      name: "It's: here",
+    });
   }, 30_000);
 });
 

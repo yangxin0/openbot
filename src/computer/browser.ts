@@ -39,7 +39,7 @@ import type {
 import { BROWSER_AIMED } from "../shared/toolsets.ts";
 import { freePath, MAX_DOWNLOAD_BYTES, MAX_DOWNLOADS, MAX_DOWNLOADS_AT_ONCE, reportedUrl, safeName, uploadPaths } from "./browser-files.ts";
 import { checkOf, humanChecks, waitsForPerson } from "./human-check.ts";
-import { placeLines, placeWords, rankedSnapshot, refsOf } from "./page-snapshot.ts";
+import { placeLines, placeWords, rankedSnapshot, refsOf, unquoted } from "./page-snapshot.ts";
 import { endPasskeyPrompts } from "./passkeys.ts";
 
 /**
@@ -707,9 +707,11 @@ export class BrowserManager {
     } else {
       const page = this.pageOf(botId, o.tab);
       if (!page) return;
+      // Checked before the page is marked as being left: a refused address leaves nothing behind.
+      const url = checkUrl(o.url ?? "");
       s.leaving.add(page);
       await page
-        .goto(checkUrl(o.url ?? ""), { waitUntil: "commit", timeout: 30_000 })
+        .goto(url, { waitUntil: "commit", timeout: 30_000 })
         .catch(() => {}) // what went wrong is on the page
         .finally(() => s.leaving.delete(page));
     }
@@ -1267,7 +1269,7 @@ export class BrowserManager {
   /** Takes a whole snapshot's names of its refs: what `aria-ref=` finds from now on. */
   private snapshotTaken(s: Session, page: Page, raw: string) {
     const labels = new Map<string, { role: string; name?: string }>();
-    for (const line of raw.split("\n")) {
+    for (const line of raw.split("\n").map(unquoted)) {
       const head = /^\s*-\s*([a-z][\w-]*)(?: "((?:\\.|[^"\\])*)")?/.exec(line);
       const ref = head && /\[ref=(f\d+e\d+|e\d+)\]/.exec(line.slice(head[0].length));
       if (!head?.[1] || !ref?.[1]) continue;
@@ -1556,13 +1558,15 @@ export class BrowserManager {
         return { text: `Answered ${accept ? "OK" : "Cancel"} to: ${dialogText(open.info)}`, asked: dialogText(open.info) };
       }
       case "describe": {
-        // What an action would be about, for its approval card: a page that asks, or a ref's element.
-        const asking = this.asking(s);
+        // What an action would be about, for its approval card: a ref's element on the action's tab, or what
+        // the page an answer is for asks (another tab's question says nothing about an element here).
+        if (a.target?.type === "ref") {
+          const target = await this.elementOf(s, this.page(s, a.tab_id), a.target.ref);
+          return { text: "", ...(target ? { target } : {}), tabs: "none", quiet: true };
+        }
+        const asking = this.asking(s, a.tab_id);
         const open = asking && s.dialogs.get(asking);
-        if (open) return { text: "", asks: dialogText(open.info), tabs: "none", quiet: true };
-        const page = this.page(s, a.tab_id);
-        const target = a.target?.type === "ref" ? await this.elementOf(s, page, a.target.ref) : null;
-        return { text: "", ...(target ? { target } : {}), tabs: "none", quiet: true };
+        return { text: "", ...(open ? { asks: dialogText(open.info) } : {}), tabs: "none", quiet: true };
       }
       case "restart":
         return { text: "The browser was started again. Its tabs are gone, its sign-ins are kept. Navigate again." };

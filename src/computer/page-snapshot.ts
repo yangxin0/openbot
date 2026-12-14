@@ -109,9 +109,18 @@ export function placeLines(raw: string, view: Viewport): PlacedLine[] {
   return lines;
 }
 
+/**
+ * A line without the YAML quotes Playwright puts around one whose text holds ": " (`- 'button "Pay: now" [ref=e2]'`,
+ * an apostrophe in it doubled): read with them, its role, name and ref were missed.
+ */
+export function unquoted(line: string): string {
+  const m = /^(\s*-\s*)'(.*)'(:?)$/.exec(line);
+  return m ? `${m[1]}${(m[2] as string).replace(/''/g, "'")}${m[3]}` : line;
+}
+
 /** Playwright's refs written as [ref_5] (ref_f2e5 in a frame), and its pointer noise left out. */
 export function refsOf(line: string): string {
-  return withoutBox(line)
+  return withoutBox(unquoted(line))
     .replace(/\[ref=e(\d+)\]/g, "[ref_$1]")
     .replace(/\[ref=([a-z]+\d+e\d+)\]/g, "[ref_$1]")
     .replace(/ \[cursor=pointer\]/g, "");

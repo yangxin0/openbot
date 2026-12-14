@@ -72,7 +72,7 @@ Add a line in the commit that found it, or sharpen an old line instead of repeat
   the `--user-agent` flag still say it. Chrome's page-size emulation makes `screen.avail*` the whole screen (read as headless):
   `viewport: null`, a fitted window (headless frame: Mac, Linux 0 × 87, Windows 16 × 95) and `--screen-info` (CreepJS checks).
 - Screenshot clips count from the page's top (add `cssVisualViewport.pageX`/`pageY`). `everyNthFrame: 2` drops lone repaints; poll `Target.getTargets` for titles.
-- Playwright 1.65 `ariaSnapshot({ mode: "ai", boxes: true })`: each box in viewport px, a frame's in its own; no hidden ones; a holder
+- Playwright 1.65 `ariaSnapshot({ mode: "ai", boxes: true })`: a line holding ": " comes in YAML's quotes (`unquoted`); each box in viewport px, a frame's in its own; no hidden ones; a holder
   takes the words (and the ref) of the small part inside it that listens for clicks: aim at the words.
   `trial: true` still sends a click (page listeners see it); a click's timeout counts the page it starts (`noWaitAfter`).
   `aria-ref=` finds only a frame's last snapshot: any `ariaSnapshot`, of one element too, replaces its refs.

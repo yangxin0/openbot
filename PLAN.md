@@ -1265,6 +1265,13 @@ web port, and one UDP and one TCP port for the relay.
     on this site" is refused for a card that names no site (the server made it a grant for the task); only a
     browser card with its site offers it.
 
+169. [x] What a card names in the bot's browser (the same review). Playwright writes a line whose text holds ": "
+    in YAML's quotes (`- 'button "Pay: now" [ref=e2]'`, measured on Chrome 158): such a control had no name on
+    its card and no element to hold the action to, and left a read of only the controls. Lines are read without
+    those quotes now. A card's element is the ref's on the bot's tab, though another tab asks something (the
+    other's question took its place, and the action went unchecked). An address the owner's tab cannot open no
+    longer leaves the page marked as being left, which answered its next "leave this page?" behind anyone's back.
+
 ## Not planned yet
 
 WhatsApp, Discord and Matrix channels; native push without a relay; voice.
