@@ -17,7 +17,8 @@ import { inputParts, linkFiles, markFiles, messageFileUrl } from "../shared/mess
 import { linkPictures, messagePictureUrl } from "../shared/message-pictures.ts";
 import { type PictureStyle, shapeFor } from "../shared/pictures.ts";
 import { previewText } from "../shared/preview.ts";
-import type { ComputerCapabilities } from "../shared/protocol.ts";
+import type { BotFile, ComputerCapabilities } from "../shared/protocol.ts";
+import { botFileUrl } from "../shared/sent-files.ts";
 import {
   type ApprovalRow,
   type BotRow,
@@ -196,6 +197,9 @@ export const messageDTO = (m: MessageRow): MessageDTO => {
           input: message.details?.input,
           ...(message.details?.desktop ? { desktop: message.details.desktop } : {}),
           ...(message.details?.browser ? { browser: message.details.browser } : {}),
+          ...(Array.isArray(message.details?.files)
+            ? { files: message.details.files.map((f: BotFile) => ({ ...f, url: botFileUrl(m.bot_id, f.id) })) }
+            : {}),
         }
       : {}),
     meta,

@@ -34,6 +34,7 @@ export type MockReply =
 const COMMANDS: Record<string, (arg: string) => { name: string; input: Record<string, unknown> }> = {
   "/sh": (arg) => ({ name: "shell", input: { command: arg } }),
   "/read": (arg) => ({ name: "read_file", input: { path: arg } }),
+  "/send": (arg) => ({ name: "send_files", input: { paths: arg.split(/\s+/).filter(Boolean) } }),
   "/screenshot": () => ({ name: "screenshot", input: {} }),
   "/write": (arg) => {
     const [path, ...rest] = arg.split(" ");

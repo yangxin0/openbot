@@ -19,6 +19,8 @@ export async function waitFor<T>(fn: () => Promise<T | undefined | null | false>
 export interface FakeComputer {
   app: App;
   computerId: string;
+  /** Its token, for what it sends by its own requests (pictures, files). */
+  token: string;
   /** What it says it can do. */
   caps: typeof CAPS;
   /** What the owner's other devices hear. */
@@ -90,6 +92,7 @@ export async function fakeComputer(opts: StartOptions = {}): Promise<FakeCompute
   const f: FakeComputer = {
     app,
     computerId: enrolled.computerId,
+    token: enrolled.token,
     caps: CAPS,
     events: [],
     got: [],

@@ -3,7 +3,7 @@
 import type { BrowserChange, BrowserNote } from "./browser-steps.ts";
 import type { DesktopNote } from "./desktop.ts";
 import type { PictureStyle } from "./pictures.ts";
-import type { AgentStep, BrowserTab, ComputerCapabilities, Part } from "./protocol.ts";
+import type { AgentStep, BotFile, BrowserTab, ComputerCapabilities, Part } from "./protocol.ts";
 import type { ProxyKind } from "./proxy.ts";
 
 export type Permission = "ask" | "allow";
@@ -260,6 +260,8 @@ export interface MessageDTO {
   desktop?: DesktopNote;
   /** A browser script's result: its actions, where, and the page after (for the chat's words). */
   browser?: BrowserNote;
+  /** A send_files result: the files the bot sent its user, each with where to fetch it. */
+  files?: (BotFile & { url: string })[];
   meta: Record<string, unknown> | null;
   createdAt: number;
 }

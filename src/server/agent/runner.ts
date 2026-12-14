@@ -26,7 +26,13 @@ import type { BrowserNote, BrowserStep } from "../../shared/browser-steps.ts";
 import { browserWords } from "../../shared/browser-words.ts";
 import { type DesktopNote, mapNote } from "../../shared/desktop.ts";
 import { fileMarks, filePart, type SentFile } from "../../shared/message-files.ts";
-import { type ApprovalRequestMessage, type BrowserTab, type ComputerToolName, mapBrowserState } from "../../shared/protocol.ts";
+import {
+  type ApprovalRequestMessage,
+  type BotFile,
+  type BrowserTab,
+  type ComputerToolName,
+  mapBrowserState,
+} from "../../shared/protocol.ts";
 import { type Redaction, Redactor } from "../../shared/redact.ts";
 import { BROWSER_AIMED } from "../../shared/toolsets.ts";
 import { type AgentRuns, taskTitle } from "../agent-runs.ts";
@@ -141,6 +147,7 @@ export function piResult(r: ToolResult): {
   isError: boolean;
   desktop?: DesktopNote;
   browser?: BrowserNote;
+  files?: BotFile[];
 } {
   const content = r.content.flatMap((c): (TextContent | ImageContent)[] =>
     c.type === "text"
@@ -152,7 +159,12 @@ export function piResult(r: ToolResult): {
           : [{ type: "text", text: browserStateText(c), tabs: true } as TextContent],
   );
   if (content.length === 0) content.push({ type: "text", text: "(no output)" });
-  return { content, isError: r.isError, ...(r.meta?.desktop ? { desktop: r.meta.desktop } : {}) };
+  return {
+    content,
+    isError: r.isError,
+    ...(r.meta?.desktop ? { desktop: r.meta.desktop } : {}),
+    ...(r.meta?.files?.length ? { files: r.meta.files } : {}),
+  };
 }
 
 /** What a stored message remembers of its inputs: all but what its blocks hold already (pictures, files). */
@@ -613,7 +625,19 @@ export class Runner {
           if (group && r.isError) halted.add(group);
           if (spec.name === "desktop" && !r.isError) run.desktopOpen = true;
           // What a desktop call was about, for the chat's words (the app, the controls it named).
-          const kept = { ...details, ...(r.desktop ? { desktop: r.desktop } : {}), ...(r.browser ? { browser: r.browser } : {}) };
+          // The files it sent stay with the thread they were sent in, and the result names them for the apps.
+          if (r.files)
+            this.store.claimBotFiles(
+              run.botId,
+              r.files.map((f) => f.id),
+              run.threadId,
+            );
+          const kept = {
+            ...details,
+            ...(r.desktop ? { desktop: r.desktop } : {}),
+            ...(r.browser ? { browser: r.browser } : {}),
+            ...(r.files ? { files: r.files } : {}),
+          };
           return { content: r.content, details: kept, ...(r.isError ? { isError: true } : {}) };
         },
       } as ToolDefinition;

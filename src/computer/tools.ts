@@ -2,15 +2,18 @@
 
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import type { DesktopNote } from "../shared/desktop.ts";
+import { sizeLabel } from "../shared/message-files.ts";
 import {
   type AgentStep,
   type ApprovalGroup,
   type ComputerToolName,
   PICTURE_UPLOAD_MAX_BYTES,
+  SENT_FILE_MAX_BYTES,
+  SENT_FILES_MAX,
   type ToolCallContext,
   type ToolResultContent,
 } from "../shared/protocol.ts";
@@ -42,12 +45,14 @@ export interface ToolRun {
   browser?: BrowserManager;
   /** Apps on this desktop (Cua Driver); none while it is not running here. */
   cua?: CuaDriver | null;
+  /** Sends a file of this call to the server by its own upload (send_files); the id the server gave it. */
+  upload?: (file: { name: string; bytes: Uint8Array }, signal: AbortSignal) => Promise<string>;
 }
 
 export interface ToolOutcome {
   isError: boolean;
   content: ToolResultContent[];
-  meta?: { url?: string; title?: string; desktop?: DesktopNote };
+  meta?: { url?: string; title?: string; desktop?: DesktopNote; files?: { id: string; name: string }[] };
 }
 
 const MAX_OUTPUT_CHARS = 30_000;
@@ -76,6 +81,8 @@ export async function runTool(run: ToolRun): Promise<ToolOutcome> {
         return await editFileTool(resolvePath(workspace, run.input.path), run.input);
       case "list_files":
         return await listFiles(resolvePath(workspace, run.input.path ?? "."), run.input.depth ?? 2);
+      case "send_files":
+        return await sendFiles(run, workspace);
       case "screenshot":
         return await screenshot(run.signal);
       case "browser": {
@@ -134,6 +141,62 @@ export function resolvePath(workspace: string, p: string): string {
 
 const ok = (text: string): ToolOutcome => ({ isError: false, content: [{ type: "text", text }] });
 const fail = (text: string): ToolOutcome => ({ isError: true, content: [{ type: "text", text }] });
+
+// ---------- send_files ----------
+
+/**
+ * Files from the bot's working folder, sent to its user with its answer (the canvas's "A bot sends you a
+ * picture or a file"): each is checked before any goes (in the folder, also through links; a file; at most
+ * 20 MB), then each by its own upload. The result names those that went.
+ */
+async function sendFiles(run: ToolRun, workspace: string): Promise<ToolOutcome> {
+  if (!run.upload) return fail("Files cannot be sent from here.");
+  const asked: unknown[] = Array.isArray(run.input.paths) ? run.input.paths : [];
+  if (asked.length === 0) return fail("Name the files to send (paths).");
+  if (asked.length > SENT_FILES_MAX) return fail(`At most ${SENT_FILES_MAX} files go with one answer.`);
+  const folder = await realpath(workspace);
+  const files: { path: string; name: string; size: number }[] = [];
+  for (const p of asked.map(String)) {
+    const path = resolvePath(workspace, p);
+    let real: string;
+    try {
+      real = await realpath(path);
+    } catch {
+      return fail(`${p}: there is no such file.`);
+    }
+    const inside = relative(folder, real);
+    if (!inside || inside.startsWith("..") || isAbsolute(inside)) {
+      return fail(
+        `${p} is not in your working folder (${run.context.workspace}): only files there can be sent. Save or copy it there first.`,
+      );
+    }
+    const info = await stat(real);
+    if (!info.isFile()) return fail(`${p} is not a file.`);
+    if (info.size === 0) return fail(`${p} is empty.`);
+    if (info.size > SENT_FILE_MAX_BYTES) return fail(`${p} is ${sizeLabel(info.size)}: a file sent is at most 20 MB.`);
+    files.push({ path: real, name: basename(path), size: info.size });
+  }
+  const sent: { id: string; name: string; size: number }[] = [];
+  const said = (list: typeof sent) => list.map((f) => `${f.name} (${sizeLabel(f.size)})`).join(", ");
+  for (const f of files) {
+    try {
+      sent.push({ id: await run.upload({ name: f.name, bytes: await readFile(f.path) }, run.signal), name: f.name, size: f.size });
+    } catch (err) {
+      const why = (err instanceof Error ? err.message : String(err)).replace(/\.$/, "");
+      const before = sent.length ? ` These went before it: ${said(sent)}.` : "";
+      return {
+        isError: true,
+        content: [{ type: "text", text: `${f.name} could not be sent: ${why}.${before}` }],
+        ...(sent.length ? { meta: { files: sent.map(({ id, name }) => ({ id, name })) } } : {}),
+      };
+    }
+  }
+  return {
+    isError: false,
+    content: [{ type: "text", text: `Sent your user ${said(sent)}: they show with your answer.` }],
+    meta: { files: sent.map(({ id, name }) => ({ id, name })) },
+  };
+}
 
 // ---------- shell ----------
 

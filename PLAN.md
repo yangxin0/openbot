@@ -1304,6 +1304,18 @@ web port, and one UDP and one TCP port for the relay.
     a run's steps pushed its answer down by 12 points each. Only a step whose card waits takes room now, as in the
     web app; the steps' line reads as its words, without "Forward" (its arrow) before them.
 
+175. [ ] A bot sends you a picture or a file (the developer's iPhone, 14 Dec: Expenses, asked for a screenshot,
+    spent four minutes and named a path; the canvas's "A bot sends you a picture or a file", version 194).
+175a. [x] The tool and where its files are kept. `send_files` sends up to ten files from the bot's working folder
+    (also through links; at most 20 MB each): the computer checks them all, then uploads each by its own request
+    (`POST /api/computer/files`), which only a running call of send_files on that computer takes. The result names
+    them by id, and the server keeps only its own call's, as it stored them (`bot_files`, migration 31), in the
+    thread they were sent in; ones no result named go after ten minutes. Their owner fetches them: a picture or plain
+    text shows, anything else is saved, never run. Clearing the chat takes them. The server takes a body of 21 MB
+    for this; JSON and a computer's pictures keep their 4 MB.
+175b. [ ] The web app shows them under the answer, and opens them in the picture and file views.
+175c. [ ] The phone app does the same.
+
 ## Not planned yet
 
 WhatsApp, Discord and Matrix channels; native push without a relay; voice.

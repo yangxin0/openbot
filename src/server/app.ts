@@ -1,6 +1,7 @@
 // Wires the server together: storage, hub, runner, routines and Bun.serve.
 
 import type { Server, ServerWebSocket } from "bun";
+import { SENT_FILE_MAX_BYTES } from "../shared/protocol.ts";
 import { Calls } from "./agent/calls.ts";
 import { Models } from "./agent/models.ts";
 import { Runner } from "./agent/runner.ts";
@@ -137,7 +138,8 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
     hostname: config.host,
     port: config.port,
     tls: config.tlsCert && config.tlsKey ? { cert: Bun.file(config.tlsCert), key: Bun.file(config.tlsKey) } : undefined,
-    maxRequestBodySize: 4 * 1024 * 1024,
+    // The biggest request is a file a bot sends (send_files); every other route holds to its own, smaller limit.
+    maxRequestBodySize: SENT_FILE_MAX_BYTES + 1024 * 1024,
     development: opts.development ?? false,
     routes: opts.routes,
     async fetch(req, srv) {

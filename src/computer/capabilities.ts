@@ -276,7 +276,7 @@ export async function detectCapabilities(
 ): Promise<ComputerCapabilities> {
   const desktop = await detectDesktop(env);
   const canScreenshot = env.platform === "darwin" ? desktop !== null : env.platform === "win32" ? true : desktop?.screen === true;
-  const tools: ComputerToolName[] = ["shell", "read_file", "write_file", "edit_file", "list_files"];
+  const tools: ComputerToolName[] = ["shell", "read_file", "write_file", "edit_file", "list_files", "send_files"];
   if (canScreenshot) tools.push("screenshot");
   const installed = opts.installed === false ? null : detectBrowser(config, env);
   // A Chrome or Edge that is installed is used first: it keeps itself up to date.

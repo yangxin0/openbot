@@ -64,7 +64,7 @@ Add a line in the commit that found it, or sharpen an old line instead of repeat
 - Bun's fetch takes `HTTP_PROXY` from the env (`proxy: false`: direct; WebSocket never); `proxy` is skipped under `NO_PROXY`: `fetch({ unix })` to `proxy.ts`.
 - Thinking blocks are bound to the exact prefix. Facts that change each turn go into the new user message.
 - Hide every one of the owner's vault values in every result, not only the values of the current call.
-- What a computer reports passes `sanitizeCapabilities` (a new field is dropped there) and is parsed on each read.
+- What a computer reports passes `sanitizeCapabilities` (a new field or tool is dropped there) and is parsed on each read.
 
 ## Libraries (measured on Chrome 158 and Bun 1.4.5, Dec 2026)
 - Playwright answers dialogs nobody listens for, drops unsaved downloads, turns the sandbox off, hides scrollbars (test a styled one: a trackpad Mac's take no width).

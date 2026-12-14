@@ -27,7 +27,7 @@ import type {
   VaultUseDTO,
 } from "../shared/api.ts";
 import { fileBlocks, fileText, MAX_FILE_BYTES, MAX_FILES, textBytes } from "../shared/message-files.ts";
-import { imageBlocks } from "../shared/message-pictures.ts";
+import { imageBlocks, pictureSize } from "../shared/message-pictures.ts";
 import {
   PICTURE_COLORS,
   PICTURE_MAX_BYTES,
@@ -37,8 +37,9 @@ import {
   resultPictureTypeOf,
   shapeFits,
 } from "../shared/pictures.ts";
-import { PARTS } from "../shared/protocol.ts";
+import { PARTS, PICTURE_UPLOAD_MAX_BYTES, SENT_FILE_MAX_BYTES, SENT_FILES_MAX } from "../shared/protocol.ts";
 import { PROXY_HOST, PROXY_KINDS } from "../shared/proxy.ts";
+import { fileTypeOf, sentFileName } from "../shared/sent-files.ts";
 import { VERSION } from "../shared/version.ts";
 import type { App } from "./app.ts";
 import {
@@ -235,8 +236,13 @@ function noContent(headers: Record<string, string> = {}): Response {
   return new Response(null, { status: 204, headers });
 }
 
+/** What a JSON body may weigh (the server takes bigger requests only for a file a bot sends). */
+const JSON_MAX_BYTES = 4 * 1024 * 1024;
+
 async function body<T extends z.ZodType>(req: Request, schema: T): Promise<z.infer<T>> {
-  return parseBody(await req.text(), schema);
+  const text = await req.text();
+  if (text.length > JSON_MAX_BYTES) throw new HttpError(413, "The request is too large.");
+  return parseBody(text, schema);
 }
 
 /** A JSON body already read as text, checked against a schema. */
@@ -486,6 +492,7 @@ route(
     if (!computer) return fail(401, "Unknown computer token.");
     // Read the whole body before answering: refusing mid-upload leaves some clients waiting.
     const bytes = new Uint8Array(await ctx.req.arrayBuffer());
+    if (bytes.length > PICTURE_UPLOAD_MAX_BYTES) return fail(413, "A picture is at most 4 MB.");
     const type = (ctx.req.headers.get("content-type") ?? "").split(";")[0].trim();
     const actual = resultPictureTypeOf(bytes);
     if (!actual || actual !== type) return fail(415, "Send a PNG, JPEG, GIF or WebP picture.");
@@ -498,6 +505,70 @@ route(
   },
   { auth: false, raw: true },
 );
+
+/**
+ * A file a bot sends its user (send_files): its computer uploads it during the call, by its own request as a
+ * picture goes, and the result names it by the id given here. Only a call of `send_files` running on this
+ * computer takes one, ten at most.
+ */
+route(
+  "POST",
+  "/api/computer/files",
+  async (ctx) => {
+    const token = bearerToken(ctx.req);
+    const computer = token ? ctx.app.store.computerByToken(token) : null;
+    if (!computer) return fail(401, "Unknown computer token.");
+    const bytes = new Uint8Array(await ctx.req.arrayBuffer());
+    const callId = ctx.req.headers.get("x-call-id") ?? "";
+    const call = ctx.app.hub.pendingCall(computer.id, callId);
+    if (call?.tool !== "send_files") return fail(409, "No call of send_files runs for this file.");
+    if (bytes.length === 0) return fail(400, "The file is empty.");
+    if (bytes.length > SENT_FILE_MAX_BYTES) return fail(413, "A file is at most 20 MB.");
+    const name = sentFileName(ctx.req.headers.get("x-file-name"));
+    if (!name) return fail(400, "Name the file (x-file-name).");
+    if (ctx.app.store.botFilesOfCall(callId).length >= SENT_FILES_MAX) return fail(413, "At most 10 files go with one answer.");
+    const picture = resultPictureTypeOf(bytes);
+    const size = picture ? pictureSize(bytes) : null;
+    const row = ctx.app.store.addBotFile(
+      {
+        bot_id: call.botId,
+        computer_id: computer.id,
+        call_id: callId,
+        name,
+        media_type: picture ?? fileTypeOf(name),
+        size: bytes.length,
+        width: size?.width ?? null,
+        height: size?.height ?? null,
+      },
+      bytes,
+    );
+    return json({ id: row.id }, 201);
+  },
+  { auth: false, raw: true },
+);
+
+// A file a bot sent, to its owner. A picture or plain text shows where it is opened; anything else is saved,
+// never run: it is the bot's computer's file.
+route("GET", "/api/bots/:id/files/:fileId", (ctx) => {
+  const bot = ownBot(ctx);
+  const file = ctx.app.store.botFile(bot.id, ctx.params.fileId);
+  if (!file) throw new HttpError(404, "No such file.");
+  const shown = MESSAGE_PICTURE_TYPES.has(file.media_type) || file.media_type.startsWith("text/");
+  return new Response(new Uint8Array(file.data), {
+    headers: {
+      "content-type": shown
+        ? file.media_type.startsWith("text/")
+          ? `${file.media_type}; charset=utf-8`
+          : file.media_type
+        : "application/octet-stream",
+      "content-disposition": `${shown ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(file.name)}`,
+      // A sent file never changes: the app keeps it, and deletes it on signing out.
+      "cache-control": "private, max-age=31536000, immutable",
+      "x-content-type-options": "nosniff",
+      "content-security-policy": "default-src 'none'; sandbox",
+    },
+  });
+});
 
 route("GET", "/api/computers/:id", (ctx) => {
   const c = ownComputer(ctx, ctx.params.id);

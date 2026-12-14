@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { DesktopToolSpec } from "../../shared/desktop.ts";
-import { agentUsable, type ComputerCapabilities, type ComputerToolName } from "../../shared/protocol.ts";
+import { agentUsable, type ComputerCapabilities, type ComputerToolName, SENT_FILES_MAX } from "../../shared/protocol.ts";
 import { BROWSER_READ_MEMBERS } from "../../shared/toolsets.ts";
 import type { BotRow, PermissionGroup } from "../db.ts";
 import { BROWSER_DESCRIPTION } from "./browser-script.ts";
@@ -124,6 +124,23 @@ export const TOOLS: ToolDef[] = [
       depth: z.number().int().min(1).max(5).optional().describe("How many levels deep. Default 2."),
     }),
     timeoutSeconds: () => 60,
+  },
+  {
+    where: "computer",
+    name: "send_files",
+    permission: null,
+    description:
+      "Send files from your working folder to your user, with your answer: a picture (png, jpg, gif, webp) shows in the chat, " +
+      "any other file as a card they open. Whenever your user asks for a file, a screenshot or something you made, save it in " +
+      "your working folder and send it with this: never only tell them where it lies on your computer. At most 10 files, 20 MB each.",
+    schema: z.object({
+      paths: z
+        .array(z.string().min(1))
+        .min(1)
+        .max(SENT_FILES_MAX)
+        .describe("Files in your working folder: paths relative to it, or absolute paths inside it."),
+    }),
+    timeoutSeconds: () => 600,
   },
   {
     where: "computer",

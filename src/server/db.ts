@@ -3,7 +3,14 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import type { PictureStyle } from "../shared/pictures.ts";
-import { BASIC_CAPABILITIES, type ComputerCapabilities, type ComputerInfo, type Part, withoutParts } from "../shared/protocol.ts";
+import {
+  BASIC_CAPABILITIES,
+  type BotFile,
+  type ComputerCapabilities,
+  type ComputerInfo,
+  type Part,
+  withoutParts,
+} from "../shared/protocol.ts";
 import type { ProxyKind } from "../shared/proxy.ts";
 
 export type Permission = "ask" | "allow";
@@ -930,7 +937,53 @@ export const MIGRATIONS: { version: number; sql: string }[] = [
     // Anthropic's format, go, with what waits to be sent and what was being said.
     sql: `DELETE FROM messages; DELETE FROM inbox; DELETE FROM sends;`,
   },
+  {
+    version: 31,
+    // Files a bot sends its user with its answer (send_files): its computer uploads each during the call,
+    // the result names them, and the thread they were sent in keeps them (none yet: not named in time).
+    sql: `
+      CREATE TABLE bot_files (
+        id TEXT PRIMARY KEY,
+        bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+        computer_id TEXT NOT NULL,
+        call_id TEXT NOT NULL,
+        thread_id TEXT,
+        name TEXT NOT NULL,
+        media_type TEXT NOT NULL,
+        size INTEGER NOT NULL,
+        width INTEGER,
+        height INTEGER,
+        data BLOB NOT NULL,
+        created_at INTEGER NOT NULL
+      );
+      CREATE INDEX bot_files_thread ON bot_files (bot_id, thread_id);
+      CREATE INDEX bot_files_call ON bot_files (call_id);
+    `,
+  },
 ];
+
+export interface BotFileRow {
+  id: string;
+  bot_id: string;
+  computer_id: string;
+  call_id: string;
+  thread_id: string | null;
+  name: string;
+  media_type: string;
+  size: number;
+  width: number | null;
+  height: number | null;
+  created_at: number;
+}
+
+/** A sent file as a result and the apps name it. */
+export const botFileOf = (f: BotFileRow): BotFile => ({
+  id: f.id,
+  name: f.name,
+  mediaType: f.media_type,
+  bytes: f.size,
+  ...(f.width && f.height ? { width: f.width, height: f.height } : {}),
+});
 
 export interface ProxyRow {
   provider_id: string;
@@ -2097,6 +2150,63 @@ export class Store {
 
   clearMessages(botId: string, threadId: string = MAIN_THREAD) {
     this.db.query("DELETE FROM messages WHERE bot_id = ? AND thread_id = ?").run(botId, threadId);
+    // The files the bot sent there go with their messages.
+    this.db.query("DELETE FROM bot_files WHERE bot_id = ? AND thread_id = ?").run(botId, threadId);
+  }
+
+  // ---------- files bots send ----------
+
+  /** A file a computer uploaded for a call of a bot's `send_files`; its thread is set when the result names it. */
+  addBotFile(f: Omit<BotFileRow, "id" | "thread_id" | "created_at">, data: Uint8Array): BotFileRow {
+    const row: BotFileRow = { ...f, id: newId("bf", 16), thread_id: null, created_at: now() };
+    this.db
+      .query(
+        `INSERT INTO bot_files (id, bot_id, computer_id, call_id, thread_id, name, media_type, size, width, height, data, created_at)
+         VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        row.id,
+        row.bot_id,
+        row.computer_id,
+        row.call_id,
+        row.name,
+        row.media_type,
+        row.size,
+        row.width,
+        row.height,
+        data,
+        row.created_at,
+      );
+    return row;
+  }
+
+  /** How many files a call has uploaded so far. */
+  botFilesOfCall(callId: string): BotFileRow[] {
+    return this.db
+      .query(
+        `SELECT id, bot_id, computer_id, call_id, thread_id, name, media_type, size, width, height, created_at FROM bot_files WHERE call_id = ? ORDER BY created_at, id`,
+      )
+      .all(callId) as BotFileRow[];
+  }
+
+  /** The files a result named (the hub took only its own call's), now kept in the thread the bot sent them in. */
+  claimBotFiles(botId: string, ids: string[], threadId: string) {
+    const set = this.db.query("UPDATE bot_files SET thread_id = ? WHERE bot_id = ? AND id = ? AND thread_id IS NULL");
+    for (const id of ids) set.run(threadId, botId, id);
+  }
+
+  /** A file a bot sent, with its bytes; only one a result named. */
+  botFile(botId: string, id: string): (BotFileRow & { data: Uint8Array }) | null {
+    return (
+      (this.db.query("SELECT * FROM bot_files WHERE bot_id = ? AND id = ? AND thread_id IS NOT NULL").get(botId, id) as
+        | (BotFileRow & { data: Uint8Array })
+        | null) ?? null
+    );
+  }
+
+  /** Files no result named in time (a call that failed or was stopped): they go. */
+  forgetUnsentBotFiles(before: number) {
+    this.db.query("DELETE FROM bot_files WHERE thread_id IS NULL AND created_at < ?").run(before);
   }
 
   // ---------- inbox (inputs waiting for the bot) ----------

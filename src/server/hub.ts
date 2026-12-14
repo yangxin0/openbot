@@ -12,6 +12,7 @@ import {
   type ApprovalRequestMessage,
   type ApprovalResponseMessage,
   BASIC_CAPABILITIES,
+  type BotFile,
   type BrowserMeta,
   type ComputerCapabilities,
   type ComputerToolName,
@@ -25,7 +26,7 @@ import {
   type ToolCallContext,
   type ToolResultContent,
 } from "../shared/protocol.ts";
-import { newId, type Store } from "./db.ts";
+import { botFileOf, newId, type Store } from "./db.ts";
 import type { Events } from "./events.ts";
 import type { Tabs } from "./tabs.ts";
 import type { Views } from "./views.ts";
@@ -40,7 +41,7 @@ export interface ComputerSocketData {
 export interface ToolResult {
   isError: boolean;
   content: ToolResultContent[];
-  meta?: { url?: string; title?: string; desktop?: DesktopNote; browser?: BrowserMeta };
+  meta?: { url?: string; title?: string; desktop?: DesktopNote; browser?: BrowserMeta; files?: BotFile[] };
 }
 
 export type ApprovalHandler = (req: ApprovalRequestMessage) => Promise<Pick<ApprovalResponseMessage, "allow" | "scope">>;
@@ -71,6 +72,7 @@ const GOODBYE = 1000;
 
 interface PendingCall {
   computerId: string;
+  botId: string;
   tool: ComputerToolName;
   resolve: (r: ToolResult) => void;
   onOutput?: (chunk: string) => void;
@@ -201,6 +203,7 @@ export class Hub {
                 title: str(msg.meta.title) || undefined,
                 desktop: cleanNote((msg.meta as { desktop?: unknown }).desktop),
                 browser: cleanBrowserMeta((msg.meta as { browser?: unknown }).browser),
+                files: p.tool === "send_files" ? this.sentFiles(msg.id, (msg.meta as { files?: unknown }).files) : undefined,
               }
             : undefined;
         this.finish(msg.id, { isError: Boolean(msg.isError), content, meta });
@@ -353,7 +356,7 @@ export class Hub {
         (opts.timeoutSeconds + 15) * 1000,
       );
       const { computerId, onOutput, onSteps, onApproval } = opts;
-      this.pending.set(id, { computerId, tool: opts.tool, resolve, onOutput, onSteps, onApproval, timer });
+      this.pending.set(id, { computerId, botId: opts.context.botId, tool: opts.tool, resolve, onOutput, onSteps, onApproval, timer });
       opts.signal?.addEventListener(
         "abort",
         () => {
@@ -400,9 +403,25 @@ export class Hub {
     ws.send(JSON.stringify(msg));
   }
 
+  /** A call that runs now on this computer, for an upload that says it belongs to it. */
+  pendingCall(computerId: string, id: string): { botId: string; tool: ComputerToolName } | null {
+    const p = this.pending.get(id);
+    return p && p.computerId === computerId ? { botId: p.botId, tool: p.tool } : null;
+  }
+
+  /** The files a `send_files` result names: only ones uploaded for that call, as the server stored them. */
+  private sentFiles(callId: string, named: unknown): BotFile[] | undefined {
+    if (!Array.isArray(named)) return undefined;
+    const ids = named.flatMap((f) => (typeof (f as { id?: unknown })?.id === "string" ? [(f as { id: string }).id] : []));
+    const rows = this.store.botFilesOfCall(callId);
+    const files = ids.flatMap((id) => rows.filter((r) => r.id === id && r.thread_id === null).map(botFileOf));
+    return files.length ? files : undefined;
+  }
+
   /** Drops connections that have gone quiet, so their state shows as offline. */
   private sweep() {
     this.forgetPictures();
+    this.store.forgetUnsentBotFiles(Date.now() - PICTURE_KEEP_MS);
     const limit = Date.now() - HEARTBEAT_TIMEOUT_SECONDS * 1000;
     for (const conn of this.conns.values()) {
       if (conn.lastHeard < limit) conn.ws.close(4003, "heartbeat timeout");
@@ -419,7 +438,8 @@ const AGENT_STATUSES: AgentStatus[] = ["missing", "new", "unchecked", "checking"
 export function sanitizeCapabilities(raw: unknown): ComputerCapabilities {
   if (!raw || typeof raw !== "object") return BASIC_CAPABILITIES;
   const r = raw as Record<string, any>;
-  const known = new Set<string>(BASIC_CAPABILITIES.tools);
+  // A newer agent also sends files (send_files); an older one never says so, and its bots are not offered it.
+  const known = new Set<string>([...BASIC_CAPABILITIES.tools, "send_files"]);
   return {
     tools: Array.isArray(r.tools) ? r.tools.filter((t: unknown) => typeof t === "string" && known.has(t)) : BASIC_CAPABILITIES.tools,
     acp: Array.isArray(r.acp)

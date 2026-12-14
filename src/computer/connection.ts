@@ -280,6 +280,7 @@ export class Connection {
           acp: this.acp,
           browser: this.browser,
           cua: this.cua,
+          upload: (file, signal) => this.uploadFile(msg.id, file, signal),
         }).then(async (result) => {
           const rest = redactor.flush();
           if (rest) this.send({ t: "tool.output", id: msg.id, chunk: rest });
@@ -292,6 +293,30 @@ export class Connection {
         return;
       }
     }
+  }
+
+  /**
+   * A file a bot sends its user (send_files), by its own upload for the call that sends it: never inside this
+   * socket, as a picture goes. The server's id for it, which the result names.
+   */
+  private async uploadFile(callId: string, file: { name: string; bytes: Uint8Array }, signal: AbortSignal): Promise<string> {
+    const res = await fetch(`${this.config.server}/api/computer/files`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${this.config.token}`,
+        "content-type": "application/octet-stream",
+        "x-call-id": callId,
+        "x-file-name": encodeURIComponent(file.name),
+      },
+      body: new Uint8Array(file.bytes),
+      signal,
+      proxy: false as never,
+    });
+    const answer = (await res.json().catch(() => null)) as { id?: unknown; error?: unknown } | null;
+    if (!res.ok || typeof answer?.id !== "string") {
+      throw new Error(typeof answer?.error === "string" ? answer.error : `the server answered ${res.status}`);
+    }
+    return answer.id;
   }
 
   /**

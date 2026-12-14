@@ -30,7 +30,8 @@ export type ComputerToolName =
   | "code_agent"
   | "browser"
   | "restart_browser"
-  | "desktop";
+  | "desktop"
+  | "send_files";
 
 export interface ComputerInfo {
   hostname: string;
@@ -273,8 +274,27 @@ export interface ToolResultMessage {
   isError: boolean;
   content: SentResultContent[];
   /** Browser tools report the active tab, so the server knows the site for approvals; desktop tools what they were about. */
-  meta?: { url?: string; title?: string; desktop?: DesktopNote; browser?: BrowserMeta };
+  /** `files`: those a send_files result names, by the ids their uploads got (the server reads the rest from them). */
+  meta?: { url?: string; title?: string; desktop?: DesktopNote; browser?: BrowserMeta; files?: { id: string; name?: string }[] };
 }
+
+/**
+ * A file a bot sent its user with its answer (`send_files`, the canvas's "A bot sends you a picture or a file"):
+ * uploaded by the computer on its own (`POST /api/computer/files`), named in the result by its id. What the
+ * server keeps of it is read from what it stored, never from what a result says.
+ */
+export interface BotFile {
+  id: string;
+  name: string;
+  mediaType: string;
+  bytes: number;
+  width?: number;
+  height?: number;
+}
+
+/** A file a bot sends is at most this big, and it sends at most this many in one call. */
+export const SENT_FILE_MAX_BYTES = 20 * 1024 * 1024;
+export const SENT_FILES_MAX = 10;
 
 /** What a browser action tells besides its text: why it could not happen, what a page asks, what else happened. */
 export interface BrowserMeta {
