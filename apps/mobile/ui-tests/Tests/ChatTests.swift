@@ -73,6 +73,28 @@ final class ChatTests: XCTestCase {
         Phone.save("chat-3-earlier")
     }
 
+    /// Steps that are done are one line, and the answer follows it as any row follows another: no room is kept
+    /// for cards that do not wait (each step once kept 12 points of its own; 29 steps left a third of a screen).
+    func testDoneStepsKeepNoRoomOfTheirOwn() throws {
+        try Phone.needServer()
+        let app = Phone.app()
+        app.launch()
+        Phone.signIn(app)
+
+        Phone.open(app, "Fetcher")
+        let answer = Phone.any(app, "The rate is 518.71.")
+        Phone.waitFor(answer, 15, "Fetcher's answer")
+        // Whatever kind the system makes the line (it opens and closes the steps).
+        let steps = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "12 steps")).firstMatch
+        sleep(1)
+        Phone.save("chat-4-steps")
+        Phone.dump(app, "chat-4-steps")
+        Phone.waitFor(steps, 5, "the steps' line")
+        // A row of the chat is 14 under the one over it; the answer's words sit inside its bubble.
+        let room = answer.frame.minY - steps.frame.maxY
+        XCTAssertLessThan(room, 40, "the answer follows the steps' line (\(room) points between them)")
+    }
+
     /// A reply whose list is wider than its other lines: the bubble takes the list's width, and all of the list
     /// stays in it and above the composer (a list once kept the width of the short line over it, and its last
     /// item ran out of the bubble and under the composer).

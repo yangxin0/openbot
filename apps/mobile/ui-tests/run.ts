@@ -112,13 +112,26 @@ await api("PATCH", `/api/bots/${writer.id}`, { unread: false });
 await tell(planner.id, "/say Your week is planned: three focus blocks.");
 await tell(ops.id, "/vault-request deploy-key secret to restart the api service");
 // A long chat, more than a page (150): earlier lines come as you scroll up.
-const { botMessage, storeChat, userMessage } = await import(join(REPO, "test/fixtures/messages.ts"));
+const { botMessage, storeChat, toolCall, toolResult, userMessage } = await import(join(REPO, "test/fixtures/messages.ts"));
 const notes = await bot("Notes");
 storeChat(
   app.store,
   notes.id,
   Array.from({ length: 200 }, (_, n) => botMessage(`line ${n + 1}.`)),
 );
+
+// A run of many steps, all done, then the answer (ChatTests): the steps' line and the answer under it, nothing
+// between (each step once left 12 points of room of its own: 29 steps a third of a screen, seen 14 Dec).
+const fetcher = await bot("Fetcher");
+storeChat(app.store, fetcher.id, [
+  userMessage("Find the rate."),
+  ...Array.from({ length: 12 }, (_, n) => [
+    toolCall(`call_${n}`, "shell", { command: `echo step ${n + 1}` }),
+    toolResult(`call_${n}`, "shell", [{ type: "text", text: `step ${n + 1}` }]),
+  ]).flat(),
+  botMessage("The rate is 518.71."),
+]);
+await api("PATCH", `/api/bots/${fetcher.id}`, { unread: false });
 
 // The canvas's "A bot's page on a phone": Writer remembers three facts, and has answered a request from
 // Planner (a conversation to read along).

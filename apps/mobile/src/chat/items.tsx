@@ -147,6 +147,8 @@ function Steps({ steps, duration, ctx }: { steps: Step[]; duration: number; ctx:
     <View style={styles.steps}>
       <Pressable
         accessibilityRole="button"
+        // Its words only: the arrow is no word ("Forward" came before them).
+        accessibilityLabel={words.failed ? `${words.count}, ${words.failed}` : words.count}
         accessibilityState={{ expanded: open }}
         onPress={() => setOpen(!open)}
         style={({ pressed }) => [styles.fold, pressed && { opacity: 0.6 }]}
@@ -165,17 +167,24 @@ function Steps({ steps, duration, ctx }: { steps: Step[]; duration: number; ctx:
         </Text>
       </Pressable>
       {open ? steps.map((s) => <StepRow key={s.key} step={s} ctx={ctx} />) : null}
-      {steps.map((s) => (
-        <View key={`w-${s.key}`} style={styles.waiting}>
-          <Waiting step={s} ctx={ctx} />
-        </View>
-      ))}
+      {/* Only a step whose card waits takes room: each step once kept 12 points of its own (29 steps a third
+          of a screen between the steps' line and the answer). */}
+      {steps.flatMap((s) => {
+        const card = waiting(s, ctx);
+        return card
+          ? [
+              <View key={`w-${s.key}`} style={styles.waiting}>
+                {card}
+              </View>,
+            ]
+          : [];
+      })}
     </View>
   );
 }
 
-/** A step that waits for you shows its card under the steps (as in the web app). */
-function Waiting({ step, ctx }: { step: Step; ctx: ItemContext }) {
+/** The card of a step that waits for you, shown under the steps (as in the web app), or null. */
+function waiting(step: Step, ctx: ItemContext) {
   const request = ctx.vaultRequests.find((r) => r.toolUseId === step.block.id);
   if (request) return <VaultRequestCard request={request} />;
   const approval = ctx.approvalFor.get(step.block.id);

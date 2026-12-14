@@ -1299,6 +1299,11 @@ web port, and one UDP and one TCP port for the relay.
     then finds nothing): an element that changed or went is not asked about, and its action stops at once,
     saying why; one renamed after the yes is refused.
 
+174. [x] No blank under a phone chat's steps (the developer's iPhone, 14 Dec: 29 steps, then a third of a screen
+    of nothing before the answer). Each step kept a place for a card that might wait, 12 points even with none:
+    a run's steps pushed its answer down by 12 points each. Only a step whose card waits takes room now, as in the
+    web app; the steps' line reads as its words, without "Forward" (its arrow) before them.
+
 ## Not planned yet
 
 WhatsApp, Discord and Matrix channels; native push without a relay; voice.
