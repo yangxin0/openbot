@@ -1342,6 +1342,13 @@ web port, and one UDP and one TCP port for the relay.
     browser. A key this keyboard lacks spoils one press, not every press after it; keys whose release failed on
     the way are let go when control ends.
 
+179. [x] Files a bot sends, three gaps (the same reader). A file swapped after its check (a link, another file, a
+    pipe) is not sent: the computer reads the file it checked, opened without following links, the same device,
+    inode, size and times (ext4 gives a freed inode to the next file), at most 20 MB. A running call's uploads are
+    never swept, though it may run longer than ten minutes. Only `POST /api/computer/files` takes more than 4 MB:
+    every other request is refused above it before it is read, and one without a length said once (in chunks,
+    or said twice) is refused too.
+
 ## Not planned yet
 
 WhatsApp, Discord and Matrix channels; native push without a relay; voice.

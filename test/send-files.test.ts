@@ -78,6 +78,34 @@ describe("on the computer", () => {
     expect((await send(Array.from({ length: 11 }, () => "rates.png"))).text).toBe("At most 10 files go with one answer.");
   });
 
+  test("a file swapped after its check is not sent: a link, another file or a pipe in its place", async () => {
+    const swaps: [string, (at: string) => void][] = [
+      ["a link", (at) => symlinkSync(join(dir, "secret.txt"), at)],
+      ["another file", (at) => writeFileSync(at, "not the checked one")],
+    ];
+    if (process.platform !== "win32") swaps.push(["a pipe", (at) => void Bun.spawnSync(["mkfifo", at])]);
+    for (const [what, swap] of swaps) {
+      writeFileSync(join(workspace, "later.txt"), "checked");
+      const uploaded: string[] = [];
+      const { r, text } = await send(["rates.png", "later.txt"], async (file) => {
+        uploaded.push(file.name);
+        // While the first file goes, the second is replaced.
+        if (file.name === "rates.png") {
+          rmSync(join(workspace, "later.txt"));
+          swap(join(workspace, "later.txt"));
+        }
+        return `bf_${uploaded.length}`;
+      });
+      expect([what, r.isError, text]).toEqual([
+        what,
+        true,
+        expect.stringMatching(/^later\.txt could not be sent: it changed since it was checked\./),
+      ]);
+      expect(uploaded).toEqual(["rates.png"]);
+      rmSync(join(workspace, "later.txt"), { force: true });
+    }
+  }, 20_000);
+
   test("an upload that fails says which, and names those that went before it", async () => {
     let n = 0;
     const { r, text } = await send(["rates.png", "notes.txt"], async () => {
@@ -158,6 +186,86 @@ describe("on the server", () => {
     await f.app.runner.idle(b.id);
     expect((await f.api("DELETE", `/api/bots/${b.id}/messages`)).status).toBe(204);
     expect((await fetch(f.app.url + picture!.url, { headers: { cookie: f.cookie() } })).status).toBe(404);
+  }, 20_000);
+
+  test("a long call's uploads stay until its result names them; those no result named go", async () => {
+    const b = await f.bot("Slow");
+    let sendCall = "";
+    f.onCall = (call) => {
+      sendCall = call.id;
+      return undefined;
+    };
+    await f.api("POST", `/api/bots/${b.id}/inbox`, { text: "/send rates.csv" });
+    await waitFor(() => sendCall);
+    const kept = (await (await upload(sendCall, "rates.csv", new TextEncoder().encode("a,b"))).json()).id;
+    const unnamed = (await (await upload(sendCall, "draft.csv", new TextEncoder().encode("c,d"))).json()).id;
+    // Eleven minutes on, the call still running (a call may run ten minutes and more): nothing of it goes.
+    const later = Date.now() + 11 * 60_000;
+    (f.app.hub as unknown as { forgetUnsentFiles(now: number): void }).forgetUnsentFiles(later);
+    expect(
+      f.app.store
+        .botFilesOfCall(sendCall)
+        .map((r) => r.id)
+        .sort(),
+    ).toEqual([kept, unnamed].sort());
+    f.send({ t: "tool.result", id: sendCall, isError: false, content: [{ type: "text", text: "Sent." }], meta: { files: [{ id: kept }] } });
+    const result = await waitFor(async () => (await toolResults(b.id)).find((m) => m.toolName === "send_files"), 10_000);
+    expect(result.files?.map((x) => x.name)).toEqual(["rates.csv"]);
+    // The call is over: what its result did not name goes; what it named stays with the chat.
+    (f.app.hub as unknown as { forgetUnsentFiles(now: number): void }).forgetUnsentFiles(later);
+    expect(f.app.store.botFilesOfCall(sendCall).map((r) => r.id)).toEqual([kept]);
+  }, 20_000);
+
+  test("only a file a bot sends may weigh more than 4 MB", async () => {
+    const big = new Uint8Array(5 * 1024 * 1024).fill(32);
+    // Refused before it is read, also where a route reads its body as plain text.
+    const other = await fetch(`${f.app.url}/api/push-subscriptions`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: f.cookie() },
+      body: big,
+    });
+    expect([other.status, (await other.json()).error]).toEqual([413, "The request is too large."]);
+    // Nor without a length (sent in chunks), or with one said twice.
+    const chunked = await fetch(`${f.app.url}/api/push-subscriptions`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: f.cookie() },
+      body: new ReadableStream({
+        start(c) {
+          c.enqueue(big);
+          c.close();
+        },
+      }),
+    });
+    expect(chunked.status).toBe(411);
+    const { port, hostname } = new URL(f.app.url);
+    const twice = await new Promise<string>((done) => {
+      let got = "";
+      void Bun.connect({
+        hostname,
+        port: Number(port),
+        socket: {
+          open: (sock) =>
+            void sock.write(
+              `POST /api/push-subscriptions HTTP/1.1\r\nHost: ${hostname}\r\nContent-Type: application/json\r\nContent-Length: 2\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}`,
+            ),
+          data: (_sock, chunk) => {
+            got += chunk.toString();
+          },
+          close: () => done(got),
+        },
+      });
+    });
+    expect(twice.split("\r\n")[0]).toMatch(/^HTTP\/1\.1 4\d\d /);
+    const b = await f.bot("Big");
+    let sendCall = "";
+    f.onCall = (call) => {
+      sendCall = call.id;
+      return undefined;
+    };
+    await f.api("POST", `/api/bots/${b.id}/inbox`, { text: "/send big.bin" });
+    await waitFor(() => sendCall);
+    expect((await upload(sendCall, "big.bin", big)).status).toBe(201);
+    await f.api("DELETE", `/api/bots/${b.id}/run`);
   }, 20_000);
 
   test("an upload needs a call of send_files running on that computer, and ten is the most", async () => {

@@ -409,6 +409,14 @@ export class Hub {
     return p && p.computerId === computerId ? { botId: p.botId, tool: p.tool } : null;
   }
 
+  /**
+   * Files no result named in time (a call that failed or was stopped) go, but never a running call's: a call may
+   * run longer than the time an upload is kept.
+   */
+  private forgetUnsentFiles(now: number) {
+    this.store.forgetUnsentBotFiles(now - PICTURE_KEEP_MS, [...this.pending.keys()]);
+  }
+
   /** The files a `send_files` result names: only ones uploaded for that call, as the server stored them. */
   private sentFiles(callId: string, named: unknown): BotFile[] | undefined {
     if (!Array.isArray(named)) return undefined;
@@ -421,7 +429,7 @@ export class Hub {
   /** Drops connections that have gone quiet, so their state shows as offline. */
   private sweep() {
     this.forgetPictures();
-    this.store.forgetUnsentBotFiles(Date.now() - PICTURE_KEEP_MS);
+    this.forgetUnsentFiles(Date.now());
     const limit = Date.now() - HEARTBEAT_TIMEOUT_SECONDS * 1000;
     for (const conn of this.conns.values()) {
       if (conn.lastHeard < limit) conn.ws.close(4003, "heartbeat timeout");

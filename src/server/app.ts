@@ -2,6 +2,10 @@
 
 import type { Server, ServerWebSocket } from "bun";
 import { SENT_FILE_MAX_BYTES } from "../shared/protocol.ts";
+
+/** What a request may weigh, but for a file a bot sends: the biggest JSON, a picture, an attached file. */
+const REQUEST_MAX_BYTES = 4 * 1024 * 1024;
+
 import { Calls } from "./agent/calls.ts";
 import { Models } from "./agent/models.ts";
 import { Runner } from "./agent/runner.ts";
@@ -138,12 +142,19 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
     hostname: config.host,
     port: config.port,
     tls: config.tlsCert && config.tlsKey ? { cert: Bun.file(config.tlsCert), key: Bun.file(config.tlsKey) } : undefined,
-    // The biggest request is a file a bot sends (send_files); every other route holds to its own, smaller limit.
+    // The biggest request is a file a bot sends (send_files); every other route is refused above 4 MB in `fetch`.
     maxRequestBodySize: SENT_FILE_MAX_BYTES + 1024 * 1024,
     development: opts.development ?? false,
     routes: opts.routes,
     async fetch(req, srv) {
       const url = new URL(req.url);
+      // Refused before it is read: only a file a bot sends weighs more. A body says its length, once (not in chunks).
+      if (url.pathname !== "/api/computer/files") {
+        const length = req.headers.get("content-length");
+        if (req.headers.has("transfer-encoding")) return Response.json({ error: "Send the request's length." }, { status: 411 });
+        if (length !== null && !/^\d+$/.test(length)) return Response.json({ error: "The request's length is unclear." }, { status: 400 });
+        if (Number(length ?? 0) > REQUEST_MAX_BYTES) return Response.json({ error: "The request is too large." }, { status: 413 });
+      }
 
       if (url.pathname === "/api/computer/ws") {
         const token = bearerToken(req);

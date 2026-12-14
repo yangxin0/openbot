@@ -1,8 +1,8 @@
 // Tool executors. They run as the user who started the computer agent.
 
 import { type ChildProcess, spawn } from "node:child_process";
-import { existsSync } from "node:fs";
-import { mkdir, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { constants, existsSync, type Stats } from "node:fs";
+import { mkdir, open, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import type { DesktopNote } from "../shared/desktop.ts";
@@ -155,7 +155,7 @@ async function sendFiles(run: ToolRun, workspace: string): Promise<ToolOutcome> 
   if (asked.length === 0) return fail("Name the files to send (paths).");
   if (asked.length > SENT_FILES_MAX) return fail(`At most ${SENT_FILES_MAX} files go with one answer.`);
   const folder = await realpath(workspace);
-  const files: { path: string; name: string; size: number }[] = [];
+  const files: { path: string; name: string; size: number; checked: Stats }[] = [];
   for (const p of asked.map(String)) {
     const path = resolvePath(workspace, p);
     let real: string;
@@ -174,13 +174,17 @@ async function sendFiles(run: ToolRun, workspace: string): Promise<ToolOutcome> 
     if (!info.isFile()) return fail(`${p} is not a file.`);
     if (info.size === 0) return fail(`${p} is empty.`);
     if (info.size > SENT_FILE_MAX_BYTES) return fail(`${p} is ${sizeLabel(info.size)}: a file sent is at most 20 MB.`);
-    files.push({ path: real, name: basename(path), size: info.size });
+    files.push({ path: real, name: basename(path), size: info.size, checked: info });
   }
   const sent: { id: string; name: string; size: number }[] = [];
   const said = (list: typeof sent) => list.map((f) => `${f.name} (${sizeLabel(f.size)})`).join(", ");
   for (const f of files) {
     try {
-      sent.push({ id: await run.upload({ name: f.name, bytes: await readFile(f.path) }, run.signal), name: f.name, size: f.size });
+      sent.push({
+        id: await run.upload({ name: f.name, bytes: await readChecked(f.path, f.checked) }, run.signal),
+        name: f.name,
+        size: f.size,
+      });
     } catch (err) {
       const why = (err instanceof Error ? err.message : String(err)).replace(/\.$/, "");
       const before = sent.length ? ` These went before it: ${said(sent)}.` : "";
@@ -196,6 +200,40 @@ async function sendFiles(run: ToolRun, workspace: string): Promise<ToolOutcome> 
     content: [{ type: "text", text: `Sent your user ${said(sent)}: they show with your answer.` }],
     meta: { files: sent.map(({ id, name }) => ({ id, name })) },
   };
+}
+
+/**
+ * The bytes of the file that was checked, read from the file itself: opened without following a link and without
+ * waiting on a pipe put in its place since, the same file (device, inode, size and times), at most 20 MB.
+ */
+async function readChecked(path: string, checked: Stats): Promise<Uint8Array> {
+  const changed = () => new Error("it changed since it was checked");
+  const file = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0)).catch(() => {
+    throw changed();
+  });
+  try {
+    const now = await file.stat();
+    // The same file, unchanged: a freed inode can be given at once to a new file (ext4), so its size and times too.
+    const same =
+      now.dev === checked.dev &&
+      now.ino === checked.ino &&
+      now.size === checked.size &&
+      now.mtimeMs === checked.mtimeMs &&
+      now.ctimeMs === checked.ctimeMs;
+    if (!now.isFile() || !same) throw changed();
+    const parts: Uint8Array[] = [];
+    let total = 0;
+    for (;;) {
+      const { bytesRead, buffer } = await file.read(Buffer.alloc(1 << 20), 0, 1 << 20, null);
+      if (bytesRead === 0) break;
+      total += bytesRead;
+      if (total > SENT_FILE_MAX_BYTES) throw new Error("it is over 20 MB now");
+      parts.push(buffer.subarray(0, bytesRead));
+    }
+    return Buffer.concat(parts, total);
+  } finally {
+    await file.close();
+  }
 }
 
 // ---------- shell ----------

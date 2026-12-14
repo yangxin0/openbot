@@ -2204,9 +2204,11 @@ export class Store {
     );
   }
 
-  /** Files no result named in time (a call that failed or was stopped): they go. */
-  forgetUnsentBotFiles(before: number) {
-    this.db.query("DELETE FROM bot_files WHERE thread_id IS NULL AND created_at < ?").run(before);
+  /** Files no result named in time (a call that failed or was stopped): they go, but not those of the calls `running`. */
+  forgetUnsentBotFiles(before: number, running: string[] = []) {
+    this.db
+      .query("DELETE FROM bot_files WHERE thread_id IS NULL AND created_at < ? AND call_id NOT IN (SELECT value FROM json_each(?))")
+      .run(before, JSON.stringify(running));
   }
 
   // ---------- inbox (inputs waiting for the bot) ----------
