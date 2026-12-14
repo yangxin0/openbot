@@ -92,6 +92,31 @@ const KEYCODES: Record<string, number> = {
   super: 0x37,
 };
 
+/** Characters typed with Shift, and the key each is on in the layout the key codes above are of (US). */
+const SHIFTED: Record<string, string> = {
+  "~": "`",
+  "!": "1",
+  "@": "2",
+  "#": "3",
+  $: "4",
+  "%": "5",
+  "^": "6",
+  "&": "7",
+  "*": "8",
+  "(": "9",
+  ")": "0",
+  _: "-",
+  "+": "=",
+  "{": "[",
+  "}": "]",
+  "|": "\\",
+  ":": ";",
+  '"': "'",
+  "<": ",",
+  ">": ".",
+  "?": "/",
+};
+
 /** Splits a chord into the CGEventFlags of its modifiers and the key codes to press. */
 export function macKeys(keys: string[]): { flags: number; codes: number[]; text: string | null } {
   let flags = 0;
@@ -105,8 +130,13 @@ export function macKeys(keys: string[]): { flags: number; codes: number[]; text:
       continue;
     }
     const code = KEYCODES[lower];
+    const base = SHIFTED[k];
     if (code !== undefined) codes.push(code);
-    else text = k; // a character without a key code (é, ü): type it instead
+    else if (keys.length > 1 && base !== undefined) {
+      // In a shortcut, a character typed with Shift is its key with Shift (Cmd+Shift+? opens Help).
+      codes.push(KEYCODES[base] as number);
+      flags |= FLAGS.shift as number;
+    } else text = k; // a character without a key code (é, ü): type it instead
   }
   // "ctrl+A" means ctrl+shift+a.
   const last = keys[keys.length - 1] ?? "";

@@ -267,6 +267,36 @@ describe.skipIf(!chrome)("browser view", () => {
     expect(await page.title()).toBe("a false");
   }, 30_000);
 
+  test("two buttons held when the view ends are both let go, and a key let go between their presses is up", async () => {
+    await bm.exec("drag4", "navigate", { url: `http://127.0.0.1:${site.port}/drag` });
+    const page = bm.activePage("drag4")!;
+    await page.evaluate(() => {
+      (window as any).ups = [];
+      document.addEventListener("mouseup", (e) => (window as any).ups.push(e.button));
+      document.addEventListener("contextmenu", (e) => e.preventDefault());
+    });
+    const views = new ViewManager(
+      () => {},
+      () => bm,
+      undefined,
+      recorder().make,
+    );
+    views.start({ t: "view.start", id: "h1", botId: "drag4" });
+    try {
+      await views.input("h1", { kind: "down", x: 50, y: 50, mods: ["Shift"] });
+      // Shift let go, then the other button pressed too.
+      await views.input("h1", { kind: "down", x: 120, y: 50, button: "right" });
+      views.stop("h1");
+      expect(await waitFor(async () => (await page.evaluate(() => (window as any).ups.length)) === 2)).toBe(true);
+      expect((await page.evaluate(() => (window as any).ups as number[])).sort()).toEqual([0, 2]);
+      await page.evaluate(() => document.addEventListener("keydown", (e) => (document.title = `${e.key} ${e.shiftKey}`)));
+      await page.keyboard.press("a");
+      expect(await page.title()).toBe("a false");
+    } finally {
+      views.stopAll();
+    }
+  }, 30_000);
+
   test("mouse and keyboard come with a viewer's video: they count only in control, and what is held is let go when control ends", async () => {
     await bm.exec("drag3", "navigate", { url: `http://127.0.0.1:${site.port}/drag` });
     const page = bm.activePage("drag3")!;

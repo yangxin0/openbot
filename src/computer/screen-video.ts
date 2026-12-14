@@ -239,9 +239,13 @@ export async function applyToDesktop(d: InputDriver, input: ViewInput, held: Hel
       return d.move(input);
     case "down": {
       const button = input.button ?? "left";
-      // Keys held with the press (a Shift click) go down before it, and come up with its release.
+      // Keys held with the press (a Shift click) go down before it, and come up with its release. Keys held
+      // with an earlier press that this one is without were let go meanwhile (a second button pressed).
       const mods = parseChord((input.mods ?? []).join("+"));
-      if (mods.length) await d.key(mods, true);
+      const gone = held.mods.filter((k) => !mods.includes(k));
+      if (gone.length) await d.key(gone, false);
+      const added = mods.filter((k) => !held.mods.includes(k));
+      if (added.length) await d.key(added, true);
       held.mods = mods;
       held.buttons.set(button, input);
       return d.button(input, button, true, input.count ?? 1);

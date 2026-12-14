@@ -7,9 +7,10 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { redactResult } from "../src/computer/connection.ts";
-import { parseChord } from "../src/computer/desktop.ts";
+import { type InputDriver, parseChord } from "../src/computer/desktop.ts";
 import { macKeys } from "../src/computer/drivers/macos.ts";
 import { HELPER_SOURCE, WindowsDriver, windowsKeys } from "../src/computer/drivers/windows.ts";
+import { applyToDesktop, letGo, nothingHeld } from "../src/computer/screen-video.ts";
 import { runTool } from "../src/computer/tools.ts";
 import { Redactor } from "../src/shared/redact.ts";
 
@@ -63,6 +64,33 @@ describe("keys", () => {
     expect(parseChord("cmd+Return")).toEqual(["super", "return"]);
     expect(parseChord("Page_Down")).toEqual(["pagedown"]);
     expect(parseChord("Escape")).toEqual(["escape"]);
+    // A live view sends the plus key as it is named: "+" (Cmd+Shift+= zooms in).
+    expect(parseChord("Meta+Shift++")).toEqual(["super", "shift", "+"]);
+    expect(parseChord("+")).toEqual(["+"]);
+  });
+
+  test("macOS: a character typed with Shift is its key with Shift (Cmd+Shift+? opens Help)", () => {
+    expect(macKeys(["super", "shift", "?"])).toEqual({ flags: 0x100000 | 0x20000, codes: [0x2c], text: null });
+    expect(macKeys(["super", "shift", "+"])).toEqual({ flags: 0x100000 | 0x20000, codes: [0x18], text: null });
+    expect(macKeys(["ctrl", "_"])).toEqual({ flags: 0x40000 | 0x20000, codes: [0x1b], text: null });
+  });
+
+  test("a key held with one press and let go before the next comes up then; all that is held, when control ends", async () => {
+    const done: string[] = [];
+    const d: InputDriver = {
+      position: async () => ({ x: 0, y: 0 }),
+      move: async () => {},
+      click: async () => {},
+      button: async (_p, button, down) => void done.push(`${button} ${down ? "down" : "up"}`),
+      scroll: async () => {},
+      type: async () => {},
+      key: async (keys, down) => void done.push(`${keys.join("+")} ${down === true ? "down" : down === false ? "up" : "press"}`),
+    };
+    const held = nothingHeld();
+    await applyToDesktop(d, { kind: "down", x: 1, y: 1, button: "left", mods: ["Shift"] }, held);
+    await applyToDesktop(d, { kind: "down", x: 2, y: 2, button: "right" }, held);
+    await letGo(d, held);
+    expect(done).toEqual(["shift down", "left down", "shift up", "right down", "left up", "right up"]);
   });
 
   test("macOS: modifiers become flags, a capital letter adds shift", () => {

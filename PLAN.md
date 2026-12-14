@@ -1272,6 +1272,13 @@ web port, and one UDP and one TCP port for the relay.
     other's question took its place, and the action went unchecked). An address the owner's tab cannot open no
     longer leaves the page marked as being left, which answered its next "leave this page?" behind anyone's back.
 
+170. [x] What a person in control holds is let go (the same review). A press with a second button let the
+    browser view forget the first: when control ended, only the last button came up and the first stayed down
+    in the bot's browser. Keys held with one press and let go before another (Shift, then the other button)
+    stayed down, on the bot's browser and on a real desktop. Each button is held on its own now, and a press
+    lets go of the keys it is without. The plus key is "+" ("Meta+Shift++" lost it), and on a Mac a character
+    typed with Shift is its key with Shift in a shortcut (Cmd+Shift+? opened nothing).
+
 ## Not planned yet
 
 WhatsApp, Discord and Matrix channels; native push without a relay; voice.

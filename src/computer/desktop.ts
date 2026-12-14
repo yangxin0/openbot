@@ -50,9 +50,13 @@ const KEY_ALIASES: Record<string, string> = {
   " ": "space",
 };
 
-/** "ctrl+Shift+T" -> ["ctrl", "shift", "t"]; names as people write them, such as "Return" and "Page_Down". */
+/**
+ * "ctrl+Shift+T" -> ["ctrl", "shift", "t"]; names as people write them, such as "Return" and "Page_Down". The
+ * plus key is "+" itself: "Meta+Shift++" ends in it.
+ */
 export function parseChord(text: string): string[] {
-  return text
+  const plus = text === "+" || text.endsWith("++");
+  const keys = (plus ? text.slice(0, -1) : text)
     .split("+")
     .map((k) => k.trim())
     .filter(Boolean)
@@ -60,4 +64,5 @@ export function parseChord(text: string): string[] {
       const lower = k.toLowerCase();
       return KEY_ALIASES[lower] ?? (k.length === 1 ? k : lower);
     });
+  return plus ? [...keys, "+"] : keys;
 }

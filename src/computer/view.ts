@@ -63,8 +63,8 @@ interface Stream {
   /** When the owner last did something, and the keys they hold with a press. */
   actedAt: number;
   mods: string[];
-  /** The button they hold down, and where: let go when control ends. */
-  down: { x: number; y: number; button: "left" | "right" } | null;
+  /** The buttons they hold down, and where: let go when control ends. */
+  down: Map<"left" | "right", { x: number; y: number }>;
   /** What their typing goes into, as last told. */
   field: FocusField;
   /** Look at it once, though nobody acts (someone just took control). */
@@ -132,7 +132,7 @@ export class ViewManager {
       ),
       actedAt: 0,
       mods: [],
-      down: null,
+      down: new Map(),
       field: "none",
       look: false,
       stop: () => {},
@@ -161,8 +161,8 @@ export class ViewManager {
    * them held. Done here, where they are held: a release sent from elsewhere can come too late.
    */
   private letGo(st: Stream) {
-    void st.queue.after(() => {
-      if (st.down) return within(this.apply(st, { kind: "up", ...st.down }), INPUT_MS).catch(() => {});
+    void st.queue.after(async () => {
+      for (const [button, at] of [...st.down]) await within(this.apply(st, { kind: "up", ...at, button }), INPUT_MS).catch(() => {});
     });
   }
 
@@ -316,9 +316,9 @@ export class ViewManager {
   }
 
   private async apply(st: Stream, input: ViewInput) {
-    if (input.kind === "down") st.down = { x: input.x, y: input.y, button: input.button ?? "left" };
-    else if (input.kind === "up") st.down = null;
-    else if (input.kind === "move" && st.down) st.down = { ...st.down, x: input.x, y: input.y };
+    if (input.kind === "down") st.down.set(input.button ?? "left", { x: input.x, y: input.y });
+    else if (input.kind === "up") st.down.delete(input.button ?? "left");
+    else if (input.kind === "move") for (const button of st.down.keys()) st.down.set(button, { x: input.x, y: input.y });
     const page = this.browser()?.pageOf(st.msg.botId, st.msg.tab);
     if (!page) return;
     if (input.kind === "click") {
@@ -327,8 +327,11 @@ export class ViewManager {
     else if (input.kind === "down") {
       // A press where the pointer is, with the keys held (Shift to extend a selection, say).
       await page.mouse.move(input.x, input.y);
-      for (const key of input.mods ?? []) await page.keyboard.down(key);
-      st.mods = [...(input.mods ?? [])];
+      // Keys held with an earlier press that this one is without were let go meanwhile (a second button).
+      const mods = input.mods ?? [];
+      for (const key of st.mods.filter((k) => !mods.includes(k))) await page.keyboard.up(key);
+      for (const key of mods.filter((k) => !st.mods.includes(k))) await page.keyboard.down(key);
+      st.mods = [...mods];
       await page.mouse.down({ button: input.button ?? "left", clickCount: input.count ?? 1 });
     } else if (input.kind === "up") {
       await page.mouse.move(input.x, input.y);
