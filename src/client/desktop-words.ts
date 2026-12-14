@@ -2,8 +2,9 @@
 // the app by its own (the canvas's "A bot using apps on its desktop"). The names come from what the
 // bot read before: the notes the computer adds to desktop results (src/shared/desktop.ts).
 
-import type { WordsMode } from "../shared/browser-words.ts";
-import { DESKTOP_TOOLS, type DesktopControl, type DesktopNote } from "../shared/desktop.ts";
+import { cleanLabel } from "../shared/browser-steps.ts";
+import { vaultWords, type WordsMode } from "../shared/browser-words.ts";
+import { DESKTOP_TOOLS, type DesktopControl, type DesktopNote, namedControl } from "../shared/desktop.ts";
 
 /** "done": a step that ran; "now": one that runs or waits; "ask": what an approval card asks. */
 export type { WordsMode };
@@ -44,9 +45,10 @@ export function desktopIndexOf(results: Iterable<{ desktop?: DesktopNote }>): De
 }
 
 const cut = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
-const named = (c: DesktopControl | undefined) => {
+// What an app wrote in a label stays on one line, without quote marks of its own (as a browser card's).
+const named = (c: DesktopControl | undefined | null) => {
   if (!c) return null;
-  if (c[1]) return `“${cut(c[1], 40)}”`;
+  if (c[1]) return `“${cleanLabel(c[1], 40)}”`;
   return /^[aeiou]/.test(c[0]) ? `an ${c[0]}` : `a ${c[0]}`;
 };
 /** "cmd", "s" -> "cmd+S"; "return" -> "Return": modifiers as they are, the key with a capital. */
@@ -75,11 +77,15 @@ const verb = (v: keyof typeof VERBS, mode: WordsMode) =>
 export function desktopWords(tool: string, input: any, note: DesktopNote | undefined, index: DesktopIndex, mode: WordsMode): string {
   const a = (input ?? {}) as Record<string, any>;
   // A step says what typed text begins with; a card asks with all of it, since the person decides on it.
-  const quote = (text: string) => `“${mode === "ask" ? text : cut(text, 40)}”`;
+  const quote = (text: string) => vaultWords(text) ?? `“${mode === "ask" ? text : cut(text, 40)}”`;
   if (tool === "desktop") return `${verb("start", mode)}${a.purpose ? `: ${a.purpose}` : ""}`;
 
   const steps: Record<string, any>[] = tool === "run_steps" && Array.isArray(a.steps) ? a.steps.map((s: any) => s?.args ?? {}) : [a];
-  const found = steps.map((s) => index.control(s.element_token));
+  // A step aimed by role and name says them before it runs, as one aimed by its token says what was read.
+  const found = steps.map((s) => {
+    const read = index.control(s.element_token);
+    return read.control || tool === "launch_app" ? read : { ...read, control: namedControl(s) ?? undefined };
+  });
   const pid = a.pid ?? a.target?.pid ?? steps.find((s) => s.pid ?? s.target?.pid)?.pid ?? found.find((f) => f.pid !== undefined)?.pid;
   const app = note?.app ?? index.app(pid) ?? (tool === "launch_app" ? (a.name ?? a.bundle_id) : undefined);
   const inApp = app ? ` in ${app}` : "";
@@ -105,7 +111,7 @@ export function desktopWords(tool: string, input: any, note: DesktopNote | undef
       return `${verb(kind, mode)} ${control ?? at ?? "in a window"}${how}${inApp}`;
     }
     case "type_text":
-      return `${verb("type", mode)} ${quote(String(a.text ?? ""))}${controls[0]?.[1] ? ` in ${quote(controls[0][1])}` : ""}${inApp}`;
+      return `${verb("type", mode)} ${quote(String(a.text ?? ""))}${controls[0]?.[1] ? ` in ${named(controls[0])}` : ""}${inApp}`;
     case "set_value":
       return `${verb("set", mode)} ${control ?? "a field"} to ${quote(String(a.value ?? ""))}${inApp}`;
     case "press_key": {

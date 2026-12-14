@@ -85,6 +85,21 @@ export interface DesktopToolSpec {
 /** A control as the chat names it: its kind ("button") and its label ("Save", or "" without one). */
 export type DesktopControl = [kind: string, label: string];
 
+/** "AXPopUpButton" or "PopUpButton" -> "pop up button". */
+export function kindOf(role: string): string {
+  return role
+    .replace(/^AX/, "")
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .toLowerCase();
+}
+
+/** The control a step of `run_steps` names by `role` and `name` instead of a token, or null when it names none. */
+export function namedControl(args: Record<string, unknown>): DesktopControl | null {
+  const name = typeof args.name === "string" ? args.name : "";
+  const kind = typeof args.role === "string" ? kindOf(args.role) : "";
+  return name || kind ? [kind || "control", name] : null;
+}
+
 /** What a desktop call was about, for the chat's words. Made by the computer from what Cua Driver said. */
 export interface DesktopNote {
   /** The app, as the system names it. */

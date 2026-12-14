@@ -1279,6 +1279,13 @@ web port, and one UDP and one TCP port for the relay.
     lets go of the keys it is without. The plus key is "+" ("Meta+Shift++" lost it), and on a Mac a character
     typed with Shift is its key with Shift in a shortcut (Cmd+Shift+? opened nothing).
 
+171. [x] A desktop card says what each step is about (the same review). A step of several, aimed at a control by
+    its role and name, read "Click in a window" on its card; it says "Press “Delete” in Finder" now, as the
+    Desktop board's table has it, and a control with no name is called by its kind. What an app writes in a
+    label loses its quote marks (one could make a card read as two buttons), and a vault value is "your “bank”",
+    as on a browser card. A bot that opens an app without naming one is asked for a name, with the apps there
+    are (it was told that no app named "undefined" was installed).
+
 ## Not planned yet
 
 WhatsApp, Discord and Matrix channels; native push without a relay; voice.

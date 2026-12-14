@@ -61,15 +61,17 @@ const KINDS: Record<string, string> = {
   heading: "a heading",
 };
 
-/** A vault placeholder said as whose it is: your “bank”. */
 const VAULT = /^\{\{vault:([a-z0-9][a-z0-9_-]{0,47})(?:\.[a-z]+)?\}\}$/;
+
+/** A vault placeholder said as whose it is ("your “bank”"), or null for any other text. */
+export function vaultWords(text: string): string | null {
+  const vault = VAULT.exec(text);
+  return vault ? `your “${vault[1]}”` : null;
+}
 
 export function browserWords(step: BrowserStep, mode: WordsMode, alone = false): string {
   // A step says what a text begins with; a card asks with all the bot wrote, since the person decides on it.
-  const quote = (text: string) => {
-    const vault = VAULT.exec(text);
-    return vault ? `your “${vault[1]}”` : `“${mode === "ask" ? text : cut(text, 40)}”`;
-  };
+  const quote = (text: string) => vaultWords(text) ?? `“${mode === "ask" ? text : cut(text, 40)}”`;
   // What the page wrote stays on one line, without quote marks of its own and short, also on a card.
   const label = (text: string) => `“${cleanLabel(text, mode === "ask" ? 80 : 40)}”`;
   const named = (t: BrowserTarget | undefined) => {

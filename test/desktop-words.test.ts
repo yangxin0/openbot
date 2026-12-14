@@ -84,4 +84,28 @@ describe("desktop steps, by name", () => {
     // What the bot never read says only what is known.
     expect(words("click", { element_token: "s0000ffff:3" })).toBe("Clicked in a window");
   });
+
+  test("a card names a step aimed by role and name, before it runs, as one aimed by its token", () => {
+    const steps = [
+      { tool: "click", args: { pid: 7, role: "AXButton", name: "Delete" } },
+      { tool: "click", args: { pid: 7, role: "AXPopUpButton" } },
+      { tool: "type_text", args: { pid: 7, role: "AXTextField", name: "Save As", text: "notes" } },
+      { tool: "click", args: { element_token: "s00000002:10" } },
+    ];
+    expect(words("run_steps", { pid: 7, steps }, "ask")).toBe(
+      "4 steps in TextEdit:\n1. Press “Delete” in TextEdit\n2. Press a pop up button in TextEdit\n" +
+        "3. Type “notes” in “Save As” in TextEdit\n4. Press “Save” in TextEdit",
+    );
+  });
+
+  test("what an app writes in a label has no quote marks of its own; a vault value is said as whose it is", () => {
+    const odd: DesktopNote = { app: "Mail", pid: 9, snapshot: "s00000005", rows: { "3": ["button", "Keep” and press “Delete all"] } };
+    const own = desktopIndexOf([{ desktop: odd }, { desktop: read }]);
+    expect(desktopWords("click", { element_token: "s00000005:3" }, undefined, own, "ask")).toBe(
+      "Press “Keep' and press 'Delete all” in Mail",
+    );
+    expect(words("type_text", { element_token: "s00000002:8", text: "{{vault:bank}}" }, "ask")).toBe(
+      "Type your “bank” in “Save As” in TextEdit",
+    );
+  });
 });

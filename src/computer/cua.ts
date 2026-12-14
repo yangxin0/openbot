@@ -31,6 +31,8 @@ import {
   type DesktopNote,
   type DesktopToolName,
   type DesktopToolSpec,
+  kindOf,
+  namedControl,
   STEP_KEYS,
   STEP_TARGET_ARGS,
   STEP_TOOLS,
@@ -257,14 +259,6 @@ export function refusalOf(tool: string, args: unknown): string | null {
 const ROW = /^\s*- \[(\d+)\] (\S+)(.*)$/;
 const QUOTED = /^\s*"((?:[^"\\]|\\.)*)"/;
 const NAMED = /^\s*\(([^)]*)\)/;
-
-/** "AXPopUpButton" or "PopUpButton" -> "pop up button". */
-export function kindOf(role: string): string {
-  return role
-    .replace(/^AX/, "")
-    .replace(/([a-z])([A-Z])/g, "$1 $2")
-    .toLowerCase();
-}
 
 /** The numbered rows of a window read, as the chat names them. */
 export function rowsOf(tree: string): Record<string, DesktopControl> {
@@ -796,10 +790,11 @@ export class CuaDriver {
       const rest = ids.length < ways.length ? `; ${ways.length - ids.length} of them have none` : "";
       return `${ways.length} apps here ${what}: give the id of the one you mean (${ids.join(", ")}${rest}).`;
     }
-    if (byId) return `No app with the id "${a.bundle_id}" is installed here.`;
+    if (byId && asked) return `No app with the id "${a.bundle_id}" is installed here.`;
     const names = [...new Set(apps.map((app) => app.name).filter(Boolean))].sort((x, y) => x.localeCompare(y));
     const list = names.join(", ");
-    return `No app named "${a.name}" is installed here. The apps here: ${list.length > MAX_NAMES ? `${list.slice(0, MAX_NAMES)}…` : list}`;
+    const there = `The apps here: ${list.length > MAX_NAMES ? `${list.slice(0, MAX_NAMES)}…` : list}`;
+    return asked ? `No app named "${a.name}" is installed here. ${there}` : `Say which app to open, by its name or its id. ${there}`;
   }
 
   /** A bot's first desktop call in a task: whether apps can be used here, and how. */
@@ -833,8 +828,8 @@ export class CuaDriver {
       const found = seen.control(s.element_token);
       // The element's own app first: a pid beside it may name another.
       pid = found.pid ?? pid ?? pidOf(s);
-      if (found.control) targets.push(found.control);
-      else if (typeof s.name === "string") targets.push([typeof s.role === "string" ? kindOf(s.role) : "control", s.name]);
+      const named = found.control ?? namedControl(s);
+      if (named) targets.push(named);
     }
     const note: DesktopNote = {};
     if (pid !== undefined) {

@@ -8,8 +8,8 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { CuaDriver, CuaKeeper, cuaPolicy, GUIDE, kindOf, rowsOf, writeOut } from "../src/computer/cua.ts";
-import { ALLOWED_ARGS, cleanNote, DESKTOP_TOOLS, STEP_TARGET_ARGS } from "../src/shared/desktop.ts";
+import { CuaDriver, CuaKeeper, cuaPolicy, GUIDE, rowsOf, writeOut } from "../src/computer/cua.ts";
+import { ALLOWED_ARGS, cleanNote, DESKTOP_TOOLS, kindOf, STEP_TARGET_ARGS } from "../src/shared/desktop.ts";
 
 const FAKE = join(import.meta.dir, "fixtures", "fake-cua-driver.ts");
 const unix = process.platform !== "win32";
@@ -538,6 +538,13 @@ setInterval(() => {}, 1 << 30);
     // An unknown name is answered with the names there are (in the system's own words), never the ids alone.
     const unknown = await c.call("b1", "launch_app", { name: "Rechner" }, new AbortController().signal, 5000);
     expect(unknown.content).toEqual([{ type: "text", text: expect.stringContaining("The apps here: Calculator, ChatGPT") }]);
+    // Neither a name nor an id: asked for one, with the names there are.
+    for (const input of [{}, { name: "  " }]) {
+      const none = await c.call("b1", "launch_app", input, new AbortController().signal, 5000);
+      expect(none.content).toEqual([
+        { type: "text", text: expect.stringMatching(/^Say which app to open, by its name or its id\. The apps here: Calculator, ChatGPT/) },
+      ]);
+    }
   });
 
   test("Linux: an app by its own launch command, never its name, which Cua would run as a command first", async () => {
