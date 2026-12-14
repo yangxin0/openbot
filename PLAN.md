@@ -1292,6 +1292,13 @@ web port, and one UDP and one TCP port for the relay.
     approval the notification now says Allow for this task and allows the task: the web app's, and the iPhone
     app's through a category of its own (APPROVAL_TASK). Any other approval's Allow is still once.
 
+173. [x] A card names the element as the page has it now (the same review). A card named a ref's element as the
+    bot's last read of the page had it; an element renamed in place since (a list that reuses its rows) kept its
+    old name on the card, and an allowed press landed on what it had become. The computer reads the page whole
+    before a card and before an allowed action (Playwright gives a renamed element a new ref, so the old one
+    then finds nothing): an element that changed or went is not asked about, and its action stops at once,
+    saying why; one renamed after the yes is refused.
+
 ## Not planned yet
 
 WhatsApp, Discord and Matrix channels; native push without a relay; voice.

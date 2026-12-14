@@ -763,6 +763,9 @@ describe.skipIf(!cap)("what a page asks waits for an answer", () => {
         if (path === "/edit")
           return page("<textarea id=t></textarea><script>addEventListener('beforeunload', (e) => e.preventDefault())</script>");
         if (path === "/colon") return page(`<button>Pay: now</button><a href="/">It's: here</a>`);
+        if (path === "/rename")
+          return page(`<p id=out>none</p><button onclick="out.textContent = 'kept'">Keep plan</button>
+            <button onclick="out.textContent = 'other'">Other</button>`);
         return page(`<p id=out>nothing yet</p>
           <button onclick="out.textContent = 'deleted: ' + confirm('Delete the draft?')">Delete</button>
           <button onclick="out.textContent = 'name: ' + prompt('Name it', 'Draft')">Name</button>
@@ -907,6 +910,46 @@ describe.skipIf(!cap)("what a page asks waits for an answer", () => {
       role: "link",
       name: "It's: here",
     });
+  }, 30_000);
+
+  test("a card names the live element: one whose name changed since the read is gone, and its action refused", async () => {
+    await manager.exec("d", "navigate", { url: url("/rename") });
+    const read = text(await manager.exec("d", "read_page", {}));
+    const keep = refOf(read, /button "Keep plan" \[(ref_\w+)\]/);
+    const other = refOf(read, /button "Other" \[(ref_\w+)\]/);
+    const page = manager.activePage("d")!;
+    const rename = (to: string) =>
+      page.evaluate((t) => {
+        (document.querySelectorAll("button")[0] as HTMLElement).textContent = t;
+      }, to);
+    const out = () => page.evaluate(() => document.getElementById("out")!.textContent);
+    // Renamed in place after the read (a list that reuses its rows): the card does not name what it was.
+    await rename("Delete account");
+    const asked = await manager.exec("d", "describe", { target: { type: "ref", ref: keep } });
+    expect([asked.isError, asked.meta?.browser?.why, asked.meta?.browser?.target]).toEqual([true, "gone", undefined]);
+    expect(text(asked)).toContain(`${keep} is not on the page now`);
+    // What did not change keeps its ref, and is named as it is.
+    const seen = await manager.exec("d", "describe", { target: { type: "ref", ref: other } });
+    expect(seen.meta?.browser?.target).toEqual({ role: "button", name: "Other" });
+
+    // Allowed as "Keep plan", renamed after the yes: refused, and nothing pressed.
+    await rename("Keep plan");
+    const again = refOf(text(await manager.exec("d", "read_page", {})), /button "Keep plan" \[(ref_\w+)\]/);
+    expect((await manager.exec("d", "describe", { target: { type: "ref", ref: again } })).meta?.browser?.target).toEqual({
+      role: "button",
+      name: "Keep plan",
+    });
+    await rename("Delete account");
+    const pressed = await manager.exec("d", "left_click", {
+      target: { type: "ref", ref: again },
+      expect: { role: "button", name: "Keep plan" },
+    });
+    expect([pressed.isError, pressed.meta?.browser?.why]).toEqual([true, "changed"]);
+    expect(text(pressed)).toContain(`${again} is not the button "Keep plan" your user allowed`);
+    expect(await out()).toBe("none");
+    // Unchanged, the allowed one is pressed.
+    const fine = await manager.exec("d", "left_click", { target: { type: "ref", ref: other }, expect: { role: "button", name: "Other" } });
+    expect([fine.isError, await out()]).toEqual([false, "other"]);
   }, 30_000);
 });
 

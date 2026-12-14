@@ -1232,18 +1232,23 @@ export class BrowserManager {
   }
 
   /**
-   * One action. One on an element (a ref) says what that element is, as the page's last whole snapshot named it
-   * (what the bot is told it did, what a card asked about): when the server says which was allowed (`expect`),
-   * it must be that one.
+   * One action. One on an element (a ref) says what that element is (what the bot is told it did, what a card
+   * asked about): when the server says which was allowed (`expect`), it must be that one on the live page.
    */
   private async run(s: Session, member: string, a: Record<string, any>): Promise<Piece> {
     const ref = a.target?.type === "ref" ? a.target.ref : undefined;
     if (!BROWSER_AIMED.has(member) || ref === undefined) return this.act(s, member, a);
     const page = this.page(s, a.tab_id);
-    const target = await this.elementOf(s, page, ref);
     const expect = a.expect as { role?: unknown; name?: unknown } | undefined;
+    const target = expect ? await this.liveElement(s, page, ref) : await this.elementOf(s, page, ref);
+    const what = (t: { role?: unknown; name?: unknown }) => `${String(t.role)}${t.name ? ` "${String(t.name)}"` : ""}`;
+    if (expect && !target) {
+      throw new Unreachable(
+        "changed",
+        `Not done: ${ref} is not the ${what(expect)} your user allowed: it changed or went. Read the page again.`,
+      );
+    }
     if (expect && target && (target.role !== expect.role || (target.name ?? "") !== (expect.name ?? ""))) {
-      const what = (t: { role?: unknown; name?: unknown }) => `${String(t.role)}${t.name ? ` "${String(t.name)}"` : ""}`;
       throw new Unreachable(
         "changed",
         `Not done: ${ref} is ${what(target)} now, not the ${what(expect)} your user allowed. Read the page again.`,
@@ -1251,6 +1256,16 @@ export class BrowserManager {
     }
     const piece = await this.act(s, member, a);
     return target ? { ...piece, target } : piece;
+  }
+
+  /**
+   * What a ref's element is on the live page: a whole snapshot is taken first. Playwright gives an element whose
+   * name changed since a new ref, so an old ref then finds nothing: null, as for one that went. What did not change
+   * keeps its ref.
+   */
+  private async liveElement(s: Session, page: Page, ref: unknown): Promise<{ role: string; name?: string } | null> {
+    this.snapshotTaken(s, page, await page.ariaSnapshot({ mode: "ai" }));
+    return this.elementOf(s, page, ref);
   }
 
   /** What a ref's element is, as the page's last whole snapshot named it; null when it is not on the page. */
@@ -1561,8 +1576,15 @@ export class BrowserManager {
         // What an action would be about, for its approval card: a ref's element on the action's tab, or what
         // the page an answer is for asks (another tab's question says nothing about an element here).
         if (a.target?.type === "ref") {
-          const target = await this.elementOf(s, this.page(s, a.tab_id), a.target.ref);
-          return { text: "", ...(target ? { target } : {}), tabs: "none", quiet: true };
+          const ref = String(a.target.ref);
+          const target = await this.liveElement(s, this.page(s, a.tab_id), ref);
+          // Changed or gone since the bot read the page: nothing to ask about.
+          if (!target)
+            throw new Unreachable(
+              "gone",
+              `${ref} is not on the page now: it changed or went since the page was read. Read the page again.`,
+            );
+          return { text: "", target, tabs: "none", quiet: true };
         }
         const asking = this.asking(s, a.tab_id);
         const open = asking && s.dialogs.get(asking);

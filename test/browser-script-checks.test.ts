@@ -65,6 +65,27 @@ test("a card names what the computer says the ref is now, and the action is done
   expect(asked("left_click")?.input).not.toHaveProperty("input.expect");
 }, 30_000);
 
+test("an element that changed or went since the read is not asked about: the action stops at once, saying why", async () => {
+  const b = await f.bot("Changed");
+  f.onCall = (call) => {
+    const member = String(call.input?.member);
+    if (member === "describe")
+      return {
+        text: "Error: ref_12 is not on the page now: it changed or went since the page was read. Read the page again.",
+        isError: true,
+        meta: { url, browser: { why: "gone" } } as { url: string },
+      };
+    return answers(call);
+  };
+  f.got.length = 0;
+  await f.api("POST", `/api/bots/${b.id}/inbox`, { text: "/browse await snapshot(); await click(12)" });
+  await idle(b.id);
+  expect(await cards(b.id)).toEqual([]);
+  expect(asked("left_click")).toBeUndefined();
+  const result = await lastResult(b.id);
+  expect(result?.content.map((c: { text?: string }) => c.text).join("\n")).toContain("ref_12 is not on the page now");
+}, 30_000);
+
 test("someone else's script asks its owner for each action, named, and a yes covers that action only", async () => {
   const b = await f.bot("Asked");
   f.onCall = answers;

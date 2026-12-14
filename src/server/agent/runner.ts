@@ -974,7 +974,8 @@ export class Runner {
       ownerApproved: boolean;
       ask?: Record<string, unknown>;
       others?: () => string;
-      beforeAsk?: () => Promise<void>;
+      /** Reads what a card is about; a reason it says means there is nothing to ask about, and the action fails. */
+      beforeAsk?: () => Promise<string | undefined>;
       noWait?: boolean;
     },
   ): Promise<ToolResult> {
@@ -991,7 +992,8 @@ export class Runner {
 
     // Someone other than the owner asked: this action needs the owner's yes, as each call did.
     if (opts.others && run.directedBy && !run.grants.has("others")) {
-      await opts.beforeAsk?.();
+      const gone = await opts.beforeAsk?.();
+      if (gone) return errorResult(gone);
       const outcome = await this.askApproval(run, bot, toolUseId, def.name, opts.ask ?? input, "others", { title: opts.others() });
       const refused = refusal(outcome);
       if (refused) return errorResult(`${refused} (You were asked by ${run.directedBy}, not by your user, so your user decides.)`);
@@ -1018,7 +1020,8 @@ export class Runner {
       site = group === "browser" ? await this.siteOfAction(run, bot, input) : null;
       // An owner who approved this very call (asked by someone else) is not asked twice.
       if (!group || ownerApproved || !needsApproval(bot, def, this.grantsOf(run, bot), site, input)) break;
-      await opts.beforeAsk?.();
+      const gone = await opts.beforeAsk?.();
+      if (gone) return errorResult(gone);
       const outcome = await this.askApproval(run, bot, toolUseId, def.name, opts.ask ?? input, group, { site });
       const refused = refusal(outcome);
       if (refused) return errorResult(refused);
@@ -1082,11 +1085,12 @@ export class Runner {
   }
 
   /**
-   * What an action of a script is about, asked of the computer for its approval card: a ref's element as the
-   * page's last whole snapshot named it, or the question a page asks. The action then carries the element as
-   * `expect`, and the computer does it only if that ref is still that element.
+   * What an action of a script is about, asked of the computer for its approval card: a ref's element as the live
+   * page has it, or the question a page asks. The action then carries the element as `expect`, and the computer
+   * does it only if that ref is still that element. An element that changed or went since the bot read the page
+   * is not asked about: what the computer said is why the action fails.
    */
-  private async describe(run: ActiveRun, toolUseId: string, action: BrowserAction, step: BrowserStep): Promise<void> {
+  private async describe(run: ActiveRun, toolUseId: string, action: BrowserAction, step: BrowserStep): Promise<string | undefined> {
     const target = action.target as { type?: string; ref?: string } | undefined;
     if (action.action !== "dialog" && (!BROWSER_AIMED.has(action.action) || target?.type !== "ref")) return;
     const bot = this.store.bot(run.botId);
@@ -1096,6 +1100,12 @@ export class Runner {
       action: "describe",
       ...(ref ? { target: { type: "ref", ref } } : {}),
     });
+    if (r.isError && r.meta?.browser?.why === "gone") {
+      return (
+        r.content.flatMap((c) => (c.type === "text" ? [c.text.replace(/^Error: /, "")] : [])).join("\n") ||
+        "The element is not on the page now."
+      );
+    }
     const meta = r.isError ? undefined : r.meta?.browser;
     if (action.action === "dialog") {
       if (meta?.asks) step.asks = meta.asks;
