@@ -195,7 +195,10 @@ describe("allowed on a site", () => {
   // A script's actions as the computer is asked for them, without the read of the page after.
   // (Nor the look at what a card is about, which the computer answers with the element a ref is.)
   const acts = () => calls().filter((c) => c.input?.member !== "read_page" && c.input?.member !== "describe");
-  const at = (url: string) => (call: any) => ({ text: call.input?.member ?? call.tool, meta: { url } });
+  // As a real computer, it names the element a ref is when asked (else no card is asked, and nothing is done).
+  const named = { browser: { target: { role: "button", name: "Go" } } };
+  const at = (url: string) => (call: any) =>
+    call.input?.member === "describe" ? { text: "", meta: { url, ...named } } : { text: call.input?.member ?? call.tool, meta: { url } };
 
   test("each action of a script is about the site of the tab it acts on, asked right before it", async () => {
     b = await f.bot("Sites");
@@ -232,7 +235,8 @@ describe("allowed on a site", () => {
 
   test("a page whose site is not known: the owner is asked, and a no ends the script", async () => {
     const fresh = await f.bot("Unknown");
-    f.onCall = (call) => ({ text: String(call.input?.member ?? call.tool) });
+    f.onCall = (call) =>
+      call.input?.member === "describe" ? { text: "", meta: named as never } : { text: String(call.input?.member ?? call.tool) };
     f.got.length = 0;
     await f.api("POST", `/api/bots/${fresh.id}/inbox`, { text: "/browse await click(1); await click(2)" });
     const asked = await card(fresh.id);

@@ -6,7 +6,15 @@
 
 import { basename } from "node:path";
 import { type CodemodeOutcome, type CodemodeResult, CodemodeSandbox, renderDeclarations } from "@earendil-works/pi-codemode";
-import { type BrowserChange, type BrowserNote, type BrowserStep, type BrowserTarget, cleanLabel } from "../../shared/browser-steps.ts";
+import {
+  type BrowserChange,
+  type BrowserNote,
+  type BrowserStep,
+  type BrowserTarget,
+  cleanLabel,
+  ownRefOf,
+  snapshotLine,
+} from "../../shared/browser-steps.ts";
 import type { BrowserStateBlock, BrowserStateChange, ToolResultContent } from "../../shared/protocol.ts";
 import type { ToolResult } from "../hub.ts";
 import { browserStateText } from "./browser-state.ts";
@@ -36,16 +44,25 @@ export class RefLabels {
   private labels = new Map<string, { role: string; name?: string }>();
   private page: string | null = null;
 
-  /** Takes the refs of a read (snapshot or find) on a page: "- button "Place order" [ref_12]". */
+  /**
+   * Takes the refs of a read (snapshot or find) on a page: "- button "Place order" [ref_12]". Only a line's own ref
+   * names it (`snapshotLine`): the page writes its labels and texts. A ref read twice in one read names nothing.
+   */
   heard(text: string, page: string | null) {
     if (page !== this.page) this.forget(page);
+    const read = new Map<string, { role: string; name?: string }>();
+    const twice = new Set<string>();
     for (const line of text.split("\n")) {
-      // The ref after the kind and the label: a label can hold text that looks like one.
-      const head = /^\s*(?:-\s*)?([a-z][\w-]*)(?: "((?:\\.|[^"\\])*)")?/.exec(line);
-      const ref = head && /\[(ref_\w+)\]/.exec(line.slice(head[0].length));
+      const head = snapshotLine(line);
+      const ref = ownRefOf(line);
       if (!head || !ref) continue;
-      const name = head[2] === undefined ? "" : cleanLabel(unquote(head[2]));
-      this.labels.set(ref[1] as string, { role: head[1] as string, ...(name ? { name } : {}) });
+      const name = head.name === undefined ? "" : cleanLabel(unquote(head.name));
+      if (read.has(ref)) twice.add(ref);
+      read.set(ref, { role: head.role, ...(name ? { name } : {}) });
+    }
+    for (const [ref, label] of read) {
+      if (twice.has(ref)) this.labels.delete(ref);
+      else this.labels.set(ref, label);
     }
   }
 

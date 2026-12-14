@@ -5,6 +5,8 @@
 // the bot is never shown them. The leading agents read pages this way (gaocegege's "Browser Use and
 // Computer Use", 5 Dec 2026; Cua's `semantic_v2`).
 
+import { ownRefOf, snapshotLine } from "../shared/browser-steps.ts";
+
 export interface Viewport {
   width: number;
   height: number;
@@ -114,19 +116,26 @@ export function placeLines(raw: string, view: Viewport): PlacedLine[] {
  * an apostrophe in it doubled): read with them, its role, name and ref were missed.
  */
 export function unquoted(line: string): string {
-  const m = /^(\s*-\s*)'(.*)'(:?)$/.exec(line);
-  return m ? `${m[1]}${(m[2] as string).replace(/''/g, "'")}${m[3]}` : line;
+  const m = /^(\s*-\s*)'((?:[^']|'')*)'(:.*)?$/.exec(line);
+  return m ? `${m[1]}${(m[2] as string).replace(/''/g, "'")}${m[3] ?? ""}` : line;
 }
 
-/** Playwright's refs written as [ref_5] (ref_f2e5 in a frame), and its pointer noise left out. */
+/**
+ * A line's own ref written as [ref_5] (ref_f2e5 in a frame), and its pointer noise left out. What the page wrote
+ * (the name, the text after the colon) stays as written, though it holds "[ref=e3]".
+ */
 export function refsOf(line: string): string {
-  return withoutBox(unquoted(line))
+  const l = withoutBox(unquoted(line));
+  const own = snapshotLine(l);
+  if (!own) return l;
+  const attrs = own.attrs
     .replace(/\[ref=e(\d+)\]/g, "[ref_$1]")
     .replace(/\[ref=([a-z]+\d+e\d+)\]/g, "[ref_$1]")
     .replace(/ \[cursor=pointer\]/g, "");
+  return l.slice(0, own.at) + attrs + l.slice(own.end);
 }
 
-const hasRef = (text: string) => /\[ref=/.test(text);
+const hasRef = (text: string) => /\[ref=/.test(snapshotLine(unquoted(text))?.attrs ?? "");
 const headingOf = (text: string) => /^\s*-\s*'?heading "([^"]*)"/.exec(text)?.[1];
 
 /** What lies out of view in one direction, in words: "14 more elements, about 2 screens (headings "Far", "Reviews")". */
@@ -171,7 +180,7 @@ export function rankedSnapshot(raw: string, view: Viewport, opts: { interactiveO
   let body = lines
     .filter((_, i) => kept[i])
     .map((l) => refsOf(l.text))
-    .filter((l) => !opts.interactiveOnly || (INTERACTIVE.test(l) && /\[ref_/.test(l)))
+    .filter((l) => !opts.interactiveOnly || (INTERACTIVE.test(l) && ownRefOf(l) !== null))
     .map((l) => (opts.interactiveOnly ? l.replace(/^\s*-\s*/, "") : l))
     .join("\n");
   const notes = (["above", "below", "beside", "frame"] as const)

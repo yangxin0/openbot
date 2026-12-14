@@ -103,6 +103,26 @@ export function cleanLabel(text: string, max = 80): string {
   return one.length > max ? `${one.slice(0, max - 1)}…` : one;
 }
 
+/**
+ * A line of a page's snapshot as Playwright writes it ("- heading "Old" [level=2] [ref=e5]: Its text"): its role, its
+ * name as written, and its own attributes, those after the name and before the colon that starts its text. A page
+ * writes the name and the text, so a ref in them ("[ref=e3]", "[ref_3]") is never the line's own: it would name
+ * another element. `end` is where the attributes end in the line.
+ */
+export function snapshotLine(line: string): { role: string; name: string | undefined; attrs: string; at: number; end: number } | null {
+  const head = /^\s*(?:-\s*)?'?([a-z][\w-]*)(?: "((?:\\.|[^"\\])*)")?/.exec(line);
+  if (!head) return null;
+  const at = head[0].length;
+  const rest = line.slice(at);
+  // A name that does not end (a read cut at its limit): all after its opening quote is the page's.
+  const colon = /^ "/.test(rest) ? 0 : rest.indexOf(":");
+  const attrs = colon >= 0 ? rest.slice(0, colon) : rest;
+  return { role: head[1] as string, name: head[2], attrs, at, end: at + attrs.length };
+}
+
+/** A line's own ref as the bot reads it ("ref_5", "ref_f1e5"), or null. */
+export const ownRefOf = (line: string): string | null => /\[(ref_\w+)\]/.exec(snapshotLine(line)?.attrs ?? "")?.[1] ?? null;
+
 export function isBrowserWhy(v: unknown): v is BrowserWhy {
   return typeof v === "string" && WHYS.has(v);
 }

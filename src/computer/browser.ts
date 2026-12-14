@@ -26,7 +26,7 @@ import {
   type Locator,
   type Page,
 } from "playwright-core";
-import { type BrowserWhy, cleanLabel } from "../shared/browser-steps.ts";
+import { type BrowserWhy, cleanLabel, ownRefOf, snapshotLine } from "../shared/browser-steps.ts";
 import type {
   BrowserCapability,
   BrowserMeta,
@@ -1281,20 +1281,27 @@ export class BrowserManager {
     return label;
   }
 
-  /** Takes a whole snapshot's names of its refs: what `aria-ref=` finds from now on. */
+  /**
+   * Takes a whole snapshot's names of its refs: what `aria-ref=` finds from now on. Only a line's own ref names it
+   * (`snapshotLine`); a ref read twice names nothing.
+   */
   private snapshotTaken(s: Session, page: Page, raw: string) {
     const labels = new Map<string, { role: string; name?: string }>();
+    const twice = new Set<string>();
     for (const line of raw.split("\n").map(unquoted)) {
-      const head = /^\s*-\s*([a-z][\w-]*)(?: "((?:\\.|[^"\\])*)")?/.exec(line);
-      const ref = head && /\[ref=(f\d+e\d+|e\d+)\]/.exec(line.slice(head[0].length));
-      if (!head?.[1] || !ref?.[1]) continue;
-      let name = head[2];
+      const head = /^\s*-/.test(line) ? snapshotLine(line) : null;
+      const ref = head && /\[ref=(f\d+e\d+|e\d+)\]/.exec(head.attrs)?.[1];
+      if (!head || !ref) continue;
+      let name = head.name;
       try {
         name = name === undefined ? undefined : JSON.parse(`"${name}"`);
       } catch {}
       const label = name ? cleanLabel(name) : "";
-      labels.set(`ref_${ref[1].replace(/^e/, "")}`, { role: head[1], ...(label ? { name: label } : {}) });
+      const key = `ref_${ref.replace(/^e/, "")}`;
+      if (labels.has(key)) twice.add(key);
+      labels.set(key, { role: head.role, ...(label ? { name: label } : {}) });
     }
+    for (const key of twice) labels.delete(key);
     s.labels.set(page, labels);
   }
 
@@ -1462,7 +1469,7 @@ export class BrowserManager {
         this.snapshotTaken(s, page, whole);
         const lines = placeLines(whole, page.viewportSize() ?? VIEWPORT)
           .map((l) => ({ l: refsOf(l.text).trim(), where: placeWords(l.place) }))
-          .filter((x) => /\[ref_[\w]+\]/.test(x.l));
+          .filter((x) => ownRefOf(x.l) !== null);
         const words = String(a.query ?? "")
           .toLowerCase()
           .split(/\W+/)
@@ -1795,7 +1802,8 @@ function siteOf(url: string): string {
 /** The lines of one element of a snapshot and those under it (to a depth), moved to the left edge. */
 export function partOf(raw: string, aria: string, depth: number): string {
   const lines = raw.split("\n");
-  const at = lines.findIndex((l) => l.includes(`[ref=${aria}]`));
+  // The element whose own ref it is: a name or a text can hold "[ref=e9]" too.
+  const at = lines.findIndex((l) => (snapshotLine(unquoted(l))?.attrs ?? "").includes(`[ref=${aria}]`));
   if (at < 0) return "";
   const indent = (l: string) => l.length - l.trimStart().length;
   const base = indent(lines[at] as string);
@@ -1812,7 +1820,7 @@ export function renderSnapshot(raw: string, interactiveOnly: boolean): string {
   if (!interactiveOnly) return lines.join("\n");
   return lines
     .map((l) => l.replace(/^\s*-\s*/, ""))
-    .filter((l) => INTERACTIVE_ROLES.has(l.split(/[\s:]/)[0]) && /\[ref_/.test(l))
+    .filter((l) => INTERACTIVE_ROLES.has(l.split(/[\s:]/)[0]) && ownRefOf(l) !== null)
     .join("\n");
 }
 

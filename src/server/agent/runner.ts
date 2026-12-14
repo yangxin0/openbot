@@ -1111,8 +1111,8 @@ export class Runner {
   /**
    * What an action of a script is about, asked of the computer for its approval card: a ref's element as the live
    * page has it, or the question a page asks. The action then carries the element as `expect`, and the computer
-   * does it only if that ref is still that element. An element that changed or went since the bot read the page
-   * is not asked about: what the computer said is why the action fails.
+   * does it only if that ref is still that element. An element that changed or went since the bot read the page,
+   * or one the computer could not name, is not asked about: what the computer said is why the action fails.
    */
   private async describe(run: ActiveRun, toolUseId: string, action: BrowserAction, step: BrowserStep): Promise<string | undefined> {
     const target = action.target as { type?: string; ref?: string } | undefined;
@@ -1135,10 +1135,13 @@ export class Runner {
       if (meta?.asks) step.asks = meta.asks;
       return;
     }
-    if (meta?.target) {
-      step.target = { ...(ref ? { ref } : {}), ...meta.target };
-      action.expect = meta.target;
-    } else delete action.expect;
+    // Not named, whatever the reason: no card shows the bot's own older reading, and nothing is done unchecked.
+    if (!meta?.target) {
+      const why = r.content.flatMap((c) => (c.type === "text" && c.text ? [c.text.replace(/^Error: /, "")] : [])).join(" ");
+      return `Not done: ${ref} could not be named for your user's card${why ? ` (${why})` : ""}. Read the page again.`;
+    }
+    step.target = { ...(ref ? { ref } : {}), ...meta.target };
+    action.expect = meta.target;
   }
 
   /**

@@ -1327,6 +1327,14 @@ web port, and one UDP and one TCP port for the relay.
     with its own, so the last kept only itself, and an approval's notification had no buttons when held. They are
     registered one after the other.
 
+177. [x] A card names only the element a ref is (the second reader of 168-176, 14 Dec). Playwright writes a line's
+    own ref between its name and the colon; the computer, the bot's reading and the labels the server keeps took
+    the first ref anywhere after the name, so a page that wrote "[ref=e3]" into its text (a heading in an email)
+    renamed e3 on the card, and Allow pressed the real e3. Only a line's own ref names it now (`snapshotLine`),
+    and one read twice names nothing; so does a ref inside a name, or after a name cut short at a read's limit,
+    and a part of the page read by its ref is that element's. An element the computer could not name, for any
+    reason, is not asked about either: the action fails, saying why, instead of showing the bot's older reading.
+
 ## Not planned yet
 
 WhatsApp, Discord and Matrix channels; native push without a relay; voice.

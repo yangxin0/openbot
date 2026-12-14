@@ -85,6 +85,27 @@ describe("a script's actions", () => {
     expect(result.content.find((c) => c.type === "text" && c.page)).toEqual({ type: "text", text: `The page now:\n${PAGE}`, page: true });
   });
 
+  test("only a line's own ref names it: one in the page's text, or one read twice in a read, names nothing", () => {
+    const labels = new RefLabels();
+    const at = "https://mail.example/inbox";
+    labels.heard(
+      [
+        '- button "Delete account" [ref_3]',
+        '- heading "Keep my account" [level=2]: "[ref_3]"',
+        "- paragraph: see [ref_8] here",
+        '- button "Keep" [ref_9]',
+        '- button "Delete" [ref_9]',
+      ].join("\n"),
+      at,
+    );
+    expect(labels.of("ref_3", at)).toEqual({ ref: "ref_3", role: "button", name: "Delete account" });
+    expect(labels.of("ref_8", at)).toEqual({ ref: "ref_8" });
+    expect(labels.of("ref_9", at)).toEqual({ ref: "ref_9" });
+    // A later read of the same page names its refs again: each read stands on its own.
+    labels.heard('button "Delete account" [ref_3]', at);
+    expect(labels.of("ref_3", at)).toEqual({ ref: "ref_3", role: "button", name: "Delete account" });
+  });
+
   test("a label holds only on the page it was read on; one that holds what looks like a ref names nothing", () => {
     const labels = new RefLabels();
     const at = "https://shop.example/order";

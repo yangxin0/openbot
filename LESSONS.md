@@ -75,7 +75,7 @@ Add a line in the commit that found it, or sharpen an old line instead of repeat
 - Playwright 1.65 `ariaSnapshot({ mode: "ai", boxes: true })`: a line holding ": " comes in YAML's quotes (`unquoted`); each box in viewport px, a frame's in its own; no hidden ones; a holder
   takes the words (and the ref) of the small part inside it that listens for clicks: aim at the words.
   `trial: true` still sends a click (page listeners see it); a click's timeout counts the page it starts (`noWaitAfter`).
-  `aria-ref=` finds only a frame's last snapshot: any `ariaSnapshot`, of one element too, replaces its refs; an element keeps its ref while its role and name stay, a renamed one gets a new one.
+  `aria-ref=` finds only a frame's last snapshot: any `ariaSnapshot`, of one element too, replaces its refs; an element keeps its ref while its role and name stay, a renamed one gets a new one; a line's own ref is before its colon (a page writes "[ref=e3]" in its text: `snapshotLine`).
 - Virtual authenticators for `internal`, `usb` and `cable` end every passkey request in about 10 ms.
 - WebRTC: `WebRTC-ForceSendPlayoutDelay` (130 to 33 ms), `x-google-start-bitrate=2000` (2.5 to 0.5 s), codec by `sender.setParameters`; mic permission shows every address.
 - `--auto-select-desktop-capture-source` matches the translated screen name: `--lang`; Mac `-AppleLanguages (en)`.

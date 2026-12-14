@@ -86,6 +86,23 @@ test("an element that changed or went since the read is not asked about: the act
   expect(result?.content.map((c: { text?: string }) => c.text).join("\n")).toContain("ref_12 is not on the page now");
 }, 30_000);
 
+test("an element the computer could not name is not asked about either: no card shows the bot's old reading", async () => {
+  const b = await f.bot("Unread");
+  for (const fails of [
+    { text: "Error: The page did not answer in time.", isError: true, meta: { url } as { url: string } },
+    { text: "", meta: { url } as { url: string } },
+  ]) {
+    f.onCall = (call) => (String(call.input?.member) === "describe" ? fails : answers(call));
+    f.got.length = 0;
+    await f.api("POST", `/api/bots/${b.id}/inbox`, { text: "/browse await snapshot(); await click(12)" });
+    await idle(b.id);
+    expect(await cards(b.id)).toEqual([]);
+    expect(asked("left_click")).toBeUndefined();
+    const said = (await lastResult(b.id))?.content.map((c: { text?: string }) => c.text).join("\n");
+    expect(said).toContain("ref_12 could not be named");
+  }
+}, 30_000);
+
 test("someone else's script asks its owner for each action, named, and a yes covers that action only", async () => {
   const b = await f.bot("Asked");
   f.onCall = answers;
