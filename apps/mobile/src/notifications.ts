@@ -16,11 +16,8 @@ import { notificationChat } from "../../../src/client/notifications.ts";
 import { toast, useStore } from "../../../src/client/store.ts";
 import type { ConfigDTO, PushDeviceDTO } from "../../../src/shared/api.ts";
 import { afterUnlock } from "./lock.ts";
+import { APPROVAL_BUTTONS, answerOf } from "./notification-answers.ts";
 
-/** The server's category for approvals (native-push.ts), and its two answers. */
-const APPROVAL = "APPROVAL";
-const ALLOW = "ALLOW";
-const DENY = "DENY";
 /** How long the phone waits for its token from Apple or Google. */
 const TOKEN_MS = 30_000;
 
@@ -33,10 +30,19 @@ export function setUpNotifications() {
   Notifications.setNotificationHandler({
     handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false }),
   });
-  void Notifications.setNotificationCategoryAsync(APPROVAL, [
-    { identifier: ALLOW, buttonTitle: "Allow", options: { opensAppToForeground: true, isAuthenticationRequired: true } },
-    { identifier: DENY, buttonTitle: "Deny", options: { opensAppToForeground: true, isDestructive: true } },
-  ]).catch(() => {});
+  // An approval's buttons: Allow (once) and Deny, or on a desktop approval Allow for this task and Deny.
+  for (const [category, buttons] of Object.entries(APPROVAL_BUTTONS)) {
+    void Notifications.setNotificationCategoryAsync(
+      category,
+      buttons.map((b) => ({
+        identifier: b.identifier,
+        buttonTitle: b.buttonTitle,
+        options: b.destructive
+          ? { opensAppToForeground: true, isDestructive: true }
+          : { opensAppToForeground: true, isAuthenticationRequired: true },
+      })),
+    ).catch(() => {});
+  }
 }
 
 /** Whether a server can notify this app (its admin set up push for it). */
@@ -141,7 +147,7 @@ export function useNotificationAnswers(ready: boolean) {
     // Signed out: no chat to open and nothing to answer.
     if (!user) return;
     const { url, approvalId } = pushFields(last.notification.request);
-    const answer = last.actionIdentifier === ALLOW ? "allow" : last.actionIdentifier === DENY ? "deny" : null;
+    const answer = answerOf(last.actionIdentifier);
     if (answer && typeof approvalId === "string")
       void api.patch(`/api/approvals/${encodeURIComponent(approvalId)}`, { decision: answer }).catch((err) => toast(errorText(err)));
     afterUnlock(() => open(url));

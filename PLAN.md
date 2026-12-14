@@ -1286,6 +1286,12 @@ web port, and one UDP and one TCP port for the relay.
     as on a browser card. A bot that opens an app without naming one is asked for a name, with the apps there
     are (it was told that no app named "undefined" was installed).
 
+172. [x] A notification's Allow is its card's own (the same review; canvas version 193, the States board). A
+    desktop approval is asked once per task, and its card says Allow for this task; from a notification, Allow
+    covered only the first step, and every later click came as a notification of its own. On a desktop
+    approval the notification now says Allow for this task and allows the task: the web app's, and the iPhone
+    app's through a category of its own (APPROVAL_TASK). Any other approval's Allow is still once.
+
 ## Not planned yet
 
 WhatsApp, Discord and Matrix channels; native push without a relay; voice.

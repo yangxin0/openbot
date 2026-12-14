@@ -122,14 +122,14 @@ afterAll(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-const approvalEvent = (id: string) =>
+const approvalEvent = (id: string, group = "shell") =>
   ({
     type: "approval",
     approval: {
       id,
       botId: "bot_x",
       threadId: "main",
-      group: "shell",
+      group,
       title: "shell: ls",
       tool: "shell",
       input: {},
@@ -209,6 +209,13 @@ describe("push to the phone apps", () => {
     await waitFor(() => apnsRequests.length >= 2 && fcmRequests.length >= 2);
     expect(apnsRequests[1].headers.authorization).toBe(apnsRequests[0].headers.authorization);
     expect(assertions.length).toBe(1);
+  });
+
+  test("a desktop approval's Allow is for the task on an iPhone too: its own buttons", async () => {
+    app.events.toUser(ownerId, approvalEvent("apr_d", "desktop"));
+    const a = await waitFor(() => apnsRequests.find((r) => r.body.approvalId === "apr_d"));
+    expect(a.body.aps.category).toBe("APPROVAL_TASK");
+    expect(apnsRequests.find((r) => r.body.approvalId === "apr_1")?.body.aps.category).toBe("APPROVAL");
   });
 
   test("tokens of removed apps are forgotten", async () => {

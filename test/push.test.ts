@@ -234,6 +234,14 @@ describe("notifications", () => {
       approvalId: "apr_1",
     });
     expect(push.headers.get("urgency")).toBe("high");
+    expect(phone.decrypt(push.body).allowsTask).toBeUndefined();
+    // A desktop approval's Allow is for the task, as on its card.
+    received.length = 0;
+    app.events.toUser(app.store.userByName("owner")!.id, {
+      type: "approval",
+      approval: { ...approval, id: "apr_d", group: "desktop" },
+    } as any);
+    expect(phone.decrypt((await waitFor(() => received[0])).body)).toMatchObject({ approvalId: "apr_d", allowsTask: true });
 
     await api("PATCH", `/api/push-subscriptions/${device.id}`, { prefs: { approvals: false } });
     received.length = 0;

@@ -70,9 +70,10 @@ self.addEventListener("push", (event) => {
       data: msg,
       icon: "/icons/icon-192.png",
       badge: "/icons/icon-192.png",
+      // The card's own Allow: on a desktop approval it covers the rest of the task.
       actions: msg.approvalId
         ? [
-            { action: "allow", title: "Allow once" },
+            { action: "allow", title: msg.allowsTask ? "Allow for this task" : "Allow once" },
             { action: "deny", title: "Deny" },
           ]
         : [],
@@ -95,7 +96,7 @@ self.addEventListener("notificationclick", (event) => {
       fetch(`/api/approvals/${msg.approvalId}`, {
         method: "PATCH",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ decision: event.action }),
+        body: JSON.stringify({ decision: event.action === "allow" && msg.allowsTask ? "run" : event.action }),
         credentials: "same-origin",
       })
         .then((res) => (res.ok ? undefined : open()))

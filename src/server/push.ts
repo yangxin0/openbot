@@ -115,6 +115,8 @@ export interface PushMessage {
   tag: string;
   /** For approvals: answer from the notification. */
   approvalId?: string;
+  /** A desktop approval: the notification's Allow covers the rest of the task, as its card's does. */
+  allowsTask?: boolean;
   /** Someone waits for you, though there is nothing to allow from the notification. */
   urgent?: boolean;
 }

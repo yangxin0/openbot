@@ -64,7 +64,8 @@ export class Apns {
         alert: { title: msg.title, body: msg.body },
         sound: "default",
         "thread-id": msg.tag.split("-")[0],
-        ...(msg.approvalId ? { category: "APPROVAL" } : {}),
+        // The phone app's buttons for it: Allow (once) and Deny, or Allow for this task and Deny.
+        ...(msg.approvalId ? { category: msg.allowsTask ? "APPROVAL_TASK" : "APPROVAL" } : {}),
       },
       url: msg.url,
       ...(msg.approvalId ? { approvalId: msg.approvalId } : {}),

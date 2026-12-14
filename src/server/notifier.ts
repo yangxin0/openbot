@@ -92,6 +92,7 @@ export class Notifier {
             url: threadUrl(a.botId, a.threadId),
             tag: `approval-${a.id}`,
             approvalId: a.id,
+            ...(a.group === "desktop" ? { allowsTask: true } : {}),
           },
         };
       }
