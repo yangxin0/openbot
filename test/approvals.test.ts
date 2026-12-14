@@ -129,6 +129,19 @@ describe("approval scopes", () => {
     expect((await api("GET", `/api/bots/${bot.id}`)).body.permissions.shell).toBe("allow");
   });
 
+  test("“always on this site” is refused for a card that names no site, which still waits", async () => {
+    onCall = (msg) => reply(msg.id, `ran ${msg.input.command}`);
+    const bot = (await api("POST", "/api/bots", { name: "Siteless", computerId, model: "two/any" })).body as BotDTO;
+    await api("POST", `/api/bots/${bot.id}/inbox`, { text: "go" });
+    const card = await waitFor(async () => (await pending()).find((a) => a.botId === bot.id));
+    expect(card).toMatchObject({ group: "shell", site: null });
+    const answer = await api("PATCH", `/api/approvals/${card.id}`, { decision: "site" });
+    expect(answer).toEqual({ status: 400, body: { error: "That decision does not apply here." } });
+    expect((await pending()).find((a) => a.id === card.id)).toBeDefined();
+    await api("DELETE", `/api/bots/${bot.id}/run`);
+    await app.runner.idle(bot.id);
+  });
+
   test("a tool on the computer can ask for approval and gets the answer", async () => {
     onCall = (msg) => {
       ws.send(JSON.stringify({ t: "approval.request", id: "req1", callId: msg.id, group: "read", title: "Read package.json" }));

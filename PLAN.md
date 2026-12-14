@@ -1258,6 +1258,13 @@ web port, and one UDP and one TCP port for the relay.
     over the composer), which is clear of where Watch floats; from 24 over the composer down nothing takes a
     press but Watch and the composer; a second press on Watch within a second opens no second live view.
 
+168. [x] What the owner allows for a task stays with that task (a review of browser and computer use, 14 Dec). One
+    run takes each thread's queued input in turn: "Allow for this task" in the chat also let a channel's work that
+    came meanwhile run its shell commands unasked, with the desktop the chat had opened. A task is one thread's
+    work now: its grants, its vault grants and its open desktop end where the run takes up the next thread. "Always
+    on this site" is refused for a card that names no site (the server made it a grant for the task); only a
+    browser card with its site offers it.
+
 ## Not planned yet
 
 WhatsApp, Discord and Matrix channels; native push without a relay; voice.

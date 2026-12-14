@@ -55,7 +55,7 @@ Add a line in the commit that found it, or sharpen an old line instead of repeat
 - An answer can be older than an event heard on its way. Outside macOS, a tap after a swipe is lost: `preventDefault` in `touchmove` (`passive: false`); a hold's menu, in `touchend`.
 
 ## Agent loop and models
-- `ThreadHandler` hooks must not throw. To remove a feature, also grep its words, routes and class names.
+- `ThreadHandler` hooks must not throw. One run takes each thread's input in turn: a task's grants end where `loop` takes the next. To remove a feature, also grep its words, routes and class names.
 - A stored row is pi's session entry: helpers that take parts get `partsOf(stored)` (the file link broke).
 - pi sends only a key's `auth.resolve` headers; a runtime's own `apiKey` in the options wins: drop it (all got 401).
 - pi's session: give prompt and tools in `context_with_system` (else its own and `<cwd>`); test on a fake provider.

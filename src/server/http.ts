@@ -1705,14 +1705,16 @@ route("GET", "/api/approvals", (ctx) => {
 route("PATCH", "/api/approvals/:approvalId", async (ctx) => {
   const { decision } = await body(ctx.req, z.object({ decision: z.enum(["allow", "run", "site", "always", "deny"]) }));
   // A vault item that should not ask is set to "allow" on the Vault page instead.
-  const group = ctx.app.store.approval(ctx.params.approvalId)?.perm_group;
+  const card = ctx.app.store.approval(ctx.params.approvalId);
+  const group = card?.perm_group;
   if (group === "vault" && (decision === "always" || decision === "site")) {
     throw new HttpError(400, "Vault use can be allowed once or for this task.");
   }
   if (group === "handoff" && decision !== "allow" && decision !== "deny") {
     throw new HttpError(400, "A step handed to you is either done (allow) or not (deny).");
   }
-  if (group === "others" && decision === "site") throw new HttpError(400, "That decision does not apply here.");
+  // Only a browser card that names its site offers "always on this site".
+  if (card && decision === "site" && !(group === "browser" && card.site)) throw new HttpError(400, "That decision does not apply here.");
   // Answered already, here or on another device: that answer stands, and this one counts for
   // nothing (it may be the same answer, sent again because its reply was lost).
   const before = ctx.app.store.approval(ctx.params.approvalId);

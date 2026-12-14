@@ -365,6 +365,40 @@ describe("the desktop's apps, on demand", () => {
   });
 });
 
+describe("a task is one thread's work", () => {
+  const cards = () => seen.flatMap((e) => (e.type === "approval" ? [e.approval] : []));
+  const until = async (ok: () => boolean) => {
+    for (let i = 0; i < 300 && !ok(); i++) await Bun.sleep(10);
+  };
+
+  test("what the owner allowed for a task does not carry into another thread's work in the same run", async () => {
+    store.updateBot(bot.id, { perm_shell: "ask" });
+    const model = scripted([
+      () => ({ calls: [{ id: "s1", name: "shell", input: { command: "echo main" } }] }),
+      () => ({ calls: [open()] }),
+      () => ({ text: "Done here." }),
+      // The channel's message, taken in the same run once the chat's is answered.
+      () => ({ calls: [{ id: "s2", name: "shell", input: { command: "echo channel" } }] }),
+      () => ({ text: "Done there." }),
+    ]);
+    runner.submit(store.bot(bot.id)!, "go", { source: "chat" });
+    await until(() => cards().length > 0);
+    // Work for another thread arrives while the chat's card is open: the run takes it next.
+    runner.submit(store.bot(bot.id)!, "and this", { source: "channel" }, "ext:t1");
+    runner.resolveApproval(bot.user_id, cards()[0]!.id, "run");
+    await until(() => cards().length > 1);
+    expect(cards()[1]).toMatchObject({ group: "shell", tool: "shell" });
+    expect(sent).toEqual(["echo main", "open:"]);
+    // Nor does the desktop the chat's task opened: the channel's starts with `desktop` alone.
+    const tools = (m: any) =>
+      m.messages.filter((x: any) => x.role === "system").flatMap((x: any) => (x.toolsAdded ?? []).map((t: any) => t.name));
+    expect(tools(model.requests[3])).toContain("desktop");
+    expect(tools(model.requests[3])).not.toContain("click");
+    runner.resolveApproval(bot.user_id, cards()[1]!.id, "deny");
+    await runner.idle(bot.id);
+  });
+});
+
 test("a long chat is summarized by pi, and the next run starts from the summary", async () => {
   const filler = (n: number) => Array.from({ length: n }, (_, i) => `wordy${i}`).join(" ");
   // pi keeps the newest 20,000 tokens and leaves 16,384 free: in a window of 30,000 a chat of about 25,000

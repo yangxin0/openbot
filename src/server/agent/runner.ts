@@ -168,7 +168,7 @@ export interface InputMeta {
   [key: string]: unknown;
 }
 
-/** allow: once; run: for the rest of this run; site: always on this site (browser); always: change the bot's permission. */
+/** allow: once; run: for the rest of this task (one thread's work); site: always on this site (browser); always: change the bot's permission. */
 export type Decision = "allow" | "run" | "site" | "always" | "deny";
 type Outcome = Decision | "expired" | "cancelled";
 
@@ -213,9 +213,9 @@ interface ActiveRun {
   state: RunState;
   automated: boolean;
   approvals: Map<string, (outcome: Outcome) => void>;
-  /** Permissions granted for this run only. */
+  /** Permissions granted for this task only: the work on the thread the run is on now. */
   grants: Set<string>;
-  /** Vault items the user allowed for the rest of this run. */
+  /** Vault items the user allowed for the rest of this task. */
   vaultGrants: Set<string>;
   /** Who other than the owner asked for the work on the current thread; every action needs the owner's approval. */
   directedBy: string | null;
@@ -227,7 +227,7 @@ interface ActiveRun {
   pending: Input[];
   /** Inbox rows taken for the session (still in the inbox until then): never taken twice. */
   taken: Set<number>;
-  /** The bot called `desktop` in this run: it has Cua Driver's tools for the rest of it. */
+  /** The bot called `desktop` in this task: it has Cua Driver's tools for the rest of it. */
   desktopOpen: boolean;
   /** Cua Driver's tools pi was given as the run started: the only ones it can run, so the only ones offered. */
   desktopNames: Set<string>;
@@ -457,8 +457,11 @@ export class Runner {
       const next = this.store.inbox(run.botId).find((i) => !failed.has(i.thread_id));
       if (!next) break;
       run.threadId = next.thread_id;
+      // A task is one thread's work: what was allowed for the last one, and the desktop it opened, end with it.
       run.directedBy = null;
-      run.grants.delete("others");
+      run.grants.clear();
+      run.vaultGrants.clear();
+      run.desktopOpen = false;
       this.setState(run, "running");
       if (!(await this.runThread(run, next.thread_id))) failed.add(next.thread_id);
     }
@@ -1539,8 +1542,7 @@ export class Runner {
     else if (outcome === "site" && site) {
       this.store.addSiteGrant(bot.id, site);
       this.events.bot(bot.user_id, bot.id);
-    } else if (outcome === "site") run.grants.add(group);
-    else if (outcome === "always") {
+    } else if (outcome === "always") {
       const field = { shell: "perm_shell", write: "perm_write", browser: "perm_browser", desktop: "perm_desktop" }[group] as "perm_shell";
       this.store.updateBot(bot.id, { [field]: "allow" });
       this.events.bot(bot.user_id, bot.id);
