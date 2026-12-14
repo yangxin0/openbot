@@ -1322,6 +1322,11 @@ web port, and one UDP and one TCP port for the relay.
     open it in another app (canvas version 196). The UI tests open a chat by scrolling its row clear of the floating
     Search first: the tests' bots now fill more than a screen, and Keeper's row lay under it.
 
+176. [x] A phone notification's Allow and Deny again (the phone's UI tests, 14 Dec, after 172). The two sets of
+    approval buttons were registered at once; expo-notifications reads the system's categories and writes them back
+    with its own, so the last kept only itself, and an approval's notification had no buttons when held. They are
+    registered one after the other.
+
 ## Not planned yet
 
 WhatsApp, Discord and Matrix channels; native push without a relay; voice.

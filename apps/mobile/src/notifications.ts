@@ -30,19 +30,22 @@ export function setUpNotifications() {
   Notifications.setNotificationHandler({
     handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false }),
   });
-  // An approval's buttons: Allow (once) and Deny, or on a desktop approval Allow for this task and Deny.
-  for (const [category, buttons] of Object.entries(APPROVAL_BUTTONS)) {
-    void Notifications.setNotificationCategoryAsync(
-      category,
-      buttons.map((b) => ({
-        identifier: b.identifier,
-        buttonTitle: b.buttonTitle,
-        options: b.destructive
-          ? { opensAppToForeground: true, isDestructive: true }
-          : { opensAppToForeground: true, isAuthenticationRequired: true },
-      })),
-    ).catch(() => {});
-  }
+  // An approval's buttons: Allow (once) and Deny, or on a desktop approval Allow for this task and Deny. One after
+  // the other: each call reads the system's categories and writes them back with its own, so two at once kept only
+  // the last (an approval's notification then had no buttons).
+  void (async () => {
+    for (const [category, buttons] of Object.entries(APPROVAL_BUTTONS))
+      await Notifications.setNotificationCategoryAsync(
+        category,
+        buttons.map((b) => ({
+          identifier: b.identifier,
+          buttonTitle: b.buttonTitle,
+          options: b.destructive
+            ? { opensAppToForeground: true, isDestructive: true }
+            : { opensAppToForeground: true, isAuthenticationRequired: true },
+        })),
+      ).catch(() => {});
+  })();
 }
 
 /** Whether a server can notify this app (its admin set up push for it). */
