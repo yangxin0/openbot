@@ -1335,6 +1335,13 @@ web port, and one UDP and one TCP port for the relay.
     and a part of the page read by its ref is that element's. An element the computer could not name, for any
     reason, is not asked about either: the action fails, saying why, instead of showing the bot's older reading.
 
+178. [x] Held keys come up by themselves (the same reader). A Mac's helper posts a modifier's own key only when it
+    is alone; since 170, keys added to a press went down alone but came up in a chord, so Shift and Cmd stayed
+    held after a person's control ended. Each held key now goes down and comes up by itself, is noted as held
+    before it goes down, and stays while any button it was pressed with is still down, on a desktop as in a bot's
+    browser. A key this keyboard lacks spoils one press, not every press after it; keys whose release failed on
+    the way are let go when control ends.
+
 ## Not planned yet
 
 WhatsApp, Discord and Matrix channels; native push without a relay; voice.

@@ -163,6 +163,9 @@ export class ViewManager {
   private letGo(st: Stream) {
     void st.queue.after(async () => {
       for (const [button, at] of [...st.down]) await within(this.apply(st, { kind: "up", ...at, button }), INPUT_MS).catch(() => {});
+      // Keys still held (a release that failed on the way): each comes up by itself.
+      const page = this.browser()?.pageOf(st.msg.botId, st.msg.tab);
+      for (const key of st.mods.splice(0).reverse()) if (page) await within(page.keyboard.up(key), INPUT_MS).catch(() => {});
     });
   }
 
@@ -329,14 +332,25 @@ export class ViewManager {
       await page.mouse.move(input.x, input.y);
       // Keys held with an earlier press that this one is without were let go meanwhile (a second button).
       const mods = input.mods ?? [];
-      for (const key of st.mods.filter((k) => !mods.includes(k))) await page.keyboard.up(key);
-      for (const key of mods.filter((k) => !st.mods.includes(k))) await page.keyboard.down(key);
-      st.mods = [...mods];
+      for (const key of st.mods.filter((k) => !mods.includes(k))) {
+        await page.keyboard.up(key);
+        st.mods = st.mods.filter((k) => k !== key);
+      }
+      for (const key of mods.filter((k) => !st.mods.includes(k))) {
+        // Noted as held before it goes down: a press that fails part way is still let go.
+        st.mods = [...st.mods, key];
+        await page.keyboard.down(key);
+      }
       await page.mouse.down({ button: input.button ?? "left", clickCount: input.count ?? 1 });
     } else if (input.kind === "up") {
       await page.mouse.move(input.x, input.y);
       await page.mouse.up({ button: input.button ?? "left", clickCount: input.count ?? 1 });
-      for (const key of st.mods.splice(0)) await page.keyboard.up(key);
+      // Keys held with the presses come up with the last of their buttons (a Shift drag keeps its Shift).
+      if (st.down.size === 0)
+        for (const key of [...st.mods].reverse()) {
+          await page.keyboard.up(key);
+          st.mods = st.mods.filter((k) => k !== key);
+        }
     } else if (input.kind === "scroll") {
       await page.mouse.move(input.x, input.y);
       await page.mouse.wheel(input.dx, input.dy);

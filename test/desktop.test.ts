@@ -93,6 +93,69 @@ describe("keys", () => {
     expect(done).toEqual(["shift down", "left down", "shift up", "right down", "left up", "right up"]);
   });
 
+  test("on a Mac each held key goes down and comes up by itself, stays while a button does, and is let go when control ends", async () => {
+    // As the Mac helper does: key events only for the codes macKeys gives (a chord of modifiers gives none).
+    const down = new Set<number>();
+    const mac: InputDriver = {
+      position: async () => ({ x: 0, y: 0 }),
+      move: async () => {},
+      click: async () => {},
+      button: async () => {},
+      scroll: async () => {},
+      type: async () => {},
+      key: async (keys, d) => {
+        const { codes } = macKeys(keys);
+        if (d !== false) for (const c of codes) down.add(c);
+        if (d !== true) for (const c of codes) down.delete(c);
+      },
+    };
+    const keys = () => [...down].sort((a, b) => a - b);
+    const held = nothingHeld();
+    await applyToDesktop(mac, { kind: "down", x: 1, y: 1, button: "left", mods: ["Shift"] }, held);
+    await applyToDesktop(mac, { kind: "down", x: 1, y: 1, button: "right", mods: ["Shift", "Meta"] }, held);
+    expect(keys()).toEqual([0x37, 0x38]);
+    await applyToDesktop(mac, { kind: "up", x: 1, y: 1, button: "right" }, held);
+    // The left button is still down: a Shift drag keeps its Shift.
+    expect(keys()).toEqual([0x37, 0x38]);
+    await applyToDesktop(mac, { kind: "up", x: 1, y: 1, button: "left" }, held);
+    expect(keys()).toEqual([]);
+    await applyToDesktop(mac, { kind: "down", x: 1, y: 1, button: "left", mods: ["Control", "Alt"] }, held);
+    await letGo(mac, held);
+    expect(keys()).toEqual([]);
+    // A key that failed part way is still let go: what is held is noted before it goes down.
+    const failing: InputDriver = {
+      ...mac,
+      key: async (k, d) => {
+        await mac.key(k, d);
+        if (d === true && k.includes("super")) throw new Error("the helper stopped");
+      },
+    };
+    await applyToDesktop(failing, { kind: "down", x: 1, y: 1, button: "left", mods: ["Shift", "Meta"] }, held).catch(() => {});
+    await letGo(mac, held);
+    expect(keys()).toEqual([]);
+  });
+
+  test("a key this keyboard does not have spoils one press, not every press after it", async () => {
+    const done: string[] = [];
+    const d: InputDriver = {
+      position: async () => ({ x: 0, y: 0 }),
+      move: async () => {},
+      click: async () => {},
+      button: async (_p, button, down) => void done.push(`${button} ${down ? "down" : "up"}`),
+      scroll: async () => {},
+      type: async () => {},
+      key: async (keys) => {
+        if (keys.includes("super")) throw new Error("no key on this keyboard");
+      },
+    };
+    const held = nothingHeld();
+    await applyToDesktop(d, { kind: "down", x: 1, y: 1, button: "left", mods: ["Meta"] }, held).catch(() => {});
+    await applyToDesktop(d, { kind: "up", x: 1, y: 1, button: "left" }, held).catch(() => {});
+    await applyToDesktop(d, { kind: "down", x: 2, y: 2, button: "left", mods: ["Shift"] }, held);
+    expect(done.at(-1)).toBe("left down");
+    expect(held.mods).toEqual(["shift"]);
+  });
+
   test("macOS: modifiers become flags, a capital letter adds shift", () => {
     expect(macKeys(["super", "c"])).toEqual({ flags: 0x100000, codes: [0x08], text: null });
     expect(macKeys(["ctrl", "A"])).toEqual({ flags: 0x40000 | 0x20000, codes: [0x00], text: null });

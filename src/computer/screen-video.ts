@@ -239,14 +239,16 @@ export async function applyToDesktop(d: InputDriver, input: ViewInput, held: Hel
       return d.move(input);
     case "down": {
       const button = input.button ?? "left";
-      // Keys held with the press (a Shift click) go down before it, and come up with its release. Keys held
-      // with an earlier press that this one is without were let go meanwhile (a second button pressed).
+      // Keys held with the press (a Shift click) go down before it, and come up with the last button's release.
+      // Keys held with an earlier press that this one is without were let go meanwhile (a second button pressed).
       const mods = parseChord((input.mods ?? []).join("+"));
-      const gone = held.mods.filter((k) => !mods.includes(k));
-      if (gone.length) await d.key(gone, false);
-      const added = mods.filter((k) => !held.mods.includes(k));
-      if (added.length) await d.key(added, true);
-      held.mods = mods;
+      // A key that would not come up (this keyboard has no such key) spoils no press after it.
+      for (const k of held.mods.filter((k) => !mods.includes(k))) await keyUp(d, held, k).catch(() => {});
+      for (const k of mods.filter((k) => !held.mods.includes(k))) {
+        // Noted as held before it goes down: a press that fails part way is still let go.
+        held.mods = [...held.mods, k];
+        await d.key([k], true);
+      }
       held.buttons.set(button, input);
       return d.button(input, button, true, input.count ?? 1);
     }
@@ -254,8 +256,7 @@ export async function applyToDesktop(d: InputDriver, input: ViewInput, held: Hel
       const button = input.button ?? "left";
       held.buttons.delete(button);
       await d.button(input, button, false, input.count ?? 1);
-      if (held.mods.length) await d.key(held.mods, false);
-      held.mods = [];
+      if (held.buttons.size === 0) for (const k of [...held.mods].reverse()) await keyUp(d, held, k).catch(() => {});
       return;
     }
     case "click":
@@ -280,10 +281,22 @@ export async function applyToDesktop(d: InputDriver, input: ViewInput, held: Hel
   }
 }
 
+/**
+ * A held key comes up by itself, never in a chord: a Mac's helper posts a modifier's own key only when it is
+ * alone (a chord of modifiers is only their flags), so a key let go in a chord would stay down.
+ */
+async function keyUp(d: InputDriver, held: Held, key: string): Promise<void> {
+  try {
+    await d.key([key], false);
+  } finally {
+    held.mods = held.mods.filter((k) => k !== key);
+  }
+}
+
 /** Everything that is held is let go: a button never stays down behind someone who left. */
 export async function letGo(d: InputDriver, held: Held): Promise<void> {
   for (const [button, at] of [...held.buttons]) await d.button(at, button, false).catch(() => {});
-  if (held.mods.length) await d.key(held.mods, false).catch(() => {});
+  for (const k of [...held.mods].reverse()) await d.key([k], false).catch(() => {});
   held.buttons.clear();
   held.mods = [];
   held.wheel = { x: 0, y: 0 };

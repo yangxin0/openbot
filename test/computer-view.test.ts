@@ -267,6 +267,75 @@ describe.skipIf(!chrome)("browser view", () => {
     expect(await page.title()).toBe("a false");
   }, 30_000);
 
+  test("keys held in a bot's browser are let go when control ends, though a release fails on the way", async () => {
+    const ups: string[] = [];
+    let fail = new Set(["mouse", "Shift"]);
+    const page = {
+      viewportSize: () => ({ width: 1440, height: 900 }),
+      mouse: {
+        move: async () => {},
+        down: async () => {},
+        up: async () => {
+          if (fail.delete("mouse")) throw new Error("the page is busy");
+        },
+      },
+      keyboard: {
+        down: async () => {},
+        up: async (key: string) => {
+          if (fail.delete(key)) throw new Error("the page is busy");
+          ups.push(key);
+        },
+      },
+    };
+    const views = new ViewManager(
+      () => {},
+      () => ({ isOpen: () => true, pageOf: () => page }) as unknown as BrowserManager,
+      undefined,
+      recorder().make,
+    );
+    views.start({ t: "view.start", id: "h3", botId: "fake" });
+    try {
+      await views.input("h3", { kind: "down", x: 5, y: 5, mods: ["Shift", "Alt"] });
+      // The release fails: the button is not held any more, but its keys are.
+      await views.input("h3", { kind: "up", x: 5, y: 5 }).catch(() => {});
+      views.stop("h3");
+      await waitFor(() => ups.includes("Alt"));
+      fail = new Set();
+      expect(ups).toContain("Alt");
+    } finally {
+      views.stopAll();
+    }
+  }, 30_000);
+
+  test("a key held with two presses stays down until the last of their buttons comes up", async () => {
+    await bm.exec("drag5", "navigate", { url: `http://127.0.0.1:${site.port}/drag` });
+    const page = bm.activePage("drag5")!;
+    await page.evaluate(() => {
+      document.addEventListener("contextmenu", (e) => e.preventDefault());
+      document.addEventListener("keydown", (e) => (document.title = `${e.key} ${e.shiftKey}`));
+    });
+    const views = new ViewManager(
+      () => {},
+      () => bm,
+      undefined,
+      recorder().make,
+    );
+    views.start({ t: "view.start", id: "h2", botId: "drag5" });
+    try {
+      await views.input("h2", { kind: "down", x: 50, y: 50, mods: ["Shift"] });
+      await views.input("h2", { kind: "down", x: 60, y: 50, button: "right", mods: ["Shift"] });
+      await views.input("h2", { kind: "up", x: 60, y: 50, button: "right" });
+      // The left button is still down: its Shift is too.
+      await page.keyboard.press("a");
+      expect(await page.title()).toBe("a true");
+      await views.input("h2", { kind: "up", x: 60, y: 50 });
+      await page.keyboard.press("a");
+      expect(await page.title()).toBe("a false");
+    } finally {
+      views.stopAll();
+    }
+  }, 30_000);
+
   test("two buttons held when the view ends are both let go, and a key let go between their presses is up", async () => {
     await bm.exec("drag4", "navigate", { url: `http://127.0.0.1:${site.port}/drag` });
     const page = bm.activePage("drag4")!;

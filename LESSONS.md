@@ -22,7 +22,7 @@ Add a line in the commit that found it, or sharpen an old line instead of repeat
 - Chrome sends a picture only on a repaint: repeat the newest every second, and send the first several times. No decoded frame for 5 s means the connection is lost; one can stay "checking" for good.
 - Two messages about one change, sent two ways, arrive in either order. On one socket: the message, then the inbox.
 - A screen can be replaced under its capture (a Mac's virtual display): that Chrome must go. Playwright kills a silent Chrome after 30 s: kill its group (`-pid`).
-- Whoever holds input state releases it when it ends: each button on its own, and a press lets go of keys it is without. A release sent along with a goodbye can be dropped.
+- Whoever holds input state releases it when it ends: each button and each key on its own (a Mac's chord of modifiers posts only flags, no key), noted before it goes down. A release sent along with a goodbye can be dropped.
 
 ## Desktop app (Electron 45)
 - Finder starts apps with `PATH=/usr/bin:/bin:/usr/sbin:/sbin`. Use the login shell's PATH (`login-path.ts`).
