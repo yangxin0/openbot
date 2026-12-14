@@ -80,6 +80,35 @@ export function ChatItem({ item, ctx }: { item: Item; ctx: ItemContext }) {
           <Markdown text={item.text} color={c.text} />
         </View>
       );
+    case "botfiles": {
+      // Files the bot sent you, under its words on its side: a picture opens full screen; a file on its sheet.
+      const caption = `${ctx.bot.name} sent this, ${timeLabel(item.at)}`;
+      return (
+        <View style={styles.theirs}>
+          {item.pictures.map((link, n, links) => (
+            <MessagePicture
+              key={link.url}
+              picture={pictureOf(ctx.bot.id, ctx.threadId, link)}
+              onOpen={() =>
+                showPictures({
+                  pictures: links.map((l) => pictureOf(ctx.bot.id, ctx.threadId, l)),
+                  first: n,
+                  caption,
+                  file: `picture-${fileDay(item.at)}`,
+                })
+              }
+            />
+          ))}
+          {item.files.map((file) => (
+            <FileCard
+              key={file.url}
+              file={file}
+              onOpen={() => showFile({ file: fileOf(ctx.bot.id, ctx.threadId, file), name: file.name, caption })}
+            />
+          ))}
+        </View>
+      );
+    }
     case "steps":
       return <Steps steps={item.steps} duration={item.end - item.start} ctx={ctx} />;
     case "marker":
@@ -256,6 +285,7 @@ const styles = StyleSheet.create({
   label: { fontFamily: FONT.regular, fontSize: 12.5, marginBottom: 2 },
   steps: { alignSelf: "stretch", gap: 6 },
   yours: { alignItems: "flex-end", gap: 6 },
+  theirs: { alignItems: "flex-start", gap: 6 },
   fold: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 4, paddingVertical: 2 },
   foldArrow: { width: 15, height: 15 },
   // A card that waits for you is 14 under the steps' line, as a row of the chat is.

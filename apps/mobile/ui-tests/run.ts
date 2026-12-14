@@ -133,6 +133,44 @@ storeChat(app.store, fetcher.id, [
 ]);
 await api("PATCH", `/api/bots/${fetcher.id}`, { unread: false });
 
+// A picture and a file a bot sent you, under its words (ChatTests; the canvas's "A bot sends you a picture or a file").
+const { botFileOf } = await import(join(REPO, "src/server/db.ts"));
+const { noisePng } = await import(join(REPO, "test/png.ts"));
+const courier = await bot("Courier");
+const keep = (name: string, media_type: string, data: Uint8Array, size?: { width: number; height: number }) =>
+  app.store.addBotFile(
+    {
+      bot_id: courier.id,
+      computer_id: "c",
+      call_id: "call_courier",
+      name,
+      media_type,
+      size: data.length,
+      width: size?.width ?? null,
+      height: size?.height ?? null,
+    },
+    data,
+  );
+const sentByCourier = [
+  keep("rates.png", "image/png", noisePng(600, 400), { width: 600, height: 400 }),
+  keep("rates.csv", "text/csv", new TextEncoder().encode("currency,rate\nSGD,518.71\n")),
+];
+app.store.claimBotFiles(
+  courier.id,
+  sentByCourier.map((f: { id: string }) => f.id),
+  "main",
+);
+storeChat(app.store, courier.id, [
+  userMessage("Send me the rates."),
+  toolCall("send_1", "send_files", { paths: ["rates.png", "rates.csv"] }),
+  {
+    ...toolResult("send_1", "send_files", [{ type: "text", text: "Sent your user 2 files." }]),
+    details: { input: { paths: ["rates.png", "rates.csv"] }, files: sentByCourier.map(botFileOf) },
+  } as never,
+  botMessage("Here are the rates for 9 December."),
+]);
+await api("PATCH", `/api/bots/${courier.id}`, { unread: false });
+
 // The canvas's "A bot's page on a phone": Writer remembers three facts, and has answered a request from
 // Planner (a conversation to read along).
 for (const text of ["The blog lives in ~/blog.", "Publish only after Alex approves.", "Posts stay under 900 words."])

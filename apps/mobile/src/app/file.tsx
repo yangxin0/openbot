@@ -20,8 +20,10 @@ export default function FileScreen() {
   const state = usePicture(kept ?? NOT_A_PICTURE, !!kept, true);
   const [text, setText] = useState<string | null>(what && "text" in what.file ? what.file.text : null);
   const src = state.status === "here" ? state.src : null;
+  // A file a bot sent that is not text (a PDF, say) is not read as text: Share saves it or opens it elsewhere.
+  const textual = !kept || kept.mediaType.startsWith("text/");
   useEffect(() => {
-    if (!src || !kept) return;
+    if (!src || !kept || !textual) return;
     let gone = false;
     new File(src)
       .text()
@@ -30,7 +32,7 @@ export default function FileScreen() {
     return () => {
       gone = true;
     };
-  }, [src, kept]);
+  }, [src, kept, textual]);
   if (!what) return null;
 
   return (
@@ -56,11 +58,13 @@ export default function FileScreen() {
         <Stack.Toolbar.Button
           icon="square.and.arrow.up"
           accessibilityLabel="Share"
-          disabled={text === null}
+          disabled={textual ? text === null : src === null}
           onPress={() =>
-            void share({ text: text ?? "", name: what.name, type: kept?.mediaType ?? "text/plain" }).catch((err) =>
-              toast(String(err?.message ?? err)),
-            )
+            void (
+              textual
+                ? share({ text: text ?? "", name: what.name, type: kept?.mediaType ?? "text/plain" })
+                : share({ src: src ?? undefined, name: what.name, type: kept?.mediaType ?? "application/octet-stream" })
+            ).catch((err) => toast(String(err?.message ?? err)))
           }
         />
       </Stack.Toolbar>
@@ -75,7 +79,9 @@ export default function FileScreen() {
               ? "This file can’t be shown."
               : state.status === "loading"
                 ? sizeText(state.got, kept?.bytes ?? 0)
-                : ""}
+                : !textual && src
+                  ? "Share it to save it, or to open it in another app."
+                  : ""}
           </Text>
         )}
       </ScrollView>

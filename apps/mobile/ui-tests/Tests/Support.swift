@@ -108,6 +108,14 @@ enum Phone {
         let composer = app.textViews.matching(NSPredicate(format: "label BEGINSWITH %@", "Message \(name)")).firstMatch
         for _ in 0 ..< 3 {
             notNow(app, 0)
+            // The tests' bots fill more than a screen: a row under the floating Search is scrolled up first, as a
+            // tap there is the search's (Keeper and Courier went under it once more bots were seeded).
+            let clear = app.frame.maxY - 170
+            for _ in 0 ..< 6 where row.exists && row.frame.maxY > clear {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+                    .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)))
+                sleep(1)
+            }
             if row.exists { row.tap() }
             if composer.waitForExistence(timeout: 5) { return }
         }

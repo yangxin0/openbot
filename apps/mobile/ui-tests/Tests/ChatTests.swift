@@ -95,6 +95,40 @@ final class ChatTests: XCTestCase {
         XCTAssertLessThan(room, 40, "the answer follows the steps' line (\(room) points between them)")
     }
 
+    /// What a bot sent you shows under its words (the canvas's "A bot sends you a picture or a file"): the picture
+    /// 220 wide, which opens full screen saying who sent it; then the file's card, which opens its text.
+    func testWhatTheBotSentShowsUnderItsWords() throws {
+        try Phone.needServer()
+        let app = Phone.app()
+        app.launch()
+        Phone.signIn(app)
+
+        Phone.open(app, "Courier")
+        let words = Phone.any(app, "Here are the rates for 9 December.")
+        Phone.waitFor(words, 15, "Courier's answer")
+        let picture = app.buttons["Picture"].firstMatch
+        let card = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "rates.csv")).firstMatch
+        Phone.waitFor(picture, 10, "the picture it sent")
+        Phone.waitFor(card, 5, "the file it sent")
+        sleep(1)
+        Phone.save("chat-5-sent")
+        Phone.dump(app, "chat-5-sent")
+        XCTAssertGreaterThan(picture.frame.minY, words.frame.maxY, "the picture is under the words")
+        XCTAssertGreaterThan(card.frame.minY, picture.frame.maxY, "the file is under the picture")
+        XCTAssertEqual(picture.frame.width, 220, accuracy: 1, "the picture is 220 wide")
+        XCTAssertLessThan(picture.frame.minX, 40, "on the bot's side")
+
+        picture.tap()
+        let caption = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Courier sent this")).firstMatch
+        Phone.waitFor(caption, 10, "the picture, full screen, saying who sent it")
+        Phone.save("chat-5-picture")
+        app.buttons["Close"].firstMatch.tap()
+        Phone.waitFor(card, 10, "back in the chat")
+        card.tap()
+        Phone.waitFor(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "SGD,518.71")).firstMatch, 15, "the file's text")
+        Phone.save("chat-5-file")
+    }
+
     /// A reply whose list is wider than its other lines: the bubble takes the list's width, and all of the list
     /// stays in it and above the composer (a list once kept the width of the short line over it, and its last
     /// item ran out of the bubble and under the composer).

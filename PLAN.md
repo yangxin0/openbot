@@ -1304,7 +1304,7 @@ web port, and one UDP and one TCP port for the relay.
     a run's steps pushed its answer down by 12 points each. Only a step whose card waits takes room now, as in the
     web app; the steps' line reads as its words, without "Forward" (its arrow) before them.
 
-175. [ ] A bot sends you a picture or a file (the developer's iPhone, 14 Dec: Expenses, asked for a screenshot,
+175. [x] A bot sends you a picture or a file (the developer's iPhone, 14 Dec: Expenses, asked for a screenshot,
     spent four minutes and named a path; the canvas's "A bot sends you a picture or a file", version 194).
 175a. [x] The tool and where its files are kept. `send_files` sends up to ten files from the bot's working folder
     (also through links; at most 20 MB each): the computer checks them all, then uploads each by its own request
@@ -1317,7 +1317,10 @@ web port, and one UDP and one TCP port for the relay.
     beside another), which opens in the picture view ("Sender sent this"); then a file's card, which opens text
     as text and saves anything else. Without words after them they follow the steps. The step says "Sent you
     rates.png", or "Sent you 3 files".
-175c. [ ] The phone app does the same.
+175c. [x] The phone app does the same: under the words, a picture 220 wide, which opens full screen ("Courier sent
+    this"), then the file's card, which opens text as text; a file that is not text opens with Share, to save it or
+    open it in another app (canvas version 196). The UI tests open a chat by scrolling its row clear of the floating
+    Search first: the tests' bots now fill more than a screen, and Keeper's row lay under it.
 
 ## Not planned yet
 
