@@ -1349,6 +1349,11 @@ web port, and one UDP and one TCP port for the relay.
     every other request is refused above it before it is read, and one without a length said once (in chunks,
     or said twice) is refused too.
 
+180. [x] A message that stops on its way still arrives (the developer, 15 Dec: a message with two screenshots stayed
+    "Sending..."). Over the tailnet from their Mac, 3 MB took 217 s with long stops (the internet: 4.7 s); the
+    server closed a request after 10 s without a byte, Bun's own limit, and the app sent the whole message again,
+    41 times in a day, never arriving. The server waits 120 s, as its sockets do.
+
 ## Not planned yet
 
 WhatsApp, Discord and Matrix channels; native push without a relay; voice.

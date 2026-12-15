@@ -144,6 +144,9 @@ export async function startApp(config: Config, opts: StartOptions = {}): Promise
     tls: config.tlsCert && config.tlsKey ? { cert: Bun.file(config.tlsCert), key: Bun.file(config.tlsKey) } : undefined,
     // The biggest request is a file a bot sends (send_files); every other route is refused above 4 MB in `fetch`.
     maxRequestBodySize: SENT_FILE_MAX_BYTES + 1024 * 1024,
+    // A link can carry nothing for many seconds and then go on (the tailnet, 15 Dec: 14 KB/s with long stops):
+    // Bun's own 10 s closed a message on its way, and the app sent it again from the start, never to arrive.
+    idleTimeout: 120,
     development: opts.development ?? false,
     routes: opts.routes,
     async fetch(req, srv) {
