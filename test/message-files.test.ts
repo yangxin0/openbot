@@ -25,6 +25,7 @@ import {
   nameParts,
   sizeLabel,
 } from "../src/shared/message-files.ts";
+import { imageBlocks } from "../src/shared/message-pictures.ts";
 import { botMessage, storeChat, toolCall, toolResult, userMessage } from "./fixtures/messages.ts";
 import { noisePng } from "./png.ts";
 import { FAST, RELAYED, type SlowLink, slowLink } from "./slow-link.ts";
@@ -408,6 +409,52 @@ describe.skipIf(!chrome)("a file in a chat", () => {
       expect(end.left).toBeGreaterThanOrEqual(start.right - 0.5);
       expect((await cards.nth(1).boundingBox())!.width).toBeLessThanOrEqual(320);
       expect(asked).toEqual([]);
+    } finally {
+      await browser.close();
+    }
+  }, 60_000);
+
+  test("a picture goes as a JPEG, as the phone app sends it: well under the same screenshot as a PNG", async () => {
+    // Measured on 15 Dec 2026: two screenshots went as PNGs, on a link of 14 KB a second; the phone sends JPEGs.
+    // In Chrome 158 a JPEG of a screenshot is 45 to 60 % of its PNG.
+    const bot = await newBot("Screenshots");
+    const browser = await chromium.launch({ executablePath: chrome!.executable, headless: true });
+    try {
+      // A screenshot as a Mac takes it: an email of words and numbers, twice as many pixels as points.
+      const shooter = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
+      const rows = Array.from(
+        { length: 16 },
+        (_, i) => `<tr><td>2026/12/${i + 1} 23:59:${10 + i}</td><td>SGD ${(514.83 + i / 7).toFixed(2)}</td></tr>`,
+      );
+      await shooter.setContent(
+        `<body style="font:14px sans-serif;padding:30px"><h2>Your new plan</h2><p>${prose(600)}</p><table>${rows.join("")}</table></body>`,
+      );
+      const png = await shooter.screenshot();
+      const { page } = await openApp(browser, `#/bots/${bot}`);
+      await page.locator(".composer").waitFor();
+      // The same picture as a PNG at the size the composer makes.
+      const asPng = await page.evaluate(async (b64) => {
+        const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
+        const scale = 1568 / Math.max(bitmap.width, bitmap.height);
+        const c = document.createElement("canvas");
+        c.width = Math.round(bitmap.width * scale);
+        c.height = Math.round(bitmap.height * scale);
+        c.getContext("2d")!.drawImage(bitmap, 0, 0, c.width, c.height);
+        const url = c.toDataURL("image/png");
+        return url.length - url.indexOf(",") - 1;
+      }, png.toString("base64"));
+      await page.locator('.composer input[type="file"]').setInputFiles({ name: "Screenshot.png", mimeType: "image/png", buffer: png });
+      await page.locator(".attachment").waitFor();
+      await page.locator(".composer textarea").fill("Work out the rate again");
+      await page.keyboard.press("Enter");
+      let sent: { mimeType: string; data: string } | undefined;
+      for (let i = 0; i < 100 && !sent; i++) {
+        const mine = app.store.messages(bot, { limit: 50 }).find((m) => m.role === "user");
+        sent = mine && imageBlocks(JSON.parse(mine.content_json))[0];
+        if (!sent) await Bun.sleep(100);
+      }
+      expect(sent?.mimeType).toBe("image/jpeg");
+      expect(sent!.data.length).toBeLessThan(asPng * 0.7);
     } finally {
       await browser.close();
     }

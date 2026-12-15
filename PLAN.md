@@ -1354,6 +1354,10 @@ web port, and one UDP and one TCP port for the relay.
     server closed a request after 10 s without a byte, Bun's own limit, and the app sent the whole message again,
     41 times in a day, never arriving. The server waits 120 s, as its sockets do.
 
+181. [x] A picture goes as a JPEG, as the phone app sends it (the same message). The web composer kept a PNG a
+    PNG: a screenshot at up to twice the size, on that link. Every picture is a JPEG (0.86) now, in every browser
+    (Safari's canvas makes no WebP); in Chrome 158 an email screenshot went from 319 to 142 KB, the words as sharp.
+
 ## Not planned yet
 
 WhatsApp, Discord and Matrix channels; native push without a relay; voice.

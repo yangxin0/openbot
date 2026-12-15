@@ -1619,22 +1619,15 @@ async function attachmentOf(file: File): Promise<Attachment> {
     canvas.height = Math.max(1, Math.round(bitmap.height * scale));
     const g = canvas.getContext("2d");
     if (!g) throw new Error("This browser cannot read pictures.");
-    // PNGs keep their transparency unless they get too big; everything else becomes JPEG.
-    let mediaType: "image/png" | "image/jpeg" = file.type === "image/png" ? "image/png" : "image/jpeg";
-    if (mediaType === "image/jpeg") {
-      g.fillStyle = "#fff";
-      g.fillRect(0, 0, canvas.width, canvas.height);
-    }
+    // Every picture goes as a JPEG, as the phone app sends it: a screenshot's PNG was up to twice as big, on a link
+    // that carried 14 KB a second (15 Dec 2026). A picture that lets its background through gets a white one.
+    g.fillStyle = "#fff";
+    g.fillRect(0, 0, canvas.width, canvas.height);
     g.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    let url = canvas.toDataURL(mediaType, 0.86);
-    if (url.length > 1_300_000) {
-      mediaType = "image/jpeg";
-      g.globalCompositeOperation = "destination-over";
-      g.fillStyle = "#fff";
-      g.fillRect(0, 0, canvas.width, canvas.height);
-      url = canvas.toDataURL(mediaType, 0.8);
-    }
-    return { id, name: file.name || "Picture", image: { mediaType, data: url.slice(url.indexOf(",") + 1), url } };
+    let url = canvas.toDataURL("image/jpeg", 0.86);
+    // A photo full of detail, within what the server takes for a picture.
+    if (url.length > 1_300_000) url = canvas.toDataURL("image/jpeg", 0.8);
+    return { id, name: file.name || "Picture", image: { mediaType: "image/jpeg", data: url.slice(url.indexOf(",") + 1), url } };
   }
   if (isTextFile(file.name, file.type)) {
     if (file.size > MAX_FILE_BYTES) throw new Error(`${file.name} is too big to add (200 KB at most).`);
