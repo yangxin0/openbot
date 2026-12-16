@@ -3,7 +3,7 @@
 
 import type { TrayGlyph } from "../shared/brand.ts";
 import { luminance, type PictureStyle, shapeFor } from "../shared/pictures.ts";
-import { eyesFor } from "./picture-look.ts";
+import { type BotEyes, eyesFor } from "./picture-look.ts";
 import { SOFT_PATHS } from "./picture-shapes.ts";
 
 /** What a picture needs to know about its bot. */
@@ -32,9 +32,10 @@ const DARK = 0.1;
  * A still picture as a standalone SVG document with its colours written in (no
  * stylesheet): the desktop app's tray menu and icon draw it. Uploaded pictures
  * are not covered (draw the image itself). On the `bar` (the icon itself) every
- * style has the glyph's margin and a dark one a thin light edge.
+ * style has the glyph's margin and a dark one a thin light edge. `eyes` is the
+ * device's choice (the store's botEyes).
  */
-export function stillPictureSvg(bot: PictureSource, size: number, bar = false): string {
+export function stillPictureSvg(bot: PictureSource, size: number, bar = false, eyes: BotEyes = "up"): string {
   const open = (box: string) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${box}" width="${size}" height="${size}">`;
   const edge = (d: string, width: number) =>
     bar && luminance(bot.color) < DARK
@@ -46,8 +47,8 @@ export function stillPictureSvg(bot: PictureSource, size: number, bar = false): 
     return `${open(bar ? "0 0 100 100" : "4 4 92 92")}${edge(body.d, body.round ? 17 : 5)}<path d="${body.d}" fill="${bot.color}"${round}/><rect x="30" y="39" width="13" height="23" rx="6.5" fill="#fff"/><rect x="57" y="39" width="13" height="23" rx="6.5" fill="#fff"/></svg>`;
   }
   const shape = SOFT_PATHS[shapeFor("soft", bot.shape ?? "", bot.id ?? bot.name)] ?? SOFT_PATHS.circle;
-  // Its own look: where its eyes rest and how they lean (picture-look.ts).
-  const e = eyesFor(shape, bot.id, size);
+  // Where its eyes rest and how they lean: looking up, or its own look (picture-look.ts).
+  const e = eyesFor(shape, bot.id, size, eyes);
   const eye = (x: number) =>
     `<rect x="${x}" y="${-e.h / 2}" width="${e.w}" height="${e.h}" rx="${e.w / 2}" fill="#fff" transform="rotate(${e.lean} ${x + e.w / 2} 0)"/>`;
   return `${open("0 0 100 100")}${edge(shape.a, 5)}<path d="${shape.a}" fill="${bot.color}"/><g transform="translate(${shape.fx + e.dx} ${shape.fy + e.dy})">${eye(-e.gap - e.w)}${eye(e.gap)}</g></svg>`;

@@ -1,21 +1,21 @@
-// Each bot its own look (PLAN 183, the canvas's "Each bot its own look"): where a soft picture's eyes rest
-// comes from the bot's id, never looks down, and keeps clear of every shape's outline at rest, in a glance and
-// in every mood and face the web app's styles know.
+// Bots' eyes (PLAN 183 and 184, the canvas's "Bots' eyes"): where a soft picture's eyes rest. Looking up, every
+// bot takes the first look; each its own, the look comes from the bot's id. No look is down, and every look
+// keeps clear of every shape's outline at rest, in a glance and in every mood and face the web app's styles know.
 
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { FLOOR, GLANCES, MOODS, room, shapesSource } from "../scripts/picture-shapes.ts";
-import { eyeSize, eyesFor, LOOKS, lookOf } from "../src/client/picture-look.ts";
+import { BOT_EYES, eyeSize, eyesFor, LOOKS, lookOf } from "../src/client/picture-look.ts";
 import { SOFT_PATHS } from "../src/client/picture-shapes.ts";
 import { stillPictureSvg } from "../src/client/picture-svg.ts";
 import { SOFT_SHAPES } from "../src/shared/pictures.ts";
 
 const ids = Array.from({ length: 400 }, (_, i) => `bot-${i}-${(i * 2654435761) % 9973}`);
 
-describe("a bot's own look", () => {
+describe("each its own look", () => {
   test("it comes from its id and stays: the same id, the same look; many ids, every look", () => {
-    for (const id of ids.slice(0, 20)) expect(lookOf(id)).toBe(lookOf(id));
-    const seen = new Set(ids.map((id) => lookOf(id).name));
+    for (const id of ids.slice(0, 20)) expect(lookOf(id, "own")).toBe(lookOf(id, "own"));
+    const seen = new Set(ids.map((id) => lookOf(id, "own").name));
     expect([...seen].sort()).toEqual(LOOKS.map((l) => l.name).sort());
   });
 
@@ -25,30 +25,64 @@ describe("a bot's own look", () => {
   });
 
   test("a bot that has no id yet looks ahead, as every bot once did", () => {
-    for (const id of [undefined, ""]) expect(lookOf(id)).toMatchObject({ name: "ahead", dx: 0, dy: 0, lean: -10 });
+    for (const id of [undefined, ""]) expect(lookOf(id, "own")).toMatchObject({ name: "ahead", dx: 0, dy: 0, lean: -10 });
   });
 
-  test("at 20 points and below the eyes stay large, in the middle of the face, whatever the id", () => {
-    for (const size of [16, 18, 20]) {
-      for (const id of ids.slice(0, 30)) {
-        expect(eyesFor(SOFT_PATHS.circle, id, size)).toEqual({ w: 9.5, h: 19, gap: 3.5, dx: 0, dy: 0, lean: -10 });
-      }
-    }
-    const two = ids.filter((id) => lookOf(id).name !== "ahead").slice(0, 2);
-    const small = two.map((id) => stillPictureSvg({ id, name: "x", color: "#8b5cf6", shape: "circle" }, 20));
-    expect(small[0]).toBe(small[1]);
-  });
-
-  test("above that, a still picture draws the look: two bots that look differently are drawn differently", () => {
-    const right = ids.find((id) => lookOf(id).name === "to the right") ?? "";
-    const left = ids.find((id) => lookOf(id).name === "to the left") ?? "";
-    const draw = (id: string) => stillPictureSvg({ id, name: "x", color: "#8b5cf6", shape: "circle" }, 52);
+  test("a still picture draws the look: two bots that look differently are drawn differently", () => {
+    const right = ids.find((id) => lookOf(id, "own").name === "to the right") ?? "";
+    const left = ids.find((id) => lookOf(id, "own").name === "to the left") ?? "";
+    const draw = (id: string) => stillPictureSvg({ id, name: "x", color: "#8b5cf6", shape: "circle" }, 52, false, "own");
     expect(draw(right)).not.toBe(draw(left));
     // In a circle, with all its room: 6 to the right of the face's place (53, 47), 1 up, leaning 16 degrees.
     expect(draw(right)).toContain('<g transform="translate(59 46)">');
     expect(draw(right)).toContain('width="9" height="19"');
     expect(draw(right)).toContain("rotate(-16 ");
     expect(draw(left)).toContain('<g transform="translate(47 46)">');
+  });
+});
+
+describe("looking up", () => {
+  test("every bot takes the first look, whatever its id, and one that has none too", () => {
+    expect(LOOKS[0]).toMatchObject({ name: "up to the right", dx: 5, dy: -5, lean: -14 });
+    for (const id of [...ids.slice(0, 50), undefined, ""]) expect(lookOf(id, "up")).toBe(LOOKS[0]);
+    const drawn = new Set(
+      ids.slice(0, 50).map((id) => stillPictureSvg({ id, name: "x", color: "#8b5cf6", shape: "circle" }, 52, false, "up")),
+    );
+    expect(drawn.size).toBe(1);
+    // In a circle: 5 to the right of the face's place (53, 47), 5 up, the larger eyes, leaning 14 degrees.
+    expect([...drawn][0]).toContain('<g transform="translate(58 42)">');
+    expect([...drawn][0]).toContain('width="9" height="19"');
+    expect([...drawn][0]).toContain("rotate(-14 ");
+  });
+
+  test("it is what a device shows until someone chooses: the first choice, and what is drawn when none is given", () => {
+    expect(BOT_EYES.map((e) => e.value)).toEqual(["up", "own"]);
+    const id = ids.find((x) => lookOf(x, "own").name === "to the left") ?? "";
+    expect(lookOf(id)).toBe(LOOKS[0]);
+    expect(eyesFor(SOFT_PATHS.circle, id, 52)).toEqual(eyesFor(SOFT_PATHS.circle, id, 52, "up"));
+    const bot = { id, name: "x", color: "#8b5cf6", shape: "circle" };
+    expect(stillPictureSvg(bot, 52)).toBe(stillPictureSvg(bot, 52, false, "up"));
+    expect(stillPictureSvg(bot, 52)).not.toBe(stillPictureSvg(bot, 52, false, "own"));
+  });
+
+  test("a narrow shape looks up less far: the drop moves 65% of the way", () => {
+    expect(eyesFor(SOFT_PATHS.drop, "any", 52, "up")).toMatchObject({ dx: 5 * 0.65, dy: -5 * 0.65, lean: -14 });
+  });
+});
+
+describe("small pictures", () => {
+  test("at 20 points and below the eyes stay large, in the middle of the face, whatever the id and the choice", () => {
+    for (const eyes of ["up", "own"] as const) {
+      for (const size of [16, 18, 20]) {
+        for (const id of ids.slice(0, 30)) {
+          expect(eyesFor(SOFT_PATHS.circle, id, size, eyes)).toEqual({ w: 9.5, h: 19, gap: 3.5, dx: 0, dy: 0, lean: -10 });
+        }
+      }
+    }
+    const two = ids.filter((id) => lookOf(id, "own").name !== "ahead").slice(0, 2);
+    const small = two.map((id) => stillPictureSvg({ id, name: "x", color: "#8b5cf6", shape: "circle" }, 20, false, "own"));
+    expect(small[0]).toBe(small[1]);
+    expect(small[0]).toBe(stillPictureSvg({ id: two[0], name: "x", color: "#8b5cf6", shape: "circle" }, 20, false, "up"));
   });
 });
 

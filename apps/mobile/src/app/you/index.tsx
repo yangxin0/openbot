@@ -1,4 +1,4 @@
-// You (the canvas's "You on a phone"): your account, then Settings' sections and the app's own (the theme,
+// You (the canvas's "You on a phone"): your account, then Settings' sections and the app's own (the theme, bots' eyes,
 // this server, the lock, another server), and Sign out at the end, as the web app's You on a phone lists them.
 // Notifications (160h) says whether this phone gets them.
 
@@ -6,6 +6,7 @@ import { router, Stack, useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
 import { StyleSheet, Switch } from "react-native";
 import { api } from "../../../../../src/client/api.ts";
+import { BOT_EYES } from "../../../../../src/client/picture-look.ts";
 import { leaveServer, signOut, useStore } from "../../../../../src/client/store.ts";
 import type { SessionDTO, VaultItemDTO } from "../../../../../src/shared/api.ts";
 import { savedTheme, THEMES } from "../../appearance.ts";
@@ -19,6 +20,7 @@ export default function You() {
   const c = useColors();
   const user = useStore((s) => s.user);
   const computers = useStore((s) => s.computers);
+  const botEyes = useStore((s) => s.botEyes);
   const [theme, setTheme] = useState(savedTheme);
   const [devices, setDevices] = useState<number | null>(null);
   const [vault, setVault] = useState<number | null>(null);
@@ -100,6 +102,13 @@ export default function You() {
             value={THEMES.find((t) => t.value === theme)?.title}
             chevron
             onPress={() => open("theme")}
+          />
+          <Row
+            icon={{ ios: "eye", android: "visibility" }}
+            label="Bots' eyes"
+            value={BOT_EYES.find((e) => e.value === botEyes)?.title}
+            chevron
+            onPress={() => open("eyes")}
           />
           <Row icon={{ ios: "square.3.layers.3d", android: "layers" }} label="Templates" chevron onPress={() => open("templates")} />
           <Row icon={{ ios: "server.rack", android: "dns" }} label="This server" chevron onPress={() => open("server")} />

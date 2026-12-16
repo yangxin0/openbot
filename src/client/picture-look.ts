@@ -1,7 +1,7 @@
-// Where a soft picture's eyes rest: each bot has its own look, taken from its id so it never changes (PLAN 183,
-// the canvas's "Each bot its own look"). A look moves the eyes from the face's own place and leans them; a
-// shape lets them grow and move only as far as it has room for (picture-shapes.ts: grow and move, made by
-// scripts/picture-shapes.ts).
+// Where a soft picture's eyes rest (PLAN 183 and 184, the canvas's "Bots' eyes"): every bot looking up, or each
+// bot its own look, taken from its id so it never changes; which of the two is a choice of each device. A look
+// moves the eyes from the face's own place and leans them; a shape lets them grow and move only as far as it
+// has room for (picture-shapes.ts: grow and move, made by scripts/picture-shapes.ts).
 
 import { seedOf } from "../shared/pictures.ts";
 
@@ -21,6 +21,13 @@ export const LOOKS = [
 
 const AHEAD = LOOKS.length - 1;
 
+/** Bots' eyes, a choice of each device: the first is what a device shows until someone chooses. */
+export const BOT_EYES = [
+  { value: "up", title: "Looking up" },
+  { value: "own", title: "Each its own look" },
+] as const;
+export type BotEyes = (typeof BOT_EYES)[number]["value"];
+
 /** A picture's two eyes: their size, half the room between them, where they rest and how they lean. */
 export interface Eyes {
   w: number;
@@ -36,8 +43,12 @@ export function eyeSize(grow: number): { w: number; h: number; gap: number } {
   return { w: 7.5 + 1.5 * grow, h: 16 + 3 * grow, gap: 3.5 + 0.5 * grow };
 }
 
-/** The look of a bot: from its id; a bot that has none yet (it is being made) looks ahead. */
-export function lookOf(id: string | undefined): (typeof LOOKS)[number] {
+/**
+ * The look of a bot. Looking up: the first look, for every bot. Each its own: from its id; a bot that has none
+ * yet (it is being made) looks ahead.
+ */
+export function lookOf(id: string | undefined, eyes: BotEyes = "up"): (typeof LOOKS)[number] {
+  if (eyes === "up") return LOOKS[0];
   return LOOKS[id ? (seedOf(id) >>> 8) % LOOKS.length : AHEAD];
 }
 
@@ -45,8 +56,8 @@ export function lookOf(id: string | undefined): (typeof LOOKS)[number] {
  * The eyes to draw. At 20 points and below a picture keeps large eyes in the middle of its face, so it still
  * reads as a face (a menu bar, a marker in a line of text).
  */
-export function eyesFor(shape: { grow: number; move: number }, id: string | undefined, size: number): Eyes {
+export function eyesFor(shape: { grow: number; move: number }, id: string | undefined, size: number, eyes: BotEyes = "up"): Eyes {
   if (size <= 20) return { w: 9.5, h: 19, gap: 3.5, dx: 0, dy: 0, lean: -10 };
-  const look = lookOf(id);
+  const look = lookOf(id, eyes);
   return { ...eyeSize(shape.grow), dx: look.dx * shape.move, dy: look.dy * shape.move, lean: look.lean };
 }

@@ -34,6 +34,7 @@ import { ApiError, api, errorText } from "./api.ts";
 import { type ChatPicture, chatFile, chatPicture, forgetPictures } from "./chat-pictures.ts";
 import { type ChatNote, type CopyWrite, history, savedPictures } from "./history.ts";
 import { type Mood, type MoodFacts, moodOf } from "./moods.ts";
+import type { BotEyes } from "./picture-look.ts";
 import { platform } from "./platform.ts";
 import { applySynced, catchUp, mergeById, PAGE } from "./sync.ts";
 
@@ -83,6 +84,8 @@ export interface State {
   live: boolean;
   /** A picture on its way also says its size (Settings, General; kept on this device like the theme). */
   pictureSizes: boolean;
+  /** Bots' eyes: every bot looking up, or each its own look (kept on this device like the theme). */
+  botEyes: BotEyes;
   /** What you sent that is not in its chat as a message yet, oldest first. */
   outbox: Outgoing[];
   /** A message you took back to change: the box of its bot's chat takes it. */
@@ -118,6 +121,12 @@ export interface Outgoing {
 }
 
 const PICTURE_SIZES = "openbot.pictureSizes";
+const BOT_EYES_KEY = "openbot.botEyes";
+
+/** What this device chose; one that never chose shows every bot looking up. */
+function readBotEyes(): BotEyes {
+  return platform().setting(BOT_EYES_KEY) === "own" ? "own" : "up";
+}
 
 function readPictureSizes(): boolean {
   return platform().setting(PICTURE_SIZES) === "1";
@@ -148,6 +157,7 @@ let state: State = {
   channels: {},
   live: false,
   pictureSizes: readPictureSizes(),
+  botEyes: readBotEyes(),
   outbox: [],
   editing: null,
   stopping: {},
@@ -181,6 +191,13 @@ export function useStore<T>(select: (s: State) => T): T {
     },
     () => select(state),
   );
+}
+
+/** Bots' eyes on this device: the pictures change at once. */
+export function setBotEyes(eyes: BotEyes) {
+  // Without storage it holds until the app is closed.
+  platform().setSetting(BOT_EYES_KEY, eyes);
+  setState({ botEyes: eyes });
 }
 
 /** Whether a picture on its way says its size too. */

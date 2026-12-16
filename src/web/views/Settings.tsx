@@ -1,8 +1,9 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { api, errorText } from "../../client/api.ts";
 import { NOTIFICATIONS_ABOUT, PUSH_KINDS } from "../../client/notifications.ts";
+import { BOT_EYES, type BotEyes } from "../../client/picture-look.ts";
 import { botGlyphSvg, stillPictureSvg } from "../../client/picture-svg.ts";
-import { setPictureSizes, setState, signOut as signOutOfServer, toast, useStore } from "../../client/store.ts";
+import { setBotEyes, setPictureSizes, setState, signOut as signOutOfServer, toast, useStore } from "../../client/store.ts";
 import { timeAgo } from "../../client/transcript.ts";
 import type { BotDTO, PushDeviceDTO, SessionDTO, UserDTO } from "../../shared/api.ts";
 import { iconSvg, trayGlyphSvg } from "../../shared/brand.ts";
@@ -220,6 +221,7 @@ export function Settings({ section: route, onClose }: { section?: string; onClos
 function General() {
   const user = useStore((s) => s.user);
   const pictureSizes = useStore((s) => s.pictureSizes);
+  const botEyes = useStore((s) => s.botEyes);
   const [theme, setTheme] = useState(() => localStorage.getItem("openbot.theme") ?? "system");
   const [currentPassword, setCurrent] = useState("");
   const [password, setPassword] = useState("");
@@ -307,6 +309,16 @@ function General() {
             ))}
           </select>
         </label>
+        <label className="card-row">
+          <span className="row-text">Bots' eyes</span>
+          <select value={botEyes} onChange={(e) => setBotEyes(e.target.value as BotEyes)}>
+            {BOT_EYES.map((choice) => (
+              <option key={choice.value} value={choice.value}>
+                {choice.title}
+              </option>
+            ))}
+          </select>
+        </label>
         <div className="card-row">
           <span className="row-text">Show sizes while pictures load</span>
           <button
@@ -339,6 +351,7 @@ const svgUrl = (svg: string) => `data:image/svg+xml;charset=utf-8,${encodeURICom
 function MenuBarIcon() {
   const user = useStore((s) => s.user);
   const bots = useStore((s) => s.bots);
+  const botEyes = useStore((s) => s.botEyes);
   if (!desktopApp || !user) return null;
   const mac = desktopApp.platform === "darwin";
   const name = mac ? "Menu bar icon" : "Tray icon";
@@ -376,7 +389,7 @@ function MenuBarIcon() {
       <div className="card">
         <div className="card-row tray-choices">
           {choice(null, "OpenBot", svgUrl(iconSvg("favicon", 36)))}
-          {iconChoices(bots).map((b) => choice(b.id, b.name, svgUrl(stillPictureSvg(b, 36)), b))}
+          {iconChoices(bots).map((b) => choice(b.id, b.name, svgUrl(stillPictureSvg(b, 36, false, botEyes)), b))}
         </div>
         <div className="card-row stack">
           <MenuBarPreview glyph={glyph} theme="light" />

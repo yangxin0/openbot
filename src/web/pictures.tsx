@@ -9,6 +9,7 @@ import type { Mood } from "../client/moods.ts";
 import { eyesFor } from "../client/picture-look.ts";
 import { SOFT_PATHS } from "../client/picture-shapes.ts";
 import { ANTENNA_BODIES, type PictureSource } from "../client/picture-svg.ts";
+import { useStore } from "../client/store.ts";
 import { ANTENNA_SHAPES, PICTURE_COLORS, type PictureStyle, SOFT_SHAPES, seedOf, shapeFor } from "../shared/pictures.ts";
 
 // Whether the system asks for less motion; pictures follow when it changes.
@@ -122,6 +123,8 @@ export function BotPicture({
 }) {
   const [ref, onScreen] = useOnScreen<HTMLSpanElement>();
   const reduced = useReducedMotion();
+  // Bots' eyes on this device: every bot looking up, or each its own look.
+  const botEyes = useStore((s) => s.botEyes);
   const face = useHoverFace(ref, !reduced && REACTS.has(mood));
   const seed = seedOf(bot.id ?? bot.name);
   // A picture you point at wakes up even where it would hold still.
@@ -179,7 +182,7 @@ export function BotPicture({
 
   const shape = SOFT_PATHS[shapeFor("soft", bot.shape ?? "", bot.id ?? bot.name)] ?? SOFT_PATHS.circle;
   // Where this bot's eyes rest and how they lean; small pictures keep big eyes in the middle of the face.
-  const e = eyesFor(shape, bot.id, size);
+  const e = eyesFor(shape, bot.id, size, botEyes);
   const look = { "--look-x": `${e.dx}px`, "--look-y": `${e.dy}px` } as CSSProperties;
   const morph = moving && size >= 32 && mood !== "offline";
   const dur = mood === "working" ? 1.6 : mood === "asleep" || mood === "failed" ? 6 : 4.2;

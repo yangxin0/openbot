@@ -1378,6 +1378,12 @@ web port, and one UDP and one TCP port for the relay.
     face's own place, as before. Pictures of 20 points and below, the menu bar's icon, the antenna character
     and the OpenBot mark stay as they were. Board "Each bot its own look".
 
+184. [x] Bots' eyes, a choice (the developer, 16 Dec: "an option to switch B & C, default to B"). Every bot
+    looking up (the first look, for all) or each bot its own look: kept on each device like the theme, and a
+    device that never chose shows Looking up. In the web app and the desktop app it is in Settings, General,
+    Appearance, under Theme; on a phone in You, on a screen of its own like Theme's. The pictures change at
+    once. Board "Bots' eyes"; the boards draw every bot looking up, as a device shows them first.
+
 ## Not planned yet
 
 WhatsApp, Discord and Matrix channels; native push without a relay; voice.

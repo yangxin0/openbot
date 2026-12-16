@@ -23,7 +23,7 @@ final class YouTests: XCTestCase {
 
         // You: your account, the devices, and the app's own rows.
         Phone.openYou(app)
-        for row in ["Devices, ", "Theme, Follow system", "This server", "Choose another server", "Sign out"] {
+        for row in ["Devices, ", "Theme, Follow system", "Bots' eyes, Looking up", "This server", "Choose another server", "Sign out"] {
             XCTAssertTrue(starts(app, row).exists, row)
         }
         XCTAssertTrue(app.switches["Lock with Face ID"].exists, "the lock's switch")
@@ -41,6 +41,21 @@ final class YouTests: XCTestCase {
         Phone.waitFor(app.buttons["Follow system"], 10, "the themes again")
         app.buttons["Follow system"].tap()
         back(app)
+
+        // Bots' eyes: a phone that never chose shows Looking up; each its own look, at once; then looking up again.
+        starts(app, "Bots' eyes, ").tap()
+        Phone.waitFor(app.buttons["Looking up, chosen"], 10, "bots' eyes, Looking up chosen")
+        app.buttons["Each its own look"].tap()
+        Phone.waitFor(app.buttons["Each its own look, chosen"], 5, "Each its own look chosen")
+        Phone.save("you-1-eyes-own")
+        back(app)
+        Phone.waitFor(starts(app, "Bots' eyes, Each its own look"), 5, "You says Each its own look")
+        starts(app, "Bots' eyes, ").tap()
+        Phone.waitFor(app.buttons["Looking up"], 10, "bots' eyes again")
+        app.buttons["Looking up"].tap()
+        Phone.waitFor(app.buttons["Looking up, chosen"], 5, "Looking up chosen")
+        back(app)
+        Phone.waitFor(starts(app, "Bots' eyes, Looking up"), 5, "You says Looking up")
 
         // Account: a wrong current password is said; the right one changes it (to the same, for the other tests).
         starts(app, "alex, ").tap()
