@@ -1,5 +1,6 @@
 // Parts the phone app's screens share, drawn as the canvas's Phone boards draw them.
 
+import { GlassView, isLiquidGlassAvailable } from "expo-glass-effect";
 import type { ComponentRef, ReactNode, Ref } from "react";
 import { Pressable, type StyleProp, StyleSheet, Text, TextInput, type TextInputProps, View, type ViewStyle } from "react-native";
 import { FONT, useColors } from "./theme.ts";
@@ -71,23 +72,73 @@ export function Note({ children }: { children: ReactNode }) {
   return <Text style={[styles.note, { color: c.muted }]}>{children}</Text>;
 }
 
+/** Whether this phone has the system's glass (iOS 26 and later): its round buttons at a screen's top are made of it. */
+export const GLASS = isLiquidGlassAvailable();
+
 /**
- * A name floating at the top of a screen, in a pill of its own so it reads over what passes beneath (a bot over
- * its chat, a server over its sign-in).
+ * A pill floating at the top of a screen between the system's buttons, of their own material (PLAN 185): the
+ * system's glass where the phone has it, which answers a touch as the buttons do when `touched`, inside the thin
+ * dark edge the bar draws around its own (strong at the sides, nearly none above and below); elsewhere (Android,
+ * iOS before 26) a flat pill with a hairline. It reads over what passes beneath. `style` places it, `inside` lays
+ * out what it holds.
  */
-export function NamePill({ children, style }: { children: string; style?: StyleProp<ViewStyle> }) {
+export function Pill({
+  children,
+  height,
+  touched,
+  style,
+  inside,
+}: {
+  children: ReactNode;
+  height: number;
+  touched?: boolean;
+  style?: StyleProp<ViewStyle>;
+  inside?: StyleProp<ViewStyle>;
+}) {
   const c = useColors();
-  return (
-    <View style={[styles.namePill, { backgroundColor: c.float, borderColor: c.line }, style]}>
-      <Text style={[styles.namePillText, { color: c.text }]} numberOfLines={1}>
+  if (!GLASS)
+    return (
+      <View style={[{ height, borderRadius: height / 2, borderWidth: 1, backgroundColor: c.float, borderColor: c.line }, inside, style]}>
         {children}
-      </Text>
+      </View>
+    );
+  const px = StyleSheet.hairlineWidth;
+  return (
+    <View style={[{ height, borderRadius: height / 2, borderWidth: px }, sides(c.glassEdge, c.glassEdgeTop), style]}>
+      <GlassView
+        glassEffectStyle="regular"
+        isInteractive={touched}
+        style={[{ flex: 1, borderRadius: height / 2 - px, borderWidth: px }, sides(c.glassEdgeInner, c.glassEdgeInnerTop), inside]}
+      >
+        {children}
+      </GlassView>
     </View>
   );
 }
 
+/** An edge that is one colour at the sides and another at the top and the foot. */
+const sides = (side: string, top: string): ViewStyle => ({
+  borderLeftColor: side,
+  borderRightColor: side,
+  borderTopColor: top,
+  borderBottomColor: top,
+});
+
+/** A name in such a pill (a server over its sign-in). */
+export function NamePill({ children, style }: { children: string; style?: StyleProp<ViewStyle> }) {
+  const c = useColors();
+  return (
+    <Pill height={30} style={[styles.namePill, style]} inside={styles.namePillInside}>
+      <Text style={[styles.namePillText, { color: c.text }]} numberOfLines={1}>
+        {children}
+      </Text>
+    </Pill>
+  );
+}
+
 const styles = StyleSheet.create({
-  namePill: { height: 30, maxWidth: 220, paddingHorizontal: 14, borderRadius: 15, borderWidth: 1, justifyContent: "center" },
+  namePill: { maxWidth: 220 },
+  namePillInside: { paddingHorizontal: 14, justifyContent: "center" },
   namePillText: { fontFamily: FONT.semibold, fontSize: 15 },
   fieldBox: { gap: 10 },
   label: { fontFamily: FONT.regular, fontSize: 14, paddingHorizontal: 4 },

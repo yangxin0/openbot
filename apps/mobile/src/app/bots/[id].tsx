@@ -22,6 +22,7 @@ import { Composer } from "../../chat/composer.tsx";
 import { FOLLOW_END, TranscriptRow, useTranscript } from "../../chat/transcript-view.tsx";
 import { useLeaveWhenGone } from "../../gone.ts";
 import { FONT, useColors } from "../../theme.ts";
+import { GLASS, Pill } from "../../ui.tsx";
 import { watch } from "../../watching.ts";
 
 export default function ChatScreen() {
@@ -178,9 +179,9 @@ function TopFade() {
 }
 
 /**
- * The bot at the top, as the board draws it: its picture and its name in one pill, in the row of the buttons and
- * as high as they are (so the name reads over the messages that fade beneath); a tap opens its page (the
- * canvas's "A bot's page on a phone").
+ * The bot at the top, as the board draws it: its picture and its name in one pill, in the row of the buttons, as
+ * high as they are and of their glass (so the name reads over the messages that fade beneath); a tap opens its
+ * page (the canvas's "A bot's page on a phone").
  */
 function BotTitle({ bot }: { bot: BotDTO }) {
   const c = useColors();
@@ -189,12 +190,15 @@ function BotTitle({ bot }: { bot: BotDTO }) {
       accessibilityRole="button"
       accessibilityLabel={`${bot.name}'s page`}
       onPress={() => router.push({ pathname: "/page/[id]", params: { id: bot.id } })}
-      style={({ pressed }) => [styles.title, { backgroundColor: c.float, borderColor: c.line }, pressed && { opacity: 0.6 }]}
+      // The system's glass answers the touch itself; a flat pill dims.
+      style={({ pressed }) => pressed && !GLASS && { opacity: 0.6 }}
     >
-      <BotPicture bot={bot} size={28} />
-      <Text style={[styles.name, { color: c.text }]} numberOfLines={1}>
-        {bot.name}
-      </Text>
+      <Pill height={44} touched style={styles.title} inside={styles.titleInside}>
+        <BotPicture bot={bot} size={28} />
+        <Text style={[styles.name, { color: c.text }]} numberOfLines={1}>
+          {bot.name}
+        </Text>
+      </Pill>
     </Pressable>
   );
 }
@@ -285,16 +289,7 @@ const styles = StyleSheet.create({
   count: { minWidth: 20, height: 20, paddingHorizontal: 6, borderRadius: 10, alignItems: "center", justifyContent: "center" },
   countText: { fontFamily: FONT.semibold, fontSize: 12 },
   // The board's bot: one pill of 44, the picture (28) 10 from its edge, the name 8 after it.
-  title: {
-    height: 44,
-    maxWidth: 200,
-    paddingLeft: 10,
-    paddingRight: 16,
-    borderRadius: 22,
-    borderWidth: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
+  title: { maxWidth: 200 },
+  titleInside: { paddingLeft: 10, paddingRight: 16, flexDirection: "row", alignItems: "center", gap: 8 },
   name: { flexShrink: 1, fontFamily: FONT.medium, fontSize: 17 },
 });

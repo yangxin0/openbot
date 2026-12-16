@@ -1384,6 +1384,13 @@ web port, and one UDP and one TCP port for the relay.
     Appearance, under Theme; on a phone in You, on a screen of its own like Theme's. The pictures change at
     once. Board "Bots' eyes"; the boards draw every bot looking up, as a device shows them first.
 
+185. [x] A name's pill is the system's glass (the developer, 16 Dec: Grok Bot's three controls at a chat's top
+    are all the system's; ours were two of the system's and a flat pill drawn between them). The bar has no
+    place for a toolbar item in its middle, so the pill is the system's glass as a view (expo-glass-effect,
+    which the router had already brought into the app), answering a touch as the buttons do; the server's
+    name over the sign-in too. Where a phone has no such glass (Android, iOS before 26) it stays a flat pill
+    with a hairline.
+
 ## Not planned yet
 
 WhatsApp, Discord and Matrix channels; native push without a relay; voice.

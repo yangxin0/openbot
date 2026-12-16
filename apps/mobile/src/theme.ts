@@ -18,6 +18,15 @@ const DARK = {
   faint: "#5c5c5c",
   /** The ground of + and Dictate in the composer. */
   sunk: "#333333",
+  /**
+   * The thin dark edge the system's bar draws around its own glass buttons, two device pixels wide: strong at
+   * a button's sides (the outer pixel, the inner one), nearly none at its top and foot (measured on an iPhone 17
+   * simulator, iOS 27, Dec 2026). A pill of glass beside them has it too.
+   */
+  glassEdge: "rgba(0,0,0,0.44)",
+  glassEdgeInner: "rgba(0,0,0,0.8)",
+  glassEdgeTop: "rgba(0,0,0,0)",
+  glassEdgeInnerTop: "rgba(0,0,0,0)",
   danger: "#ff8a80",
   focus: "#7aa7ff",
   /** A bot that needs you. */
@@ -43,6 +52,11 @@ const LIGHT: typeof DARK = {
   soft: "#8a8a8a",
   faint: "#c4c4c4",
   sunk: "#ececec",
+  glassEdge: "rgba(0,0,0,0.16)",
+  // The glass darkens its own rim a little there already: 0.2 over it makes the buttons' 0.3.
+  glassEdgeInner: "rgba(0,0,0,0.2)",
+  glassEdgeTop: "rgba(0,0,0,0.04)",
+  glassEdgeInnerTop: "rgba(0,0,0,0.04)",
   danger: "#c62828",
   focus: "#7aa7ff",
   amber: "#8a5300",
