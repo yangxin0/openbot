@@ -1,4 +1,5 @@
 // The composer at a chat's foot (the canvas's Phone board, "A chat" and "Typing"; "Cards in a phone chat"):
+// on the floating ground, 50 high, + and Dictate in grey circles, its placeholder faint (PLAN 182).
 // + (the system's menu: Photos, Camera, Files), what you write, Dictate (the phone's speech recognition, PLAN 160h3,
 // as the web app's: src/client/dictation.ts), and Send in your bot's colour, or Stop while the bot works and nothing
 // is written. What you add shows above the text before you send, with the web app's
@@ -161,7 +162,7 @@ export function Composer({ bot }: { bot: BotDTO }) {
   };
   const stop = working && !hasContent;
   return (
-    <View style={[styles.box, { backgroundColor: c.raised, borderColor: c.line }]}>
+    <View style={[styles.box, { backgroundColor: c.float, borderColor: c.line }]}>
       {files.length ? (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.added}>
           {files.map((f) => (
@@ -190,20 +191,23 @@ export function Composer({ bot }: { bot: BotDTO }) {
         </ScrollView>
       ) : null}
       <View style={styles.row}>
-        <MoreMenu
-          label="Add"
-          icon={{ ios: "plus", android: "+" }}
-          items={[
-            { title: "Photos", onPress: () => void addPictures(false) },
-            { title: "Camera", onPress: () => void addPictures(true) },
-            { title: "Files", onPress: () => void addFiles() },
-          ]}
-        />
+        <View style={styles.round}>
+          <View pointerEvents="none" style={[styles.circle, styles.under, { backgroundColor: c.sunk }]} />
+          <MoreMenu
+            label="Add"
+            icon={{ ios: "plus", android: "+" }}
+            items={[
+              { title: "Photos", onPress: () => void addPictures(false) },
+              { title: "Camera", onPress: () => void addPictures(true) },
+              { title: "Files", onPress: () => void addFiles() },
+            ]}
+          />
+        </View>
         <TextInput
           ref={field}
           accessibilityLabel={`Message ${bot.name}`}
           placeholder={listening ? "Listening…" : `Message ${bot.name}`}
-          placeholderTextColor={c.muted}
+          placeholderTextColor={c.faint}
           selectionColor={c.focus}
           value={text}
           onChangeText={setText}
@@ -215,9 +219,11 @@ export function Composer({ bot }: { bot: BotDTO }) {
           accessibilityLabel={listening ? "Stop dictating" : "Dictate"}
           accessibilityState={{ selected: listening }}
           onPress={() => void dictate()}
-          style={[styles.round, listening && { backgroundColor: c.text }]}
+          style={styles.round}
         >
-          <SymbolView name={{ ios: "mic", android: "mic" }} tintColor={listening ? c.main : c.text} size={18} />
+          <View style={[styles.circle, { backgroundColor: listening ? c.text : c.sunk }]}>
+            <SymbolView name={{ ios: "mic", android: "mic" }} tintColor={listening ? c.main : c.muted} size={17} />
+          </View>
         </Pressable>
         {stop ? (
           <Pressable
@@ -225,9 +231,11 @@ export function Composer({ bot }: { bot: BotDTO }) {
             accessibilityLabel={`Stop ${bot.name}`}
             disabled={stopping}
             onPress={() => stopBot(bot.id)}
-            style={[styles.round, { backgroundColor: c.text, opacity: stopping ? 0.5 : 1 }]}
+            style={[styles.round, styles.last, { opacity: stopping ? 0.5 : 1 }]}
           >
-            <SymbolView name={{ ios: "stop.fill", android: "stop" }} tintColor={c.main} size={16} />
+            <View style={[styles.circle, { backgroundColor: c.text }]}>
+              <SymbolView name={{ ios: "stop.fill", android: "stop" }} tintColor={c.main} size={13} />
+            </View>
           </Pressable>
         ) : (
           <Pressable
@@ -235,9 +243,11 @@ export function Composer({ bot }: { bot: BotDTO }) {
             accessibilityLabel="Send"
             disabled={!hasContent}
             onPress={send}
-            style={[styles.round, { backgroundColor: own.background, opacity: hasContent ? 1 : 0.4 }]}
+            style={[styles.round, styles.last, { opacity: hasContent ? 1 : 0.4 }]}
           >
-            <SymbolView name={{ ios: "arrow.up", android: "arrow_upward" }} tintColor={own.color} size={18} weight="semibold" />
+            <View style={[styles.circle, { backgroundColor: own.background }]}>
+              <SymbolView name={{ ios: "arrow.up", android: "arrow_upward" }} tintColor={own.color} size={16} weight="semibold" />
+            </View>
           </Pressable>
         )}
       </View>
@@ -246,12 +256,27 @@ export function Composer({ bot }: { bot: BotDTO }) {
 }
 
 const styles = StyleSheet.create({
-  // 56 high with one line, as the board's: its buttons 44, 5 around them and the edge.
-  box: { borderRadius: 28, borderWidth: 1, paddingHorizontal: 6, paddingVertical: 5, gap: 6 },
-  row: { flexDirection: "row", alignItems: "flex-end", gap: 2, minHeight: 44 },
-  input: { flex: 1, maxHeight: 140, paddingTop: 11, paddingBottom: 11, fontFamily: FONT.regular, fontSize: 16 },
-  round: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" },
-  added: { gap: 8, paddingHorizontal: 6, paddingTop: 6 },
+  // 50 high with one line, as the board's: each button takes a touch of 44 and draws a circle of 36 in it, so
+  // a circle sits 7 from the edge (2 around the buttons, the edge's own 1, and 4 inside its touch).
+  box: { borderRadius: 25, borderWidth: 1, padding: 2, gap: 6, boxShadow: "0 2px 14px rgba(0, 0, 0, 0.07)" },
+  row: { flexDirection: "row", alignItems: "flex-end", minHeight: 44 },
+  input: {
+    flex: 1,
+    maxHeight: 140,
+    paddingTop: 11,
+    paddingBottom: 11,
+    paddingLeft: 6,
+    paddingRight: 2,
+    fontFamily: FONT.regular,
+    fontSize: 16,
+  },
+  round: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+  circle: { width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center" },
+  // Behind the system's own + (its menu button draws no ground).
+  under: { position: "absolute", left: 4, top: 4 },
+  // Send and Stop: their circle 6 from Dictate's, as the board has them.
+  last: { marginLeft: -2 },
+  added: { gap: 8, paddingHorizontal: 10, paddingTop: 10 },
   addedItem: { position: "relative" },
   thumb: { width: 60, height: 60, borderRadius: 12 },
   fileChip: { height: 60, maxWidth: 170, borderRadius: 12, paddingHorizontal: 12, justifyContent: "center" },

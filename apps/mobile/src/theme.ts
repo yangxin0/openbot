@@ -12,6 +12,12 @@ const DARK = {
   line: "#2f2f2f",
   text: "#f2f2f2",
   muted: "#a3a3a3",
+  /** A second level in a list and a chat: a bot's line, a section, a time between messages. */
+  soft: "#949494",
+  /** A third: the time in the list, a placeholder. With soft, the phone's own second and third label levels. */
+  faint: "#5c5c5c",
+  /** The ground of + and Dictate in the composer. */
+  sunk: "#333333",
   danger: "#ff8a80",
   focus: "#7aa7ff",
   /** A bot that needs you. */
@@ -34,6 +40,9 @@ const LIGHT: typeof DARK = {
   line: "#e5e5e5",
   text: "#161616",
   muted: "#626262",
+  soft: "#8a8a8a",
+  faint: "#c4c4c4",
+  sunk: "#ececec",
   danger: "#c62828",
   focus: "#7aa7ff",
   amber: "#8a5300",

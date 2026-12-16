@@ -71,7 +71,7 @@ export function Markdown({ text, color }: { text: string; color: string }) {
             return (
               <Text
                 key={key}
-                style={[base, styles.heading, { fontSize: b.level <= 1 ? 18 : b.level === 2 ? 17 : 16 }]}
+                style={[base, styles.heading, { fontSize: b.level <= 1 ? 19 : b.level === 2 ? 18 : 17 }]}
                 accessibilityRole="header"
               >
                 <Line text={b.text} link={c.focus} />
@@ -146,11 +146,12 @@ export function Markdown({ text, color }: { text: string; color: string }) {
 
 const styles = StyleSheet.create({
   blocks: { gap: 8 },
-  text: { fontFamily: FONT.regular, fontSize: 15, lineHeight: 23 },
+  // A message at 16 on a line of 24, as what you type in the composer.
+  text: { fontFamily: FONT.regular, fontSize: 16, lineHeight: 24 },
   heading: { fontFamily: FONT.semibold },
   strong: { fontFamily: FONT.semibold },
   em: { fontStyle: "italic" },
-  code: { fontFamily: MONO, fontSize: 13.5 },
+  code: { fontFamily: MONO, fontSize: 14.5 },
   link: { textDecorationLine: "underline" },
   codeBlock: { borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10 },
   codeText: { fontFamily: MONO, fontSize: 13, lineHeight: 19 },
@@ -163,6 +164,6 @@ const styles = StyleSheet.create({
   quote: { borderLeftWidth: 3, paddingLeft: 10 },
   table: { marginTop: 2 },
   tableRow: { flexDirection: "row", borderBottomWidth: StyleSheet.hairlineWidth },
-  cell: { minWidth: 72, maxWidth: 240, paddingVertical: 7, paddingRight: 16, fontSize: 14, lineHeight: 20 },
+  cell: { minWidth: 72, maxWidth: 240, paddingVertical: 7, paddingRight: 16, fontSize: 15, lineHeight: 21 },
   rule: { height: StyleSheet.hairlineWidth, marginVertical: 4 },
 });

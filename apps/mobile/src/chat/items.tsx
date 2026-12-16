@@ -44,7 +44,7 @@ export function ChatItem({ item, ctx }: { item: Item; ctx: ItemContext }) {
   const c = useColors();
   switch (item.kind) {
     case "time":
-      return <Text style={[styles.time, { color: c.muted }]}>{timeLabel(item.at)}</Text>;
+      return <Text style={[styles.time, { color: c.soft }]}>{timeLabel(item.at)}</Text>;
     case "user":
       return (
         <View style={styles.yours}>
@@ -113,14 +113,14 @@ export function ChatItem({ item, ctx }: { item: Item; ctx: ItemContext }) {
       return <Steps steps={item.steps} duration={item.end - item.start} ctx={ctx} />;
     case "marker":
       return (
-        <Text style={[styles.time, { color: c.muted }]}>
+        <Text style={[styles.time, { color: c.soft }]}>
           {[item.before, item.bot, item.after].filter(Boolean).join(" ")} · {timeLabel(item.at)}
         </Text>
       );
     case "notice":
       return <Text style={[styles.notice, { color: item.error ? c.danger : c.muted }]}>{item.text}</Text>;
     case "divider":
-      return <Text style={[styles.time, { color: c.muted }]}>{item.text}</Text>;
+      return <Text style={[styles.time, { color: c.soft }]}>{item.text}</Text>;
     case "routine":
       return <RoutineCard bot={ctx.bot} name={item.name} cron={item.cron} nextRunAt={item.nextRunAt} />;
     default:

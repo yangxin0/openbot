@@ -1,7 +1,7 @@
 // A chat on the phone (PLAN 160d, the canvas's Phone board, "A chat" and "Typing"). Back (with how many other
-// chats wait unread), the bot, and ⋯ (the model and its effort) at the top, the system's own, floating over the
-// messages, which fade beneath them; the messages
-// from the phone's copy at once, earlier ones as you scroll up; the composer rides on the keyboard while the
+// chats wait unread), the bot (its picture and name in one pill, PLAN 182), and ⋯ (the model and its effort) at
+// the top, the system's own, floating over the messages, which fade beneath them; the messages from the phone's
+// copy at once, earlier ones as you scroll up; the composer rides on the keyboard while the
 // messages shrink above it. Read marks, sends and the live words are the shared client's.
 
 import { KeyboardAwareLegendList, useKeyboardChatComposerInset } from "@legendapp/list/keyboard";
@@ -22,7 +22,6 @@ import { Composer } from "../../chat/composer.tsx";
 import { FOLLOW_END, TranscriptRow, useTranscript } from "../../chat/transcript-view.tsx";
 import { useLeaveWhenGone } from "../../gone.ts";
 import { FONT, useColors } from "../../theme.ts";
-import { NamePill } from "../../ui.tsx";
 import { watch } from "../../watching.ts";
 
 export default function ChatScreen() {
@@ -36,7 +35,7 @@ export default function ChatScreen() {
   const unreadElsewhere = useStore((s) => s.bots.filter((b) => b.id !== id && (b.markedUnread || unreadOf(b) !== null)).length);
   const list = useRef<LegendListRef>(null);
   const composer = useRef<ComponentRef<typeof View>>(null);
-  const { contentInsetEndAdjustment, onComposerLayout } = useKeyboardChatComposerInset(list, composer, 56);
+  const { contentInsetEndAdjustment, onComposerLayout } = useKeyboardChatComposerInset(list, composer, 50);
   useLeaveWhenGone(bot);
 
   // Replies are read while the chat is open and the app looked at; again when a new message comes.
@@ -123,7 +122,7 @@ export default function ChatScreen() {
         scrollIndicatorInsets={{ top: insets.top + 54 }}
         keyboardDismissMode="interactive"
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={[styles.list, { paddingTop: insets.top + 76, paddingBottom: restOver }]}
+        contentContainerStyle={[styles.list, { paddingTop: insets.top + 58, paddingBottom: restOver }]}
         style={styles.page}
       />
       <TopFade />
@@ -162,14 +161,14 @@ export default function ChatScreen() {
 
 /**
  * The top of a chat as the board draws it: no bar, the page's ground behind the clock thinning to nothing under
- * the buttons, so messages pass beneath them and fade. The board's fade is the ground for 63 of its 150 points,
+ * the buttons, so messages pass beneath them and fade. The board's fade is the ground for 54 of its 130 points,
  * its buttons 54 down: here the same from the top of the buttons, which begin under the clock (the safe area).
  */
 function TopFade() {
   const c = useColors();
   const insets = useSafeAreaInsets();
-  const height = insets.top + 96;
-  const ground = (((insets.top + 9) / height) * 100).toFixed(1);
+  const height = insets.top + 76;
+  const ground = ((insets.top / height) * 100).toFixed(1);
   return (
     <View
       pointerEvents="none"
@@ -179,19 +178,23 @@ function TopFade() {
 }
 
 /**
- * The bot at the top, as the board draws it: its picture over its name in a pill of its own (so the name reads
- * over the messages that fade beneath); a tap opens its page (the canvas's "A bot's page on a phone").
+ * The bot at the top, as the board draws it: its picture and its name in one pill, in the row of the buttons and
+ * as high as they are (so the name reads over the messages that fade beneath); a tap opens its page (the
+ * canvas's "A bot's page on a phone").
  */
 function BotTitle({ bot }: { bot: BotDTO }) {
+  const c = useColors();
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`${bot.name}'s page`}
       onPress={() => router.push({ pathname: "/page/[id]", params: { id: bot.id } })}
-      style={({ pressed }) => [styles.title, pressed && { opacity: 0.6 }]}
+      style={({ pressed }) => [styles.title, { backgroundColor: c.float, borderColor: c.line }, pressed && { opacity: 0.6 }]}
     >
-      <BotPicture bot={bot} size={44} />
-      <NamePill style={styles.name}>{bot.name}</NamePill>
+      <BotPicture bot={bot} size={28} />
+      <Text style={[styles.name, { color: c.text }]} numberOfLines={1}>
+        {bot.name}
+      </Text>
     </Pressable>
   );
 }
@@ -250,11 +253,12 @@ function modelMenu(bot: BotDTO, models: ModelOption[], onWatch: (() => void) | n
 
 const styles = StyleSheet.create({
   page: { flex: 1 },
-  // The first message 76 under the clock's area, as the board has it: clear of the bot's name.
+  // The first message 58 under the clock's area, as the board has it: 14 under the row of the buttons.
   list: { paddingHorizontal: 16, gap: 14 },
   fade: { position: "absolute", left: 0, right: 0, top: 0 },
   foot: { position: "absolute", left: 0, right: 0, bottom: 0 },
-  composer: { paddingHorizontal: 12 },
+  // 28 from the sides, where the list has its search field.
+  composer: { paddingHorizontal: 28 },
   // From 64 over the composer's top to 17 into it, then the page's ground to the bottom.
   fadeUp: { position: "absolute", left: 0, right: 0, height: 81 },
   ground: { position: "absolute", left: 0, right: 0, bottom: 0 },
@@ -280,8 +284,17 @@ const styles = StyleSheet.create({
   backArrow: { width: 20, height: 20 },
   count: { minWidth: 20, height: 20, paddingHorizontal: 6, borderRadius: 10, alignItems: "center", justifyContent: "center" },
   countText: { fontFamily: FONT.semibold, fontSize: 12 },
-  // The board's bot: the picture (44) from 8 above the buttons, its name's pill (30) 4 up into it.
-  // The bar centres it 5 higher than the board has it.
-  title: { alignItems: "center", maxWidth: 220, transform: [{ translateY: 5 }] },
-  name: { marginTop: -4 },
+  // The board's bot: one pill of 44, the picture (28) 10 from its edge, the name 8 after it.
+  title: {
+    height: 44,
+    maxWidth: 200,
+    paddingLeft: 10,
+    paddingRight: 16,
+    borderRadius: 22,
+    borderWidth: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  name: { flexShrink: 1, fontFamily: FONT.medium, fontSize: 17 },
 });

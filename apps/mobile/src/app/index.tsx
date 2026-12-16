@@ -1,6 +1,8 @@
 // Your bots (PLAN 160c, the canvas's Phone board, "Your bots"): those that need you, pinned, your sections,
 // the other bots, and the hidden ones folded at the end; each with its picture, its last message or what it
-// does now, and what waits for you. Shown at once from what the phone saved (the store's loadSession), then
+// does now, and what waits for you. Three levels of text, so the eye lands on names first (PLAN 182): a name
+// in the text's colour, its line and the sections soft, the time faint. Shown at once from what the phone
+// saved (the store's loadSession), then
 // the server's. The search field is the system's, at the bottom; holding a bot or a section opens its menu;
 // your initial at the top opens You (app/you), + makes a new bot (app/new-bot.tsx).
 
@@ -87,7 +89,7 @@ export default function Bots() {
               onPress={() => setHiddenOpen(!hiddenOpen)}
               style={styles.head}
             >
-              <Text style={[styles.headText, { color: c.muted }]}>
+              <Text style={[styles.headText, { color: c.soft }]}>
                 Hidden · {item.count} {item.open ? "⌄" : "›"}
               </Text>
             </Pressable>
@@ -104,7 +106,7 @@ export default function Bots() {
 function Head({ group, count, sections, c }: { group: BotGroup; count?: number; sections: SectionDTO[]; c: Colors }) {
   const head = (
     <View style={styles.head}>
-      <Text style={[styles.headText, { color: c.muted }]} accessibilityRole="header">
+      <Text style={[styles.headText, { color: c.soft }]} accessibilityRole="header">
         {group.label}
       </Text>
       {count ? (
@@ -204,7 +206,7 @@ function Row({ bot: b, mood, sections, c }: { bot: BotDTO; mood: Mood; sections:
               {b.name}
             </Text>
             {b.preview && !waiting && mood !== "working" ? (
-              <Text style={[styles.time, { color: c.muted }]}>{shortTime(b.preview.at)}</Text>
+              <Text style={[styles.time, { color: c.faint }]}>{shortTime(b.preview.at)}</Text>
             ) : null}
           </View>
           <View style={styles.line}>
@@ -213,7 +215,7 @@ function Row({ bot: b, mood, sections, c }: { bot: BotDTO; mood: Mood; sections:
                 <Text style={[styles.chipText, { color: c.amber }]}>Asks you</Text>
               </View>
             ) : null}
-            <Text style={[styles.preview, { color: c.muted }]} numberOfLines={1}>
+            <Text style={[styles.preview, { color: c.soft }]} numberOfLines={1}>
               {preview}
             </Text>
             {unread ? (
@@ -237,15 +239,15 @@ const styles = StyleSheet.create({
   // The first section 64 under the clock's area, as the board has it (10 under the top bar).
   list: { paddingHorizontal: 16, paddingTop: 10, paddingBottom: 24 },
   head: { height: 36, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 4 },
-  headText: { fontFamily: FONT.medium, fontSize: 14 },
+  headText: { fontFamily: FONT.regular, fontSize: 15 },
   chip: { height: 22, paddingHorizontal: 8, borderRadius: 11, justifyContent: "center" },
   chipText: { fontFamily: FONT.semibold, fontSize: 12 },
   row: { height: 76, flexDirection: "row", alignItems: "center", gap: 14, paddingHorizontal: 4 },
   rowText: { flex: 1, minWidth: 0, gap: 3 },
   line: { flexDirection: "row", alignItems: "center", gap: 8 },
-  name: { flex: 1, fontFamily: FONT.semibold, fontSize: 16 },
+  name: { flex: 1, fontFamily: FONT.medium, fontSize: 17 },
   time: { fontFamily: FONT.regular, fontSize: 13 },
-  preview: { flex: 1, fontFamily: FONT.regular, fontSize: 14 },
+  preview: { flex: 1, fontFamily: FONT.regular, fontSize: 15 },
   badge: { minWidth: 20, height: 20, paddingHorizontal: 6, borderRadius: 10, alignItems: "center", justifyContent: "center" },
   badgeText: { color: "#fff", fontFamily: FONT.semibold, fontSize: 12 },
   dot: { width: 10, height: 10, borderRadius: 5 },

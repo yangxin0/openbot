@@ -1358,6 +1358,16 @@ web port, and one UDP and one TCP port for the relay.
     PNG: a screenshot at up to twice the size, on that link. Every picture is a JPEG (0.86) now, in every browser
     (Safari's canvas makes no WebP); in Chrome 158 an email screenshot went from 319 to 142 KB, the words as sharp.
 
+182. [x] The phone app, lighter (the developer's comparison with Grok Bot's phone app, 16 Dec: four pictures and
+    what they show). Measured on them: OpenBot drew a section, a bot's line and the time in one grey (#626262),
+    and its names smaller and bolder (16 semibold against 17 between regular and medium); Grok Bot's two greys
+    are the phone's own second and third label colours. A list has three levels now: a name at 17 medium, its
+    line and the sections at 15 in `soft`, the time in `faint`. A chat's top is one pill in the row of the
+    buttons (picture 28, name 17 medium) where the picture stood over the name, 70 high, on the first message.
+    The composer floats: 28 from the sides, 50 high, + and Dictate in grey circles of 36 (a touch still takes
+    44), its placeholder faint. A message is at 16, as what you type. The board "The phone app, lighter" has
+    the numbers, before and after, and three ways to draw the bot pictures: those are not built, to choose.
+
 ## Not planned yet
 
 WhatsApp, Discord and Matrix channels; native push without a relay; voice.
