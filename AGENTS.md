@@ -14,7 +14,7 @@ Plan: PLAN.md. UI spec: the design canvas. Full detail and history behind both f
 ## Workflow
 - Work through `PLAN.md` in order: one commit per step, the step ticked in that commit, `bun run check` passing.
 - Commits: subject under 72, body wrapped at 72, written to a file for `git commit -F`, then
-  `bun scripts/check-commits.ts HEAD~1..HEAD`.
+  `bun scripts/check-commits.ts HEAD~1..HEAD`. Never push to the remote unless the developer asks.
 - No AI marker in commits or pull requests: no `Co-Authored-By: Claude` trailer, no "Generated with" line.
 - Add what cost you time to LESSONS.md as one line in the same commit, or sharpen the line it repeats.
 - AGENTS.md and LESSONS.md stay under 100 lines each: condensed rules and facts, never stories or logs.
