@@ -12,13 +12,13 @@ Plan: PLAN.md. UI spec: the design canvas. Full detail and history behind both f
   `apps/mobile`, `bun run typecheck`, `bun test ./test` and `bun ui-tests/run.ts` (the simulator; CI builds it only).
 
 ## Workflow
-- Work through `PLAN.md` in order: one commit per step, the step ticked in that commit, `bun run check` passing.
-- Commits: subject under 72, body wrapped at 72, written to a file for `git commit -F`, then
-  `bun scripts/check-commits.ts HEAD~1..HEAD`. Never push to the remote unless the developer asks.
-- No AI marker in commits or pull requests: no `Co-Authored-By: Claude` trailer, no "Generated with" line.
+- Work through `PLAN.md` in order: one commit per step, ticked in that commit. Never push unless the developer asks.
+- Checks by cost. Before a commit: lint, type check and the tests of what the change touches (a phone-only change: the
+  phone's own and its screens' UI tests). Before a push: `bun run check`, once. Before an install: the whole UI suite.
+- Commits: subject under 72, body wrapped at 72, written to a file for `git commit -F`, then checked by
+  `bun scripts/check-commits.ts HEAD~1..HEAD`. No AI marker there or in pull requests (`Co-Authored-By`, "Generated with").
 - Add what cost you time to LESSONS.md as one line in the same commit, or sharpen the line it repeats.
-- AGENTS.md and LESSONS.md stay under 100 lines each: condensed rules and facts, never stories or logs.
-- When a file goes, remove its name from these files and from the README in the same commit.
+- AGENTS.md and LESSONS.md: under 100 lines each, rules and facts, no stories; a removed file's name leaves them with it.
 
 ## Design first
 - The canvas is the artifact https://claude.ai/artifact/4snqxconZwq3unLgrXz5ha (open to the developer).
