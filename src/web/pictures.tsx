@@ -1,9 +1,12 @@
 // Bot pictures: soft shapes (one flat outline with two white eyes, its body
 // slowly morphing) or the antenna character (a body, white capsule eyes and an
-// antenna light), in seven moods; or a picture the owner uploaded.
+// antenna light), in seven moods; or a picture the owner uploaded. A soft
+// shape's eyes rest in the bot's own look (picture-look.ts): moods and faces
+// start from the face's own place, as on every bot.
 
 import { type CSSProperties, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Mood } from "../client/moods.ts";
+import { eyesFor } from "../client/picture-look.ts";
 import { SOFT_PATHS } from "../client/picture-shapes.ts";
 import { ANTENNA_BODIES, type PictureSource } from "../client/picture-svg.ts";
 import { ANTENNA_SHAPES, PICTURE_COLORS, type PictureStyle, SOFT_SHAPES, seedOf, shapeFor } from "../shared/pictures.ts";
@@ -175,9 +178,9 @@ export function BotPicture({
   }
 
   const shape = SOFT_PATHS[shapeFor("soft", bot.shape ?? "", bot.id ?? bot.name)] ?? SOFT_PATHS.circle;
-  // Small pictures get bigger eyes so they still read as a face.
-  const tiny = size <= 20;
-  const [ew, eh] = tiny ? [9.5, 19] : [7.5, 16];
+  // Where this bot's eyes rest and how they lean; small pictures keep big eyes in the middle of the face.
+  const e = eyesFor(shape, bot.id, size);
+  const look = { "--look-x": `${e.dx}px`, "--look-y": `${e.dy}px` } as CSSProperties;
   const morph = moving && size >= 32 && mood !== "offline";
   const dur = mood === "working" ? 1.6 : mood === "asleep" || mood === "failed" ? 6 : 4.2;
   return (
@@ -199,34 +202,33 @@ export function BotPicture({
             ) : null}
           </path>
           <g transform={`translate(${shape.fx} ${shape.fy})`}>
-            <g className="pic-gaze">
-              <g className="pic-eyes">
-                <g className="pic-eye-wrap">
-                  <rect
-                    className="pic-eye"
-                    x={-3.5 - ew}
-                    y={-eh / 2}
-                    width={ew}
-                    height={eh}
-                    rx={ew / 2}
-                    transform={`rotate(-10 ${-3.5 - ew / 2} 0)`}
-                  />
-                </g>
-                <g className="pic-eye-wrap">
-                  <rect
-                    className="pic-eye"
-                    x="3.5"
-                    y={-eh / 2}
-                    width={ew}
-                    height={eh}
-                    rx={ew / 2}
-                    transform={`rotate(-10 ${3.5 + ew / 2} 0)`}
-                  />
+            <g className="pic-look" style={look}>
+              <g className="pic-gaze">
+                <g className="pic-eyes">
+                  {[-e.gap - e.w, e.gap].map((x) => (
+                    <g className="pic-eye-wrap" key={x}>
+                      <rect
+                        className="pic-eye"
+                        x={x}
+                        y={-e.h / 2}
+                        width={e.w}
+                        height={e.h}
+                        rx={e.w / 2}
+                        transform={`rotate(${e.lean} ${x + e.w / 2} 0)`}
+                      />
+                    </g>
+                  ))}
                 </g>
               </g>
             </g>
-            <path className="pic-line pic-happy" d="M-11 2Q-7 -5 -3 2M3.5 2Q7.5 -5 11.5 2" />
-            <path className="pic-line pic-shut" d="M-11 1Q-7 4.5 -3 1M3.5 1Q7.5 4.5 11.5 1" />
+            <path
+              className="pic-line pic-happy"
+              d={`M${-e.gap - e.w} 2Q${-e.gap - e.w / 2} -5 ${-e.gap} 2M${e.gap} 2Q${e.gap + e.w / 2} -5 ${e.gap + e.w} 2`}
+            />
+            <path
+              className="pic-line pic-shut"
+              d={`M${-e.gap - e.w} 1Q${-e.gap - e.w / 2} 4.5 ${-e.gap} 1M${e.gap} 1Q${e.gap + e.w / 2} 4.5 ${e.gap + e.w} 1`}
+            />
           </g>
         </g>
         {size >= 40 ? (
@@ -325,7 +327,8 @@ export function PicturePicker({
                     checked={s === current && value.pictureStyle !== "image"}
                     onChange={() => onChange({ pictureStyle: drawn, shape: s })}
                   />
-                  <BotPicture bot={{ id: s, name: s, color: value.color, pictureStyle: drawn, shape: s }} size={44} still decorative />
+                  {/* This bot in each shape: its own look in all of them. */}
+                  <BotPicture bot={{ id, name: s, color: value.color, pictureStyle: drawn, shape: s }} size={44} still decorative />
                 </label>
               ))}
             </fieldset>

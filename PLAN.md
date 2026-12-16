@@ -1368,6 +1368,16 @@ web port, and one UDP and one TCP port for the relay.
     44), its placeholder faint. A message is at 16, as what you type. The board "The phone app, lighter" has
     the numbers, before and after, and three ways to draw the bot pictures: those are not built, to choose.
 
+183. [x] Each bot its own look (the developer's choice of 16 Dec: way C of the board "The phone app, lighter").
+    Every soft bot had the same eyes in the same place, and a list of bots read as a set of icons. A bot's eyes
+    now rest off the middle and lean, one of six looks taken from its id, up or sideways and never down, with
+    larger eyes; a bot being made looks ahead until it exists. A shape lets its eyes grow and move only as far
+    as it has room for (the star keeps its old eyes and moves half the way): the script that draws the shapes
+    measures it, at rest, in a glance and in every mood and face, and a test holds every shape to it. One
+    drawing for the web app, the desktop app and the phone; in the web app a mood or a face starts from the
+    face's own place, as before. Pictures of 20 points and below, the menu bar's icon, the antenna character
+    and the OpenBot mark stay as they were. Board "Each bot its own look".
+
 ## Not planned yet
 
 WhatsApp, Discord and Matrix channels; native push without a relay; voice.

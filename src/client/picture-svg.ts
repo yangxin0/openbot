@@ -3,6 +3,7 @@
 
 import type { TrayGlyph } from "../shared/brand.ts";
 import { luminance, type PictureStyle, shapeFor } from "../shared/pictures.ts";
+import { eyesFor } from "./picture-look.ts";
 import { SOFT_PATHS } from "./picture-shapes.ts";
 
 /** What a picture needs to know about its bot. */
@@ -45,10 +46,11 @@ export function stillPictureSvg(bot: PictureSource, size: number, bar = false): 
     return `${open(bar ? "0 0 100 100" : "4 4 92 92")}${edge(body.d, body.round ? 17 : 5)}<path d="${body.d}" fill="${bot.color}"${round}/><rect x="30" y="39" width="13" height="23" rx="6.5" fill="#fff"/><rect x="57" y="39" width="13" height="23" rx="6.5" fill="#fff"/></svg>`;
   }
   const shape = SOFT_PATHS[shapeFor("soft", bot.shape ?? "", bot.id ?? bot.name)] ?? SOFT_PATHS.circle;
-  const [ew, eh] = size <= 20 ? [9.5, 19] : [7.5, 16];
-  const eye = (x: number, pivot: number) =>
-    `<rect x="${x}" y="${-eh / 2}" width="${ew}" height="${eh}" rx="${ew / 2}" fill="#fff" transform="rotate(-10 ${pivot} 0)"/>`;
-  return `${open("0 0 100 100")}${edge(shape.a, 5)}<path d="${shape.a}" fill="${bot.color}"/><g transform="translate(${shape.fx} ${shape.fy})">${eye(-3.5 - ew, -3.5 - ew / 2)}${eye(3.5, 3.5 + ew / 2)}</g></svg>`;
+  // Its own look: where its eyes rest and how they lean (picture-look.ts).
+  const e = eyesFor(shape, bot.id, size);
+  const eye = (x: number) =>
+    `<rect x="${x}" y="${-e.h / 2}" width="${e.w}" height="${e.h}" rx="${e.w / 2}" fill="#fff" transform="rotate(${e.lean} ${x + e.w / 2} 0)"/>`;
+  return `${open("0 0 100 100")}${edge(shape.a, 5)}<path d="${shape.a}" fill="${bot.color}"/><g transform="translate(${shape.fx + e.dx} ${shape.fy + e.dy})">${eye(-e.gap - e.w)}${eye(e.gap)}</g></svg>`;
 }
 
 /**

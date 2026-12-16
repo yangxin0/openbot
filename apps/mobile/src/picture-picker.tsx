@@ -64,7 +64,11 @@ export function PicturePicker({
                 onPress={() => onChange({ pictureStyle: drawn, shape: s })}
                 style={[styles.shape, s === current && { borderColor: c.text }]}
               >
-                <BotPicture bot={{ id: s, name: s, color: value.color, pictureStyle: drawn, shape: s, pictureUrl: null }} size={40} />
+                {/* This bot in each shape: its own look in all of them (one being made has no id yet, and looks ahead). */}
+                <BotPicture
+                  bot={{ id: id ?? "", name: s, color: value.color, pictureStyle: drawn, shape: s, pictureUrl: null }}
+                  size={40}
+                />
               </Pressable>
             </View>
           ))}

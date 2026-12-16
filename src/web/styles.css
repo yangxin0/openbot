@@ -1192,6 +1192,17 @@ a.card-row.action:hover {
   transition: transform 160ms var(--ease);
 }
 
+/* Where this bot's eyes rest (its own look, picture-look.ts). A mood that moves the eyes and a face you
+   point at start from the face's own place, as on every bot; the eyes glide there and back. */
+.pic .pic-look {
+  transform: translate(var(--look-x, 0), var(--look-y, 0));
+  transition: transform 160ms var(--ease);
+}
+
+.pic:is(.mood-working, .mood-waiting, .mood-failed, .mood-offline, .has-face) .pic-look {
+  transform: none;
+}
+
 /* Each eye on its own, so a face can change one without undoing its tilt. */
 .pic .pic-eye-wrap {
   transform-box: fill-box;

@@ -85,7 +85,8 @@ export default function NewBot() {
       </Stack.Toolbar>
       <Page>
         <View style={styles.picture}>
-          <BotPicture bot={{ id: "new", name: name || "New bot", ...picture, pictureUrl: null }} size={80} />
+          {/* No id yet: it looks ahead until it exists, then takes its own look. */}
+          <BotPicture bot={{ id: "", name: name || "New bot", ...picture, pictureUrl: null }} size={80} />
         </View>
         <PageField
           accessibilityLabel="Name"
